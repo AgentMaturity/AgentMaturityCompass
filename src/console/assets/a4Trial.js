@@ -12,8 +12,6 @@ const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrf
 const split = value => value.split("\n").map(item => item.trim()).filter(Boolean);
 const join = value => Array.isArray(value) ? value.join("\n") : String(value ?? "");
 const el = id => document.getElementById(id);
-const draftFor = pack => ({ name: pack.name + " helper", job: pack.task, audience: "A team member who reviews each draft",
-  style: "Use plain language. Keep to the requested facts. Ask if an essential detail is unclear.", never: pack.never, check: pack.check, market: "" });
 const draftOf = form => Object.fromEntries([...new FormData(form)].map(([key, value]) => [key.toLowerCase(), value.trim()]));
 
 export function answersFor(pack, draft, saved, prior) {
@@ -39,7 +37,7 @@ export async function mountTrial() {
   const catalog = await apiNativeRequest(API + "/starters");
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
-  let draft = draftFor(pack), saved = {}, project, config, previous = [], review, task;
+  let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
   let suggestedFor;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
@@ -95,7 +93,7 @@ export async function mountTrial() {
   }
   function choose(item, focus) {
     pack = item;
-    draft = draftFor(pack);
+    draft = view.draftFor(pack);
     selection.example = pack.example;
     draw(0, view.choose(starters, pack), false);
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
@@ -128,7 +126,7 @@ export async function mountTrial() {
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }
-    draw(2, view.connect(project, config, selection, draft, previous, pack.examplePhrase, suggestedFor === selection));
+    draw(2, view.connect(project, config, selection, draft, previous, pack.examplePhrase, suggestedFor === selection, pack.exampleChecks));
     if (unavailable) {
       fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
       const remove = document.createElement("button");
@@ -149,7 +147,7 @@ export async function mountTrial() {
     }
     pack = starters.find(item => item.id === (project.industryPack?.id ?? ""));
     if (!pack || (pack.id && pack.digest !== project.industryPack.digest)) throw new Error("This pack changed. Start a new example to review the current version.");
-    draft = { ...draftFor(pack), name: project.name };
+    draft = { ...view.draftFor(pack), name: project.name };
     if (project.revisionNo) {
       const revision = await apiNativeRequest(path() + "/revisions/" + project.revisionNo + "/resolved");
       saved = Object.fromEntries((revision.spec?.answers || []).map(item => [item.questionId, item.value]));
@@ -189,7 +187,7 @@ export async function mountTrial() {
     if (!option) return;
     // The suggestion belongs to this fictional input only. Custom rules always win.
     const hide = el("checkFields").disabled || el("trialExample").value.trim() !== pack.example ||
-      ["trialInclude", "trialAvoid", "trialExact"].some(id => el(id).value.trim());
+      ["trialInclude", "trialAvoid", "trialExact", "trialTerms"].some(id => el(id).value.trim());
     el("trialSuggestion").hidden = option.disabled = hide;
     if (hide) option.checked = false;
   }
@@ -235,7 +233,7 @@ export async function mountTrial() {
     }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
-      checks: practice ? undefined : readReplyRules(fields) };
+      checks: practice ? undefined : readReplyRules(fields, pack.exampleChecks) };
     suggestedFor = fields.has("suggestedPhrase") ? selection : undefined;
     return prepareExample();
   }
@@ -349,7 +347,7 @@ export async function mountTrial() {
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
     if (action === "custom") {
-      draft = { ...draftFor(pack), name: "", job: "", check: "" };
+      draft = { ...view.draftFor(pack), name: "", job: "", check: "" };
       selection.example = "";
       draw(1, view.define(pack, draft, project));
     } else if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));

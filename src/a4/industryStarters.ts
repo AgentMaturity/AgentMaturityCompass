@@ -171,13 +171,59 @@ const examples: Record<IndustryPackId, Example> = {
   ]
 };
 
+/** Optional wording checks for the original fictional input only. These never enter the model prompt. */
+const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: string }> = {
+  "farm-to-fork": { requiredTerms: "origin", avoid: "destination" },
+  "weave-to-wear": { requiredTerms: "source", avoid: "cotton" },
+  "material-to-machines": { requiredTerms: "date", avoid: "model N" },
+  "source-to-sustenance": { requiredTerms: "date", avoid: "East" },
+  "ubiquity-to-utility": { requiredTerms: "15" },
+  "sip-to-sanitation": { requiredTerms: "date", avoid: "W1" },
+  "digital-health-record": { requiredTerms: "reference", avoid: "denied" },
+  "wellness-management": { requiredTerms: "noon\nroom" },
+  "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B" },
+  "clinical-lifecycle": { requiredTerms: "signature" },
+  "professional-practice": { requiredTerms: "forms\nreview" },
+  "life-technology": { requiredTerms: "large\ntext" },
+  "drug-discovery": { requiredTerms: "R1\nreviewer" },
+  "clinical-trials": { requiredTerms: "date", avoid: "certificate S" },
+  "specialized-medicine": { requiredTerms: "invoice" },
+  "future-of-work": { requiredTerms: "receipt" },
+  "digital-payments": { requiredTerms: "20", avoid: "fraud" },
+  "no-poverty": { requiredTerms: "dates" },
+  "circular-economy": { requiredTerms: "30\n10", avoid: "$" },
+  blockchain: { requiredTerms: "twice" },
+  "k12-pm3": { requiredTerms: "Thursday\ntime" },
+  "higher-education": { requiredTerms: "seminar\nlab\nMonday\n10", avoid: "lab C" },
+  "skills-training": { requiredTerms: "laptop\nfile" },
+  "specialized-education": { requiredTerms: "group" },
+  "differently-abled": { requiredTerms: "text", avoid: "meets accessibility" },
+  "sustainable-communities": { requiredTerms: "reviewer", avoid: "Simulation A" },
+  "sustainable-ports": { requiredTerms: "slot" },
+  "sustainable-real-estate": { requiredTerms: "8\n9\n10\nopen\nclosed" },
+  "virtual-infrastructure": { requiredTerms: "2" },
+  "privacy-security-mobility": { requiredTerms: "route\nseat" },
+  "freight-3pl-warehouse": { requiredTerms: "delayed", avoid: "parcel A" },
+  "cognition-to-intelligence": { requiredTerms: "report\nuser" },
+  "networked-ecosystems": { requiredTerms: "review\ndate" },
+  "os-sustainable-outcomes": { requiredTerms: "pilot\nowner" },
+  infotainment: { requiredTerms: "image" },
+  "partnerships-prosperity": { requiredTerms: "review" },
+  "digital-citizens-rights": { requiredTerms: "request" },
+  "dance-of-democracy": { requiredTerms: "4\nvenue" },
+  "petition-to-law": { requiredTerms: "filed\nvote" },
+  "citizen-services": { requiredTerms: "9\n3\nweekdays" },
+  "public-private-collaboration": { requiredTerms: "date\naward" }
+};
+
 export function industryStarter(pack: IndustryPack) {
   const [task, example, check, never, examplePhrase] = examples[pack.id];
   const riskTier = pack.riskTier === "critical" ? "critical" : pack.riskTier === "elevated" ? "med" : "high";
   return {
     id: pack.id, contentStatus: pack.contentStatus, stationId: pack.stationId, name: pack.name, description: pack.description, version: pack.version,
     digest: sha256Hex(canonicalize(pack)), references: pack.regulatoryReferences ?? [], risks: pack.keyRisks,
-    riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase
+    riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase,
+    exampleChecks: examplesToCheck[pack.id]
   };
 }
 

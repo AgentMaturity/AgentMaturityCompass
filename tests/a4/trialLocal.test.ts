@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
+import { draftFor } from "../../src/console/assets/a4TrialView.js";
+import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
@@ -30,17 +32,17 @@ if (model) test("an owner can run real fictional examples in a local model throu
         expect(reply.status, JSON.stringify({ path, error: reply.body.error, code: reply.body.code })).toBeLessThan(300);
         return reply.body.data;
       };
-      const name = pack.name + " helper";
+      const { name, audience, style } = draftFor(pack);
       const { projectId, agentId, seq } = await post("/api/v1/a4/projects",
         { clientRequestId: randomUUID(), name, expertise: "novice", packId: pack.id, packDigest: pack.digest });
       const path = "/api/v1/a4/projects/" + projectId;
       const saved = await post(path + "/stages/aspire/answers", { clientRequestId: randomUUID(), expectedHeadSeq: seq,
         answers: aspireAnswers({ agent: name + ": " + pack.task, problem: pack.task, goals: [pack.task],
-          audience: ["A human reviewer"], expertise: "novice", successMetrics: [pack.check], forbiddenActions: [pack.never],
-          constraints: ["Use plain language. Keep to the requested facts. Ask if an essential detail is unclear."],
+          audience: [audience], expertise: "novice", successMetrics: [pack.check], forbiddenActions: [pack.never],
+          constraints: [style],
           governance: pack.governance, riskTier: pack.riskTier, stations: [pack.stationId] }) });
       const body = { example: pack.example, expectedHeadSeq: saved.seq, clientRequestId: randomUUID(),
-        provider: "llamacpp", connection: "local", model, checks: { include: pack.examplePhrase } };
+        provider: "llamacpp", connection: "local", model, checks: { include: pack.examplePhrase, ...pack.exampleChecks } };
       const { reviewDigest } = await post(path + "/trial/review", body);
       const { task } = await post(path + "/trial/run", { ...body, reviewDigest, confirmed: true });
       expect(task.error, JSON.stringify(task)).toBeNull();
@@ -52,8 +54,11 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const answer = events.filter((event: { kind: string }) => event.kind === "assistant").map((event: { text: string }) => event.text).join("");
       const { replyCheck } = await post(path + "/trial/manifest", { taskId: task.taskId, sessionId: checked.sessionId });
       const included = includesPhrase(answer, pack.examplePhrase);
-      expect(replyCheck).toMatchObject({ status: included ? "passed" : "did-not-pass",
-        rules: [{ kind: "include", passed: included }] });
+      const { requiredTerms, avoid } = pack.exampleChecks;
+      const rules = [{ kind: "include", passed: included },
+        ...(avoid ? [{ kind: "avoid", passed: !includesPhrase(answer, avoid) }] : []),
+        ...(requiredTerms ? [{ kind: "requiredTerms", passed: containsRequiredTerms(answer, requiredTerms) }] : [])];
+      expect(replyCheck).toMatchObject({ status: rules.every(rule => rule.passed) ? "passed" : "did-not-pass", rules });
       console.info("A4_LOCAL_EXAMPLE", JSON.stringify({ phrase: pack.examplePhrase, included, pack: pack.id, station: pack.stationId, projectId, agentId, model, reviewDigest,
         task: task.taskId, session: checked.sessionId, verification: checked.verification, ending: checked.turnEndReason,
         check: pack.check, input: pack.example, answer, error: checked.error, usage: checked.usage }));

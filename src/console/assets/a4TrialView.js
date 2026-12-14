@@ -5,6 +5,9 @@ import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
 import { providerLabel } from "./nativeTasksView.js";
 
+export const draftFor = pack => ({ name: pack.name + " helper", job: pack.task, audience: "A team member who reviews each draft",
+  style: "Use plain language. Give only the requested result. Leave missing facts unknown. Ask questions only when the task calls for them.", never: pack.never, check: pack.check, market: "" });
+
 export const stations = ["general", "education", "environment", "health", "wealth", "technology", "mobility", "governance"];
 export const general = {
   id: "", stationId: "general", name: "Meeting notes", riskTier: "low", governance: "standard", references: [],
@@ -135,7 +138,7 @@ export function connectionOptions(provider, model, connection) {
 export const reviewLabel = provider => provider.id === "handoff" ? "Prepare a prompt" : "Review this run";
 const modelName = task => task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
 
-export function connect(project, config, selection, draft, previous, phrase, suggested) {
+export function connect(project, config, selection, draft, previous, phrase, suggested, extra) {
   const provider = config.providers.find(p => p.id === selection.provider) || config.providers[0];
   const group = (label, items) => `<optgroup label="${label}">${items.map(item => option(item.id,
     item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
@@ -157,7 +160,7 @@ export function connect(project, config, selection, draft, previous, phrase, sug
     <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
     AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
     <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>
-      ${replyRuleFields(selection.checks, phrase, suggested)}</div></div></div>
+      ${replyRuleFields(selection.checks, phrase, suggested, extra)}</div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
     ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
       `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);

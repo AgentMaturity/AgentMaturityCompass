@@ -2975,6 +2975,18 @@ components:
             connectionId:
               type: string
               format: uuid
+            checksDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            priceDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            practice:
+              type: string
+              pattern: ^[a-f0-9]{24}$
+            repeatOf:
+              type: string
+              pattern: ^[a-f0-9]{64}$
             connection:
               type: string
               enum:
@@ -3077,8 +3089,9 @@ components:
             $ref: "#/components/schemas/NativeTaskPlan"
         usage:
           type: object
-          description: Bounded NativeRunUsage recorded-session aggregates with issueCount, without per-request reports
-            or issue arrays. Missing usage stays unavailable; it is never filled from configured limits.
+          description: Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one
+            complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is
+            never filled from configured limits.
         maxSteps:
           type: integer
           minimum: 0
@@ -4278,6 +4291,11 @@ components:
               type: string
               minLength: 1
               maxLength: 2000
+            requiredTerms:
+              type: string
+              minLength: 1
+              maxLength: 240
+              description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
             maxCharacters:
               type: integer
               minimum: 1
@@ -4450,7 +4468,7 @@ components:
                 rules:
                   type: array
                   minItems: 1
-                  maxItems: 4
+                  maxItems: 5
                   items:
                     type: object
                     additionalProperties: false
@@ -4461,10 +4479,11 @@ components:
                       kind:
                         type: string
                         enum:
+                          - exact
                           - include
                           - avoid
                           - maxCharacters
-                          - exact
+                          - requiredTerms
                       passed:
                         type: boolean
                 status:
@@ -4560,6 +4579,11 @@ components:
               type: string
               minLength: 1
               maxLength: 2000
+            requiredTerms:
+              type: string
+              minLength: 1
+              maxLength: 240
+              description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
             maxCharacters:
               type: integer
               minimum: 1

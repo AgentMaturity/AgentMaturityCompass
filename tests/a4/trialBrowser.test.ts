@@ -104,9 +104,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialProvider")).toBeVisible({ timeout: 15_000 });
     const suggested = page.getByRole("checkbox", { name: "Look for “Record B”" });
     await check(suggested).not.toBeChecked();
+    await page.locator("#replyRules summary").click();
+    const terms = page.locator("#trialTerms");
+    await terms.fill("2.5");
+    await check(suggested).toBeHidden();
+    await click("Review this run");
+    await check(page.locator("#trialAlert")).toContainText("one distinct word or whole number");
+    await check(page.locator("#trialAlert")).toBeFocused();
+    await terms.fill("");
+    await page.locator("#replyRules summary").click();
     await suggested.check();
     await click("Review this run");
     await check(page.locator("#checkPreview")).toContainText("Record B");
+    await check(page.locator("#checkPreview")).toContainText("reference");
+    await check(page.locator("#checkPreview")).toContainText("denied");
+    await check(page.locator("#trialPrompt")).not.toContainText("denied");
+    await check(page.locator("#trialControls")).toContainText("regulated");
     await page.locator("[data-trial=back]").click();
     await check(suggested).toBeChecked();
     const input = page.locator("#trialExample");
@@ -309,7 +322,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
         if (scripted) await page.getByLabel("Exact reply").fill(reply);
       }
-      const passed = scripted && !repeatSuggestion ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
+      const passed = repeatSuggestion ? "4 of 4 text rules passed" : scripted ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
       await click("Review this run");
       await click("Send and run once");
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 90_000 });
@@ -361,6 +374,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       if (repeatSuggestion) {
         await check(suggested).toBeHidden();
         await check(page.locator("#trialInclude")).toHaveValue("");
+        await check(page.locator("#trialAvoid")).toHaveValue("");
+        await check(page.locator("#trialTerms")).toHaveValue("");
       }
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });

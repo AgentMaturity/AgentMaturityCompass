@@ -40,7 +40,7 @@ function parseRules(value) {
   if (!entries.length) return;
   for (const [key, field] of entries) {
     if (key === "maxCharacters" && Number.isInteger(field) && field >= 1 && field <= 8192) continue;
-    if (!["include", "avoid", "exact"].includes(key) || typeof field !== "string" || !field.trim() ||
+    if (!["include", "avoid", "exact", "requiredTerms"].includes(key) || typeof field !== "string" || !field.trim() ||
         field.length > (key === "exact" ? 2000 : 240)) return;
   }
   return Object.fromEntries(entries);
@@ -75,8 +75,8 @@ export function repeatForm(project, draft, choice, example, plan) {
     <p>Leave out personal information and secrets. AMC records this run.</p>
     ${choice.fromStarter ? `<label class="try-phrase">
       <input type="checkbox" id="trialConfirmPhrase" name="confirmPhrase" required>
-      <span>Look for “${esc(choice.checks.include)}” in the new reply too</span></label>
-      <p>This phrase was saved with the previous input. Choose Change setup to leave it out.</p>` : ""}
+      <span>Look for “${esc(choice.checks.include)}” and use the same text rules for this reply</span></label>
+      <p>These checks were saved with the previous input. Choose Change setup to leave them out.</p>` : ""}
     ${plan}
     <div class="try-actions"><button type="submit">Review this run</button>
       <button type="button" data-trial="edit-setup" class="secondary">Change setup</button></div></div>

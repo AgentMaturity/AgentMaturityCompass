@@ -4,6 +4,7 @@
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
 import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { ruleKinds } from "../attest/replyCheckSchema.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -179,6 +180,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 export function a4Schemas(): Record<string, unknown> {
   const phrase = { type: "string", minLength: 1, maxLength: 240 };
   const checks = { ...object({ include: phrase, avoid: phrase, exact: { type: "string", minLength: 1, maxLength: 2000 },
+    requiredTerms: { ...phrase, description: "Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
   const exampleOrPractice = { oneOf: [{ required: ["example"], not: { required: ["practice"] } },
@@ -205,8 +207,8 @@ export function a4Schemas(): Record<string, unknown> {
       keyFingerprint: digest, runCode: { type: "string", pattern: "^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$" },
       replyCheck: { ...object({ schema: { type: "string", enum: ["amc.reply-verdict/v1"] }, role: { type: "string", enum: ["verifier"] },
         scope: { type: "string", enum: ["reply-text"] }, recordedAt: integer, runDigest: digest, textDigest: digest,
-        detector: string, claimed: { type: "boolean" }, rules: { type: "array", minItems: 1, maxItems: 4,
-          items: object({ kind: { type: "string", enum: ["include", "avoid", "maxCharacters", "exact"] }, passed: { type: "boolean" } }) },
+        detector: string, claimed: { type: "boolean" }, rules: { type: "array", minItems: 1, maxItems: ruleKinds.length,
+          items: object({ kind: { type: "string", enum: [...ruleKinds] }, passed: { type: "boolean" } }) },
         status: { type: "string", enum: ["passed", "did-not-pass"] } }), nullable: true,
         description: "Derived from the separate checker signature in the run. Null means no signed result." },
       comparison: { ...object({ taskId: digest,

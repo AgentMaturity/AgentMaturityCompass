@@ -30,7 +30,7 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "sustainable-communities": "Simulation B has no reviewer. Please assign someone to review it.",
   "sustainable-ports": "Booking Q has a slot. Booking R is waiting for one.",
   "sustainable-real-estate": "Ticket 8 is open, ticket 9 awaits parts and ticket 10 is closed.",
-  "virtual-infrastructure": "The summary lists two more hosts than the inventory.",
+  "virtual-infrastructure": "The summary lists 2 more hosts than the inventory.",
   "privacy-security-mobility": "Review the passenger name. Check whether the route and seat together could identify someone.",
   "freight-3pl-warehouse": "Parcel B is delayed. We have no confirmed delivery date yet.",
   "cognition-to-intelligence": "Report B counts repeat visits. Report A counts each user once. The totals measure different things.",

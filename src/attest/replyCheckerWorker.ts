@@ -3,6 +3,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import jcs from "canonicalize";
 import { z } from "zod";
+import { containsRequiredTerms } from "./replyTerms.js";
 import { COMPLETION_CLAIM_DETECTOR, detectCompletionClaim } from "../eval/completionClaim.js";
 import { sha256Hex } from "../utils/hash.js";
 import { signDsse } from "./dsse.js";
@@ -51,7 +52,8 @@ function start() {
             ...(checks.exact !== undefined ? [{ kind: "exact", passed: text === checks.exact }] : []),
             ...(checks.include !== undefined ? [{ kind: "include", passed: fold(text).includes(fold(checks.include)) }] : []),
             ...(checks.avoid !== undefined ? [{ kind: "avoid", passed: !fold(text).includes(fold(checks.avoid)) }] : []),
-            ...(checks.maxCharacters !== undefined ? [{ kind: "maxCharacters", passed: [...text].length <= checks.maxCharacters }] : [])
+            ...(checks.maxCharacters !== undefined ? [{ kind: "maxCharacters", passed: [...text].length <= checks.maxCharacters }] : []),
+            ...(checks.requiredTerms !== undefined ? [{ kind: "requiredTerms", passed: containsRequiredTerms(text, checks.requiredTerms) }] : [])
           ];
           const recordedAt = Date.now();
           if (recordedAt < run.endedAt || recordedAt - setup.issuedAt > checkerLifetime) return fail();

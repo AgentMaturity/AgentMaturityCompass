@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
+import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
+import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { shortcutNote, repeatForm, savedSetup } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
@@ -36,6 +38,33 @@ test("all 41 starters offer a phrase from the example, with no automatic grading
     fields.set("exact", "specific");
     expect(readReplyRules(fields)).toEqual({ exact: "specific" });
   }
+});
+
+test("all starter checklists require consent and match the written examples, including whole amounts", () => {
+  for (const pack of industryStarters()) {
+    const fields = new FormData();
+    expect(readReplyRules(fields, pack.exampleChecks)).toBeUndefined();
+    fields.set("suggestedPhrase", pack.examplePhrase);
+    const offered = { include: pack.examplePhrase, ...pack.exampleChecks };
+    expect(offered.requiredTerms || offered.avoid, pack.id).toBeTruthy();
+    expect(replyRules.parse(readReplyRules(fields, pack.exampleChecks))).toEqual(offered);
+    const sample = sampleReplies[pack.id];
+    if (offered.requiredTerms) expect(containsRequiredTerms(sample, offered.requiredTerms), pack.id).toBe(true);
+    if (offered.avoid) expect(sample.toLowerCase(), pack.id).not.toContain(offered.avoid.toLowerCase());
+    fields.set("requiredTerms", "my\nchoice");
+    expect(readReplyRules(fields, pack.exampleChecks)).toEqual({ requiredTerms: "my\nchoice" });
+  }
+});
+
+test("the review form explains invalid word lists before asking Studio for a review", () => {
+  const fields = new FormData();
+  for (const invalid of ["10.5", "client reference", "time\nＴＩＭＥ", "a\nb\nc\nd\ne\nf\ng\nh\ni", "1\n\n3"]) {
+    fields.set("requiredTerms", invalid);
+    expect(() => readReplyRules(fields)).toThrow(/one distinct word or whole number/i);
+    expect(replyRules.safeParse({ requiredTerms: invalid }).success).toBe(false);
+  }
+  fields.set("requiredTerms", " 42\nनाम\nReview_1 ");
+  expect(replyRules.parse(readReplyRules(fields))).toEqual({ requiredTerms: "42\nनाम\nReview_1" });
 });
 
 test("a saved starter phrase needs a new choice and a custom rule with identical text does not", () => {

@@ -345,7 +345,7 @@ window.amcStarterExamples = [
   "check": "Report a difference of two without guessing a cause.",
   "never": "Do not access a server or change cloud settings.",
   "examplePhrase": "hosts",
-  "reply": "The summary lists two more hosts than the inventory."
+  "reply": "The summary lists 2 more hosts than the inventory."
  },
  {
   "id": "privacy-security-mobility",

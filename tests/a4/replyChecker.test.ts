@@ -2,11 +2,38 @@ import jcs from "canonicalize";
 import { expect, test } from "vitest";
 import { signDsse } from "../../src/attest/dsse.js";
 import { verifyReplyCheck, verifyRunManifest } from "../../src/attest/runManifestVerification.js";
-import { REPLY_TYPE, replyProof } from "../../src/attest/replyCheckSchema.js";
+import { REPLY_TYPE, replyProof, replyRules } from "../../src/attest/replyCheckSchema.js";
 import { wilsonInterval } from "../../src/experiments/stats.js";
 import { getPrivateKeyPem, getPublicKeyPem } from "../../src/crypto/keys.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { artifact, hash, manifest, reserve, roles, sample, seed } from "../helpers/replyCheckFixture.js";
+
+test("signed term checks distinguish amounts, words and split text blocks", async () => {
+  for (const [text, passed] of [
+    ["The BUDGET has 30 left. Gap: １０.", true],
+    ["The budget has 30 left from 100.", false],
+    ["Budget 30, difference 10.5", false],
+    ["Budget 30, difference -10", false],
+    ["Budget 30, difference 10,000", false],
+    ["Budgeted 30 and 10.", false],
+    ["Budget 30, entry ID10", false]
+  ] as const) {
+    const rules = replyRules.parse({ requiredTerms: "budget\n30\n10" });
+    const worker = await reserve(rules);
+    try {
+      const parts = [text.slice(0, -2), text.slice(-2)];
+      const run = sample(worker.setup, parts);
+      const { proof, verdict } = await worker.finish(manifest(run), parts);
+      expect(verdict.rules, text).toEqual([{ kind: "requiredTerms", passed }]);
+      run.trial!.check!.proof = proof;
+      expect(verifyReplyCheck(verifyRunManifest(manifest(run), artifact.keyid), artifact.keyid)?.status)
+        .toBe(passed ? "passed" : "did-not-pass");
+    } finally { worker.close(); }
+  }
+  for (const requiredTerms of ["", "a b", "a\n\nb", "10.0", "😀", "a\nb\nc\nd\ne\nf\ng\nh\ni", "a".repeat(241)]) {
+    expect(replyRules.safeParse({ requiredTerms }).success, requiredTerms).toBe(false);
+  }
+}, 60_000);
 
 test("one checker signs only a matching observation once, and the operator signature cannot replace it", async () => {
   expect(() => getPrivateKeyPem(".", "verifier")).toThrow(/one-use/);

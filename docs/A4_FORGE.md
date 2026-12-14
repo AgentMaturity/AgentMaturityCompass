@@ -42,20 +42,23 @@ The references under **Rules to check with your team** are separate pack notes. 
 
 ### Check a reply automatically
 
-On **Connect**, each industry example offers a **Look for** checkbox. Select it to check for a phrase from that example, such as “Record B”. Clear it to skip that check. Editing the fictional input clears the suggestion. To choose a different phrase, expand **Check the reply automatically**. Your own wording takes priority.
+On **Connect**, read the optional checks beside **Look for**. For example, the digital health task looks for “Record B” and the word “reference”. It flags “denied” because the note does not say whether anyone denied consent. Select the checkbox to use those checks. Editing the fictional input clears the suggestion. Expand **Check the reply automatically** to choose your own wording instead.
 
 The review screen lists the active text checks. For a run without these checks, clear the checkbox and the custom fields. Closing the panel keeps any entries. You can use a free sample or a connected model. Manual paste and the ten practice tickets use their own review flows.
 
-If you save a suggested phrase with a task, AMC asks you to confirm it again for each new example. Select **Change setup** if the old wording no longer applies. A saved custom rule stays in force until you change the setup.
+If you save suggested checks with a task, AMC asks you to confirm them again for each new example. Select **Change setup** if the old wording no longer applies. A saved custom rule stays in force until you change the setup.
 
 | Choose | What AMC compares |
 |---|---|
 | Must include | Look for a phrase anywhere in the reply. |
 | Must avoid | Flag a phrase anywhere in the reply, even inside another word. |
+| Required words or numbers | Enter one word or unsigned whole number per line, up to eight. Each must appear separately. A check for 10 ignores 100, 10.5, −10 and ID10. |
 | Character limit | Count Unicode code points, including spaces and line breaks. Some emoji contain several code points. |
 | Exact reply | Match the whole text with the same case, spaces and line breaks. |
 
-The first two comparisons use Unicode NFKC normalization and lowercase. A phrase such as “approved” can also occur in “not approved.” Use a person to check meaning, omissions, correctness and risk. State any instructions for the model in the job itself. These local checks are never added to the prompt.
+The first three comparisons use Unicode NFKC normalization and lowercase. A phrase such as “approved” can also occur in “not approved.” A word check for “2” misses “two”. Seeing two numbers in the text cannot establish whether an equation is right. Have a person check meaning, omissions, accuracy and risk. State any instructions for the model in the job itself. AMC keeps the text checks out of the prompt.
+
+For the Circular Economy example the budget is 100, spending is 70 and the claimed saving is 40. A reviewer should see 30 left over and a difference of 10. The suggested checks look for both numbers and flag a dollar sign because the input gives no currency. Reject an answer that gets the comparison wrong even if it passes the text checks.
 
 **Review** shows the checks separately. Changing or dropping one requires a new review. If a rule fails, AMC shows which one, withholds the acceptance button and still lets you save the evidence. A valid record can describe a failed check. If the separate checker stops, AMC cannot recreate a pass by downloading the record again.
 
