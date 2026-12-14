@@ -14,6 +14,7 @@ import { issueExecTicket } from "../src/tickets/execTicketVerify.js";
 import * as gitExecutor from "../src/toolhub/toolhubExecutors/git.js";
 import * as processExecutor from "../src/toolhub/toolhubExecutors/process.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
+import * as validators from "../src/toolhub/toolhubValidators.js";
 import { findToolDefinition, loadToolsConfig, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -153,6 +154,17 @@ describe("a ToolHub call's working folder", () => {
     expect(execution.allowed).toBe(false);
     expect(JSON.stringify(execution)).toContain("working directory not allowed");
     expect(git).not.toHaveBeenCalled();
+  });
+});
+
+describe("the folder a ToolHub call runs in", () => {
+  it("is the workspace, not converted text, when a working folder that is not a string gets past the validator", async () => {
+    vi.spyOn(validators, "validateToolRequest").mockReturnValue({ ok: true });
+    const git = vi.spyOn(gitExecutor, "executeGit");
+    const { execution } = await run("git.status", { cwd: [outside] });
+    expect(git).toHaveBeenCalledTimes(1);
+    expect(git.mock.calls[0]![0].cwd).toBe(workspace);
+    expect(JSON.stringify(execution.result)).not.toContain(MARKER);
   });
 });
 
