@@ -111,7 +111,10 @@ describe("verdict paths", () => {
     const result = await runEvolve(options("first", { population: 2 }));
     expect(result.verdict).toBe("IMPROVED");
     expect(result.receipt.numbers).toMatchObject({ families: 6, wins: 6, losses: 0, discordant: 6, pValue: 1 / 64 });
-    expect(result.receipt).toMatchObject({ isolation: "same-user", note: expect.stringContaining("not re-checked against the whole workspace ledger; amc evolve export re-checks it"), schema: "amc.evolve-receipt/v1" });
+    expect(result.receipt).toMatchObject({ isolation: "same-user", schema: "amc.evolve-receipt/v1" });
+    expect(result.receipt.note).toContain("This loop used the built-in stub. It cannot show a real model improved.");
+    expect(result.receipt.note).toContain("Signing this receipt does not verify the whole workspace ledger.");
+    expect(result.receipt.note).toContain("Run amc evolve export to check the recorded runs and the full ledger.");
     expect(result.receipt.candidate?.persona).toContain("stub-know:geo");
     expect(result.receipt.testClaim).not.toBeNull();
     expect(readReceipt(ws, "first").signatureValid).toBe(true);

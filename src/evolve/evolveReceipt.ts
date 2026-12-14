@@ -19,7 +19,7 @@ export function evolutionScopeNote(providerId: string): string {
   const scope = providerId === "stub"
     ? "This loop used the built-in stub. It cannot show a real model improved."
     : "Results cover only the selected cases and the recorded route. They do not establish a general improvement.";
-  return scope + " AMC reconciled the loop sessions when writing this receipt. Run amc evolve export to recheck the workspace ledger.";
+  return scope + " Signing this receipt does not verify the whole workspace ledger. Run amc evolve export to check the recorded runs and the full ledger.";
 }
 
 /** A run the receipt names: its id, the digest of its results file, and how many provider requests the runtime retried in it. */
