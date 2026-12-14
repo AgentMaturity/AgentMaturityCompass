@@ -1,22 +1,17 @@
 # A4 Forge
 
-A4 Forge takes one agent from a brief to a recorded, customer-controlled deployment in four stages: **Aspire**
-(conceptualization), **Assemble** (creation), **Adapt** (contextualization) and **Activate** (commercialization). Every
-stage records what people asked, understood, proposed, built and reviewed, and every gate binds the exact bytes the
-approvers decided on. A4 produces signed, `self_reported` records of how the agent was built; no A4 output is a
-statement that the agent is safe, correct or lawful.
+Start with one job you can check. For example, ask your agent to draft a reminder about a missing date. Give it a made-up request and see whether it asks for the date or invents one. A trial cannot send the reminder.
 
-Status: preview. A4 Forge is on by default since 2026-11-14 (D-20 as amended): setting `AMC_A4_PREVIEW=0` in the Studio
-process environment removes every A4 route and Studio page, and every `amc a4` command refuses under it in its own
-environment. The spine (store,
-gates, readiness, verification, Studio shell) and every stage's producers have landed (Aspire P1-59, Assemble P1-60,
-Adapt P1-61, Activate P1-62; Activate's Build is the release effect, `POST …/releases`), and so have the `amc a4` command
-line (P1-65, below) and, with P1-64, five MCP tools (four reads and a self-reported comment; none decides, builds,
-completes or releases; [MCP_SERVER.md](MCP_SERVER.md)) and the Node client `createA4Client` ([SDK.md](SDK.md) lists the
-routes it covers). Since every stage registers producers, the "no producer registered" path, which records
-human-authored content labelled as such, serves no stage now: text a member sends with a step is recorded beside AMC's
-outputs as their own statement. The decisions behind the design are in `docs/adr/013-a4-forge-spine.md`; the verifier
-rules are in `spec/ACCEPTANCE_RULES.md` ("A4 project record").
+**New to AMC?** [Open the local Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview) or sign in to Studio. You can try the steps below without writing code. Keep private data out of the example.
+
+| Stage | What you decide |
+| --- | --- |
+| **Aspire** | What is the job? Who is it for? When must the agent stop? |
+| **Assemble** | Which model, tools and data can it use? |
+| **Adapt** | Which limits apply, and what tests should it pass? |
+| **Activate** | Who can approve a release, deploy it and stop it? |
+
+AMC keeps a signed project history. Each approval names the exact version someone reviewed. A person’s assessment stays labelled as self-reported. Check correctness, safety and legal requirements separately before any real use. [See what deployment involves](#deployment-boundary).
 
 ## Try one task before asking for approval
 
@@ -1348,6 +1343,16 @@ reads them, decides gates, completes them and runs the release, deployment and r
   --out <file>` is `amc bundle export` for the project's agent; `--out` must lie inside the workspace.
 
 ## Using the API directly
+
+### Availability and interfaces
+
+A4 Forge is a preview. Studio enables it by default. To disable the routes and Studio pages, start Studio with `AMC_A4_PREVIEW=0`. Set the same variable in the terminal to disable `amc a4` commands.
+
+The [Node client](SDK.md) is `createA4Client`. The [five MCP tools](MCP_SERVER.md) support four reads and one self-reported comment. They cannot decide a gate, build, complete a stage or release the agent. Studio records a member’s text separately from the outputs it produces at each step. In Activate, Build creates the release through `POST …/releases`.
+
+The design is in `docs/adr/013-a4-forge-spine.md`. See “A4 project record” in `spec/ACCEPTANCE_RULES.md` for verification rules.
+
+### Routes
 
 With A4 on (the default; not `AMC_A4_PREVIEW=0`) and a Studio session (`amc approvals login` or the Studio login), read the native CSRF token
 from `GET /auth/me` (field `nativeCsrfToken`), then send on every call:

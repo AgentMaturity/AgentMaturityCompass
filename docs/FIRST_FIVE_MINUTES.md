@@ -2,11 +2,14 @@
 
 > **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
 
-This page walks you through your first run of AMC (Agent Maturity Compass), one screen at a time. It says what you will see, what to press, and what each new word means. You do not need to know anything about AMC first.
+Choose what you want to do first.
 
-AMC helps you build an AI agent for work that gets audited, run it, and check what it really did. The first run has two parts: build an agent for your industry, then watch or score an agent you already have. Words in **bold** are explained where they first appear, and [Words you will meet](#words-you-will-meet) at the end lists them all.
+- **Try a job without writing code.** If you have a trusted copy of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open it and choose **Set Up My Workspace**. In Studio, [try an industry example](A4_FORGE.md#try-one-task-before-asking-for-approval). You can stop after one reply.
+- **Use an agent you already have.** Follow the terminal steps below to run AMC in your project. You can watch a coding agent or check a score later.
 
-## Before you start
+See [Words you will meet](#words-you-will-meet) for a short glossary.
+
+## Before you start in a terminal
 
 - You need git, Node.js (>=20, tested on 22 and 24) and AMC from the current source build. The [README](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/README.md#install) has the one install command, `curl -fsSL https://agentmaturity.co/install-source.sh | sh` (it works once the website is published from `main`; until then the README shows how to build by hand). The older `install.sh` installer and npm give the published 1.1.1 release, which has no start menu and no A4 Forge.
 - You need a terminal (Terminal on macOS). Everything happens in the terminal and, if you want, in your web browser.
