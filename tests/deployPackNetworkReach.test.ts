@@ -116,15 +116,18 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     };
-    const edit = (file: string, rewrite: (text: string) => string) => writeFileSync(file, rewrite(readFileSync(file, "utf8")));
+    /** Rewrites a file and fails when the rewrite changed nothing, so a variant cannot pass on an unchanged tree. */
+    const edit = (file: string, rewrite: (text: string) => string) => {
+      const before = readFileSync(file, "utf8"), after = rewrite(before);
+      if (after === before) throw new Error(`the variant did not change ${file}`);
+      writeFileSync(file, after);
+    };
 
     it("passes an unchanged copy of the raw manifests", () => {
       expect(withTree(() => {})).toEqual([]);
     });
 
-    const treeVariants: Array<[string, (k8s: string) => void]> = [
-      ["a raw pack missing its Deployment", (k8s) =>
-        edit(join(k8s, "kustomization.yaml"), text => text.replace("  - deployment.yaml\n", ""))],
+    const treeVariants: Array<[string, (k8s: string) => void, string?]> = [
       ["a second applied Deployment", (k8s) => {
         cpSync(join(k8s, "deployment.yaml"), join(k8s, "other.yaml"));
         edit(join(k8s, "kustomization.yaml"), text => text.replace("  - deployment.yaml", "  - deployment.yaml\n  - other.yaml"));
@@ -143,10 +146,21 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
       ["a Calico policy that shares the NetworkPolicy kind", (k8s) => edit(join(k8s, "networkpolicy.yaml"), (text) => text.replace("networking.k8s.io/v1", "crd.projectcalico.org/v1"))],
       ["the gateway port added for the controller", (k8s) => edit(join(k8s, "networkpolicy.yaml"), (text) => `${text}        - protocol: TCP\n          port: 3210\n`)],
       ["the Studio pod on the host network", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      automountServiceAccountToken: false\n", "      automountServiceAccountToken: false\n      hostNetwork: true\n"))],
-      ["the Studio port published on the node", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("              containerPort: 3212\n", "              containerPort: 3212\n              hostPort: 3212\n"))]
+      ["the Studio port published on the node", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("              containerPort: 3212\n", "              containerPort: 3212\n              hostPort: 3212\n"))],
+      ["a second Deployment on the host network in another applied file", (k8s) => appendFileSync(join(k8s, "service.yaml"),
+        "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: side-door\nspec:\n  selector:\n    matchLabels: {app: side-door}\n  template:\n    metadata:\n      labels: {app: side-door}\n    spec:\n      hostNetwork: true\n      containers:\n        - name: side-door\n          image: example.invalid/side-door:1\n"), "Deployment documents"],
+      ["a kustomization that does not apply the Deployment", (k8s) => edit(join(k8s, "kustomization.yaml"), (text) => text.replace("  - deployment.yaml\n", "")), "Deployment documents"],
+      ["the Studio pod on the host network, written as yes", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      automountServiceAccountToken: false\n", "      automountServiceAccountToken: false\n      hostNetwork: yes\n")), "hostNetwork"],
+      ["a merge key that puts the Studio pod on the host network", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      automountServiceAccountToken: false\n", "      automountServiceAccountToken: false\n      <<: {hostNetwork: true}\n")), "merge key"],
+      ["an applied document without a kind", (k8s) => appendFileSync(join(k8s, "pdb.yaml"), "---\nmetadata:\n  name: stray\n"), "does not accept"],
+      ["a second container port named studio", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("            - name: gateway\n", "            - name: studio\n")), "named studio"],
+      ["an init container that publishes a port on the node", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      containers:\n",
+        "      initContainers:\n        - name: early\n          image: example.invalid/early:1\n          ports:\n            - containerPort: 9\n              hostPort: 9\n      containers:\n")), "hostPort"]
     ];
-    it.each(treeVariants)("refuses %s", (_name, change) => {
-      expect(withTree(change).length).toBeGreaterThan(0);
+    it.each(treeVariants)("refuses %s", (_name, change, reason) => {
+      const errors = withTree(change);
+      expect(errors.length).toBeGreaterThan(0);
+      if (reason !== undefined) expect(errors.join("\n")).toContain(reason);
     });
   });
 

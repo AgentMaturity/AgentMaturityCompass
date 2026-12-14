@@ -215,6 +215,8 @@ const K8S_APPLIED_KINDS = {
 };
 
 const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+/** Whether any mapping in `value` has the key `<<`, which kubectl reads as a merge and this parser reads as an ordinary key. */
+const hasMergeKey = (value) => Array.isArray(value) ? value.some(hasMergeKey) : isMap(value) && Object.entries(value).some(([key, inner]) => key === "<<" || hasMergeKey(inner));
 const unknownKeys = (value, known) => Object.keys(value).filter((key) => !known.includes(key));
 const sameLabels = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => b[key] === value);
 
@@ -302,7 +304,9 @@ export function checkRawNetworkPolicy(root) {
     }
     const applied = resources.flatMap((name) => readYamlDocs(resolve(root, K8S_DIR, name)).map((doc) => ({ name, doc })));
     for (const { name, doc } of applied) {
-      if (K8S_APPLIED_KINDS[doc?.kind] !== doc?.apiVersion) errors.push(`${K8S_DIR}/${name} applies ${doc?.apiVersion} ${doc?.kind}, which this check does not accept`);
+      if (!Object.hasOwn(K8S_APPLIED_KINDS, String(doc?.kind)) || K8S_APPLIED_KINDS[doc.kind] !== doc.apiVersion) errors.push(`${K8S_DIR}/${name} applies ${doc?.apiVersion} ${doc?.kind}, which this check does not accept`);
+      // kubectl expands a merge key and this parser does not, so the checked document would not be the applied one.
+      if (hasMergeKey(doc)) errors.push(`${K8S_DIR}/${name} uses a YAML merge key (<<), which this check does not expand; write the keys out`);
     }
     const policies = applied.filter(({ doc }) => doc?.kind === "NetworkPolicy");
     if (policies.length !== 1 || policies[0].name !== K8S_NETWORK_POLICY) {
@@ -310,9 +314,10 @@ export function checkRawNetworkPolicy(root) {
     }
     const docs = applied.filter(entry => entry.name === K8S_NETWORK_POLICY).map(entry => entry.doc);
     if (docs.length !== 1) errors.push(`${file} holds ${docs.length} documents; exactly one is accepted`);
-    const deployments = applied.filter(entry => entry.doc?.kind === "Deployment");
+    // Every applied Deployment makes pods: one more, with other labels or on the host network, would be outside the policy.
+    const deployments = applied.filter(({ doc }) => doc?.kind === "Deployment");
     if (deployments.length !== 1 || `${K8S_DIR}/${deployments[0].name}` !== K8S_DEPLOYMENT) {
-      errors.push(`${K8S_DIR} must apply exactly one Deployment from ${K8S_DEPLOYMENT}`);
+      errors.push(`${K8S_DIR} applies ${deployments.length} Deployment documents (${deployments.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_DEPLOYMENT}, is accepted`);
     }
     const deployment = deployments[0]?.doc;
     // A policy in another namespace selects nothing where the Deployment lands.
@@ -320,10 +325,13 @@ export function checkRawNetworkPolicy(root) {
       errors.push(`${file}: metadata.namespace is ${docs[0]?.metadata?.namespace ?? "unset"} but the Deployment's is ${deployment?.metadata?.namespace ?? "unset"}, so the policy does not cover the Studio pod`);
     }
     const template = deployment?.spec?.template;
-    const containerPorts = (template?.spec?.containers ?? []).flatMap((container) => container.ports ?? []);
+    const containerPorts = (template?.spec?.containers ?? []).flatMap((container) => container?.ports ?? []);
+    const initPorts = (template?.spec?.initContainers ?? []).flatMap((container) => container?.ports ?? []);
     // A NetworkPolicy does not cover a pod on the host network, and many network plug-ins do not enforce it on a host port.
-    if (template?.spec?.hostNetwork === true) errors.push(`${K8S_DEPLOYMENT}: hostNetwork is true, so the NetworkPolicy does not cover the Studio pod`);
-    for (const port of containerPorts.filter((port) => port?.hostPort !== undefined)) {
+    // Anything but an absent key or a plain false is refused: kubectl reads `yes` and `on` as true, and this parser reads them as text.
+    const hostNetwork = template?.spec?.hostNetwork;
+    if (hostNetwork !== undefined && hostNetwork !== false) errors.push(`${K8S_DEPLOYMENT}: hostNetwork is ${JSON.stringify(hostNetwork)}, so the NetworkPolicy does not cover the Studio pod`);
+    for (const port of [...containerPorts, ...initPorts].filter((port) => port?.hostPort !== undefined)) {
       errors.push(`${K8S_DEPLOYMENT}: container port ${port.name ?? port.containerPort} sets hostPort, which publishes it on the node outside the NetworkPolicy`);
     }
     // The raw Ingress routes only to the port named studio, so that is the only port the controller needs.
@@ -331,6 +339,7 @@ export function checkRawNetworkPolicy(root) {
       labels: template?.metadata?.labels ?? {},
       ports: containerPorts.filter((port) => port?.name === "studio").map((port) => port.containerPort)
     };
+    if (pod.ports.length !== 1) errors.push(`${K8S_DEPLOYMENT}: ${pod.ports.length} container ports are named studio; exactly one is accepted`);
     errors.push(...networkPolicyErrors(docs[0], pod, INGRESS_CONTROLLER_PEER).map((error) => `${file}: ${error}`));
     const chart = YAML.parse(read(root, "deploy/helm/amc/values.yaml"))?.networkPolicy;
     const chartPeer = { namespaceLabels: chart?.ingressNamespaceSelector?.matchLabels ?? {}, podLabels: chart?.ingressPodSelector?.matchLabels ?? {} };
