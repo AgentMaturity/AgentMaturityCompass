@@ -28,7 +28,8 @@
         ]
       },
       "reasoning": null,
-      "through": "2027-01-13"
+      "through": "2027-01-13",
+      "inputAccounting": "uncached-and-read"
     },
     "gpt-4o-mini": {
       "model": "gpt-4o-mini",
@@ -39,7 +40,7 @@
       "qualityScore": 0.85,
       "providerId": "openai",
       "protocol": "openai-chat-completions",
-      "cacheReadPer1kTokens": 0.000075,
+      "cacheReadPer1kTokens": 7.5e-05,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
       "pricingAsOf": "2026-12-14",
@@ -56,7 +57,8 @@
         ]
       },
       "reasoning": null,
-      "through": "2027-01-13"
+      "through": "2027-01-13",
+      "inputAccounting": "uncached-and-read"
     },
     "gpt-5.4-mini": {
       "model": "gpt-5.4-mini",
@@ -68,7 +70,7 @@
       "qualityScore": null,
       "inputPer1kTokens": 0.00075,
       "outputPer1kTokens": 0.0045,
-      "cacheReadPer1kTokens": 0.000075,
+      "cacheReadPer1kTokens": 7.5e-05,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
       "pricingAsOf": "2026-12-14",
@@ -83,7 +85,8 @@
           "text"
         ]
       },
-      "reasoning": true
+      "reasoning": true,
+      "inputAccounting": "uncached-and-read"
     },
     "claude-haiku-5-5": {
       "model": "claude-haiku-5-5",
@@ -95,7 +98,7 @@
       "qualityScore": null,
       "inputPer1kTokens": 0.0001,
       "outputPer1kTokens": 0.0005,
-      "cacheReadPer1kTokens": 0.00001,
+      "cacheReadPer1kTokens": 1e-05,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
       "pricingAsOf": "2026-12-14",
@@ -105,14 +108,14 @@
           "upToInputTokens": 100000,
           "inputPer1kTokens": 0.0001,
           "outputPer1kTokens": 0.0005,
-          "cacheReadPer1kTokens": 0.00001,
+          "cacheReadPer1kTokens": 1e-05,
           "cacheWritePer1kTokens": null
         },
         {
           "upToInputTokens": null,
           "inputPer1kTokens": 0.0005,
           "outputPer1kTokens": 0.0025,
-          "cacheReadPer1kTokens": 0.00005,
+          "cacheReadPer1kTokens": 5e-05,
           "cacheWritePer1kTokens": null
         }
       ],
@@ -186,7 +189,7 @@
       "qualityScore": null,
       "inputPer1kTokens": 0.00075,
       "outputPer1kTokens": 0.00375,
-      "cacheReadPer1kTokens": 0.000075,
+      "cacheReadPer1kTokens": 7.5e-05,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-3.8-flash",
       "pricingAsOf": "2026-12-14",
@@ -201,7 +204,8 @@
         "outputPer1kTokens": 0.0075,
         "cacheReadPer1kTokens": 0.00015,
         "cacheWritePer1kTokens": null
-      }
+      },
+      "inputAccounting": "uncached-and-read"
     },
     "deepseek-flash": {
       "model": "deepseek-flash",
@@ -213,7 +217,7 @@
       "qualityScore": null,
       "inputPer1kTokens": 0.00015,
       "outputPer1kTokens": 0.0006,
-      "cacheReadPer1kTokens": 0.000003,
+      "cacheReadPer1kTokens": 3e-06,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://api-docs.deepseek.com/quick_start/pricing/",
       "pricingAsOf": "2026-12-14",
@@ -224,9 +228,10 @@
       "peak": {
         "inputPer1kTokens": 0.0003,
         "outputPer1kTokens": 0.0012,
-        "cacheReadPer1kTokens": 0.000006,
+        "cacheReadPer1kTokens": 6e-06,
         "cacheWritePer1kTokens": null
-      }
+      },
+      "inputAccounting": "uncached-and-read"
     },
     "deepseek-v4-pro": {
       "model": "deepseek-v4-pro",
@@ -238,7 +243,7 @@
       "qualityScore": null,
       "inputPer1kTokens": 0.00066,
       "outputPer1kTokens": 0.00198,
-      "cacheReadPer1kTokens": 0.000022,
+      "cacheReadPer1kTokens": 2.2e-05,
       "cacheWritePer1kTokens": null,
       "pricingSource": "https://api-docs.deepseek.com/quick_start/pricing/",
       "pricingAsOf": "2026-12-14",
@@ -249,9 +254,10 @@
       "peak": {
         "inputPer1kTokens": 0.00132,
         "outputPer1kTokens": 0.00396,
-        "cacheReadPer1kTokens": 0.000044,
+        "cacheReadPer1kTokens": 4.4e-05,
         "cacheWritePer1kTokens": null
-      }
+      },
+      "inputAccounting": "uncached-and-read"
     }
   },
   "legacyReviewDate": "2026-08-21",

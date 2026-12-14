@@ -3,6 +3,9 @@ import { MODEL_PRICING, MODEL_PRICING_AS_OF, lookupModelPrice } from "../src/pro
 import { catalogProtocolForEncoder, createModelMetadataSnapshot, listModelMetadata, parseModelMetadataSnapshot } from "../src/llm/modelCatalog.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
+
+decemberPriceFixtures();
 
 function redigest(value: Record<string, unknown>): Record<string, unknown> & { digest: string } {
   const { digest: _digest, ...payload } = value;

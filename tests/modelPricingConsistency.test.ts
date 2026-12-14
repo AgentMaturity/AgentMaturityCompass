@@ -3,6 +3,9 @@ import { MODEL_PRICING, blendedCostPer1k, lookupModelPrice, MODEL_PRICING_AS_OF 
 import { compareModelCosts, estimateBatchCost, estimateCost, getModelPricing, listModels } from "../src/product/toolCostEstimator.js";
 import { CostLatencyRouter } from "../src/product/costLatencyRouter.js";
 import { ModelRouter } from "../src/ops/modelRouter.js";
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
+
+decemberPriceFixtures();
 
 /**
  * G3-32: two hardcoded pricing tables disagreed about the same model — gpt-4o

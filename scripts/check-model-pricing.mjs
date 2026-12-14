@@ -11,7 +11,9 @@ const validPrice = n => Number.isFinite(n) && n >= 0;
 const validRates = rate => rate && validPrice(rate.inputPer1kTokens) && validPrice(rate.outputPer1kTokens)
   && [rate.cacheReadPer1kTokens, rate.cacheWritePer1kTokens].every(n => n == null || validPrice(n));
 function validSchedule(row, date, now) {
-  if (!validRates(row) || (row.pricingFreshness !== undefined && row.pricingFreshness !== "verified")) return false;
+  if (!validRates(row) || row.pricingFreshness !== "verified") return false;
+  if (row.inputAccounting !== undefined && (row.inputAccounting !== "uncached-and-read" ||
+      row.cacheWritePer1kTokens !== null || !validPrice(row.cacheReadPer1kTokens) || row.tiers != null)) return false;
   if (row.tiers != null) {
     if (row.peak != null || !Array.isArray(row.tiers) || !row.tiers.length) return false;
     let previous = 0;

@@ -14,7 +14,7 @@ describe("release gate receipt authentication", () => {
   it("verifies the entire pricing catalogue, rejects a single stale price and checks the pin", async () => {
     const signer = keys();
     const prices = { schema: "amc-model-pricing/1", models: {
-      example: { model: "example", pricingAsOf: "2026-09-14", pricingSource: "fixture", inputPer1kTokens: 1, outputPer1kTokens: 2 }
+      example: { model: "example", pricingAsOf: "2026-09-14", pricingSource: "fixture", pricingFreshness: "verified", inputPer1kTokens: 1, outputPer1kTokens: 2 }
     } };
     const auth = await signGateReceipt(prices, signer.privateKey, signer.publicKey);
     const today = Date.parse("2026-12-13T12:00:00Z");
@@ -24,6 +24,14 @@ describe("release gate receipt authentication", () => {
     await expect(checkPrices(prices, auth, keys().publicKey, today)).rejects.toThrow(/signature/);
     prices.models.example.inputPer1kTokens = 0;
     await expect(checkPrices(prices, auth, signer.publicKey, today)).rejects.toThrow(/signature/);
+  });
+  it("cannot approve an unsigned freshness assertion or a missing review classification", async () => {
+    const signer = keys();
+    const prices = { schema: "amc-model-pricing/1", models: {
+      unattributed: { model: "unattributed", pricingAsOf: "2026-12-14", pricingSource: "fixture", inputPer1kTokens: 1, outputPer1kTokens: 2 }
+    } };
+    const auth = await signGateReceipt(prices, signer.privateKey, signer.publicKey);
+    await expect(checkPrices(prices, auth, signer.publicKey, Date.parse("2026-12-14"))).rejects.toThrow(/unattributed/);
   });
   it("requires complete, nonnegative, unambiguous tariff schedules even with a genuine signature", async () => {
     const signer = keys();
@@ -37,7 +45,7 @@ describe("release gate receipt authentication", () => {
       { through: "2026-12-13" }, { pricingFreshness: "indicative-legacy" }
     ]) {
       const prices = { schema: "amc-model-pricing/1", models: { example: {
-        ...rates, model: "example", pricingAsOf: "2026-12-14", pricingSource: "fixture", ...invalid
+        ...rates, model: "example", pricingAsOf: "2026-12-14", pricingSource: "fixture", pricingFreshness: "verified", ...invalid
       } } };
       const auth = await signGateReceipt(prices, signer.privateKey, signer.publicKey);
       await expect(checkPrices(prices, auth, signer.publicKey, today)).rejects.toThrow(/example/);

@@ -161,6 +161,8 @@ We reviewed these ten standard text listings on 14 December 2026. AMC matches th
 
 A matching request header records the model metadata, date, source and digest. Replay uses the saved rates. Older models may retain context hints for compaction. A missing, future, expired or over-90-day listing has no price for a new request. Review again if the quote or task changes.
 
+For [OpenAI models before GPT-5.6](https://developers.openai.com/api/docs/guides/prompt-caching) and [Gemini 3.8 implicit caching](https://aistudio.google.com/docs/caching?generate-content=true), the reviewed token prices have no separate write surcharge. A pinned listing can use the native decoder’s full split between ordinary input and cache reads. A missing cache read count still leaves an estimate incomplete.
+
 A complete charge from the provider takes precedence. AMC labels estimates separately. Missing counts stay unknown. A partial subtotal never becomes the price for a whole request. Estimates grant no spending authority. Use signed budget policy and provider limits. Offline routing helpers skip unknown latency or quality when they need those values. A live session follows the signed fallback rules above.
 
 `src/product/modelPricing.catalog.json` supplies the rates. After building, run `node scripts/check-model-pricing.mjs` with an external Ed25519 signature in `AMC_PRICING_SIGNATURE_FILE` and a separately trusted public key in `AMC_PRICING_PUBLIC_KEY_FILE`. The signature covers the catalogue’s canonical data. It cannot establish what the provider charged. Library integrations can attach operator-reviewed facts through `LlmRouteConfig.reviewedModels`.

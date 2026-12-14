@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
+import { MODEL_PRICING } from "../../src/product/modelPricing.js";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, a4Workspace, A4Project, aspireAnswers } from "./a4Harness.js";
 
-afterEach(() => { vi.restoreAllMocks(); cleanupGovernanceFixtures(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); cleanupGovernanceFixtures(); });
 
 const trial = () => ({ expectedHeadSeq: 1, clientRequestId: randomUUID(), provider: "stub",
   connection: "sample", example: "Fictional support request 18. A hat has not arrived." });
 const local = { local: true };
 
 test("a review reproduces the saved task and example before any model call or change to the project", async () => {
+  vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
   const { workspace, owner, alice } = a4Workspace();
   const project = await A4Project.create(workspace, owner);
   const path = project.path + "/trial/review";
@@ -49,6 +51,15 @@ test("a review reproduces the saved task and example before any model call or ch
   expect(otherProvider.body.data!.pricing).toMatchObject({ status: "unknown", reason: "no-exact-rate" });
   const run = (changes: object) => a4(workspace, owner, "POST", project.path + "/trial/run",
     { ...body, reviewDigest, confirmed: true, ...changes }, local);
+  const listing = MODEL_PRICING["gpt-5.4-mini"]!;
+  const price = listing.outputPer1kTokens;
+  try {
+    listing.outputPer1kTokens *= 2;
+    // This refuses before checking for a key. No live API call or paid usage.
+    const changed = await run({ provider: "openai-responses", model: "gpt-5.4-mini", connection: "key",
+      reviewDigest: response.body.data!.reviewDigest });
+    expect(changed.body.code).toBe("A4_REVIEW_CHANGED");
+  } finally { listing.outputPer1kTokens = price; }
   expect((await run({ example: "Changed input" })).body.code).toBe("A4_REVIEW_CHANGED");
   expect((await run({ provider: "ollama", model: "local", connection: "local" })).body.code).toBe("A4_REVIEW_CHANGED");
   expect((await run({ confirmed: false })).status).toBe(400);

@@ -113,7 +113,7 @@ export interface RoutingStats {
 
 // Capability, latency and quality values below are legacy routing heuristics, not
 // provider support probes. Limits and prices come only from the shared catalog.
-const DEFAULT_MODELS: ModelSpec[] = [
+const DEFAULT_MODELS: Omit<ModelSpec, "modelMetadata" | "inputCostPer1K" | "outputCostPer1K" | "maxContext">[] = [
   { id: 'gpt-4o', name: 'GPT-4o', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 800, qualityTier: 5 },
   { id: 'gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 400, qualityTier: 3 },
   { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: null, qualityTier: null },
@@ -121,14 +121,16 @@ const DEFAULT_MODELS: ModelSpec[] = [
   { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 600, qualityTier: 5 },
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 250, qualityTier: 3 },
   { id: 'llama-3.3-70b', name: 'Llama 3.3 70B', provider: 'local', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode'], avgLatencyMs: 1200, qualityTier: 4 },
-].map(model => {
+];
+
+function withListing(model: typeof DEFAULT_MODELS[number], now: number): ModelSpec {
   const protocol = model.provider === 'anthropic' ? 'anthropic-messages' : model.provider === 'google' ? 'gemini-generate-content' : 'openai-chat-completions';
-  const modelMetadata = createModelMetadataSnapshot(model.provider, protocol, model.id);
-  return { ...model, capabilities: model.capabilities as ModelCapability[], modelMetadata,
+  const modelMetadata = createModelMetadataSnapshot(model.provider, protocol, model.id, now);
+  return { ...model, capabilities: [...model.capabilities], modelMetadata,
     inputCostPer1K: modelMetadata?.pricing?.inputPer1kTokens ?? null,
     outputCostPer1K: modelMetadata?.pricing?.outputPer1kTokens ?? null,
     maxContext: modelMetadata?.contextWindowTokens ?? null };
-});
+}
 
 const DEFAULT_PROVIDERS: ModelProvider[] = [
   { id: 'openai', name: 'OpenAI', rateLimit: 500, priority: 1, isLocal: false },
@@ -136,7 +138,7 @@ const DEFAULT_PROVIDERS: ModelProvider[] = [
   { id: 'google', name: 'Google', rateLimit: 500, priority: 1, isLocal: false },
   { id: 'local', name: 'Local', rateLimit: 10, priority: 2, isLocal: true },
 ].map(provider => ({ ...provider, baseUrl: lookupProviderCatalog(provider.id)!.defaultBaseUrl!,
-  models: DEFAULT_MODELS.filter(model => model.provider === provider.id), status: 'healthy', currentLoad: 0 }));
+  models: [], status: 'healthy', currentLoad: 0 }));
 
 function knownCost(model: ModelSpec): number | null {
   return model.inputCostPer1K === null || model.outputCostPer1K === null ? null : model.inputCostPer1K + model.outputCostPer1K;
@@ -152,9 +154,34 @@ export class ModelRouter {
   private roundRobinIndex = 0;
   private stats: RoutingStats;
 
+  private readonly builtIns = new WeakSet<ModelSpec>();
+  private catalogDay = -1;
+
+  private refreshListings(): void {
+    const now = Date.now();
+    const day = Math.floor(now / 86400000);
+    if (day === this.catalogDay) return;
+    const replacements = new Map<ModelSpec, ModelSpec>();
+    this.allModels = this.allModels.map(model => {
+      if (!this.builtIns.has(model)) return model;
+      const next = withListing(model, now);
+      replacements.set(model, next);
+      this.builtIns.add(next);
+      return next;
+    });
+    for (const provider of this.providers.values()) {
+      provider.models = provider.models.map(model => replacements.get(model) ?? model);
+    }
+    this.catalogDay = day;
+  }
+
   constructor() {
+    const now = Date.now();
+    this.catalogDay = Math.floor(now / 86400000);
     for (const p of DEFAULT_PROVIDERS) {
-      this.providers.set(p.id, { ...p, models: p.models.map(model => ({ ...model, capabilities: [...model.capabilities] })) });
+      const models = DEFAULT_MODELS.filter(m => m.provider === p.id).map(m => withListing(m, now));
+      models.forEach(model => this.builtIns.add(model));
+      this.providers.set(p.id, { ...p, models });
     }
     this.allModels = [...this.providers.values()].flatMap(provider => provider.models);
     this.stats = { totalRequests: 0, requestsByProvider: {}, requestsByModel: {}, requestsByStrategy: {}, avgCostPer1K: null, avgLatencyMs: 0, failoverCount: 0 };
@@ -181,11 +208,13 @@ export class ModelRouter {
 
   /** List all models */
   listModels(): ModelSpec[] {
+    this.refreshListings();
     return [...this.allModels];
   }
 
   /** Route a request to the best model */
   route(request: RoutingRequest): RoutingDecision | undefined {
+    this.refreshListings();
     // Default requiredCapabilities to empty array if not provided
     const requiredCapabilities = request.requiredCapabilities ?? [];
     // Filter eligible models
@@ -297,10 +326,10 @@ export class ModelRouter {
   getHistory(): RoutingDecision[] { return [...this.routingHistory]; }
 
   /** Get all providers */
-  getProviders(): ModelProvider[] { return [...this.providers.values()]; }
+  getProviders(): ModelProvider[] { this.refreshListings(); return [...this.providers.values()]; }
 
   /** Get all models */
-  getAllModels(): ModelSpec[] { return [...this.allModels]; }
+  getAllModels(): ModelSpec[] { return this.listModels(); }
 
   /** Get stats */
   getStats(): RoutingStats { return { ...this.stats }; }

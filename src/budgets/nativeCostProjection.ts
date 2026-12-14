@@ -59,11 +59,11 @@ export function estimateNativeUsage(metadata: unknown, value: unknown): NativeCo
     for (const [field, rateField] of COMPONENTS) {
       const tokens = count(usage[field]);
       const rate = table[rateField];
-      // DeepSeek's native decoder accepts a hit count only with a matching miss count
-      // partitioning the whole prompt. A write is not a third class on that tariff.
-      if (field === "cacheWriteTokens" && tokens === null && rates.peak &&
-          snapshot.canonicalProviderId === "deepseek" && snapshot.protocol === "deepseek-chat-completions" &&
+      // The pinned tariff covers the whole prompt with two counters. Keep the source's
+      // missing write count intact and require a real cache read count, even for a miss.
+      if (field === "cacheWriteTokens" && tokens === null && rates.inputAccounting === "uncached-and-read" &&
           count(usage.cacheReadTokens) !== null) continue;
+
       if (tokens === null) { missing.push(field); continue; }
       // A measured zero needs no rate. Missing counters are never replaced by zero.
       if (tokens !== 0 && rate === null) { missing.push(rateField); continue; }

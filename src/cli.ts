@@ -21259,7 +21259,7 @@ const product = program.command("product").description("Product operations: rout
 
 product
   .command("route <taskType>")
-  .description("Route a task to the best model/provider")
+  .description("Compare model prices and available quality estimates offline. Sends no request.")
   .option("--json", "Output as JSON")
   .action(async (taskType: string, opts: { json?: boolean }) => {
     try {

@@ -39,6 +39,8 @@ export interface ModelPrice extends ModelRates {
   through?: string;
   successor?: ModelRates & { effective: string; inputPer1kTokens: number; outputPer1kTokens: number };
   peak?: ModelRates;
+  /** The native usage splits the entire prompt between cached reads and ordinary input. */
+  inputAccounting?: "uncached-and-read";
   model: string;
   inputPer1kTokens: number;
   outputPer1kTokens: number;

@@ -1,3 +1,4 @@
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
 /**
  * productStateful.test.ts — Tests for all 10 Tier B (stateful) product modules.
  */
@@ -207,6 +208,7 @@ describe('AsyncCallback', () => {
 /* ── ToolCostEstimator ───────────────────────────────────────────── */
 
 describe('ToolCostEstimator', () => {
+  decemberPriceFixtures();
   test('estimateCost returns valid estimate', () => {
     const est = estimateCost('web_search', { query: 'hello' });
     expect(est.toolName).toBe('web_search');

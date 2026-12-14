@@ -27,7 +27,7 @@ const tiersSchema = z.array(tierSchema).min(1).refine((tiers) => {
 }, "Pricing tiers require increasing ceilings and a final uncapped tier").readonly();
 const pricingSchema = z.strictObject({
   currency: z.literal("USD"), unit: z.literal("per-1000-tokens"), kind: z.literal("indicative"), scope: z.literal("reported-token-components-only"),
-  ...rates, peak: z.strictObject(rates).readonly().optional(),
+  ...rates, inputAccounting: z.literal("uncached-and-read").optional(), peak: z.strictObject(rates).readonly().optional(),
   tiers: tiersSchema.nullable(), source: text.nullable(), asOf: date.nullable(), freshness: freshness.nullable()
 }).refine(price => !(price.peak && price.tiers), "Time bands and token tiers require separate rates").readonly();
 const metadataSchema = z.strictObject({
@@ -121,6 +121,7 @@ export function createModelMetadataSnapshot(providerId: string, protocol: string
     modalities: entry.modalities, reasoning: entry.reasoning, modelSupport: "catalog-not-probed",
     pricing: { currency: "USD", unit: "per-1000-tokens", kind: "indicative", scope: "reported-token-components-only", inputPer1kTokens: entry.inputPer1kTokens,
       outputPer1kTokens: entry.outputPer1kTokens, cacheReadPer1kTokens: entry.cacheReadPer1kTokens,
+      ...(entry.inputAccounting ? { inputAccounting: entry.inputAccounting } : {}),
       cacheWritePer1kTokens: entry.cacheWritePer1kTokens, tiers: entry.tiers, ...(entry.peak ? { peak: entry.peak } : {}),
       source: entry.pricingSource, asOf: entry.pricingAsOf, freshness: entry.pricingFreshness }
   };

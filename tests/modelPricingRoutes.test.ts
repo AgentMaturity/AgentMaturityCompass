@@ -5,6 +5,9 @@ import { trialPrice } from "../src/a4/trialPrice.js";
 import { CostLatencyRouter } from "../src/product/costLatencyRouter.js";
 import { MODEL_PRICING } from "../src/product/modelPricing.js";
 import { estimateCost } from "../src/product/toolCostEstimator.js";
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
+
+decemberPriceFixtures();
 
 const usage = (inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheWriteTokens = 0) =>
   ({ reported: true, complete: true, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens });
@@ -79,4 +82,43 @@ it("computes a range for DeepSeek's native hit and miss counters with no separat
   expect(summary.missingComponents).toEqual(["billing-period"]);
   expect(estimateNativeUsage(pin, { reported: true, complete: true, ...counters, cacheReadTokens: null }).estimatedRangeUsd).toBeUndefined();
   expect(estimateNativeUsage(pin, { reported: true, complete: true, ...counters, cacheWriteTokens: 3 }).estimatedRangeUsd).toBeUndefined();
+});
+
+it("refreshes an offline router across price cutoffs without changing earlier decisions", async () => {
+  const { ModelRouter } = await import("../src/ops/modelRouter.js");
+  const { vi } = await import("vitest");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-14T10:00Z"));
+  try {
+    const router = new ModelRouter();
+    const cheapest = { strategy: "cheapest" as const, requiredCapabilities: [] };
+    const first = router.route(cheapest)!;
+    expect(first.selectedModel.id).toBe("gpt-4o-mini");
+    clock.mockReturnValue(Date.parse("2027-01-14T10:00Z"));
+    const second = router.route(cheapest)!;
+    expect(second.selectedModel.id).not.toMatch(/^gpt-4o/);
+    expect(router.listModels().find(model => model.id === "gpt-4o-mini")?.inputCostPer1K).toBeNull();
+    expect(new ModelRouter().getAllModels().find(model => model.id === "gpt-4o-mini")?.inputCostPer1K).toBeNull();
+    expect(first.selectedModel.inputCostPer1K).toBe(0.00015);
+    const comparison = new CostLatencyRouter().route("summarize");
+    expect(comparison.profile.model).not.toMatch(/^gpt-4o/);
+    expect(comparison.profile.estimatedLatencyMs).toBeNull();
+    expect(comparison.rationale).toMatch(/price/i);
+  } finally { clock.mockRestore(); }
+});
+
+it("prices uncached and cache-read tokens from native formats where no extra write fee applies", async () => {
+  const { geminiUsage } = await import("../src/llm/providers/geminiUsage.js");
+  const { responseUsage } = await import("../src/llm/providers/openaiResponsesAdapter.js");
+  for (const [provider, protocol, model, counts, expected] of [
+    ["gemini", "gemini-generate-content", "gemini-3.8-flash",
+      geminiUsage({ promptTokenCount: 1000, candidatesTokenCount: 1000, cachedContentTokenCount: 200, totalTokenCount: 2000 }), 0.004365],
+    ["openai-responses", "openai-responses", "gpt-5.4-mini",
+      responseUsage({ input_tokens: 1000, output_tokens: 1000, input_tokens_details: { cached_tokens: 200 } }), 0.005115]
+  ] as const) {
+    const pin = createModelMetadataSnapshot(provider, protocol, model, Date.parse("2026-12-14"));
+    expect(counts).not.toHaveProperty("cacheWriteTokens");
+    const reported = { ...counts, reported: true, complete: true };
+    expect(estimateNativeUsage(pin, reported)).toMatchObject({ estimateComplete: true, estimatedCostUsd: expect.closeTo(expected, 10) });
+    expect(estimateNativeUsage(pin, { ...reported, cacheReadTokens: null }).estimateComplete).toBe(false);
+  }
 });
