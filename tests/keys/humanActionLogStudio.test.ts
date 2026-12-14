@@ -1,3 +1,4 @@
+import { fixtureLogin } from "../helpers/ownerFactor.js";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
@@ -114,11 +115,11 @@ test("actual failed login retains its 401 and primary historical audit after rea
 });
 
 test("successful login rechecks the issued tracked token rather than a still-valid incoming old cookie", async () => {
-  const f = fixture(), api = await server(f), before = f.snapshot(), realCreate = authApi.createSessionAsync;
-  let issued: Awaited<ReturnType<typeof authApi.createSessionAsync>> | undefined;
-  vi.spyOn(authApi, "createSessionAsync").mockImplementation(async (...args) => { const value = await realCreate(...args); issued = value; return value; });
+  const f = fixture(), api = await server(f), before = f.snapshot(), realCreate = authApi.createPasswordSession;
+  let issued: Awaited<ReturnType<typeof authApi.createPasswordSession>> | undefined;
+  vi.spyOn(authApi, "createPasswordSession").mockImplementation(async (...args) => { const value = await realCreate(...args); issued = value; return value; });
   const wait = pauseHuman(f), pending = fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
-    body: JSON.stringify({ username: "owner", password: "owned-owner-password" }) });
+    body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
   try {
     await reached(wait, pending); expect(issued).toBeDefined(); expect(issued!.token).not.toBe(f.session.token);
     authApi.revokeSessionByToken({ workspace: f.workspace, token: issued!.token });
@@ -129,7 +130,7 @@ test("successful login rechecks the issued tracked token rather than a still-val
     expect(f.snapshot()).toEqual(before); expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(1);
     vi.restoreAllMocks();
     const fresh = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "owner", password: "owned-owner-password" }) });
+      body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
     expect(fresh.status).toBe(200); await fresh.json();
     const token = fresh.headers.get("set-cookie")!.split(";", 1)[0]!.slice("amc_session=".length);
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(true);

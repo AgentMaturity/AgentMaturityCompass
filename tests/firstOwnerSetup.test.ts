@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initUsersConfig, usersConfigSigPath, listUsers, verifyUsersConfigSignature } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { authenticatorCode } from "../src/auth/totp.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string }) => Promise<void>, terminal = true) {
@@ -116,6 +117,48 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       await page.locator("#loginUser").fill("first");
       await page.locator("#loginPass").fill(randomUUID());
       await page.locator("#loginBtn").click();
+      await page.locator("#ownerQr").waitFor({ timeout: 12_000 });
+      const mask = [page.locator("#ownerQr"), page.locator("#ownerManualKey"), page.locator("#ownerBackup")];
+      async function shot(name: string) {
+        const path = process.env.AMC_TRIAL_SHOTS;
+        if (path) await page.screenshot({ path: join(path, name + ".png"), fullPage: true, mask, maskColor: "#8c939b" });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await shot("setup-desktop");
+      expect(await page.locator("#ownerQr").evaluate(node => {
+        const image = node as HTMLCanvasElement;
+        const ctx = image.getContext("2d")!;
+        return image.width > 120 && ctx.getImageData(25, 25, 1, 1).data[0] === 0 && ctx.getImageData(4, 4, 1, 1).data[0] === 255;
+      })).toBe(true);
+      await page.setViewportSize({ width: 360, height: 780 });
+      await page.locator("#ownerManual").click();
+      const key = (await page.locator("#ownerManualKey").innerText()).replaceAll(" ", "");
+      if (process.env.AMC_TEST_QR_DECODER) {
+        const { createRequire } = await import("node:module");
+        const decode = createRequire(import.meta.url)(process.env.AMC_TEST_QR_DECODER);
+        const { rgba, side } = await page.locator("#ownerQr").evaluate(node => {
+          const qr = node as HTMLCanvasElement, side = qr.clientWidth;
+          const frame = document.createElement("canvas");
+          frame.height = frame.width = side;
+          const ctx = frame.getContext("2d")!;
+          ctx.drawImage(qr, 0, 0, side, side);
+          return { rgba: Array.from(ctx.getImageData(0, 0, side, side).data), side };
+        });
+        const scanned = new URL(decode(Uint8ClampedArray.from(rgba), side, side).data);
+        expect(scanned.protocol === "otpauth:" && scanned.hostname === "totp" &&
+          scanned.searchParams.get("secret") === key && scanned.searchParams.get("issuer") === "AMC").toBe(true);
+      }
+      await shot("setup-mobile");
+      expect(await page.locator("nav:visible").count()).toBe(0);
+      const entry = page.locator("#ownerCode");
+      await entry.fill(authenticatorCode(key, Date.now()));
+      await page.locator("#ownerContinue").click();
+      await page.locator("#ownerBackup").waitFor({ timeout: 8000 });
+      expect(await page.locator("#ownerBackup code").count()).toBe(8);
+      await shot("backup-mobile");
+      await page.locator("#ownerKept").check();
+      await page.locator("#ownerConfirm").click();
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.waitForURL(base + "/console/home", { timeout: 12000 });
       const me = await page.request.get(base + "/auth/me");
       expect((await me.json()).roles).toEqual(["OWNER"]);
@@ -131,3 +174,53 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
     } finally { await browser.close(); }
   });
 }, 60000);
+
+test("a password alone grants no owner access. Pairing uses the first setup code and one-time recovery closes prior sessions", async () => {
+  await fresh(async ({ base, code, workspace }) => {
+    const password = "owner-passphrase-for-practice";
+    const post = (path: string, body: unknown, cookie = "") => fetch(base + path, { method: "POST",
+      headers: { origin: base, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    const cookies = (res: Response, name: string) => res.headers.getSetCookie().find(c => c.startsWith(name + "="))?.split(";")[0] ?? "";
+    const enroll = await post("/auth/first-owner", { username: "first", password, code });
+    expect(enroll.status).toBe(201);
+    const login = (proof = {}) => post("/auth/login", { username: "first", password, ...proof });
+    const me = (cookie: string) => fetch(base + "/auth/me", { headers: { cookie } });
+    const check = (cookie: string) => fetch(base + "/auth/owner-check", { headers: { cookie } });
+    const pending = await login();
+    expect(cookies(pending, "amc_session")).toBe("");
+    expect(pending.status).toBe(202);
+    expect((await me(cookies(pending, "amc_owner_check"))).status).toBe(401);
+    expect(await (await check(cookies(pending, "amc_owner_check"))).json()).toEqual({ step: "link", username: "first" });
+    const start = await login({ ownerSetup: code });
+    const pairing = cookies(start, "amc_owner_check");
+    expect(pairing).toBeTruthy();
+    expect((await me(pairing)).status).toBe(401);
+    const confirm = (token: string, body: unknown) => post("/auth/owner-check", body, token);
+    expect((await fetch(base + "/auth/owner-check", { headers: { cookie: pairing, origin: "https://unrelated.invalid" } })).status).toBe(403);
+    const result = await check(pairing);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    const data = await result.json();
+    expect(data.step).toBe("enroll");
+    expect(data.manualKey).toMatch(/^[A-Z2-7]{32}$/);
+    expect((await confirm(pairing, { oneTimeCode: "bad" })).status).toBe(401);
+    const oneTimeCode = authenticatorCode(data.manualKey, Date.now());
+    const completed = await confirm(pairing, { oneTimeCode });
+    const session = cookies(completed, "amc_session");
+    expect(completed.status).toBe(200);
+    expect((await me(session)).status).toBe(200);
+    expect((await confirm(pairing, { oneTimeCode })).status).toBe(401);
+    expect((await login({ oneTimeCode })).status).toBe(401);
+    const again = cookies(await login({ ownerSetup: code }), "amc_owner_check");
+    expect(await (await check(again)).json()).toEqual({ step: "code", username: "first" });
+    const recovery = await confirm(again, { recoveryCode: data.recoveryCodes[0] });
+    expect(recovery.status).toBe(202);
+    expect(cookies(recovery, "amc_session")).toBe("");
+    expect((await me(session)).status).toBe(401);
+    const replacement = await (await check(again)).json();
+    expect(replacement.manualKey).not.toBe(data.manualKey);
+    const reset = await confirm(again, { oneTimeCode: authenticatorCode(replacement.manualKey, Date.now()) });
+    expect(reset.status).toBe(200);
+    expect((await me(cookies(reset, "amc_session"))).status).toBe(200);
+    expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
+  });
+}, 60_000);

@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +40,18 @@ function sessionRecords(workspace: string): Array<{ revoked: boolean; userId: st
 async function* chunks(...values: Array<Buffer | string>) { yield* values; }
 
 describe("native approval login preserves existing authenticated authority", () => {
+  it("requires a fresh owner code before it creates an approval credential", async () => {
+    const f = fixture(), opts = { ...f, username: "administrator" };
+    const password = async () => "admin-fixture-password";
+    await expect(loginNativeApprovals(opts, password)).rejects.toThrow(/authenticator/i);
+    expect(existsSync(f.tokenFile)).toBe(false);
+    const code = fixtureLogin(f.workspace, opts.username).oneTimeCode!;
+    const receipt = await loginNativeApprovals(opts, password, async () => code);
+    expect(receipt.roles).toContain("OWNER");
+    const token = readFileSync(f.tokenFile, "utf8").trim();
+    expect(verifyTrackedSessionToken({ workspace: f.workspace, token }).payload?.authentication).toBe("totp");
+  });
+
   it("creates a private tracked local session usable by the real approval helper, without returning its token", async () => {
     const f = fixture();
     const receipt = await loginNativeApprovals({ ...f, username: "reviewer" }, async () => password);

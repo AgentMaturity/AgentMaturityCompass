@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
 import { assertNoUsers, initUsersConfigAsync } from "../auth/authApi.js";
+import { issueOwnerLink } from "../auth/ownerLink.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { assertNewUsername } from "../auth/userSchema.js";
 import { getMode } from "../mode/mode.js";
@@ -58,7 +59,8 @@ export function firstOwnerSetup(options: {
       if (!available() || Date.now() >= deadline) throw new Error("First account setup closed");
     };
     try {
-      await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
+      const { owner } = await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
+      issueOwnerLink({ root: workspace, kind: "workspace", userId: owner.userId, username: owner.username }, code);
       closed = true;
       return { status: 201, body: { created: true } };
     } catch { return refused; }

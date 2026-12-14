@@ -446,6 +446,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { registerBootstrapCommands } from "./cli-bootstrap-commands.js";
+import { protectCommand } from "./auth/ownerProofCli.js";
 import { accountPassword, registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
 import {
@@ -3782,6 +3783,7 @@ hostCmd
 hostCmd
   .command("user")
   .description("Host user management")
+  .addCommand(protectCommand(true))
   .addCommand(
     new Command("add")
       .requiredOption("--dir <path>", "host directory")

@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ async function freshStudio(): Promise<{ url: string; cookie: string; agentToken:
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-empty-states" });
   closers.push(() => api.close());
   const login = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "owner", password: "owner-password" }) });
+    body: JSON.stringify({ username: "owner", password: "owner-password", ...fixtureLogin(workspace) }) });
   return { url: api.url, cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!, agentToken: issueAgentToken(workspace, "default").token };
 }
 

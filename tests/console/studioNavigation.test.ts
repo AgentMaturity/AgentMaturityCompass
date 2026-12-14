@@ -1,3 +1,4 @@
+import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { resolvePreset } from "../../src/presets/agentPresets.js";
 import { withStudio } from "./withStudio.js";
@@ -141,7 +142,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
         const username = "role-" + role.toLowerCase(), password = randomUUID();
         addUser({ workspace, username, password, roles: [role] });
         await page.context().clearCookies();
-        expect((await page.request.post(base + "/auth/login", { data: { username, password } })).status()).toBe(200);
+        expect((await page.request.post(base + "/auth/login", { data: { username, password, ...fixtureLogin(workspace, username) } })).status()).toBe(200);
         if (role !== "OWNER") {
           const me = await (await page.request.get(base + "/auth/me")).json();
           const token = me.nativeCsrfToken ?? me.data?.nativeCsrfToken;

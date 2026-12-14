@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,10 +60,21 @@ describe("amc user without a terminal", () => {
     expect(denied.out).toContain("current session");
     expect(amc("user", "password", "owner", "--password-file", first).status).not.toBe(0);
     expect(readFileSync(usersConfigPath(workspace))).toEqual(created);
-    const forced = amc("user", "init", "--username", "owner", "--password-file", first, "--force", "--current-password-file", first);
+    const file = join(workspace, "pair.code");
+    expect(amc("user", "protect", "owner").status).not.toBe(0);
+    const link = amc("user", "protect", "owner", "--out", file);
+    expect(link.status, link.out).toBe(0);
+    const setup = readFileSync(file, "utf8").trim();
+    expect(setup).toMatch(/^[a-f0-9]{40}$/);
+    expect(link.out).not.toContain(setup);
+    expect(amc("user", "protect", "owner", "--out", file).status).not.toBe(0);
+    const proof = secret("otp1", fixtureLogin(workspace).oneTimeCode!);
+    expect(amc("user", "protect", "owner", "--out", file + "2").status).not.toBe(0);
+    expect(amc("user", "init", "--username", "owner", "--password-file", first, "--force", "--current-password-file", first).status).not.toBe(0);
+    const forced = amc("user", "init", "--username", "owner", "--password-file", first, "--force", "--current-password-file", first, "--authenticator-file", proof);
     expect(forced.status, forced.out).toBe(0);
 
-    const reset = amc("user", "password", "owner", "--password-file", secret("owner-new.pw", "owner-cli-pass-456"), "--current-password-file", first);
+    const reset = amc("user", "password", "owner", "--password-file", secret("owner-new.pw", "owner-cli-pass-456"), "--current-password-file", first, "--authenticator-file", secret("otp2", fixtureLogin(workspace).oneTimeCode!));
     expect(reset.status, reset.out).toBe(0);
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-456" }).ok).toBe(true);
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-123" }).ok).toBe(false);
@@ -122,7 +134,7 @@ describe("amc user without a terminal", () => {
     const signed = amc(...args, "--session-file", token);
     expect(signed.status, signed.out).toBe(0);
     expect(signed.out).not.toContain(session.token);
-    const other = amc(...args.slice(0, -1), secret("again.pw", "later-member-pass-159"), "--as-user", "owner", "--current-password-file", current);
+    const other = amc(...args.slice(0, -1), secret("again.pw", "later-member-pass-159"), "--as-user", "owner", "--current-password-file", current, "--authenticator-file", secret("owner.otp", fixtureLogin(workspace).oneTimeCode!));
     expect(other.status, other.out).toBe(0);
     expect(authenticateUser({ workspace, username: "member", password: "later-member-pass-159" }).ok).toBe(true);
   });

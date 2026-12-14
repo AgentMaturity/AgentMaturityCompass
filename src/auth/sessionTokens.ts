@@ -16,6 +16,9 @@ const sessionPayloadSchema = z.object({
   nonce: z.string().min(8),
   /** A narrowed credential (P1-64 follow-up): verifyTrackedSessionToken refuses it except where a caller accepts this scope. */
   scope: z.enum(["a4_comment", "user_password"]).optional(),
+  authSource: z.enum(["LOCAL_USER", "WORKSPACE_ROUTER"]).optional(),
+  authentication: z.enum(["operator", "password", "totp"]).optional(),
+  ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   /** The user's passwordChangedTs when the password that minted it was checked; verifyTrackedSessionToken compares it. */
   passwordChangedTs: z.number().int().optional()
 });
@@ -38,6 +41,9 @@ type IssueSessionTokenInput = {
   roles: SessionPayload["roles"];
   ttlMs?: number;
   scope?: SessionPayload["scope"];
+  authSource?: SessionPayload["authSource"];
+  authentication?: SessionPayload["authentication"];
+  ownerGeneration?: string;
   passwordChangedTs?: number;
 };
 
@@ -51,6 +57,9 @@ function prepareSessionToken(params: IssueSessionTokenInput): { payload: Session
     issuedTs: now,
     expiresTs: now + Math.max(5 * 60_000, params.ttlMs ?? 8 * 60 * 60_000),
     nonce: randomUUID().replace(/-/g, ""),
+    authSource: params.authSource ?? "LOCAL_USER",
+    authentication: params.authentication ?? "operator",
+    ...(params.ownerGeneration ? { ownerGeneration: params.ownerGeneration } : {}),
     ...(params.scope === undefined ? {} : { scope: params.scope }),
     ...(params.passwordChangedTs === undefined ? {} : { passwordChangedTs: params.passwordChangedTs })
   });

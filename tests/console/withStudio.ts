@@ -1,3 +1,4 @@
+import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ export async function withStudio(run: (page: import("@playwright/test").Page, ba
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    const login = await page.request.post(base + "/auth/login", { data: { username, password } });
+    const login = await page.request.post(base + "/auth/login", { data: { username, password, ...fixtureLogin(workspace, username) } });
     expect(login.status()).toBe(200);
     try { await run(page, base, workspace); }
     catch (error) {

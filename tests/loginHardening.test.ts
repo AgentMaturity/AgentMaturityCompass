@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -95,7 +96,7 @@ async function hostRouter(trustedProxyHops = 0, trustedProxyCidrs: string[] = []
 
 describe("Studio login throttle per (account, address)", () => {
   test("10 wrong passwords lock that address out of that account; another address and another account are unaffected", async () => {
-    const { url } = await studio();
+    const { url, workspace } = await studio();
     const here = { "x-forwarded-for": "10.9.9.8" }; // a client the trusted proxy names
     for (let i = 0; i < 10; i += 1) {
       expect((await post(`${url}/auth/login`, { username: "owner", password: "wrong" }, here)).status).toBe(401);
@@ -105,7 +106,7 @@ describe("Studio login throttle per (account, address)", () => {
     expect(JSON.parse(refused.body)).toEqual({ error: "too many failed logins for this account from this address" });
     expect(Number(refused.headers["retry-after"])).toBeGreaterThan(800);
 
-    const elsewhere = await post(`${url}/auth/login`, { username: "owner", password: "owner-password" }, { "x-forwarded-for": "10.9.9.9" });
+    const elsewhere = await post(`${url}/auth/login`, { username: "owner", password: "owner-password", ...fixtureLogin(workspace) }, { "x-forwarded-for": "10.9.9.9" });
     expect(elsewhere.status, "the owner at another address signs in").toBe(200);
     expect((await post(`${url}/auth/login`, { username: "viewer", password: "viewer-password" })).status).toBe(200);
   }, 60_000);
@@ -122,7 +123,7 @@ describe("forwarded addresses from a peer that is no named proxy", () => {
       allowedCidrs: ["127.0.0.1/32", "::1/128", "10.0.0.0/8"], trustedProxyHops: 1 });
     closers.push(() => api.close());
     for (let i = 0; i < 20; i += 1) {
-      expect((await post(`${api.url}/auth/login`, { username: "owner", password: "owner-password" }, { "x-forwarded-for": `10.7.0.${i + 1}` })).status).toBe(200);
+      expect((await post(`${api.url}/auth/login`, { username: "owner", password: "owner-password" }, { "x-forwarded-for": `10.7.0.${i + 1}` })).status).toBe(202);
     }
     const next = await post(`${api.url}/auth/login`, { username: "owner", password: "owner-password" }, { "x-forwarded-for": "10.7.1.1" });
     expect(next.status).toBe(429);
@@ -166,12 +167,12 @@ describe("failed logins reach the throttle with their address trust", () => {
   // SR-11: an untrusted refusal used to count every failure, so 30 failures through the named proxy refused the account on
   // every untrusted address, loopback included. Those failures now feed neither that count nor loopback's own window.
   test("after 30 failures through the named proxy, the owner still signs in from loopback", async () => {
-    const { url } = await studio();
+    const { url, workspace } = await studio();
     for (let i = 0; i < 30; i += 1) {
       expect((await post(`${url}/auth/login`, { username: "owner", password: "wrong" }, { "x-forwarded-for": `10.9.7.${i + 1}` })).status).toBe(401);
     }
     const started = Date.now();
-    expect((await post(`${url}/auth/login`, { username: "owner", password: "owner-password" })).status).toBe(200);
+    expect((await post(`${url}/auth/login`, { username: "owner", password: "owner-password", ...fixtureLogin(workspace) })).status).toBe(200);
     expect(Date.now() - started, "the username cap still delays").toBeGreaterThanOrEqual(1_900);
   }, 120_000);
 });
@@ -257,7 +258,7 @@ describe("the session cookie is Secure only behind a trusted hop (formerly LIVE-
     initUsersConfig({ workspace, username: "owner", password: "owner-password" });
     const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-login-secure" });
     closers.push(() => api.close());
-    const login = await post(`${api.url}/auth/login`, { username: "owner", password: "owner-password" }, { "x-forwarded-proto": "https" });
+    const login = await post(`${api.url}/auth/login`, { username: "owner", password: "owner-password", ...fixtureLogin(workspace) }, { "x-forwarded-proto": "https" });
     expect(login.status).toBe(200);
     expect(String(login.headers["set-cookie"] ?? "")).not.toContain("Secure");
   }, 60_000);

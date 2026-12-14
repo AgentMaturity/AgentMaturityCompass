@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -70,7 +71,8 @@ describe("account changes in the human action log", () => {
     const workspace = workspaceWithOwner();
     await userAddCliAsync({ workspace, username: "member", roles: ["VIEWER"], password: "member-audit-pass-123" });
     await userRoleSetCliAsync({ workspace, username: "member", roles: ["AUDITOR"] });
-    await userPasswordCliAsync({ workspace, username: "member", password: "member-audit-pass-456" }, { username: "owner", currentPassword: "owner-audit-pass-123" });
+    const code = fixtureLogin(workspace).oneTimeCode!;
+    await userPasswordCliAsync({ workspace, username: "member", password: "member-audit-pass-456" }, { username: "owner", currentPassword: "owner-audit-pass-123", readCode: async () => code });
     await userRevokeCliAsync({ workspace, username: "member" });
     const changes = userChanges(workspace);
     expect(changes.map((entry) => entry.payload.action)).toEqual(["add", "roles", "password", "revoke"]);

@@ -1,6 +1,7 @@
 import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { authenticateUser, createSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
+import { provePasswordOwner, type AuthenticatorPrompt } from "../auth/ownerProof.js";
+import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 
 export const NATIVE_APPROVAL_PASSWORD_BYTES = 4096;
@@ -67,7 +68,8 @@ function validate(options: NativeApprovalLoginOptions) {
  */
 export async function loginNativeApprovals(
   options: NativeApprovalLoginOptions,
-  readPassword: () => Promise<string>
+  readPassword: () => Promise<string>,
+  readCode?: AuthenticatorPrompt
 ): Promise<NativeApprovalLoginReceipt> {
   let fd: number | undefined;
   let owned: { dev: number; ino: number } | undefined;
@@ -88,6 +90,9 @@ export async function loginNativeApprovals(
     if (!authenticated.ok || authenticated.user === null || authenticated.user.status !== "ACTIVE") {
       fail("LOGIN_REFUSED", "Login refused. An existing ACTIVE local user with a valid signed users configuration and the correct password is required.");
     }
+    let ownerGeneration: string | undefined;
+    try { ownerGeneration = await provePasswordOwner(workspace, authenticated.user, readCode); }
+    catch { fail("OWNER_CHECK", "Link your authenticator in Studio and enter a current code. Without a terminal use --authenticator-file."); }
     // Recheck after the asynchronous prompt, then reserve before minting. O_EXCL
     // is the actual existing-file refusal, not just the earlier friendly check.
     const currentParent = lstatSync(validated.parent);
@@ -101,7 +106,7 @@ export async function loginNativeApprovals(
     if (!created.isFile()) fail("TOKEN_FILE_INVALID", "The new token output is not a regular file.");
     fchmodSync(fd, 0o600);
     const scope = options.a4CommentOnly === true ? "a4_comment" as const : undefined;
-    const issued = await createSessionAsync({ workspace, user: authenticated.user, ttlMs: validated.ttlMinutes * 60_000, scope });
+    const issued = await createPasswordSession({ workspace, user: authenticated.user, ownerGeneration, ttlMs: validated.ttlMinutes * 60_000, scope });
     token = issued.token;
     const tracked = verifyTrackedSessionToken({ workspace, token, acceptScope: scope });
     if (!tracked.ok || tracked.payload === null || tracked.authSource !== "LOCAL_USER"

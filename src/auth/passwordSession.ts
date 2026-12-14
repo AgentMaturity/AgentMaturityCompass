@@ -1,6 +1,7 @@
-import { authenticateUser, createSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "./authApi.js";
+import { provePasswordOwner, type AuthenticatorPrompt } from "./ownerProof.js";
+import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "./authApi.js";
 
-export type PasswordProof = { token: string } | { username: string; currentPassword: string };
+export type PasswordProof = { token: string } | { username: string; currentPassword: string; readCode?: AuthenticatorPrompt };
 
 const help = "Prove a current session with --current-password-file or --session-file. An owner can reset another account.";
 
@@ -10,12 +11,13 @@ export async function withPasswordSession<T>(
   operation: (assertAuthorized: () => void) => Promise<T>
 ): Promise<T> {
   if (!proof) throw new Error(help);
-  const signIn = async (username: string, password: string) => {
+  const signIn = async (username: string, password: string, readCode?: AuthenticatorPrompt) => {
     const auth = authenticateUser({ workspace, username, password });
     if (!auth.ok || !auth.user) throw new Error(help);
-    return (await createSessionAsync({ workspace, user: auth.user, scope: "user_password", ttlMs: 5 * 60_000 })).token;
+    const ownerGeneration = await provePasswordOwner(workspace, auth.user, readCode);
+    return (await createPasswordSession({ workspace, user: auth.user, ownerGeneration, scope: "user_password", ttlMs: 5 * 60_000 })).token;
   };
-  const token = "token" in proof ? proof.token : await signIn(proof.username, proof.currentPassword);
+  const token = "token" in proof ? proof.token : await signIn(proof.username, proof.currentPassword, proof.readCode);
   const assertAuthorized = () => {
     const { ok, payload, authSource } = verifyTrackedSessionToken({ workspace, token, acceptScope: "user_password" });
     if (!ok || !payload || authSource !== "LOCAL_USER" ||

@@ -30,7 +30,8 @@ test.each(["workspace", "host"] as const)("%s owner enrollment requires the app,
   expect(factorGeneration(account)).toBeNull();
   const setup = beginEnrollment(account);
   expect(setup.view.manualKey).toMatch(/^[A-Z2-7]{32}$/);
-  expect(setup.view.qr).toMatch(/^data:image\/gif;base64,/);
+  expect(setup.view.qr.length).toBeGreaterThan(20);
+  expect(setup.view.qr.every(row => row.length === setup.view.qr.length && /^[01]+$/.test(row))).toBe(true);
   expect(setup.view.recoveryCodes).toHaveLength(8);
   const otp = authenticatorCode(setup.view.manualKey, now);
   expect(setup.confirm("invalid")).toBeNull();

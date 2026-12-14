@@ -115,7 +115,8 @@ export function beginEnrollment(account: FactorAccount, recovery?: string) {
   const expires = Date.now() + 10 * 60_000;
   let remaining = 5;
   return {
-    view: { manualKey: prepared.key, qr: qr.createDataURL(5, 20), recoveryCodes },
+    view: { manualKey: prepared.key, qr: Array.from({ length: qr.getModuleCount() }, (_, y) =>
+      Array.from({ length: qr.getModuleCount() }, (_, x) => qr.isDark(y, x) ? 1 : 0).join("")), recoveryCodes },
     confirm(input: string): string | null {
       if (Date.now() >= expires || remaining-- <= 0) return null;
       const previous = acceptedStep(prepared.key, input, -1, Date.now());

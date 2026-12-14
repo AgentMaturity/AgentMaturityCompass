@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -514,7 +515,7 @@ describe("console + approvals + what-if + benchmarks", () => {
       const login = await httpRequestRaw({
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(login.status).toBe(200);
       const setCookie = login.headers["set-cookie"];
@@ -578,7 +579,7 @@ describe("console + approvals + what-if + benchmarks", () => {
       const blocked = await httpRequestJson({
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(blocked.status).toBe(403);
 
@@ -601,7 +602,7 @@ describe("console + approvals + what-if + benchmarks", () => {
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
         cookie: pairCookie,
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(login.status).toBe(200);
 

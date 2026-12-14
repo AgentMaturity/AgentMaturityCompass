@@ -15,7 +15,8 @@ import { renderGovernorOutcomes } from "./governorOutcomes.js";
 import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
-import { apiGet, apiPost, applyRoleGates, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
+import { showOwnerCheck } from "./ownerCheck.js";
+import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
 import { renderBars, renderLine } from "./charts.js";
@@ -1319,6 +1320,12 @@ async function renderAuthScreen() {
   // A signed-out visitor has no results to label: the claim strip returns once renderPage signs them in.
   document.getElementById("claimStrip")?.setAttribute("hidden", "");
   const demoMode = currentWorkspaceLabel() === "demo", hostMode = window.location.pathname.startsWith("/w/");
+  const pending = demoMode ? null : await checkOwner().catch(() => null);
+  if (pending?.step) {
+    setStatus("");
+    showOwnerCheck(root, pending, afterSignIn);
+    return;
+  }
   const setup = demoMode || hostMode ? "closed" : await firstOwnerStatus().catch(() => "closed");
   root.innerHTML = loginCardHtml({ demoMode, hostMode, setup });
   const qr = document.getElementById("pairQr");
@@ -1331,12 +1338,13 @@ async function renderAuthScreen() {
     const password = document.getElementById("loginPass")?.value || "";
     const pairingCode = document.getElementById("pairCode")?.value || "";
     try {
-      await login({
+      const response = await login({
         username: username.trim(),
         password,
         setupCode: document.getElementById("firstOwnerCode")?.value.trim(),
         pairingCode: pairingCode.trim() || undefined
       });
+      if (response?.check) return await renderAuthScreen();
       setStatus("Signed in.");
       await afterSignIn();
     } catch (error) {

@@ -1,3 +1,4 @@
+import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ test("A4 Console keeps signed project diagnostics visible during a storage hold"
     const base = server.url;
     const api = "/api/v1/a4";
     const refusal = "AMC_RESIDENCY_EGRESS_BLOCKED";
-    expect((await context.request.post(`${base}/auth/login`, { data: { username, password } })).status()).toBe(200);
+    expect((await context.request.post(`${base}/auth/login`, { data: { username, password, ...fixtureLogin(workspace, username) } })).status()).toBe(200);
     const { nativeCsrfToken } = await (await context.request.get(`${base}/auth/me`)).json();
     const headers = { origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": nativeCsrfToken };
     const name = "A4 storage hold qualification";

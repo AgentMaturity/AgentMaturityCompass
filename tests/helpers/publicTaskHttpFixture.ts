@@ -8,6 +8,7 @@ import YAML from "yaml";
 import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
 import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
+import { fixtureLogin } from "./ownerFactor.js";
 import { initUsersConfig, addUser } from "../../src/auth/authApi.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../../src/session/sessionEventHistory.js";
@@ -78,7 +79,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     async function login(name: string): Promise<void> {
       const user = identities[name]!;
       const response = await fetch(`${base}/auth/login`, { method: "POST", headers: { "content-type": "application/json", connection: "close" },
-        body: JSON.stringify({ username: user.username, password: user.password }), signal: AbortSignal.timeout(15_000) });
+        body: JSON.stringify({ username: user.username, password: user.password, ...fixtureLogin(workspace, user.username) }), signal: AbortSignal.timeout(15_000) });
       assert.equal(response.status, 200, `Actual fixture login ${name} failed`);
       await response.arrayBuffer();
       const cookie = response.headers.getSetCookie().find(value => value.startsWith("amc_session="));

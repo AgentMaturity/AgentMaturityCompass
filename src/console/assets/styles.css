@@ -2555,3 +2555,29 @@ button.station-tile[aria-pressed="true"] { border-color: var(--accent); box-shad
 /* The diagnostic's per-area bars end in "answered/total", wider than a level's number. */
 .ink-bars.diag-bars li { grid-template-columns: minmax(120px, 260px) 1fr 52px; }
 @media (max-width: 560px) { .ink-bars.diag-bars li { grid-template-columns: 1fr 52px; } }
+
+/* The second sign-in step stays usable with a phone-sized window and no camera. */
+.owner-check { max-width: 448px; min-width: 0; margin: 16px auto 24px; }
+.owner-check header { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.owner-check h2:focus { outline: none; }
+.owner-check p { line-height: 1.5; }
+.owner-check details { margin: 12px 0 18px; }
+.owner-check summary { cursor: pointer; }
+.owner-check details code { display: block; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+.owner-check button, #ownerCode { width: 100%; margin-top: 10px; min-height: 44px; }
+#ownerCode { font-size: 17px; color: inherit; }
+#ownerCode[inputmode="numeric"] { font-size: 22px; text-align: center; letter-spacing: .22em; font-variant-numeric: tabular-nums; }
+#ownerQr { display: block; margin: 0 auto; width: 198px; height: 198px; max-width: 100%; border-radius: 12px; image-rendering: pixelated; }
+#ownerBackup { display: grid; gap: 6px; padding: 8px 0; user-select: all; }
+#ownerBackup code { width: fit-content; white-space: normal; font-size: 14px; line-height: 1.45; margin: 0 auto; }
+.owner-check .kept { display: flex; gap: 10px; align-items: center; margin: 10px 0; line-height: 1.4; }
+#ownerKept { width: 20px; height: 20px; flex: 0 0 auto; }
+#ownerError { color: var(--danger, #ec806c); }
+@media (max-width: 540px) {
+  .owner-check { padding: 20px 14px; margin-top: 0; }
+  .owner-check h2 { font-size: 21px; }
+  #ownerBackup code { white-space: pre-wrap; max-width: 23ch; text-align: center; }
+}
+body:has(#ownerFields, #loginForm) .shell { grid-template-columns: minmax(0, 1fr); }
+body:has(#ownerFields, #loginForm) nav { display: none; }
+body:has(#ownerFields) #status:empty { display: none; }

@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +39,7 @@ async function studio() {
     const response = await fetch(`${api.url}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as Record<string, unknown>, cookie: response.headers.get("set-cookie") };
   };
-  const ownerLogin = await post("/auth/login", { username: "owner", password: OWNER_PASSWORD }, {});
+  const ownerLogin = await post("/auth/login", { username: "owner", password: OWNER_PASSWORD, ...fixtureLogin(workspace) }, {});
   expect(ownerLogin.status).toBe(200);
   const ownerCookie = (ownerLogin.cookie ?? "").split(";", 1)[0]!;
   const usersFiles = () => [readFileSync(usersConfigPath(workspace)), readFileSync(usersConfigSigPath(workspace))];

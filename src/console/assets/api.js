@@ -198,6 +198,13 @@ export async function firstOwnerStatus() {
   return result.data?.setup ?? "closed";
 }
 
+export async function checkOwner(body) {
+  const result = await request("/auth/owner-check", body ?
+    { method: "POST", headers: { "content-type": "application/json" }, body } :
+    { allowAuthErrors: true, cache: "no-store" });
+  return result.ok ? result.data : null;
+}
+
 export async function login(params) {
   if (params?.setupCode) {
     await request("/auth/first-owner", {
@@ -213,14 +220,16 @@ export async function login(params) {
       body: { code: params.pairingCode }
     });
   }
-  await request("/auth/login", {
+  const response = await request("/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: {
       username: params.username,
-      password: params.password
+      password: params.password,
+      ...(params.setupCode ? { ownerSetup: params.setupCode } : {})
     }
   });
+  if (response.status === 202 && response.data.check) return { check: true };
   return whoami();
 }
 

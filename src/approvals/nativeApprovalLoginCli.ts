@@ -1,3 +1,4 @@
+import { AUTHENTICATOR_FILE, ownerCodeReader } from "../auth/ownerProofCli.js";
 import type { Command } from "commander";
 import { loginNativeApprovals, NATIVE_APPROVAL_PASSWORD_BYTES, NATIVE_APPROVAL_TTL_MINUTES, NativeApprovalLoginError } from "./nativeApprovalLogin.js";
 
@@ -53,14 +54,15 @@ export function registerNativeApprovalLoginCommands(approvals: Command, io: Nati
     .requiredOption("--username <name>", "exact existing ACTIVE local username; no identity is created")
     .requiredOption("--token-file <newpath>", "new private output file in an existing directory; never overwritten")
     .option("--ttl-minutes <n>", "session lifetime, integer 5–60 minutes", String(NATIVE_APPROVAL_TTL_MINUTES.default))
+    .option(...AUTHENTICATOR_FILE)
     .option("--password-stdin", "read at most 4096 UTF-8 password bytes from redirected stdin; never argv")
     .option("--a4-comment-only", "mint a credential Studio admits only for A4 reads and comments (AMC_A4_SESSION_TOKEN_FILE for the A4 MCP tools)")
     .option("--json", "output identity, actual expiry and path metadata only; never a password or token")
-    .action(async (opts: { username: string; tokenFile: string; ttlMinutes: string; passwordStdin?: boolean; a4CommentOnly?: boolean; json?: boolean }) => {
+    .action(async (opts: { username: string; tokenFile: string; ttlMinutes: string; passwordStdin?: boolean; authenticatorFile?: string; a4CommentOnly?: boolean; json?: boolean }) => {
       try {
         const ttlMinutes = /^[0-9]+$/.test(opts.ttlMinutes) ? Number(opts.ttlMinutes) : NaN;
         const receipt = await loginNativeApprovals({ workspace: process.cwd(), username: opts.username,
-          tokenFile: opts.tokenFile, ttlMinutes, a4CommentOnly: opts.a4CommentOnly === true }, () => io.readPassword(opts.passwordStdin === true));
+          tokenFile: opts.tokenFile, ttlMinutes, a4CommentOnly: opts.a4CommentOnly === true }, () => io.readPassword(opts.passwordStdin === true), ownerCodeReader(opts.authenticatorFile));
         if (opts.json) io.log(JSON.stringify({ ok: true, ...receipt }, null, 2));
         else {
           io.log(`Logged in as ${JSON.stringify(receipt.username)} (${receipt.userId}); roles: ${receipt.roles.join(", ")}.`);

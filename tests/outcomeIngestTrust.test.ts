@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createHmac } from "node:crypto";
 import { createServer, IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -177,7 +178,7 @@ describe("outcome ingestion trust tier", () => {
     const studio = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: await freePort(), token: "truthguard-trust-token" });
     try {
       const login = await fetch(`${studio.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: "owner", password: "owner-test-pass" }) });
+        body: JSON.stringify({ username: "owner", password: "owner-test-pass", ...fixtureLogin(dir) }) });
       expect(login.status).toBe(200);
       const cookie = login.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
       const output = { v: 1, answer: "The build passed.", claims: [], unknowns: [], nextActions: [] };

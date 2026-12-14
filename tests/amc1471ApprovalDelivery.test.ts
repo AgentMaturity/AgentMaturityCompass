@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -1452,7 +1453,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const httpsLogin = await postJson(
         `${studio.url}/auth/login`,
         token,
-        { username: "owner", password: "owner-pass-1234" },
+        { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) },
         { "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1" }
       );
       expect(httpsLogin.status).toBe(200);
@@ -1461,7 +1462,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const httpLogin = await postJson(
         `${studio.url}/auth/login`,
         token,
-        { username: "owner", password: "owner-pass-1234" }
+        { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       );
       expect(httpLogin.status).toBe(200);
       expect(String(httpLogin.headers["set-cookie"] ?? "")).not.toContain("; Secure;");

@@ -1,0 +1,30 @@
+import { unlockVault, vaultStatus } from "../../src/vault/vault.js";
+import { listVerifiedUsers } from "../../src/auth/authApi.js";
+import { beginEnrollment, type FactorAccount } from "../../src/auth/ownerFactor.js";
+import { authenticatorCode } from "../../src/auth/totp.js";
+
+const accounts = new Map<string, { manualKey: string; previous: number }>();
+
+/** Enroll the fixture through the real verifier. Each login gets its own 30-second step. */
+export function nextFixtureCode(account: FactorAccount): string {
+  const id = JSON.stringify(account);
+  let device = accounts.get(id);
+  if (!device) {
+    const setup = beginEnrollment(account);
+    const previous = Math.floor(Date.now() / 30000) - 1;
+    if (!setup.confirm(authenticatorCode(setup.view.manualKey, previous * 30000))) throw new Error("Pair fixture authenticator");
+    device = { manualKey: setup.view.manualKey, previous };
+    accounts.set(id, device);
+  }
+  const step = Math.max(device.previous + 1, Math.floor(Date.now() / 30000));
+  if (step > Math.floor(Date.now() / 30000) + 1) throw new Error("Use a new account for further sign-ins in the same test interval.");
+  device.previous = step;
+  return authenticatorCode(device.manualKey, step * 30000);
+}
+
+export function fixtureLogin(workspace: string, username = "owner"): { oneTimeCode?: string } {
+  const user = listVerifiedUsers(workspace).users.find(u => u.username === username);
+  if (!user?.roles.includes("OWNER")) return {};
+  if (!vaultStatus(workspace).unlocked) unlockVault(workspace);
+  return { oneTimeCode: nextFixtureCode({ kind: "workspace", root: workspace, username, userId: user.userId }) };
+}

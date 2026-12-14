@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +37,7 @@ describe("Studio readiness detail", () => {
     expect(anonymousBody).not.toHaveProperty("checks");
 
     const login = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "owner", password: "owner-password" }) });
+      body: JSON.stringify({ username: "owner", password: "owner-password", ...fixtureLogin(workspace) }) });
     const cookie = String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!;
     const owner = await (await fetch(`${api.url}/readyz`, { headers: { cookie } })).json() as { reasons: string[]; checks?: unknown };
     expect(owner).toHaveProperty("checks");

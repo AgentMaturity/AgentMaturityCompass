@@ -119,7 +119,8 @@ import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withCla
 import { respondReportSigningError } from "./reportSigningError.js";
 import { allowStudioCors as allowCors } from "./studioCors.js";
 import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimitHeaders } from "./rateLimiter.js";
-import { admitLoginAttempt, createLoginThrottle, createSigningThrottle } from "./loginThrottle.js";
+import { studioPasswordLogin } from "./ownerLogin.js";
+import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
@@ -185,13 +186,10 @@ import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
   addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, publicUsersMutationRecord, respondUsersMutationError, sessionActor,
-  authenticateUser,
   clearSessionCookie,
-  createSessionAsync,
   listUsers as listHumanUsers,
   revokeSessionByToken,
   sessionFromRequest,
-  setSessionCookie,
   verifyUsersConfigSignature, verifyTrackedSessionToken
 } from "../auth/authApi.js";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
@@ -1090,7 +1088,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const allowedCidrs = options.allowedCidrs ?? LOOPBACK_CIDRS;
   const allowByIp = (ip: string): boolean => ipAllowedByCidrs(ip, allowedCidrs);
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
-  const loginThrottle = createLoginThrottle();
+  const passwords = studioPasswordLogin(options.workspace);
   const signingThrottle = createSigningThrottle(); // review M3-1: signing's own buckets, never /auth/login's
   const healthLimiter = makeRateLimiter(120, 60_000);
   const authLimiter = makeRateLimiter(20, 60_000);
@@ -1299,7 +1297,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       metricRoute = normalizeMetricRoute(pathname);
       bindStudioResultRoute(res, method, pathname, options.workspace);
 
-      if (pathname === "/auth/login" || pathname === "/auth/first-owner") {
+      if (pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check") {
         if (!authLimiter(`auth:${clientIp}`)) {
           json(res, 429, { error: "too many login attempts" });
           return;
@@ -1633,7 +1631,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      if (pathname === "/auth/login" && req.method === "POST") {
+      if ((pathname === "/auth/login" && req.method === "POST") ||
+          (pathname === "/auth/owner-check" && (req.method === "GET" || req.method === "POST"))) {
         const usersSig = verifyUsersConfigSignature(options.workspace);
         if (!usersSig.valid) {
           json(res, 403, { error: usersSig.reason === "users config missing" ? "users config missing; login blocked" : "users config signature invalid; login blocked" });
@@ -1646,55 +1645,21 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
             return;
           }
         }
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { username?: unknown; password?: unknown }) : {};
-        const username = typeof parsed.username === "string" ? parsed.username : "", password = typeof parsed.password === "string" ? parsed.password : "";
-        if (!username || !password) {
-          json(res, 400, { error: "username and password are required" });
+        const check = pathname === "/auth/owner-check";
+        if ((req.headers.origin && !traceAdmission.origins().includes(req.headers.origin)) ||
+            (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") ||
+            (check && req.method === "POST" && req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")) {
+          json(res, 403, { error: "Use the sign-in page on this device." });
           return;
         }
-        if (!await admitLoginAttempt(loginThrottle, { username, clientIp, addressTrusted, refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); json(res, 429, { error }); },
-          audit: () => writeStudioAuditEventAsync({ workspace: options.workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
-        const authUser = authenticateUser({ workspace: options.workspace, username, password });
-        if (!authUser.ok || !authUser.user) {
-          // LIVE-RUNTIME-06: one body for every failure; the reason (revoked user, unreadable users config) is audited and logged only.
-          loginThrottle.fail(username, clientIp, addressTrusted);
-          const reason = authUser.error ?? "invalid credentials";
-          console.error(`studio: login refused on ${pathname}: ${reason}`);
-          await writeStudioAuditEventAsync({ workspace: options.workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
-          json(res, 401, { error: "invalid credentials" });
-          return;
-        }
-        loginThrottle.succeed(username, clientIp);
-        const session = await createSessionAsync({
-          workspace: options.workspace,
-          user: authUser.user
-        });
-        const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
-        setSessionCookie(res, session.token, maxAgeSec, "/", requestUsesHttps(req, trustForwarded));
-        await writeStudioAuditEventAsync({
-          workspace: options.workspace,
-          auditType: "HUMAN_LOGIN_SUCCESS",
-          severity: "LOW",
-          payload: {
-            userId: authUser.user.userId,
-            username: authUser.user.username,
-            roles: authUser.user.roles,
-            ...(authUser.rehash ? { reason: authUser.rehash } : {}) // LIVE-VAULT-13: an older verifier's re-hash outcome
-          }
-        }, () => { if (!verifyTrackedSessionToken({ workspace: options.workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
-        json(res, 200, {
-          ok: true,
-          user: {
-            userId: authUser.user.userId,
-            username: authUser.user.username,
-            roles: authUser.user.roles
-          }
-        });
+        const body = req.method === "POST" ? await readBody(req, Math.min(options.maxRequestBytes ?? 16384, 16384)) : "";
+        await passwords.handle(req, res, check, body ? JSON.parse(body) ?? {} : {}, requestUsesHttps(req, trustForwarded),
+          clientIp, addressTrusted, options.token, (status, response) => json(res, status, response));
         return;
       }
 
       if (pathname === "/auth/logout" && req.method === "POST") {
+        passwords.clear(req);
         const { payload } = sessionFromRequest({ workspace: options.workspace, req });
         const token = parseCookieHeader(req.headers.cookie, "amc_session");
         if (token) {

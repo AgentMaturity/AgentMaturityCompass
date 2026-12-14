@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -175,7 +176,7 @@ describe("studio + vault + mode + loop", () => {
       const login = await fetch(`http://127.0.0.1:${port}/auth/login`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: "owner", password: "owner-pass-1234" }),
+        body: JSON.stringify({ username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }),
       });
       expect(login.status).toBe(200);
       const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];

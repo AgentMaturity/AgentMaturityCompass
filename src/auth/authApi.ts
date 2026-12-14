@@ -1,3 +1,4 @@
+import { factorGeneration } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -531,6 +532,8 @@ export function createTrackedSession(params: {
   ttlMs?: number;
   authSource: "LOCAL_USER" | "WORKSPACE_ROUTER";
   scope?: SessionPayload["scope"];
+  authentication?: SessionPayload["authentication"];
+  ownerGeneration?: string;
   /** LOCAL_USER: the passwordChangedTs of the user record the password was checked against. */
   passwordChangedTs?: number;
 }): { token: string; payload: SessionPayload } {
@@ -563,7 +566,8 @@ export async function createTrackedSessionAsync(params: Parameters<typeof create
   // A provider await must not publish the authority of a user revoked or changed while signing was pending.
   if (requested.authSource === "LOCAL_USER") {
     const current = activeUserRecord(requested.workspace, requested.userId);
-    if (current === null || current.username !== requested.username || current.passwordChangedTs !== requested.passwordChangedTs
+    if (current === null || !localSessionAssurance(requested.workspace, issued.payload) ||
+        current.username !== requested.username || current.passwordChangedTs !== requested.passwordChangedTs
       || [...current.roles].sort().join("\n") !== [...issued.payload.roles].sort().join("\n")) {
       throw new Error("local session authority changed while signing");
     }
@@ -591,6 +595,24 @@ export function createSession(params: {
 export async function createSessionAsync(params: Parameters<typeof createSession>[0] & { scope?: SessionPayload["scope"] }): Promise<ReturnType<typeof createSession>> {
   return createTrackedSessionAsync({ workspace: params.workspace, userId: params.user.userId, username: params.user.username,
     roles: params.user.roles, ttlMs: params.ttlMs, authSource: "LOCAL_USER", scope: params.scope, passwordChangedTs: params.user.passwordChangedTs });
+}
+
+/** Password entry points must prove an enrolled owner factor. Direct signed operator sessions use no password. */
+export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & { ownerGeneration?: string }) {
+  const { workspace, user, ttlMs, scope, ownerGeneration } = params;
+  if (user.roles.includes("OWNER") && !ownerGeneration) throw new Error("A current authenticator code is required.");
+  return createTrackedSessionAsync({ workspace, userId: user.userId, username: user.username, roles: user.roles,
+    ttlMs, scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
+    authentication: ownerGeneration ? "totp" : "password" });
+}
+
+function localSessionAssurance(workspace: string, payload: SessionPayload) {
+  if (!payload.roles.includes("OWNER") || payload.authentication === "operator") return true;
+  if (payload.authentication !== "totp" || !payload.ownerGeneration) return false;
+  try {
+    return factorGeneration({ kind: "workspace", root: workspace, username: payload.username,
+      userId: payload.userId }) === payload.ownerGeneration;
+  } catch { return false; }
 }
 
 export function revokeSessionByToken(params: {
@@ -685,6 +707,7 @@ export function verifyTrackedSessionToken(params: {
   const sameRoles = (left: readonly UserRole[], right: readonly UserRole[]): boolean =>
     [...left].sort().join("\n") === [...right].sort().join("\n");
   if (
+    session.authSource !== (verified.payload.authSource ?? "LOCAL_USER") ||
     session.userId !== verified.payload.userId ||
     session.username !== verified.payload.username ||
     session.issuedTs !== verified.payload.issuedTs ||
@@ -709,6 +732,9 @@ export function verifyTrackedSessionToken(params: {
     }
     if (!sameRoles(user.roles, verified.payload.roles)) {
       return { ok: false, payload: null, error: "session roles changed" };
+    }
+    if (!localSessionAssurance(params.workspace, verified.payload)) {
+      return { ok: false, payload: null, error: "owner sign-in required" };
     }
     if (user.passwordChangedTs !== verified.payload.passwordChangedTs) {
       return { ok: false, payload: null, error: "password changed" };

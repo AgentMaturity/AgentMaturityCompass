@@ -1,0 +1,82 @@
+import { createHmac } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { activeUserRecord, authenticateUser, createPasswordSession, setSessionCookie,
+  verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
+import type { UserRecord } from "../auth/userSchema.js";
+import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
+import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
+import { secretEquals } from "../utils/secretEquals.js";
+import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
+import { writeStudioAuditEventAsync } from "./studioAudit.js";
+
+type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome };
+type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?: unknown };
+const local = new Set(["::1", "127.0.0.1", "::ffff:127.0.0.1"]);
+
+export function studioPasswordLogin(workspace: string) {
+  const throttle = createLoginThrottle();
+  const pending = ownerChecks<Identity>();
+  const handle = async (req: IncomingMessage, res: ServerResponse, check: boolean, data: Input, secure: boolean,
+    clientIp: string, addressTrusted: boolean, bootstrap: string, send: (status: number, body: unknown) => void) => {
+    const prior = check ? pending.identity(req) : undefined;
+    const username = check ? prior?.username ?? "" : typeof data.username === "string" ? data.username : "";
+    const password = !check && typeof data.password === "string" ? data.password : "";
+    const refused = () => send(401, { error: check ? "Code refused or sign-in expired." : "invalid credentials" });
+    if (check && !prior) return req.method === "GET" ? send(200, {}) : refused();
+    if (!username || (!check && !password)) return send(400, { error: "username and password are required" });
+    if (check && req.method === "GET") return send(200, pending.view(req));
+    if (!await admitLoginAttempt(throttle, { username, clientIp, addressTrusted,
+      refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); send(429, { error }); },
+      audit: () => writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
+    const fail = async (reason: string) => {
+      throttle.fail(username, clientIp, addressTrusted);
+      await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
+      refused();
+    };
+    let user: UserRecord, rehash: LoginRehashOutcome | undefined, ownerGeneration: string | undefined;
+    let method = "password";
+    if (prior) {
+      const current = activeUserRecord(workspace, prior.userId);
+      if (!current || current.username !== username || current.passwordChangedTs !== prior.passwordChangedTs || !current.roles.includes("OWNER")) {
+        pending.clear(req);
+        return fail("account changed during sign-in");
+      }
+      const proof = pending.finish(req, data);
+      if (!proof) return fail("second factor refused");
+      if (!proof.generation) return send(202, { check: true });
+      ownerGeneration = proof.generation;
+      method = proof.method;
+      user = current;
+      rehash = prior.rehash;
+    } else {
+      const auth = authenticateUser({ workspace, username, password });
+      if (!auth.ok || !auth.user) return fail(auth.error ?? "invalid credentials");
+      user = auth.user;
+      rehash = auth.rehash;
+      if (user.roles.includes("OWNER")) {
+        const account = { kind: "workspace" as const, root: workspace, userId: user.userId, username: user.username };
+        if (typeof data.oneTimeCode === "string" && factorConfigured(account)) {
+          ownerGeneration = checkOwnerCode(account, data.oneTimeCode) ?? undefined;
+          if (!ownerGeneration) return fail("second factor refused");
+          method = "authenticator";
+        } else {
+          // Local Studio can pair the owner it just created without disclosing the bootstrap credential.
+          const device = Boolean(bootstrap && local.has(req.socket.remoteAddress ?? "") && !req.headers.origin &&
+            !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-")) &&
+            secretEquals(data.deviceProof, createHmac("sha256", bootstrap).update(JSON.stringify(["amc-device-enrollment/v1", username, password])).digest("hex")));
+          pending.start(req, res, secure, account, { username: user.username, userId: user.userId, passwordChangedTs: user.passwordChangedTs, rehash }, data, device);
+          return send(202, { check: true });
+        }
+      }
+    }
+    const session = await createPasswordSession({ workspace, user, ownerGeneration });
+    const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
+    await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
+      userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
+    } }, () => { if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
+    throttle.succeed(username, clientIp);
+    setSessionCookie(res, session.token, maxAgeSec, "/", secure);
+    send(200, { ok: true, user: { userId: user.userId, username: user.username, roles: user.roles } });
+  };
+  return { handle, clear: pending.clear };
+}

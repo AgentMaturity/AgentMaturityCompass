@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,8 +132,8 @@ describe("the CLI listing, validator and onboarding run need the CLI bridge role
   }, 30_000);
 
   it("serves an OWNER session on all three", async () => {
-    const { url } = await studio();
-    const login = await post(`${url}/auth/login`, { username: "owner", password: "owner-password" }, {});
+    const { url, workspace } = await studio();
+    const login = await post(`${url}/auth/login`, { username: "owner", password: "owner-password", ...fixtureLogin(workspace) }, {});
     expect(login.status).toBe(200);
     const headers = { cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]! };
     expect((await fetch(`${url}/cli/commands`, { headers })).status).toBe(200);

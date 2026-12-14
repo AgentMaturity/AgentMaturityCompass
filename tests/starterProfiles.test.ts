@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -303,7 +304,7 @@ describe("ACP and Studio still start in each starter workspace (P1-40)", () => {
     const token = "starter-profile-admin-token";
     const studio = await startStudioApiServer({ workspace: ws, host: "127.0.0.1", port: await freePort(), token });
     try {
-      const login = await fetch(`${studio.url}/auth/login`, { method: "POST", body: JSON.stringify(OWNER),
+      const login = await fetch(`${studio.url}/auth/login`, { method: "POST", body: JSON.stringify({ ...OWNER, ...fixtureLogin(ws, OWNER.username) }),
         headers: { "x-amc-admin-token": token, "content-type": "application/json" } });
       expect(login.status, "the owner signs in to Studio with the login init recorded").toBe(200);
     } finally {

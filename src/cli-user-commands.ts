@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import chalk from "chalk";
+import { AUTHENTICATOR_FILE, ownerCodeReader, protectCommand } from "./auth/ownerProofCli.js";
 import { readAccountSecret } from "./auth/accountSecret.js";
 import type { PasswordProof } from "./auth/passwordSession.js";
 import { maskedPrompt, promptNewSecret } from "./cli/initPassphrase.js";
@@ -47,25 +48,26 @@ function ownerUsername(given: string | undefined): string {
   return name;
 }
 
-type ProofOptions = { sessionFile?: string; currentPasswordFile?: string; asUser?: string };
+type ProofOptions = { authenticatorFile?: string; sessionFile?: string; currentPasswordFile?: string; asUser?: string };
 const SESSION = ["--session-file <path>", "prove your current local session with a private file"] as const;
 const CURRENT = ["--current-password-file <path>", "start a temporary password session using your current password"] as const;
 const ACTOR = ["--as-user <username>", "sign in as this owner to manage another account"] as const;
 
 async function proofFor(username: string, opts: ProofOptions): Promise<PasswordProof | undefined> {
   if (opts.sessionFile !== undefined) {
-    if (opts.currentPasswordFile !== undefined || opts.asUser !== undefined) throw new Error("Use one method of proving your session.");
+    if (opts.currentPasswordFile !== undefined || opts.asUser !== undefined || opts.authenticatorFile !== undefined) throw new Error("Use one method of proving your session.");
     return { token: readAccountSecret(opts.sessionFile, "session") };
   }
-  const actor = opts.asUser ?? username;
+  const actor = opts.asUser ?? username, readCode = ownerCodeReader(opts.authenticatorFile);
   if (opts.currentPasswordFile !== undefined)
-    return { username: actor, currentPassword: readAccountSecret(opts.currentPasswordFile, "current password") };
+    return { username: actor, readCode, currentPassword: readAccountSecret(opts.currentPasswordFile, "current password") };
   if (process.stdin.isTTY !== true) return undefined;
-  return { username: actor, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
+  return { username: actor, readCode, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
 }
 
 export function registerUserCommands(program: Command): void {
   const user = program.command("user").description("Multi-user RBAC account management");
+  user.addCommand(protectCommand());
 
   user
     .command("init")
@@ -73,7 +75,7 @@ export function registerUserCommands(program: Command): void {
     .option("--username <name>", "owner username (in a terminal, defaults to your OS user name)")
     .option(...PASSWORD_FILE)
     .option("--force", "replace every account after proving your owner session", false)
-    .option(...SESSION).option(...CURRENT).option(...ACTOR)
+    .option(...SESSION).option(...CURRENT).option(...ACTOR).option(...AUTHENTICATOR_FILE)
     .action(async (opts: { username?: string; passwordFile?: string; force: boolean } & ProofOptions) => {
       if (!opts.force && existsSync(usersConfigPath(process.cwd()))) {
         throw new Error("users.yaml already exists; pass --force to replace every account, or use amc user add");
@@ -140,7 +142,7 @@ export function registerUserCommands(program: Command): void {
     .description("Set a new password for a console account; its signed-in sessions end")
     .argument("<username>")
     .option(...PASSWORD_FILE)
-    .option(...SESSION).option(...CURRENT).option(...ACTOR)
+    .option(...SESSION).option(...CURRENT).option(...ACTOR).option(...AUTHENTICATOR_FILE)
     .action(async (username: string, opts: { passwordFile?: string } & ProofOptions) => {
       const out = await userPasswordCliAsync({ workspace: process.cwd(), username, password: await accountPassword(username, opts.passwordFile) }, await proofFor(username, opts));
       console.log(chalk.green(`Password updated: ${out.username} (every session signed in with the old password has ended)`));
