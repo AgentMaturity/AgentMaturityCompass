@@ -19,12 +19,16 @@ export function packGuidance(starters: readonly { id: string }[], entries: reado
   const packs = new Set(starters.map(pack => pack.id));
   return entries.map(entry => {
     const { id, instrument, jurisdiction, lastReviewed, status, bindingForce } = entry;
-    const age = Math.floor((now - Date.parse(lastReviewed + "T00:00:00Z")) / day);
-    const stale = !(age >= 0 && age <= REGULATORY_REGISTER.policy.reviewWindowDays);
+    const start = Date.parse(lastReviewed + "T00:00:00Z");
+    const through = start + REGULATORY_REGISTER.policy.reviewWindowDays * day;
+    const reviewThrough = Number.isFinite(through) ? new Date(through).toISOString().slice(0, 10) : null;
+    const stale = !(now >= start && now < through + day);
     const sources = entry.sources.flatMap(publicLink);
     const packIds = (entry.affectedPacks ?? []).filter(pack => packs.has(pack));
-    const verified = entry.verified && !entry.openQuestions?.length && sources.length > 0 && sources.length === entry.sources.length;
-    return { id, packIds, instrument, jurisdiction, lastReviewed, verified, stale, bindingForce, status,
+    const completeList = sources.length > 0 && sources.length === entry.sources.length;
+    const sourceUnavailable = !completeList || sources.some(source => !source.fetched);
+    const verified = entry.verified && !entry.openQuestions?.length && completeList;
+    return { id, packIds, instrument, jurisdiction, lastReviewed, reviewThrough, verified, stale, sourceUnavailable, bindingForce, status,
       withdrawn: entry.taskStatus === "withdrawn", sources };
   });
 }

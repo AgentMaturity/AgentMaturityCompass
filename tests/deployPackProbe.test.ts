@@ -37,7 +37,9 @@ afterEach(async () => {
 });
 
 const ok = () => ({ status: 200, body: { status: "OK" } });
-const submitted = { taskId: "task-00000001", sessionId: "session-probe", revision: 1 };
+const newTask = () => ({ taskId: "task-00000001", sessionId: "session-probe", revision: 1,
+  agentId: "default", provider: "stub", tools: "none", maxSteps: 1, maxTokens: 64,
+  clientRequestId: "", lastClientRequestId: "" });
 const scope = { scope: "complete-ledger", unfinalizedSessions: [] };
 const csrf = "a".repeat(64);
 const authRoutes: Record<string, Handler> = {
@@ -47,13 +49,14 @@ const authRoutes: Record<string, Handler> = {
 };
 const options: Handler = () => ({ status: 200, body: { ok: true, data: { agentId: "default", executionBlocked: false, providers: [{ id: "stub" }] } } });
 
-function governedServer(verification: string, seen: string[] = []): Record<string, Handler> {
+function governedServer(verification: string, seen: string[] = [], submitted = newTask()): Record<string, Handler> {
   return {
     ...authRoutes,
     "/api/v1/native-tasks/options": options,
     "/api/v1/native-tasks": (req, body) => {
       seen.push(`${req.headers["x-amc-native-intent"]}|${req.headers["x-amc-native-csrf"]}|${req.headers.cookie}|${body.provider}|${body.tools}`);
-      return { status: 202, body: { ok: true, data: submitted } };
+      submitted.clientRequestId = submitted.lastClientRequestId = body.clientRequestId;
+      return { status: 202, body: { ok: true, data: { ...submitted } } };
     },
     "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { ...submitted, state: "idle" } } } }),
     "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { ...submitted, state: "closed", revision: body.expectedRevision, verification,
@@ -104,22 +107,23 @@ describe("governed-turn probe", () => {
     ["refresh unavailable", "failed", 1]
   ] as const)("refreshes only the same closed turn after a stale verification (%s)", async (mode, status, count) => {
     const seen: string[] = [], revisions: number[] = [];
-    const routes = governedServer("externally-anchored", seen);
+    const submitted = newTask();
+    const routes = governedServer("externally-anchored", seen, submitted);
     const path = "/api/v1/native-tasks/task-00000001";
     const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
     const error = mode === "signature and advancement" ? "Bad signature. " + stale : mode === "other failure" ? "Bad signature." : stale;
-    const closed = { ...submitted, revision: mode === "first revision changed" ? 2 : 1, state: "closed", verification: "failed", error };
+    const closed = () => ({ ...submitted, revision: mode === "first revision changed" ? 2 : 1, state: "closed", verification: "failed", error });
     const poll = routes[path]!;
     routes[path] = (req, body) => {
       if (!revisions.length) return poll(req, body);
       if (mode === "refresh unavailable") return { status: 503 };
-      const task = { ...closed, sessionId: mode === "different session" ? "elsewhere" : closed.sessionId,
-        revision: mode === "different revision" ? 4 : closed.revision };
+      const task = { ...closed(), sessionId: mode === "different session" ? "elsewhere" : submitted.sessionId,
+        revision: mode === "different revision" ? 4 : closed().revision };
       return { status: 200, body: { ok: true, data: { task } } };
     };
     routes[path + "/verify"] = (_req, body) => {
       revisions.push(body.expectedRevision);
-      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed, error: null, verification: "externally-anchored", verificationScope: scope } : closed;
+      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed(), error: null, verification: "externally-anchored", verificationScope: scope } : closed();
       return { status: 200, body: { ok: true, data } };
     };
     const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5_000, pollMs: 5 });
@@ -130,6 +134,33 @@ describe("governed-turn probe", () => {
   });
 
   it.each([
+    { clientRequestId: "earlier-client" }, { lastClientRequestId: "next-client" }, { revision: 2 }, { agentId: "other-agent" },
+    { provider: "other" }, { tools: "all" }, { maxSteps: 2 }, { maxTokens: 512 }
+  ])("refuses an unrelated 202 even if the rest of the server agrees with it %j", async change => {
+    const task = newTask(), routes = governedServer("externally-anchored", [], task);
+    const path = "/api/v1/native-tasks", start = routes[path]!;
+    routes[path] = (req, body) => {
+      const reply = start(req, body);
+      Object.assign(task, change);
+      return { status: reply.status, body: { ok: true, data: task } };
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5000 });
+    expect(result.status).toBe("failed");
+    expect(result.failedStep).toBe("submit");
+    expect(result.verificationAttempts).toBe(0);
+  });
+
+  it("does not submit against a different agent", async () => {
+    const seen: string[] = [];
+    const baseUrl = await stub(governedServer("externally-anchored", seen));
+    const result = await governedTurnProbe({ baseUrl, username: "u", password: "p", agentId: "requested", timeoutMs: 5000 });
+    expect(result.failedStep).toBe("options");
+    expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    { clientRequestId: "earlier-client" }, { lastClientRequestId: "next-client" }, { agentId: "another-agent" },
+    { provider: "other" }, { tools: "all" }, { maxSteps: 2 }, { maxTokens: 512 },
     { taskId: "other" }, { sessionId: "other" }, { revision: 2 }, { state: "released" },
     { verificationScope: null }, { verificationScope: { scope: "complete-ledger", unfinalizedSessions: ["gw-1"] } },
     { verification: "anchored-prefix", verificationScope: { scope: "verified-prefix", unfinalizedSessions: [] } },

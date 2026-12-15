@@ -76,5 +76,5 @@ test("the source list filters off-site links and keeps old entries visibly overd
   expect(row(91).stale).toBe(true);
   expect(row(-1).stale).toBe(true);
   expect(row(0).sources.map(link => link.url)).toEqual([good.href]);
-  expect(row(0).verified).toBe(false);
+  expect(row(0)).toMatchObject({ verified: false, sourceUnavailable: true });
 });

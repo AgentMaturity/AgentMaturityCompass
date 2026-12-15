@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { REGULATORY_REGISTER } from "../../src/compliance/regulatory/index.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { packGuidance } from "../../src/a4/packGuidance.js";
 import { esc } from "../../src/console/assets/a4Html.js";
@@ -44,6 +45,27 @@ it("keeps wider location research distinct and reports gaps even for a checked e
   const aged = reviewSheet(health, [{ ...unavailable, stale: true, verified: false }], "", date);
   for (const flag of ["Review overdue", "Needs review", "Source unavailable"]) expect(aged).toContain(flag);
   expect(reviewSheet(health, [], "", date)).toContain("No titles found");
+});
+
+it("keeps the missing-source warning when a second link is safe", () => {
+  const entry = structuredClone(REGULATORY_REGISTER.entries.find(row => row.id === "eu-ai-act")!);
+  const known = { ...entry.sources[0]!, fetched: true };
+  entry.sources = [known, { ...known, url: "https://invalid.example" }];
+  const items = packGuidance(starters, [entry], Date.parse(entry.lastReviewed));
+  expect(items[0]!.sources).toHaveLength(1);
+  const page = reviewSheet(health, items, "", entry.lastReviewed);
+  expect(page).toContain("Source unavailable");
+  expect(page).not.toContain("invalid.example");
+});
+
+it("checks the review deadline again when a sheet is saved from a tab left open overnight", () => {
+  const entry = REGULATORY_REGISTER.entries.find(row => row.id === "eu-ai-act")!;
+  const end = Date.parse(entry.lastReviewed) + 86_400_000 * REGULATORY_REGISTER.policy.reviewWindowDays;
+  const items = packGuidance(starters, [entry], end);
+  expect(items[0]!.stale).toBe(false);
+  const day = (n: number) => new Date(end + n * 86_400_000).toISOString().slice(0, 10);
+  expect(reviewSheet(health, items, "", day(0))).not.toContain("Review overdue");
+  expect(reviewSheet(health, items, "", day(1))).toContain("Review overdue");
 });
 
 it("uses inert text and direct HTTPS links in the local file", () => {

@@ -135,35 +135,38 @@ export async function governedTurnProbe(options) {
       csrf = json.nativeCsrfToken;
       return { httpStatus: status };
     });
-    let admittedAgent = agentId;
     await step("options", async () => {
       const { status, json } = await call(`${API}/options?agentId=${encodeURIComponent(agentId)}`);
       expect(status === 200 && json?.ok, `GET ${API}/options answered ${status}`);
       const data = json.data;
       expect(data.executionBlocked !== true, "workspace is read-only: native execution is blocked");
       expect((data.providers ?? []).some((provider) => provider.id === "stub"), "the stub provider is not admitted");
-      admittedAgent = data.agentId ?? agentId;
-      return { httpStatus: status, agentId: admittedAgent };
+      expect(data.agentId === agentId, "the requested agent is not admitted");
+      return { httpStatus: status, agentId };
     });
-    result.agentId = admittedAgent;
-    const query = `?agentId=${encodeURIComponent(admittedAgent)}`;
-    let revision;
+    const query = `?agentId=${encodeURIComponent(agentId)}`;
+    const revision = 1;
+    const body = { clientRequestId: randomUUID(), agentId, provider: "stub", tools: "none",
+      prompt: "AMC post-deploy governed-turn probe.", maxSteps: 1, maxTokens: 64 };
+    // A consistent task can still belong to an earlier run. Match the original request before trusting a task ID.
+    function matchesRequest(view) {
+      return view?.clientRequestId === body.clientRequestId && view.lastClientRequestId === body.clientRequestId &&
+        view.agentId === agentId && view.provider === body.provider && view.tools === body.tools &&
+        view.maxSteps === body.maxSteps && view.maxTokens === body.maxTokens && view.revision === revision;
+    }
     await step("submit", async () => {
-      const body = { clientRequestId: randomUUID(), agentId: admittedAgent, provider: "stub", tools: "none",
-        prompt: "AMC post-deploy governed-turn probe.", maxSteps: 1, maxTokens: 64 };
       const { status, json } = await call(API, { method: "POST", body });
       const submitted = json?.data;
       expect(status === 202 && json?.ok === true && typeof submitted?.taskId === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,199}$/.test(submitted.taskId)
-        && Number.isSafeInteger(submitted.revision) && submitted.revision > 0 && typeof submitted.sessionId === "string" && submitted.sessionId.trim(),
+        && matchesRequest(submitted) && typeof submitted.sessionId === "string" && submitted.sessionId.trim(),
         `POST ${API} answered ${status}${json?.error ? `: ${json.error}` : ""}`);
       result.taskId = submitted.taskId;
       result.sessionId = submitted.sessionId;
-      revision = submitted.revision;
       return { httpStatus: status, taskId: result.taskId };
     });
     const path = `${API}/${result.taskId}`;
     function sameTurn(view) {
-      expect(view?.taskId === result.taskId && view.sessionId === result.sessionId && view.revision === revision, "task, session or revision changed");
+      expect(matchesRequest(view) && view.taskId === result.taskId && view.sessionId === result.sessionId, "submitted request, task or session changed");
       return view;
     }
     async function poll() {

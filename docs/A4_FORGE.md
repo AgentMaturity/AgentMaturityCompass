@@ -73,7 +73,7 @@ Select a title to see the publisher, the website and when someone last read or t
 
 Open **What should I ask a reviewer?** to see five questions about access, decisions, local rules, stopping the agent and keeping evidence. Choose **Save review sheet** to save a file you can print offline. The Mac app saves plain text and the browser saves an HTML page. It contains the pack’s starter example, its limits and expected result, and the sources for the current selection. It leaves out project edits, prompts and run history. Opening the file does not contact the publishers. Following a link does.
 
-This unsigned worksheet cannot approve a launch. The pack identifier and digest let you check which starter you used. A reviewer still needs to examine the actual task, any changes to it and its test results.
+This unsigned worksheet cannot approve a launch. The identifier and digest cover the underlying pack. The example wording and source register can change separately. AMC checks the review dates again when you save. A reviewer still needs to examine the actual task, any changes to it and its test results.
 
 The references under **Rules to check with your team** are separate pack notes. Neither list is complete. Ask a qualified reviewer to confirm what applies to the job, location and data before using real information.
 

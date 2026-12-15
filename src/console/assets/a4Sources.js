@@ -42,24 +42,27 @@ function checklist(pack) {
   </ol>`;
 }
 
-function flags(item, links) {
-  const missing = !links.length || links.some(link => !link) || item.sources.some(source => !source.fetched);
-  const labels = [item.stale && "Review overdue", !item.verified && "Needs review", missing && "Source unavailable"].filter(Boolean);
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+function flags(item, links, date) {
+  const missing = item.sourceUnavailable || !links.length || links.some(link => !link) || item.sources.some(source => !source.fetched);
+  const overdue = item.stale || !item.reviewThrough || date < item.lastReviewed || date > item.reviewThrough;
+  const labels = [overdue && "Review overdue", !item.verified && "Needs review", missing && "Source unavailable"].filter(Boolean);
   return labels.length ? labels.join(" · ") : "Listed facts checked";
 }
 
-function entry(item, print) {
+function entry(item, print, date) {
   const state = item.withdrawn ? "Withdrawn" : status[item.status] || "Check status";
   const links = item.sources.map(sourceLink);
   const name = print ? "article" : "details", heading = print ? "h4" : "summary";
   return `<${name} data-entry="${esc(item.id)}"><${heading}>${esc(item.instrument)}
     <span>${esc(region(item.jurisdiction))} · ${esc(state)}${item.bindingForce === "voluntary" ? " · Voluntary" : ""}</span>
-    <span>${flags(item, links)} · Last reviewed ${esc(item.lastReviewed)}</span></${heading}>
+    <span>${flags(item, links, date)} · Last reviewed ${esc(item.lastReviewed)}</span></${heading}>
     ${links.some(Boolean) ? `<ul>${links.join("")}</ul>` : "<p>No official link available. Ask a qualified reviewer.</p>"}</${name}>`;
 }
 
 // The same selection and review labels appear on the screen and the saved page.
-function sourceList(pack, directory, place, print = false) {
+function sourceList(pack, directory, place, date, print = false) {
   const linked = [], wider = [];
   for (const item of directory) {
     if (place && item.jurisdiction !== place) continue;
@@ -68,7 +71,7 @@ function sourceList(pack, directory, place, print = false) {
   }
   const count = linked.length + wider.length;
   const group = (rows, heading) => rows.length ?
-    `<h3>${heading} (${rows.length})</h3>${rows.map(row => entry(row, print)).join("")}` : "";
+    `<h3>${heading} (${rows.length})</h3>${rows.map(row => entry(row, print, date)).join("")}` : "";
   const message = !count ? "No titles found. Ask a reviewer for sources." : !linked.length ?
     "No direct pack link here. Ask a reviewer which rules apply." : `${count} ${count === 1 ? "title" : "titles"} shown.`;
   return `<span role="status">${message}${print ? "" : " Browsing leaves your project unchanged."}</span>` +
@@ -102,7 +105,7 @@ const sheetStyle = `
 `;
 
 // Only catalog data belongs in this unsigned worksheet. No form input, project or task history.
-export function reviewSheet(pack, directory, place, date = new Date().toISOString().slice(0, 10)) {
+export function reviewSheet(pack, directory, place, date = utcDay()) {
   const scope = place ? region(place) : "All locations linked to this pack";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -119,7 +122,7 @@ export function reviewSheet(pack, directory, place, date = new Date().toISOStrin
     <footer><p>Pack ${esc(pack.id)} · ${esc(pack.version ?? "Version unavailable")} · SHA-256 of the pack</p>
     <code>${esc(pack.digest)}</code><small>This file contains the starter example. Check your changes separately.</small></footer>
     <section><h2>Sources to check</h2><p>${esc(scope)} · ${esc(date)} UTC</p>
-    <p>${caution} Links open another site.</p>${sourceList(pack, directory, place, true)}</section>
+    <p>${caution} Links open another site.</p>${sourceList(pack, directory, place, date, true)}</section>
     </main></body></html>`;
 }
 
@@ -153,11 +156,17 @@ export function mountSources(panel, pack, directory, saveFile) {
     <p id="trialSheetContents">Print the starter example, five questions and the sources shown below. Your edits stay out of the file. Links open another site.</p>
     <div id="trialSourceResults"></div>`;
   const select = panel.querySelector("select");
-  const render = () => { panel.querySelector("#trialSourceResults").innerHTML = sourceList(pack, directory, select.value); };
+  let shownOn;
+  const render = () => {
+    shownOn = utcDay();
+    panel.querySelector("#trialSourceResults").innerHTML = sourceList(pack, directory, select.value, shownOn);
+  };
+  panel.ontoggle = () => { if (panel.open && shownOn !== utcDay()) render(); };
   select.addEventListener("change", render);
   panel.querySelector("#trialSourceSave").addEventListener("click", () => {
     const name = [pack.id, select.value || "linked"].join("-").replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
-    const sheet = reviewSheet(pack, directory, select.value);
+    if (shownOn !== utcDay()) render();
+    const sheet = reviewSheet(pack, directory, select.value, shownOn);
     if (navigator.userAgent.includes("AMCStudio/1")) {
       saveFile(textCopy(sheet), `amc-review-${name}.txt`, "text/plain;charset=utf-8");
     } else {
