@@ -7,12 +7,13 @@ for (const tier of Object.keys(surface.commands) as SupportTier[]) {
   for (const path of surface.commands[tier]) tiers.set(path, tier);
 }
 
-export function flattenCommandPaths(program: Command): string[] {
+export function flattenCommandPaths(program: Command, options: { includeInternal?: boolean } = {}): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
 
   const walk = (cmd: Command, prefix: string[]): void => {
     for (const child of cmd.commands) {
+      if (!options.includeInternal && isInternalCommand(child)) continue;
       const next = [...prefix, child.name()];
       const full = next.join(" ");
       if (!seen.has(full)) {

@@ -2009,7 +2009,7 @@ program
       return;
     }
     const query = commandPath.join(" ").trim();
-    const target = flattenCommandPaths(program).find((path) => path === query);
+    const target = flattenCommandPaths(program, { includeInternal: true }).find((path) => path === query);
     if (!target) {
       const suggestions = suggestCommandPaths(query, flattenCommandPaths(program), 5);
       console.error(chalk.red(`Unknown command path: ${query}`));

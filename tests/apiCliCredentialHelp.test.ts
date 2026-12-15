@@ -5,7 +5,7 @@ import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { registerApiCommands } from "../src/api/apiCli.js";
 import { createApiKeyForCli, listApiKeysForCli, revokeApiKeyForCli } from "../src/auth/apiKeyCli.js";
-import { buildCommandInventory } from "../src/cliUx.js";
+import { buildCommandInventory, flattenCommandPaths, suggestCommandPaths } from "../src/cliUx.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -173,6 +173,8 @@ describe("the api key commands say that Studio accepts no such key", () => {
     const api = apiProgram().commands.find(command => command.name() === "api")!;
     expect(api.helpInformation()).not.toMatch(/^\s+key\b/m);
     expect(apiPaths().filter(path => path.startsWith("api key"))).toEqual([]);
+    const visible = flattenCommandPaths(apiProgram());
+    expect(suggestCommandPaths("api ke", visible).filter(path => path.startsWith("api key"))).toEqual([]);
     const internal = buildCommandInventory(apiProgram(), { includeInternal: true });
     expect(internal.map(item => item.path).filter(path => path.startsWith("api key"))).toEqual(
       ["api key", "api key create", "api key list", "api key revoke"]

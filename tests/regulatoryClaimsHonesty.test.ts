@@ -78,6 +78,7 @@ describe("the public framework guide describes the limits of technical evidence"
   const guide = readFileSync(new URL("../docs/METHODOLOGY_CROSSWALK.md", import.meta.url), "utf8");
 
   it("separates an observed action from an independent determination", () => {
+    expect(guide).toMatch(/experimental/i);
     expect(guide).toMatch(/NOT_EVALUATED/);
     expect(guide).toMatch(/self.reported/i);
     expect(guide).toMatch(/independent reviewer/i);

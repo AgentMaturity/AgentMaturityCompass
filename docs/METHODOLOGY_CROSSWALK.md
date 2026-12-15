@@ -1,5 +1,7 @@
 # AMC Methodology Crosswalk
 
+**Experimental.** A named expert has yet to review these mappings. Use them to prepare questions for your reviewer. Your team must determine which requirements apply to your deployment.
+
 Use this guide to ask for evidence about one agent, one deployment and a specific period. A team that collects signed records can show an independent reviewer which key signed each record and whether its contents changed. The reviewer still needs to check what happened outside the recorder and whether the outcome was correct.
 
 **Example.** An assistant drafts a reminder. A reviewer declines delivery. AMC records the draft, the request and the decision. A separate delivery log would help establish whether anyone actually sent the reminder. A record of refusal alone leaves that question open.
