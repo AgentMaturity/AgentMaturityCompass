@@ -13,3 +13,5 @@ The verify commands compare the evidence ledger with its own signed checkpoints,
 - Bundle and certificate verification are unchanged: an exported copy carries no checkpoint files.
 - `amc verify all` reports the number of possible repair receipts and the alphabetically last path. These files remain unverified.
 - New page `docs/security/verify-limits.md` lists what verify shows and the cases it does not detect.
+
+Studio checks the signed checkpoints when it reports a native task verdict. Verification reads the checkpoints before its ledger snapshot so that a writer can add a new checkpoint without making the older snapshot appear truncated. A retained checkpoint with no SQLite ledger fails verification. If a workspace has moved, check the workspace identifier before planning a repair. The CLI and the combined verifier report repair receipt files as unverified until their contents and signatures have been checked separately.

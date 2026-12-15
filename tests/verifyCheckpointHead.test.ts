@@ -8,23 +8,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyAgentRun } from "../src/agent/runReport.js";
+import { verifyNativeTaskEvidence } from "../src/studio/nativeTaskVerdict.js";
 import { issueCertificate, verifyCertificate } from "../src/assurance/certificate.js";
 import { exportEvidenceBundle, verifyEvidenceBundle } from "../src/bundles/bundle.js";
 import { writeSignedGatePolicy } from "../src/ci/gate.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { agentRunExitCode, ledgerExitCode, verifyAllExit } from "../src/cli-trust-flags.js";
 import type { SignedDigest } from "../src/crypto/signing/signerTypes.js";
+import { revokeKey, rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
+import { ed25519KeyId } from "../src/trust/index.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { checkpointSealRefusals } from "../src/ledger/sealRefusals.js";
 import { applyVerifyRepair, planVerifyRepair } from "../src/ledger/verifyRepair.js";
+import { snapshotReleasedSession } from "../src/session/sessionCompactionWorkflow.js";
 import { checkpointLedger, checkpointsDir, timeCheckpointTick } from "../src/time/checkpoint.js";
 import { lockVault } from "../src/vault/vault.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import {
-  appendCheckpointRow, appendSession, breakRowSignatures, checkpointedWorkspace, checkpointWorkspace, freshHome, removeSessions
+  appendCheckpointRow, appendSession, breakRowSignatures, checkpointedWorkspace, checkpointWorkspace, enableCheckpoints, freshHome, removeSessions
 } from "./helpers/checkpointWorkspace.js";
-import { pinWorkspaceMonitor, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { loopHarness, textStep } from "./helpers/agentLoopHarness.js";
+import { pinWorkspaceMonitor, workspaceKeyPem, workspaceKeyTrust } from "./helpers/trustContext.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 const roots: string[] = [];
@@ -85,6 +90,25 @@ test("every verify command fails on a ledger cut below the head of its newest si
   expect(seen.agentRun.exit).toBe(1);
 });
 
+test("Studio's verdict on a native task fails on a ledger cut below the head of its newest signed checkpoint", async () => {
+  const harness = loopHarness({ scripts: [textStep("done")] });
+  roots.push(harness.dir);
+  harness.driver.followup("say hello");
+  await harness.driver.whenIdle();
+  harness.finish();
+  appendSession(harness.dir, "covered", ["three"]);
+  enableCheckpoints(harness.dir);
+  expect(await checkpointLedger(harness.dir)).toMatchObject({ sequence: 1, status: "pending" });
+  const trust = workspaceKeyTrust(harness.dir);
+  freshHome(roots);
+  expect(await verifyNativeTaskEvidence(harness.dir, harness.sessionId, trust)).toMatchObject({ verification: "externally-anchored", error: null });
+  removeSessions(harness.dir, ["covered"]);
+  freshHome(roots);
+  expect(await verifyNativeTaskEvidence(harness.dir, harness.sessionId, trust)).toMatchObject({ verification: "failed", scope: null });
+  const run = await verifyAgentRun(harness.dir, harness.sessionId, trust, { allowLiveLegacySessions: true });
+  expect(run.ledgerErrors.join("\n")).toContain(HEAD_GONE);
+});
+
 test("an honest workspace with checkpoints and a ledger that keeps growing passes on every verify command", async () => {
   const root = await checkpointedWorkspace(roots);
   appendSession(root, "later", ["five", "six"]);
@@ -94,6 +118,31 @@ test("an honest workspace with checkpoints and a ledger that keeps growing passe
   expect(seen.verifyAll).toMatchObject({ status: "PASS", exit: 0, chain: { status: "PASS" } });
   expect(seen.ledger).toEqual({ errors: [], exit: 0 });
   expect(seen.agentRun).toMatchObject({ ledgerOk: true, ledgerErrors: [] });
+});
+
+test("an honest workspace whose checkpoints were signed before its monitor key was rotated and revoked passes on every verify command", async () => {
+  const root = await checkpointedWorkspace(roots);
+  const retired = ed25519KeyId(workspaceKeyPem(root, "monitor"))!;
+  rotateMonitorKeyInVault(root, "synthetic-checkpoint-head");
+  appendSession(root, "after-rotation", ["signed with the next key"]);
+  const rotated = await everyEntryPoint(root);
+  expect(rotated.verifyAll).toMatchObject({ status: "PASS", exit: 0, chain: { status: "PASS" } });
+  expect(rotated.ledger).toEqual({ errors: [], exit: 0 });
+  expect(rotated.agentRun).toMatchObject({ ledgerOk: true, ledgerErrors: [] });
+  // The next checkpoint is signed with the next key and links to the one the retired key signed.
+  expect(await checkpointLedger(root)).toMatchObject({ sequence: 2, status: "pending" });
+  appendSession(root, "latest", ["seven"]);
+  const next = await everyEntryPoint(root);
+  expect(next.verifyAll).toMatchObject({ status: "PASS", exit: 0, chain: { status: "PASS" } });
+  expect(next.ledger).toEqual({ errors: [], exit: 0 });
+  expect(next.agentRun).toMatchObject({ ledgerOk: true, ledgerErrors: [] });
+  // The retired key is then revoked as superseded; what it signed before stays admitted, here and under the workspace's own keys.
+  revokeKey(root, "ledger-row", retired, "superseded", "synthetic-checkpoint-head");
+  const revoked = await everyEntryPoint(root);
+  expect(revoked.verifyAll).toMatchObject({ status: "PASS", exit: 0 });
+  expect(revoked.ledger).toEqual({ errors: [], exit: 0 });
+  expect(revoked.agentRun).toMatchObject({ ledgerOk: true, ledgerErrors: [] });
+  expect(verifyLedgerIntegrity(root).errors).toEqual([]);
 });
 
 test("rows removed after the newest signed checkpoint leave verify passing: nothing signed covers them", async () => {
@@ -121,9 +170,9 @@ test("checkpoint files that do not verify are a failure with a fixed reason, nev
   writeFileSync(path, JSON.stringify({ ...file, signature: Buffer.from("not the monitor key's signature").toString("base64") }));
   const seen = await everyEntryPoint(root);
   expect(seen.verifyAll).toMatchObject({ status: "FAIL", exit: 1 });
-  expect(seen.ledger.errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"]);
+  expect(seen.ledger.errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"]);
   writeFileSync(path, "{\"not\": \"a checkpoint\"}\n");
-  expect(verifyLedgerIntegrity(root).errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"]);
+  expect(verifyLedgerIntegrity(root).errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"]);
 });
 
 test("a ledger that lost a row below the checkpoint's head reports the event count the checkpoint committed to", async () => {
@@ -198,6 +247,24 @@ test("a workspace whose session log is JSONL never reads as compared with its ch
     expect.stringMatching(/^Evidence end: no public log anchor verifies here\. Signed ledger checkpoint 1 /)]);
 });
 
+test("checkpoint files kept while the SQLite ledger they commit to is gone fail verify, also with a JSONL session log", async () => {
+  const root = await checkpointedWorkspace(roots);
+  writeFileSync(join(root, ".amc", "session-store.json"), JSON.stringify({ backend: "jsonl" }));
+  for (const file of ["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-shm"]) rmSync(join(root, ".amc", file), { force: true });
+  freshHome(roots);
+  const result = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root), headAnchor: true });
+  expect(result.chain.errors).toContain("Signed ledger checkpoints: the checkpoints commit to an SQLite evidence ledger that this workspace no longer holds");
+  expect(result.checkpointNotes ?? []).toEqual([]);
+});
+
+test("session compaction and queued-message withdrawal, which write rows, do not refuse on a contradicted checkpoint", async () => {
+  const root = await checkpointedWorkspace(roots);
+  removeSessions(root, ["after", "covered"]);
+  expect(verifyLedgerIntegrity(root).errors.join("\n")).toContain(HEAD_GONE);
+  // The verified read both writers start from: compaction and withdrawal of a queued message.
+  expect(snapshotReleasedSession(root, "before", undefined, false).head.session_id).toBe("before");
+});
+
 test("a workspace with no checkpoint adds nothing to the result", async () => {
   const root = await checkpointedWorkspace(roots);
   rmSync(checkpointsDir(root), { recursive: true });
@@ -250,21 +317,28 @@ test("a bundle and a certificate exported from a workspace with checkpoints veri
   expect(certificate.ok).toBe(true);
 });
 
-test("only the listed call sites switch the checkpoint comparison off", () => {
+test("only the listed call sites switch the checkpoint comparison off, and only Studio's live verdict switches it on", () => {
   const sites: string[] = [];
+  const on: string[] = [];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".ts")) sites.push(...Array.from(readFileSync(path, "utf8").matchAll(/checkpointComparison: false/g), () => path));
+      else if (entry.name.endsWith(".ts")) {
+        const text = readFileSync(path, "utf8");
+        sites.push(...Array.from(text.matchAll(/checkpointComparison: false/g), () => path));
+        on.push(...Array.from(text.matchAll(/checkpointComparison: true/g), () => path));
+      }
     }
   };
   walk("src");
+  // A continuation scope compares only when asked: the live scope Studio's native-task verdict reads is a reader.
+  expect(on).toEqual(["src/agent/runReport.ts"]);
   // An exported copy carries no checkpoint files (bundle, certificate); repair runs the comparison itself; a writer's
   // preflight and the head record's copy check keep to this machine's head record so recording can go on.
   expect(sites.sort()).toEqual([
     "src/assurance/certificate.ts", "src/bundles/bundle.ts", "src/ledger/ledgerVerification.ts", "src/ledger/verifyRepair.ts",
-    "src/session/sessionResume.ts"
+    "src/session/sessionCompactionWorkflow.ts", "src/session/sessionResume.ts"
   ]);
 });
 
@@ -275,7 +349,7 @@ test("checkpoint files that do not verify make repair plan the archive under the
   writeFileSync(path, JSON.stringify({ ...file, signature: Buffer.from("not the monitor key's signature").toString("base64") }));
   const plan = planVerifyRepair(root);
   expect(plan).toMatchObject({ action: "archive_evidence_store", errorCounts: { checkpoint_contradiction: 1 },
-    errors: ["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"] });
+    errors: ["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"] });
 });
 
 test("a workspace with no checkpoint fails the same transparency-log check after a repair archive", async () => {

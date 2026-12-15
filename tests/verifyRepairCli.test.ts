@@ -150,7 +150,7 @@ describe("amc verify --repair", () => {
 
     const later = amc(workspace, ["verify"]);
     expect(later.status, later.output).toBe(1);
-    expect(later.output).toContain("Note: 1 archived evidence store(s) failed verification; latest receipt: .amc/quarantine/");
+    expect(later.output).toContain("Found 1 unverified repair receipt file. Check the contents and signature separately. Last path in name order: .amc/quarantine/");
   });
 });
 

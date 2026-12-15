@@ -12,7 +12,8 @@
  * operator confirms by typing.
  */
 import type Database from "better-sqlite3";
-import { readCheckpointChain } from "../time/checkpoint.js";
+import { existsSync, readdirSync } from "node:fs";
+import { checkpointsDir, readCheckpointChain } from "../time/checkpoint.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import type { Ledger } from "./ledger.js";
 
@@ -37,28 +38,45 @@ export interface CheckpointComparison {
   newest?: { sequence: number; claimedAt: string; head: LedgerHeadPosition | null };
 }
 
+/** The checkpoint files as one read saw them: the newest verified checkpoint, or why the files do not verify. */
+export interface CheckpointFilesRead { latest?: ReturnType<typeof readCheckpointChain>[number]; unverifiable?: string }
+
+/** Reads the checkpoint files under `trust` (the workspace's own keys when it gives none); never throws. */
+export function readCheckpointFilesForComparison(workspace: string, trust: TrustContext | undefined): CheckpointFilesRead {
+  try {
+    // Without a caller's trust the rows were verified against the workspace's own keys, so the checkpoints are too.
+    return { latest: readCheckpointChain(workspace, trust ?? workspaceSelfTrust(workspace)).at(-1) };
+  } catch (error) {
+    return { unverifiable: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Compares the ledger with the signed checkpoint files, read under `trust` (the trust the caller verifies ledger rows
  * under; the workspace's own keys when it gives none). Two contradictions: the ledger records a checkpoint the files no longer hold, and the ledger no longer holds
  * the head the newest checkpoint committed to, or holds a different number of events up to it. Only the newest
  * checkpoint is compared: no checkpoint is signed over a ledger that contradicts the one before it (time/checkpoint.ts).
  * A workspace with no checkpoint file and no `time/checkpoint` row reports nothing.
+ *
+ * `before` must be read before the caller's view of the ledger begins: a checkpoint file is written after the rows it
+ * covers, so every checkpoint read then has its head in that view, and one a writer adds meanwhile is not mistaken for
+ * removed rows. A caller that reads the ledger in one transaction passes it, read before the transaction's first read;
+ * outside a transaction each query below sees the ledger as of that query, so the default, read now, is early enough.
  */
-export function compareLedgerWithCheckpoints(workspace: string, db: Database.Database, trust: TrustContext | undefined): CheckpointComparison {
-  let latest: ReturnType<typeof readCheckpointChain>[number] | undefined;
-  try {
-    // Without a caller's trust the rows were verified against the workspace's own keys, so the checkpoints are too.
-    latest = readCheckpointChain(workspace, trust ?? workspaceSelfTrust(workspace)).at(-1);
-  } catch (error) {
-    return { unverifiable: error instanceof Error ? error.message : String(error), problems: [] };
-  }
+export function compareLedgerWithCheckpoints(workspace: string, db: Database.Database, trust: TrustContext | undefined,
+  before: CheckpointFilesRead = readCheckpointFilesForComparison(workspace, trust)): CheckpointComparison {
+  if (before.unverifiable !== undefined) return { unverifiable: before.unverifiable, problems: [] };
   const stamped = (db.prepare(`SELECT MAX(CAST(json_extract(meta_json, '$.checkpointSequence') AS INTEGER)) AS n
     FROM evidence_events WHERE event_type = 'time/checkpoint'`).get() as { n: number | null }).n ?? 0;
-  if (stamped > (latest?.checkpoint.sequence ?? 0)) {
+  // A `time/checkpoint` row is appended after its file is written, so the files are read again after the rows: a row
+  // this view holds names a file that this later read holds, unless the file was removed.
+  const after = stamped > (before.latest?.checkpoint.sequence ?? 0) ? readCheckpointFilesForComparison(workspace, trust) : before;
+  if (after.unverifiable !== undefined) return { unverifiable: after.unverifiable, problems: [] };
+  if (stamped > (after.latest?.checkpoint.sequence ?? 0)) {
     return { problems: [`the ledger records signed checkpoint ${stamped}, which the checkpoint files no longer hold`] };
   }
-  if (!latest) return { problems: [] };
-  const { sequence, claimedAt, ledger: committed } = latest.checkpoint;
+  if (!before.latest) return { problems: [] };
+  const { sequence, claimedAt, ledger: committed } = before.latest.checkpoint;
   const head = ledgerHeadPosition(db, committed.headEventHash);
   const problems = !head ? [`the ledger no longer holds the head of signed checkpoint ${sequence} (${claimedAt}): rows signed before it were removed`]
     : head.position !== committed.eventCount
@@ -66,13 +84,26 @@ export function compareLedgerWithCheckpoints(workspace: string, db: Database.Dat
   return { problems, newest: { sequence, claimedAt, head } };
 }
 
+/** The finding for checkpoint files written under another workspace id than this folder's path names: no row is missing. */
+export const CHECKPOINT_WORKSPACE_ID_MISMATCH = "Signed ledger checkpoints: the checkpoint files name another workspace id; this folder's path no longer names the workspace id they were written under";
+
 /** What a verify command reports for a comparison: fixed reasons for files that do not verify (no path or raw error text). */
 export function checkpointComparisonErrors(comparison: CheckpointComparison): string[] {
+  // Under the workspace's own keys a moved workspace is first refused by its key revocation list, which names the id too.
+  if (comparison.unverifiable !== undefined && /: workspace mismatch$|^revocation list is keys:[^,]*, not keys:/.test(comparison.unverifiable)) return [CHECKPOINT_WORKSPACE_ID_MISMATCH];
   const reasons = comparison.unverifiable === undefined ? comparison.problems
-    : [/: workspace mismatch$/.test(comparison.unverifiable)
-      ? "the checkpoint files name another workspace id; this folder's path no longer names the workspace id they were written under"
-      : "the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"];
+    : ["the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"];
   return reasons.map((reason) => `Signed ledger checkpoints: ${reason}`);
+}
+
+/**
+ * Checkpoint files kept in a workspace with no SQLite ledger: checkpoints are only signed over that ledger, so the
+ * ledger they commit to is gone. A session log kept elsewhere (JSONL, PostgreSQL) does not stand in for it.
+ */
+export function checkpointsWithoutLedger(workspace: string): string[] {
+  const dir = checkpointsDir(workspace);
+  return existsSync(dir) && readdirSync(dir).some((name) => name.endsWith(".json"))
+    ? ["Signed ledger checkpoints: the checkpoints commit to an SQLite evidence ledger that this workspace no longer holds"] : [];
 }
 
 export function checkpointSealRefusals(workspace: string, ledger: Ledger, sessionIds: readonly string[]): string[] {

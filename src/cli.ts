@@ -242,7 +242,7 @@ import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-eviden
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
-  exitIfUntrusted, finishVerify, ledgerExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
+  detailsBelowHeadline, evidenceVerifyHeadline, exitIfUntrusted, finishVerify, ledgerExitCode, sealCheckVerdict, sealVerificationNotes, trustFromFlags, unsignedArtifactReport, verifyAllExit, workspaceVerificationHeadline, withTrustFlags, type TrustFlags
 } from "./cli-trust-flags.js";
 import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js";
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
@@ -6266,7 +6266,7 @@ withTrustFlags(verifyCmd
       printClaimResult(claim, {});
       for (const check of out.checks) {
         console.log(`- ${check.id}: ${check.status}${check.critical ? " [CRITICAL]" : ""}`);
-        for (const detail of check.details) {
+        for (const detail of detailsBelowHeadline(out, check)) {
           console.log(`  ${detail}`);
         }
       }
@@ -7452,7 +7452,7 @@ withTrustFlags(evidence
     if (opts.json) {
       console.log(JSON.stringify(out, null, 2));
     } else {
-      console.log(workspaceVerificationHeadline(out));
+      console.log(evidenceVerifyHeadline(out));
       for (const check of out.checks) {
         console.log(`- ${check.id}: ${check.status}${check.critical ? " [CRITICAL]" : ""}`);
       }

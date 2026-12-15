@@ -304,7 +304,7 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
   // Only a positively SQLite workspace gets the live scope; an unknown or missing marker keeps the strict verifier.
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
-    ? verifyNativeSessionContinuation(workspace, sessionId, { ...(trust ? { trust } : {}), headAnchor: true }) : null;
+    ? verifyNativeSessionContinuation(workspace, sessionId, { ...(trust ? { trust } : {}), headAnchor: true, checkpointComparison: true }) : null;
   // HP-56: every caller (agent-loop verify, harness verify, A4 Review) compares this machine's head mark.
   const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}), headAnchor: true,
     ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });

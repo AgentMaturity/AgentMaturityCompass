@@ -248,3 +248,13 @@ export function workspaceVerificationHeadline(out: { status: string; rollbackChe
   const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out), out.repairArchiveNote ?? ""];
   return [headline, ...notes.filter(Boolean)].join("\n");
 }
+
+/** `amc evidence verify` text keeps its shape (headline, ids, statuses); the end sentence and the archive note are in its JSON. */
+export function evidenceVerifyHeadline(out: Parameters<typeof workspaceVerificationHeadline>[0]): string {
+  return workspaceVerificationHeadline({ ...out, checkpointNotes: out.checkpointNotes?.filter(note => !note.startsWith("Evidence end:")), repairArchiveNote: undefined });
+}
+
+/** A check's details for `amc verify all` text, without a note the headline above them already printed. */
+export function detailsBelowHeadline(out: { checkpointNotes?: readonly string[] }, check: { details: readonly string[] }): string[] {
+  return check.details.filter(detail => !(out.checkpointNotes ?? []).includes(detail));
+}

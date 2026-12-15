@@ -5,12 +5,14 @@
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyAgentRun } from "../src/agent/runReport.js";
 import { registerSessionCommands } from "../src/cli-session-commands.js";
-import { sealVerificationNotes, verifyAllExit, workspaceVerificationHeadline } from "../src/cli-trust-flags.js";
+import { printArchivedStoreNote } from "../src/cli-verify-repair.js";
+import { detailsBelowHeadline, evidenceVerifyHeadline, sealVerificationNotes, verifyAllExit, workspaceVerificationHeadline } from "../src/cli-trust-flags.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { applyVerifyRepair, planVerifyRepair } from "../src/ledger/verifyRepair.js";
 import { acceptOlderLedgerHead } from "../src/session/ledgerHeadAcceptance.js";
@@ -148,6 +150,36 @@ test("verify all locates an unverified receipt after a repair", async () => {
   expect(all.repairArchiveNote).toMatch(/^Found 1 unverified repair receipt file\. Check the contents and signature separately\. Last path in name order: \.amc\/quarantine\/\d{8}T\d{6}Z-[0-9a-f]+\/repair-receipt\.json$/);
 
   expect(workspaceVerificationHeadline(all).split("\n").at(-1)).toBe(all.repairArchiveNote);
+  // amc verify prints the same sentence for the same archive.
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  printArchivedStoreNote(root);
+  expect(log.mock.calls.map(call => stripVTControlCharacters(String(call[0])))).toEqual([all.repairArchiveNote]);
+});
+
+test("evidence verify text keeps its shape, and verify all text prints the anchored sentence once", () => {
+  const end = "Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint 1 in rekor, up to event 4 of 5. "
+    + "The 1 later event is covered by no record outside this workspace: end unproven.";
+  const archive = "Found 1 unverified repair receipt file. Last path in name order: .amc/quarantine/x/repair-receipt.json";
+  const out = { status: "PASS", headAnchor: { checked: true, status: "matched" as const }, checkpointNotes: [end], repairArchiveNote: archive,
+    checks: [{ id: "public-anchor", details: ["Public log anchor: verified, covers checkpoint 1 in rekor", "detail", end] }] };
+  // amc evidence verify: the headline and the check ids only; the sentence and the note are in its JSON.
+  expect(evidenceVerifyHeadline(out)).toBe(workspaceVerificationHeadline({ status: "PASS", headAnchor: out.headAnchor }));
+  // amc verify all: the headline and then each check's details.
+  const text = [workspaceVerificationHeadline(out), ...out.checks.flatMap(check => detailsBelowHeadline(out, check))].join("\n");
+  expect(text.split(end)).toHaveLength(2);
+  expect(text).toContain(archive);
+  expect(detailsBelowHeadline(out, out.checks[0]!)).toEqual(["Public log anchor: verified, covers checkpoint 1 in rekor", "detail"]);
+});
+
+test("evidence verify text keeps the note that a session log was not compared with the checkpoints", () => {
+  const notCompared = "Signed ledger checkpoints commit to the SQLite evidence ledger only; the JSONL session log was not compared with them.";
+  const end = "Evidence end: no public log anchor verifies here. Signed ledger checkpoint 1 is signed by this workspace's own key.";
+  const archive = "Found 1 unverified repair receipt file. Last path in name order: .amc/quarantine/x/repair-receipt.json";
+  const out = { status: "PASS", headAnchor: { checked: false }, checkpointNotes: [notCompared, end], repairArchiveNote: archive };
+  const text = evidenceVerifyHeadline(out);
+  expect(text).toContain(notCompared);
+  expect(text).not.toContain("Evidence end:");
+  expect(text).not.toContain(archive);
 });
 
 test("on the machine that wrote the evidence, where its head record is checked, the head record's wording stays alone", async () => {

@@ -1,6 +1,6 @@
 # What verify can show, and what it cannot
 
-`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` read a workspace offline. This page says what a passing result establishes about the evidence ledger, and which changes to a workspace those commands do not detect. It describes the ledger checks only; the other checks of `amc verify all` are listed in the [verifier inventory](verifier-inventory.md).
+`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` read a workspace offline. This page says what a passing result establishes about the evidence ledger, and which changes to a workspace those commands do not detect. Studio's verdict on a native task runs the same ledger checks. This page describes the ledger checks only; the other checks of `amc verify all` are listed in the [verifier inventory](verifier-inventory.md).
 
 ## Who this is about
 
@@ -36,9 +36,9 @@ The sentence speaks of "the newest public log anchor this workspace holds". Veri
 1. **Rows removed after the newest checkpoint's head.** Whole sessions at the end of the ledger can be removed and the remaining rows still link correctly. On a machine that holds no head record for the workspace, verify passes. The "Evidence end" sentence states how many rows no outside record covers.
 2. **Rows removed together with the checkpoint and anchor files that name them.** The workspace then reads as an older, consistent state. Verify alone does not detect that. Only a record outside the workspace does: this machine's head record, or a public log entry that someone compares with the workspace.
 3. **A checkpoint written by an earlier version over a ledger that had already lost rows.** A checkpoint commits to the ledger it saw. Earlier versions did not refuse to sign in that state.
-4. **Session logs kept outside the SQLite ledger.** Checkpoints commit to the SQLite ledger only. With a JSONL session log or a PostgreSQL session store, verify prints a note that the log was not compared with the checkpoints.
+4. **Session logs kept outside the SQLite ledger.** Checkpoints commit to the SQLite ledger only. With a JSONL session log or a PostgreSQL session store, verify prints a note that the log was not compared with the checkpoints. If the SQLite ledger itself is missing while checkpoint files remain, verify fails: those checkpoints describe a ledger the workspace no longer holds.
 5. **Exported copies.** An evidence bundle or a certificate carries a copy of the ledger and no checkpoint files, so verifying the copy does not include the checkpoint comparison.
-6. **Commands that write.** Starting, continuing, resuming or forking a session checks the ledger before it writes and does not run the checkpoint comparison, so that recording can go on. Run a verify command to get the comparison.
+6. **Commands that write.** Starting, continuing, resuming or forking a session, compacting a session and withdrawing a queued message each check the ledger before they write and do not run the checkpoint comparison, so that recording can go on. Run a verify command to get the comparison.
 
 ## When verify fails with "Signed ledger checkpoints:"
 
@@ -48,7 +48,8 @@ The sentence speaks of "the newest public log anchor this workspace holds". Veri
 - Run `amc verify all` after recovery. Even when the ledger check passes, a workspace with witnessing enabled can still fail the transparency-log check because the current ledger lacks the earlier `WITNESSING_ENABLED` event. Treat that as unresolved. Keep the archive and the witnessing records for the workspace owner to reconcile before relying on the result.
 - A repair receipt path is a hint. The report gives the number of possible receipt files and the alphabetically last path. It does not check their content, signatures or dates. Check the receipt against the archived bytes and your trusted signing key before relying on any recovery history.
 - After a repair archive, a public log may still hold entries for checkpoint numbers of the archived ledger. A new checkpoint with the same number has a different digest. A reader who compares the log with the workspace needs the repair receipt to tell the two chains apart.
-- Checkpoint files name the workspace id they were written under. In host mode that id comes from the folder path (`workspaces/<id>`). A copy of such a workspace under a path that no longer names the id fails with "the checkpoint files name another workspace id". Verify the copy under a path that ends in `workspaces/<id>`.
+- A workspace whose ledger key is held by a key provider keeps a signed delegation. If the key was bound after a checkpoint existed, the delegation names the newest checkpoint at that time and the ledger row that was the head then. After a repair archive that checkpoint file is in the quarantine folder, so the checkpoint checks fail with "malformed or do not verify" and no new checkpoint is signed. The restarted ledger no longer holds the head the delegation names either, which fails verify for a second reason. There is no supported way out for this case yet.
+- Checkpoint files name the workspace id they were written under. That id is the name of the folder after the last `workspaces` segment of the workspace's path, or the fixed default id when the path has none. So a workspace kept under a folder named `workspaces` that is moved or renamed, or copied to a path that no longer names the id, fails with "the checkpoint files name another workspace id". Nothing is missing from its ledger: verify it under a path that ends in `workspaces/<id>`. `amc verify --repair` says so in that case instead of advising a restore.
 
 ## The limit, in one paragraph
 

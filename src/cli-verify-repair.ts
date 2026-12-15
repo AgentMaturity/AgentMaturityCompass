@@ -12,10 +12,12 @@ import { holdVerdict, withLegalHoldLock } from "./residency/legalHoldRegistry.js
 import { prepareFileSignatureWithAuditor } from "./org/orgSigner.js";
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from "./keys/provider.js";
 import {
-  prepareVerifyRepairAsync, archivedRecordCounts, archivedStores, planVerifyRepair, QUARANTINE_DIR, RepairRefused, RepairPublicationError, sealPlannedSessions,
+  prepareVerifyRepairAsync, archivedRecordCounts, planVerifyRepair, QUARANTINE_DIR, repairArchiveNote, RepairRefused, RepairPublicationError, sealPlannedSessions,
   type HoldState, type RepairPlan
 } from "./ledger/verifyRepair.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
+import { CHECKPOINT_WORKSPACE_ID_MISMATCH } from "./ledger/sealRefusals.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 
 /** All workspace data kinds and sessions; registry uncertainty remains unknown. */
 function workspaceLegalHolds(workspace: string): HoldState {
@@ -32,13 +34,8 @@ function workspaceLegalHolds(workspace: string): HoldState {
 
 /** Prints the archived-store note after any verdict; the note is never optional. */
 export function printArchivedStoreNote(workspace: string): void {
-  const { receipts, interrupted } = archivedStores(workspace);
-  if (receipts.length > 0) {
-    console.log(chalk.yellow(`Note: ${receipts.length} archived evidence store(s) failed verification; latest receipt: ${receipts.at(-1)}`));
-  }
-  for (const dir of interrupted) {
-    console.log(chalk.yellow(`Warning: ${dir} holds a repair plan but no receipt; a repair was interrupted. repair-plan.json lists its files.`));
-  }
+  const note = repairArchiveNote(workspace);
+  if (note) console.log(chalk.yellow(note));
 }
 
 /** CLI-03: payloads the vault keeps closed cannot be judged, so no plan that moves or seals evidence is offered. */
@@ -83,14 +80,29 @@ function printPlan(plan: RepairPlan): void {
   }
   const total = plan.files.reduce((sum, file) => sum + file.bytes, 0);
   console.log("Recovery plan: archive the evidence store. --apply would move these files:");
-  for (const file of plan.files) console.log(`  ${file.path} (${file.bytes} bytes)`);
+  for (const file of plan.files) console.log(`  ${oneLineText(file.path, 1024)} (${file.bytes} bytes)`);
+  for (const path of plan.byHand ?? []) {
+    console.log(chalk.yellow(`  ${oneLineText(path, 1024)} is not a regular file and is not moved; remove it by hand before --apply.`));
+  }
   console.log(`  ${plan.files.length} file(s), ${total} bytes, to ${QUARANTINE_DIR}/<id>/ with a signed receipt. .amc/reports and every other file stay in place.`);
   const records = ledgerRecordsSentence(plan.files, "move");
   if (records) console.log(`  ${records}`);
+  if (onlyWorkspaceIdMismatch(plan)) {
+    console.log(chalk.yellow("  Nothing is missing from this ledger: its checkpoint files were written under another workspace id than the one this folder's path names."
+      + " Move or copy the folder to a path that ends in workspaces/<id>, where <id> is the workspaceId in .amc/time/checkpoints/1.json, and run amc verify there;"
+      + " archive only if the workspace has to stay at this path, because the archive ends this checkpoint chain and starts a new one."));
+    return;
+  }
   if (plan.errorCounts.checkpoint_contradiction) {
     console.log(chalk.yellow("  The ledger contradicts its own signed checkpoint. If a backup holds the missing rows, restore them instead; archive only when they are lost."));
   }
   console.log(chalk.gray("  A ledger with holes cannot verify, so the whole store moves. Every original byte stays in the quarantine folder."));
+}
+
+/** The chain verifies and the one checkpoint finding is the workspace id: configuration signatures may fail too, rows do not. */
+function onlyWorkspaceIdMismatch(plan: RepairPlan): boolean {
+  return Object.keys(plan.errorCounts).every(kind => kind === "checkpoint_contradiction" || kind === "governance")
+    && plan.errorCounts.checkpoint_contradiction === 1 && plan.errors.includes(CHECKPOINT_WORKSPACE_ID_MISMATCH);
 }
 
 async function confirmTyped(word: "archive" | "seal", question: string, yes: boolean): Promise<boolean> {

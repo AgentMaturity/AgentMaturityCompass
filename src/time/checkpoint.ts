@@ -14,7 +14,7 @@ import { loadTrustConfig } from "../trust/trustConfig.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { hashBinaryOrPath, openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
-import { checkpointComparisonErrors, compareLedgerWithCheckpoints } from "../ledger/sealRefusals.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints, readCheckpointFilesForComparison } from "../ledger/sealRefusals.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import {
@@ -148,20 +148,26 @@ function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: nu
 }
 
 /**
- * The head (count and hash, read in one statement) after the ledger prefix up to it verifies.
+ * The head (count and hash, read in one statement) after the ledger prefix up to it verifies, read in the same view of
+ * the ledger as the check that the ledger holds the checkpoints before it, so rows removed between the two are not signed over.
  * ponytail: re-verifies from genesis each checkpoint (O(events)); start from the previous checkpoint's head if large
  * ledgers make the scheduler tick slow.
  */
 function verifiedLedgerHead(workspace: string, trust: TrustContext): { count: number; hash: string } {
+  // Read before the view below begins (ledger/sealRefusals.ts says why).
+  const files = readCheckpointFilesForComparison(workspace, trust);
   const ledger = openLedger(workspace);
   try {
-    const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
-      (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
-      (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
-    if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
-    const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
-    if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
-    return { count: head.count, hash: head.hash };
+    return ledger.db.transaction(() => {
+      assertLedgerHoldsCheckpoints(checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust, files)));
+      const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
+        (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
+        (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
+      if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
+      const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
+      if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
+      return { count: head.count, hash: head.hash };
+    })();
   } finally {
     ledger.close();
   }
@@ -182,10 +188,7 @@ class CheckpointRefused extends Error {}
  * and the comparison every verify command makes (ledger/sealRefusals.ts) reads only the newest. So none is signed until
  * the rows are back or the ledger is archived with its checkpoints. Evidence rows are still written meanwhile.
  */
-function assertLedgerHoldsCheckpoints(workspace: string, trust: TrustContext): void {
-  const ledger = openLedger(workspace, { readonly: true });
-  let findings: string[];
-  try { findings = checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust)); } finally { ledger.close(); }
+function assertLedgerHoldsCheckpoints(findings: readonly string[]): void {
   if (findings.length > 0) {
     throw new CheckpointRefused(`no ledger checkpoint is signed: ${findings.join("; ")}. Either restore the missing rows from a backup, `
       + "or run amc verify --repair to archive this ledger together with its checkpoints.");
@@ -215,7 +218,6 @@ export async function checkpointLedger(workspace: string, trust?: TrustContext):
   // Producer-internal input checks may trust the current workspace state; public readers use operator trust.
   const sourceTrust = workspaceSelfTrust(workspace);
   const chain = readCheckpointChain(workspace, sourceTrust);
-  assertLedgerHoldsCheckpoints(workspace, sourceTrust);
   const head = verifiedLedgerHead(workspace, sourceTrust);
   const prepared = boundProviderKey(workspace, "ledger-row");
   let transparency: LedgerCheckpointV1["transparency"] = null;
@@ -477,7 +479,8 @@ export async function timeCheckpointTick(workspace: string, now = Date.now()): P
     return { ran: due, anchors: await anchorCheckpoints(workspace, undefined, now) };
   } catch (error) {
     if (error instanceof CheckpointRefused) {
-      // Nothing is signed and nothing is anchored; the next tick asks again and stays silent while the finding is the same.
+      // No checkpoint is signed and this tick anchors nothing. A tick with no checkpoint due still anchors the existing ones
+      // without the comparison. The next tick asks again and stays silent while the finding is the same.
       const key = `${workspace}\0${error.message}`;
       if (!reportedRefusals.has(key)) console.error(error.message);
       reportedRefusals.add(key);
