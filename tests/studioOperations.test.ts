@@ -109,6 +109,38 @@ describe("published Studio operations", () => {
     }
   });
 
+  test("shows plugin requests and applies only the ID of an approved action", () => {
+    const apply = body("/plugins/execute");
+    expect(apply({ pluginId: "demo" })).toBe(false);
+    expect(apply({ approvalRequestId: "local-demo" })).toBe(true);
+    expect(body("/plugins/registry/verify")({})).toBe(false);
+    expect(body("/plugins/registry/init", "201")({ dir: "local" })).toBe(true);
+    expect(body("/plugins/upgrade")({ registryId: "example" })).toBe(false);
+    expect(body("/plugins/pack", "201")({ inputDir: "local", outFile: "out" })).toBe(false);
+    expect(body("/plugins/registry/publish", "201")({ dir: "local", pluginFile: "test" })).toBe(false);
+    operation("/shield/score-explainability/{runId}", "get");
+    operation("/shield/red-team/status", "get");
+  });
+
+  test("distinguishes each of seven drift adapters and their version fields", () => {
+    const sample = { provider: "local", model: "test", canaryId: "case", sampleSize: 5, scoreMean0to1: 0.9,
+      refusalRate0to1: 0, latencyMsP95: 100, costUsdMean: 0, evidenceRefs: ["demo"] };
+    const base = { baseline: [sample], candidate: [sample] };
+    for (const name of ["promptLayer", "humanloop", "promptfoo", "patronus", "inspect", "tensorZero", "helm"]) {
+      const path = "/watch/" + (name === "promptLayer" ? "" : name.toLowerCase() + "-") + "provider-drift";
+      const valid = body(path);
+      expect(valid(base)).toBe(false);
+      const common = { provider: sample.provider, model: sample.model, canaryId: sample.canaryId, providerVersion: "1" };
+      const extra = ["helm", "tensorZero", "promptfoo"].includes(name);
+      if (extra) expect(valid({ ...base, [name]: { baseline: [common] } })).toBe(false);
+      const metadata = [{ ...common, ...(extra ? { [name + "Version"]: "1" } : {}) }];
+      expect(valid({ ...base, [name]: { baseline: metadata, candidate: metadata } })).toBe(true);
+    }
+    expect(body("/watch/live-drift")({ baselineWindow: { rows: [] } })).toBe(false);
+    expect(body("/watch/judge-calibration")({ rubric: {}, calibrationSet: {}, judgments: [] })).toBe(false);
+    expect(body("/watch/replay-corpus")({ rows: [] })).toBe(false);
+  });
+
   test("makes the provenance and limits of claims, scores and demonstrations visible", () => {
     const sign = body("/score/trust/create-claim", "201");
     const fields = { agentId: "a", publicKeyHash: "hash", issuingWorkspace: "w", audience: "receiver" };
