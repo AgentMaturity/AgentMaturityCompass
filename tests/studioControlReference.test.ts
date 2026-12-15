@@ -46,6 +46,26 @@ describe("unversioned Studio and host operations", () => {
     expect(route("/audit/binders/{binderId}/verify").responses).toHaveProperty("422");
   });
 
+  test("distinguishes template providers, read access and workspace proof files", () => {
+    const show = route("/prompt/pack/show");
+    expect(show["x-amc-roles"]).not.toContain("APPROVER");
+    expect(show.parameters).toEqual(expect.arrayContaining([expect.objectContaining({
+      name: "provider", schema: expect.objectContaining({ enum: ["openai", "anthropic", "gemini", "xai", "openrouter", "generic"] })
+    })]));
+    expect(route("/cgx/policy")["x-amc-roles"]).toContain("APPROVER");
+    expect(route("/cgx/verify")["x-amc-roles"]).not.toContain("APPROVER");
+    const prove = payload(route("/transparency/merkle/prove", "post"));
+    expect(prove({ entryHash: "a".repeat(64) })).toBe(true);
+    expect(prove({ entryHash: "no record" })).toBe(false);
+    expect(payload(route("/transparency/merkle/verify-proof", "post"))({})).toBe(false);
+    const validate = route("/standard/validate", "post");
+    expect(validate.responses).toHaveProperty("422");
+    expect(payload(validate)({ schemaId: "sample" })).toBe(false);
+    expect(payload(validate)({ schemaId: "sample", file: "incoming.json" })).toBe(true);
+    expect(payload(route("/canon/apply", "post"))({})).toBe(false);
+    expect(route("/trust/status").security).toContainEqual({ sessionCookie: [] });
+  });
+
   test("describes temporary pairing and validation without promising command execution", () => {
     const pair = route("/pair/create", "post");
     expect(pair["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
