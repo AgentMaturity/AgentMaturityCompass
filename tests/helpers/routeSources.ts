@@ -1,0 +1,153 @@
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+import ts from "typescript";
+import { routeNames, routeRegex, scanDispatch, type Exceptions, type Inventory } from "./routeInventory.js";
+
+/** These routes run before Studio's shared gate, perform a scoped read or establish a host session.
+ * Adding, moving or removing an exception requires an explicit review of this list. */
+export const reviewedAccess: Exceptions = {
+  "before GET /favicon.ico": "Static icon",
+  "before * /console/*": "Static console assets and sign-in shell",
+  "before * /health": "Liveness probe",
+  "before * /healthz": "Liveness probe",
+  "before * /readyz": "Readiness probe",
+  "before * @handleDecisionReadRoute": "Checks current human access on the requested resource",
+  "before * @handleTraceReviewRoute": "Review credentials and browser admission inside the handler",
+  "before * @handleProjectTraceRoute": "Project membership and signed Studio identity inside the handler",
+  "before * /api/v1/*": "Delegates to the versioned API policy and its separately checked public list",
+  "before GET /events/org": "Authenticates the event stream independently",
+  "before GET /console/snapshot": "Authenticates the snapshot independently",
+  "before * @isOtlpPath": "Telemetry receiver applies its own ingress credentials",
+  "before * /bridge/*": "Bridge checks its own lease and scope",
+  "before * /auth/first-owner": "One-time local owner setup",
+  "before POST /pair/create": "Checks the current owner before pairing",
+  "before POST /pair/redeem": "Consumes a pairing code",
+  "before POST /pair/claim": "Completes an existing pairing challenge",
+  "before POST /auth/login": "Establishes the caller's session",
+  "before GET /auth/owner-check": "Owner sign-in discovery",
+  "before POST /auth/owner-check": "Verifies owner credentials for setup",
+  "before POST /auth/logout": "Ends the caller's own session",
+  "before GET /auth/me": "Returns the caller's current identity",
+  "before POST /feedback/ingest": "Checks the operator session or webhook signature",
+  "before POST /outcomes/ingest": "Checks the operator session or webhook signature",
+  "before POST /value/ingest/webhook": "Authenticates the webhook at ingestion",
+  "host * /host/api/auth/*": "Refuses invalid identity configuration before authentication",
+  "host GET /host/api/owner-check": "Host owner sign-in discovery",
+  "host POST /host/api/owner-check": "Host owner credential check",
+  "host POST /host/api/login": "Establishes the caller's session",
+  "host POST /host/api/auth/login": "Establishes the caller's session",
+  "host GET /host/api/auth/providers": "Identity provider discovery",
+  "host POST /host/api/auth/logout": "Ends the caller's own session",
+  "host POST /host/api/logout": "Ends the caller's own session",
+  "host GET /host/api/auth/oidc/{}/login": "Redirects to the identity provider",
+  "host GET /host/api/auth/oidc/{}/callback": "Receives a single-use sign-in response",
+  "host GET /host/api/auth/saml/{}/metadata": "Legacy identity metadata",
+  "host GET /host/api/auth/saml/{}/login": "Legacy identity redirect",
+  "host POST /host/api/auth/saml/{}/acs": "Legacy signed response handler"
+};
+
+export const publicPaths = ["/api/v1/chat/completions", "/api/v1/completions", "/api/v1/embeddings", "/api/v1/health"];
+export const publicPrefixes = ["/api/v1/health"];
+
+function read(path: string): string { return readFileSync(path, "utf8"); }
+
+/** Follow the actual imports instead of assuming a file suffix. Some domains span multiple handlers. */
+function importedHandlers(path: string, text: string) {
+  const module = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  const functions = new Map<string, string>();
+  for (const statement of module.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const { name } of bindings.elements) {
+      if (!/^(?:handle\w+|console\w+)Route$/.test(name.text)) continue;
+      functions.set(name.text, posix.join(posix.dirname(path), statement.moduleSpecifier.text.replace(/\.js$/, ".ts")));
+    }
+  }
+  return functions;
+}
+
+export function requestInventory(): Inventory {
+  const studio = "src/studio/studioServer.ts";
+  const host = "src/workspaces/workspaceRouter.ts";
+  const result = scanDispatch("studio", studio, read(studio));
+  const add = (data: Inventory) => {
+    result.routes.push(...data.routes);
+    result.problems.push(...data.problems);
+  };
+  add(scanDispatch("host", host, read(host)));
+  const api = "src/api/index.ts";
+  const source = read(api);
+  const handlers = importedHandlers(api, source);
+  const modules = new Set(handlers.values());
+  // The sole inline route is health. New handlers must be followed or explicitly classified.
+  const file = ts.createSourceFile(api, source, ts.ScriptTarget.Latest, true);
+  function checkHandler(node: ts.Node) {
+    if (ts.isPropertyAssignment(node) && node.name.getText() === "handler") {
+      const fn = node.initializer.getText();
+      const handler = /\b(handle\w+Route)\b/.exec(fn)?.[1];
+      if (handler && handlers.has(handler)) return;
+      if (fn.includes("buildHealthPayload(") && node.parent.getText().includes("id: 'health'")) {
+        result.routes.push({ name: "GET /api/v1/health", where: api + ":health", access: "api", checks: [] });
+      } else result.problems.push("Unclassified versioned API handler " + fn.slice(0, 75));
+    }
+    ts.forEachChild(node, checkHandler);
+  }
+  checkHandler(file);
+  for (const file of modules) {
+    const text = read(file);
+    for (const nested of importedHandlers(file, text).values()) modules.add(nested);
+    const data = scanDispatch("api", file, text);
+    if (!data.routes.length) result.problems.push(file + " has no classified API routes");
+    add(data);
+  }
+  return result;
+}
+
+/** Close over the delegates admitted by name in the Studio walk. Fail on a changed dispatch idiom. */
+export function dispatchNames(data: Inventory): string[] {
+  const paths = new Set<string>();
+  const studio = (name: string) => read("src/studio/" + name + ".ts");
+  const decisions = studio("decisionReadRoutes");
+  const base = /const base = "([^"]+)";/.exec(decisions)?.[1];
+  const routes = /const routes = new Set\(\[([^\]]+)\]\);/.exec(decisions)?.[1];
+  const projects = ["projectTraceRoutes", "projectTraceReadPaths", "promptStageEditor", "tracePromptPlayground"].map(studio);
+  const projectRoutes = /!\[([A-Z_, ]+)\]\.includes\(url\.pathname\)/.exec(projects[0]!)?.[1];
+  const constants = new Map(projects.flatMap(text => [...text.matchAll(/const ([A-Z_]+) = "(\/[^"]+)";/g)]
+    .map(match => [match[1]!, match[2]!] as const)));
+  const delegates: Record<string, () => string[]> = {
+    "@handleDecisionReadRoute": () => {
+      if (!base || !routes || !decisions.includes('const method = upload ? "POST" : "GET"') ||
+          !decisions.includes('const upload = route === "packet" || route === "comparison"')) throw new Error("Check decision read dispatch");
+      return routes.split(",").filter(name => name.trim()).map(name => {
+        const value = JSON.parse(name);
+        return (["packet", "comparison"].includes(value) ? "POST " : "GET ") + base + value;
+      });
+    },
+    "@handleTraceReviewRoute": () => [...studio("traceReviewRoutes").matchAll(/url\.pathname [!=]== "(\/[^"]+)"/g)]
+      .flatMap(m => m[1]!.endsWith("/drafts") ? ["POST " + m[1]] : ["POST " + m[1], "GET " + m[1]]),
+    "@handleProjectTraceRoute": () => (projectRoutes ?? "").split(",").map(key => key.trim()).flatMap(key => {
+      const path = constants.get(key);
+      if (!path) throw new Error("Unknown trace path " + key);
+      if (key === "GRANTS") return ["POST " + path];
+      return key === "TRACE_PLAYGROUND" || key === "STAGE_EDITOR" ? ["POST " + path, "GET " + path] : ["GET " + path];
+    }),
+    "@handleStudioEsignRoutes": () => {
+      const text = studio("studioEsignRoutes");
+      const patterns = new Map([...text.matchAll(/const (\w+_ROUTE) = (\/.+\/);/g)].map(m => [m[1]!, m[2]!]));
+      return [...text.matchAll(/ctx\.method === "(\w+)" \? (\w+_ROUTE)\.exec\(ctx\.pathname\)/g)]
+        .flatMap(m => routeRegex(patterns.get(m[2]!) ?? "").map(path => m[1] + " " + path));
+    },
+    "@isOtlpPath": () => {
+      const signals = /const SIGNALS: .+ = \{([^}]+)\};/.exec(read("src/watch/otlpReceiver.ts"))?.[1];
+      return [...(signals ?? "").matchAll(/"(\/[^"]+)":/g)].map(m => "* " + m[1]);
+    }
+  };
+  for (const name of routeNames(data)) {
+    if (!name.includes(" @")) { paths.add(name); continue; }
+    const targets = delegates[name.slice(name.indexOf("@"))]?.();
+    if (!targets?.length) throw new Error("Check Studio delegate " + name);
+    for (const operation of targets) paths.add(operation);
+  }
+  return [...paths].sort();
+}
