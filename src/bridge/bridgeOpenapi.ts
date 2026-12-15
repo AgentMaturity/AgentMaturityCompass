@@ -54,7 +54,8 @@ export function bridgeOperations() {
       summary: "Report an application event", tags: ["telemetry"], security,
       description: reportingPermission + " The application supplied this event. It does not establish a supervised process start.",
       requestBody: json({ type: "object", required: ["session_id", "event_type", "payload"],
-        properties: { session_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$" }, event_type: field, payload: {} } }),
+        properties: { session_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$" }, event_type: field, payload: {},
+          complete: { type: "boolean", default: false, description: "Seal this reporting session after storing its last event." } } }),
       responses: { "200": { description: "Self-report stored." }, ...refusal }
     } },
     [ACS_GUARDIAN_PATH]: hook("Ask the ACS guardian for a decision", "Requires hook:control and a JSON-RPC request.",

@@ -25,8 +25,18 @@ import json
 import os
 import re
 import uuid
+import urllib.error
+import urllib.request
+import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
+
+from amc_sdk import __version__
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -37,13 +47,14 @@ from typing import Any, Dict, List, Optional, Union
 class AMCBridgeResponse:
     """Wrapper for Bridge API responses."""
     status: int
-    body: Any
+    body: Any = field(repr=False)
     request_id: Optional[str] = None
-    receipt: Optional[str] = None
+    receipt: Optional[str] = field(default=None, repr=False)
     correlation_id: Optional[str] = None
     deprecated: bool = False
     sunset: Optional[str] = None
     warning: Optional[str] = None
+    body_sha256: Optional[str] = None
 
     @property
     def ok(self) -> bool:
@@ -54,7 +65,7 @@ class AMCBridgeResponse:
 class AMCClientConfig:
     """Configuration for the AMC client."""
     bridge_url: str = ""
-    token: str = ""
+    token: str = field(default="", repr=False)
     workspace_id: Optional[str] = None
     timeout: float = 30.0
     verify_ssl: bool = True
@@ -149,12 +160,18 @@ class AMCClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.token}",
             "x-amc-correlation-id": correlation_id or str(uuid.uuid4()),
-            "x-amc-sdk-name": "amc-bridge-client",
-            "x-amc-sdk-version": "0.1.0",
+            "x-amc-sdk-name": "amc-sdk",
+            "x-amc-sdk-version": __version__,
         }
         if self.workspace_id:
             headers["x-amc-workspace-id"] = self.workspace_id
         if extra:
+            reserved = {name.lower() for name in headers} | {
+                "host", "content-length", "transfer-encoding", "cookie", "x-amc-lease",
+                "x-amc-workspace-id", "proxy-authorization", "x-amc-admin-token",
+            }
+            if any(name.strip().lower() in reserved for name in extra):
+                raise ValueError("Extra headers cannot override routing, identity or request metadata.")
             headers.update(extra)
         return headers
 
@@ -165,56 +182,50 @@ class AMCClient:
         correlation_id: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> AMCBridgeResponse:
-        """
-        Make a POST request to the Bridge API.
-
-        Uses urllib.request (stdlib) to avoid external dependencies.
-        For production use with async support, consider using httpx.
-        """
-        import urllib.request
-        import urllib.error
-        import urllib.parse
-
-        url = f"{self.bridge_url}{path}"
-        headers = self._headers(correlation_id, extra_headers)
-        data = json.dumps(payload).encode("utf-8")
-
-        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-
+        """Send one JSON request directly to the configured Bridge and hash the actual reply."""
+        if not isinstance(self.token, str) or not re.fullmatch(r"[!-~]+", self.token):
+            raise ValueError("Supply a scoped AMC lease in AMC_TOKEN.")
+        address = urllib.parse.urlsplit(self.bridge_url)
+        local = address.hostname in {"127.0.0.1", "localhost", "::1"}
+        if not address.hostname or address.username is not None or address.password is not None or address.query or address.fragment:
+            raise ValueError("Use a Bridge address without credentials, a query or a fragment.")
+        if address.scheme != "https" and not (address.scheme == "http" and local):
+            raise ValueError("Use HTTPS to connect to AMC outside this computer.")
+        if self.verify_ssl is not True:
+            raise ValueError("The AMC Bridge requires certificate verification.")
+        request = urllib.request.Request(
+            self.bridge_url + path,
+            data=json.dumps(payload, allow_nan=False).encode("utf-8"),
+            headers=self._headers(correlation_id, extra_headers),
+            method="POST",
+        )
+        # A lease belongs to one Bridge. A redirect is a response, never permission
+        # to send credentials to a different address. Keep local requests off proxies.
+        handlers = [_NoRedirect()]
+        if local:
+            handlers.append(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(*handlers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body_bytes = resp.read()
-                try:
-                    body = json.loads(body_bytes)
-                except (json.JSONDecodeError, ValueError):
-                    body = body_bytes.decode("utf-8", errors="replace")
-
-                return AMCBridgeResponse(
-                    status=resp.status,
-                    body=body,
-                    request_id=resp.headers.get("x-amc-bridge-request-id"),
-                    receipt=resp.headers.get("x-amc-receipt"),
-                    correlation_id=resp.headers.get("x-amc-correlation-id"),
-                    deprecated=(resp.headers.get("deprecation", "").lower() == "true"),
-                    sunset=resp.headers.get("sunset"),
-                    warning=resp.headers.get("warning"),
-                )
-        except urllib.error.HTTPError as e:
-            body_bytes = e.read()
+            response = opener.open(request, timeout=self.timeout)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            raw = response.read()
             try:
-                body = json.loads(body_bytes)
-            except (json.JSONDecodeError, ValueError):
-                body = body_bytes.decode("utf-8", errors="replace")
-
+                body = json.loads(raw)
+            except ValueError:
+                body = raw.decode("utf-8", errors="replace")
+            headers = response.headers or {}
             return AMCBridgeResponse(
-                status=e.code,
+                status=response.code,
                 body=body,
-                request_id=e.headers.get("x-amc-bridge-request-id") if e.headers else None,
-                receipt=e.headers.get("x-amc-receipt") if e.headers else None,
-                correlation_id=e.headers.get("x-amc-correlation-id") if e.headers else None,
-                deprecated=((e.headers.get("deprecation", "").lower() == "true") if e.headers else False),
-                sunset=e.headers.get("sunset") if e.headers else None,
-                warning=e.headers.get("warning") if e.headers else None,
+                body_sha256=hashlib.sha256(raw).hexdigest(),
+                request_id=headers.get("x-amc-bridge-request-id"),
+                receipt=headers.get("x-amc-receipt"),
+                correlation_id=headers.get("x-amc-correlation-id"),
+                deprecated=headers.get("deprecation", "").lower() == "true",
+                sunset=headers.get("sunset"),
+                warning=headers.get("warning"),
             )
 
     # ── Provider methods ──────────────────────────────────────────────
@@ -242,7 +253,6 @@ class AMCClient:
     def gemini_generate_content(self, model: str, payload: dict, **kwargs) -> AMCBridgeResponse:
         """Send a generateContent request via Gemini provider."""
         _assert_no_self_scoring(payload)
-        import urllib.parse
         model_path = urllib.parse.quote(model, safe="")
         return self._call_bridge(
             f"/bridge/gemini/v1beta/models/{model_path}:generateContent", payload, **kwargs
@@ -265,6 +275,24 @@ class AMCClient:
 
     # ── Telemetry ─────────────────────────────────────────────────────
 
+    def report_evidence(
+        self,
+        session_id: str,
+        event_type: str,
+        payload: dict,
+        *,
+        complete: bool = False,
+    ) -> AMCBridgeResponse:
+        """Store application-supplied metadata using a bridge:report lease.
+
+        Set complete on the final report to seal the session. The event remains
+        self-reported. Never include credentials, prompts or customer records.
+        """
+        return self._call_bridge("/bridge/evidence", {
+            "session_id": session_id, "event_type": event_type,
+            "payload": payload, "complete": complete,
+        })
+
     def report_telemetry(
         self,
         session_id: str,
@@ -275,7 +303,7 @@ class AMCClient:
         run_id: Optional[str] = None,
         provider: Optional[str] = None,
     ) -> AMCBridgeResponse:
-        """Send a telemetry event to the Bridge."""
+        """Report a process lifecycle or output event. For application metadata use report_evidence."""
         body: Dict[str, Any] = {
             "sessionId": session_id,
             "eventType": event_type,

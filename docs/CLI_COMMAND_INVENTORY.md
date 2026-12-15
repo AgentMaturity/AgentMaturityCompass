@@ -1113,7 +1113,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc provider` | Provider template operations | - | - |
 | `amc provider add` | Assign or update provider template for an agent | `--agent <agentId>` | - |
 | `amc provider list` | List provider templates | - | - |
-| `amc python-sdk` | Inspect or export the Python client for the AMC Bridge | `--out <directory>`<br>`--endpoints`<br>`--coverage` | - |
+| `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls | `--out <directory>`<br>`--endpoints`<br>`--coverage` | - |
 | `amc quality-report` | Show quality report | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
 | `amc quickscore` | Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence | `--json`<br>`--quiet`<br>`--answers <jsonOrFile>`<br>`--eu-ai-act`<br>`--auto`<br>`--rapid`<br>`--agent <agentId>`<br>`--share` | - |
 | `amc quickstart` | 2-minute quickstart with Quick Score assessment | `--profile <name>`<br>`--minimal`<br>`--startup-plan`<br>`--what-broken`<br>`--role <role>`<br>`--framework <name>`<br>`--answers-out <path>`<br>`--json` | - |

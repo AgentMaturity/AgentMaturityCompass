@@ -5,20 +5,25 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "amc-sdk"
 version = "0.2.0"
-description = "Drive a governed AMC agent from Python, and prove afterwards that it ran."
+description = "Run an AMC agent, verify its saved evidence or connect a Python app to AMC Bridge."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-# No dependencies, deliberately. The transport is subprocess + json + threading;
-# a dependency here would be a supply-chain question asked on behalf of every
-# user of a client whose whole job is to talk to a local process over a pipe.
+# The agent and Bridge transports both use the Python standard library.
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+httpx = ["httpx>=0.24.0"]
+langchain = ["langchain-core>=0.2.0"]
+fastapi = ["fastapi>=0.100.0"]
+flask = ["flask>=2.3.0"]
+all = ["httpx>=0.24.0", "langchain-core>=0.2.0", "fastapi>=0.100.0", "flask>=2.3.0"]
 
 [tool.setuptools]
-packages = ["amc_sdk"]
+packages = ["amc_sdk", "amc_client"]
+py-modules = ["amc_middleware"]
 
 [tool.setuptools.package-data]
 amc_sdk = ["py.typed"]
+amc_client = ["py.typed"]

@@ -28,7 +28,10 @@ describe("SDK consolidation documentation", () => {
     const sdkDoc = read("docs/SDK.md");
     expect(sdkDoc).toContain("## Current SDK Inventory");
     expect(sdkDoc).toContain("Node/TypeScript");
-    expect(sdkDoc).toContain("Python bridge client (`amc-bridge-client`)");
+    expect(sdkDoc).toContain("Python SDK (`amc-sdk`)");
+    expect(sdkDoc).not.toMatch(/pip install (?:amc-bridge-client|\.\/src\/sdk\/python)/);
+    expect(existsSync(resolve(workspace, "src/sdk/python/pyproject.toml"))).toBe(false);
+    expect(read("src/sdk/python/README.md")).toContain("deprecated");
     expect(sdkDoc).toContain("Go SDK");
     expect(sdkDoc).toContain("OpenAPI contract");
     expect(sdkDoc).toContain("amc python-sdk --coverage");
@@ -42,7 +45,7 @@ describe("SDK consolidation documentation", () => {
     expect(nodeExports).toContain("instrumentOpenAIClient");
     expect(nodeExports).toContain("createReactNativeAMCFetch");
 
-    expect(existsSync(resolve(workspace, "src/sdk/python/amc_client/py.typed"))).toBe(true);
+    expect(existsSync(resolve(workspace, "sdk/python/amc_client/py.typed"))).toBe(true);
     // A SECOND copy of the tautology this doc published. It pinned
     // `coverage: 1` and `missing: []` against a denominator that was a copy of
     // the numerator, so it could not fail — and it asserted `/bridge/telemetry`

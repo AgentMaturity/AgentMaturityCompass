@@ -2,16 +2,20 @@
 Tests for the AMC Python SDK client.
 
 These tests validate client construction, redaction, hashing, and
-self-scoring prevention. HTTP calls are not tested here since they
-require a running Bridge server — see contract tests instead.
+transport controls and self-scoring prevention. Live admission and signed
+evidence are checked separately against a running AMC Bridge.
 """
 
 import hashlib
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import pytest
 
 from amc_client import (
     AMCBridgeResponse,
+    AMCClientConfig,
     AMCClient,
     create_amc_client,
     hash_value,
@@ -216,3 +220,72 @@ class TestHeaders:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestBridgeTransport:
+    @pytest.mark.parametrize("address", [
+        "http://studio.example", "http://127.0.0.1.example", "ftp://localhost",
+        "https://agent:secret@example.org", "https://localhost/?extra=1", "http://[::1]#frag",
+    ])
+    def test_rejects_untrusted_destination_before_io(self, address):
+        with pytest.raises(ValueError):
+            AMCClient(address, token="lease").local_chat({"messages": []})
+
+    @pytest.mark.parametrize("verify", [False, "false", 0])
+    def test_verification_cannot_be_disabled(self, verify):
+        with pytest.raises(ValueError, match="certificate verification"):
+            AMCClient("https://127.0.0.1:1", token="lease", verify_ssl=verify).local_chat({})
+
+    def test_missing_lease_and_credentials_do_not_reach_logs(self, monkeypatch):
+        monkeypatch.delenv("AMC_TOKEN", raising=False)
+        with pytest.raises(ValueError, match="AMC_TOKEN"):
+            AMCClient().local_chat({})
+        secret = "private.sample.lease"
+        assert secret not in repr(AMCClientConfig(token=secret))
+        assert secret not in repr(AMCBridgeResponse(status=200, body=secret, receipt=secret))
+        with pytest.raises(ValueError, match="AMC_TOKEN") as error:
+            AMCClient(token=secret + "\r\n").local_chat({})
+        assert secret not in str(error.value)
+
+    @pytest.mark.parametrize("header", [
+        "aUTHORIZATION", "Host", "Cookie", "x-amc-lease", "X-Amc-Workspace-id",
+        "x-amc-admin-token", "x-amc-sdk-version", "Transfer-Encoding", "Content-Length",
+    ])
+    def test_extra_headers_cannot_replace_identity(self, header):
+        with pytest.raises(ValueError, match="Extra headers"):
+            AMCClient(token="lease").local_chat({}, extra_headers={header: "forbidden"})
+
+    def test_redirect_stays_at_the_original_bridge_and_hashes_exact_bytes(self):
+        seen = []
+        response = b'{ "error": "try again" }\n'
+
+        class Bridge(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, self.headers.get("authorization")))
+                self.rfile.read(int(self.headers.get("content-length", "0")))
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+                self.wfile.write(response)
+
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("authorization")))
+                self.send_error(404)
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Bridge) as bridge:
+            server = threading.Thread(target=bridge.serve_forever, kwargs={"poll_interval": 0.02})
+            server.start()
+            try:
+                client = AMCClient(f"http://127.0.0.1:{bridge.server_port}", token="lease")
+                result = client.report_evidence("report", "note", {}, complete=True)
+                assert result.status == 302
+                assert not result.ok
+                assert result.body == {"error": "try again"}
+                assert result.body_sha256 == hashlib.sha256(response).hexdigest()
+                assert seen == [("/bridge/evidence", "Bearer lease")]
+            finally:
+                bridge.shutdown()
+                server.join(3)

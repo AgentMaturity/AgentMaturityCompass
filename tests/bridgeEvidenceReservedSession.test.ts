@@ -36,8 +36,8 @@ beforeAll(async () => {
 });
 afterAll(async () => { await close?.(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
-const post = async (route: "evidence" | "telemetry", sessionId: string, token = lease) => {
-  const body = route === "evidence" ? { event_type: "note", session_id: sessionId, payload: {} }
+const post = async (route: "evidence" | "telemetry", sessionId: string, token = lease, complete?: unknown) => {
+  const body = route === "evidence" ? { event_type: "note", session_id: sessionId, payload: {}, complete }
     : { sessionId, eventType: "agent_process_exited", payload: { auditType: "REASONING_MEMORY_REVIEW", decision: "accept" } };
   const response = await fetch(url.replace("/evidence", `/${route}`), { method: "POST", headers: { "content-type": "application/json", "x-amc-lease": token },
     body: JSON.stringify(body) });
@@ -97,10 +97,27 @@ test("only the original lease may extend an open report and a closed one stays c
     scopes: ["gateway:llm"], routeAllowlist: ["/"], modelAllowlist: ["*"], maxRequestsPerMinute: 60,
     maxTokensPerMinute: 100_000, maxCostUsdPerDay: null }).token;
   expect((await post("evidence", id)).status).toBe(200);
+  expect((await post("evidence", id, other, true)).status).toBe(400);
   expect((await post("telemetry", id, other)).status).toBe(400);
   expect((await post("telemetry", id)).status).toBe(200);
   expect((await post("evidence", id)).status).toBe(400);
   expect(sessionsNamed(id)).toEqual([{n: 1}, {n: 2}]);
+});
+
+test("only the reporting lease can finish a declaration and only with a boolean", async () => {
+  const id = "report-finished";
+  const unprivileged = issueLeaseToken({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "default", ttlMs: 30 * 60_000,
+    scopes: ["toolhub:intent"], routeAllowlist: ["/"], modelAllowlist: ["*"], maxRequestsPerMinute: 60,
+    maxTokensPerMinute: 100_000, maxCostUsdPerDay: null }).token;
+  expect((await post("evidence", id, unprivileged, true)).status).toBe(403);
+  for (const invalid of [null, 1, "false"]) {
+    expect((await post("evidence", id, lease, invalid)).status).toBe(400);
+  }
+  expect(sessionsNamed(id)).toEqual([{ n: 0 }, { n: 0 }]);
+  expect((await post("evidence", id, lease, false)).status).toBe(200);
+  expect((await post("evidence", id, lease, true)).status).toBe(200);
+  expect((await post("evidence", id)).status).toBe(400);
+  expect(sessionsNamed(id)).toEqual([{ n: 1 }, { n: 2 }]);
 });
 
 test("recognizes the old bridge report shapes without rewriting a signature or demoting the adapter", () => {

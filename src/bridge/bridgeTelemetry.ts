@@ -26,17 +26,18 @@ export function appendBridgeTelemetryEvent(params: Report & { event: BridgeTelem
 export function appendBridgeEvidence(params: Report & {
   sessionId: string;
   eventType: string;
+  complete?: boolean;
   payload: unknown;
 }) {
   // A report of an arbitrary event cannot stand in for a supervised process start.
   return appendReport(params, {
-    sessionId: params.sessionId, eventType: "artifact",
+    sessionId: params.sessionId, eventType: "artifact", complete: params.complete,
     payload: { event_type: params.eventType, payload: params.payload }
   });
 }
 
 function appendReport(params: Report, event: BridgeTelemetryEvent | {
-  sessionId: string; eventType: "artifact"; payload: Record<string, unknown>;
+  sessionId: string; eventType: "artifact"; complete?: boolean; payload: Record<string, unknown>;
 }): { eventId: string; sessionId: string } {
   const sessionId = sessionName.parse(event.sessionId);
   const redact = bridgeEvidenceRedactor(params.workspace);
@@ -69,7 +70,7 @@ function appendReport(params: Report, event: BridgeTelemetryEvent | {
           })
         }
       });
-      if (event.eventType === "agent_process_exited" || (event.eventType !== "artifact" && event.complete)) ledger.sealSession(sessionId);
+      if (event.eventType === "agent_process_exited" || event.complete) ledger.sealSession(sessionId);
       return { eventId, sessionId };
     });
   } finally {

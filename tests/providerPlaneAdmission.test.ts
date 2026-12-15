@@ -1,3 +1,10 @@
+import { legacyLedgerRowKeys } from "../src/keys/operationalLedgerReader.js";
+import { verifyRowIntegrity } from "../src/persistence/sessionStoreVerification.js";
+import { verifySeal } from "../src/transparency/sessionRootDescriptor.js";
+import { getPublicKeyHistory } from "../src/crypto/keys.js";
+import { verifyReceipt } from "../src/receipts/receipt.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -135,6 +142,21 @@ describe("the gateway plane", () => {
   });
 });
 
+function sealedBridgeEvents(sessionId: string) {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const session = ledger.getSessionById(sessionId);
+    if (!session || session.ended_ts === null || !session.session_seal_sig) throw new Error("Bridge session has no seal");
+    const events = ledger.getAllEvents().filter(row => row.session_id === sessionId);
+    const errors: string[] = [];
+    const keys = legacyLedgerRowKeys(workspace);
+    for (const event of events) verifyRowIntegrity(keys, event, errors, workspace);
+    verifySeal(keys, session, events, sessionId, errors, { workspace, backend: "sqlite" });
+    expect(errors).toEqual([]);
+    return events;
+  } finally { ledger.close(); }
+}
+
 describe("the bridge plane", () => {
   // The wheel job sets this after a real install. Python runs outside the checkout,
   // isolated from PYTHONPATH, with no provider credentials or inherited proxies.
@@ -156,11 +178,133 @@ describe("the bridge plane", () => {
         "blocked = ask('Please email odalys.fenwick@example.com the receipt.')",
         "allowed = ask('Summarise the changelog.')",
         "print(json.dumps([blocked.status, blocked.body.get('error'), allowed.status, allowed.body.get('id'),",
-        "    bool(allowed.request_id), bool(allowed.correlation_id), bool(allowed.receipt)]))"
+        "    allowed.request_id, allowed.correlation_id, allowed.receipt, allowed.body_sha256]))"
       ].join("\n")], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
         AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
-      expect(JSON.parse(stdout)).toEqual([403, "DATA_FLOW_REFUSED", 200, "ok", true, true, true]);
+      const values = JSON.parse(stdout);
+      expect(values.slice(0, 4)).toEqual([403, "DATA_FLOW_REFUSED", 200, "ok"]);
+      const [, , , , requestId, correlationId, receipt, digest] = values;
+      expect(requestId).toBeTruthy();
+      expect(correlationId).toBeTruthy();
+      const verified = verifyReceipt(receipt, getPublicKeyHistory(workspace, "monitor"));
+      expect(verified.ok).toBe(true);
+      expect(verifyReceipt(receipt, getPublicKeyHistory(workspace, "auditor")).ok).toBe(false);
+      expect(digest).toBe(sha256Hex(JSON.stringify({ id: "ok", model: "gpt-fixture",
+        choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })));
+      expect(verified.payload).toMatchObject({ kind: "llm_response", agentId: "default", body_sha256: digest });
+      const events = sealedBridgeEvents(verified.payload!.session_id);
+      const event = events.find(e => e.event_hash === verified.payload!.event_hash);
+      expect(event?.event_type).toBe("llm_response");
+      expect(JSON.parse(event!.meta_json)).toMatchObject({ requestId, correlationId, bodySha256: digest, trustTier: "OBSERVED" });
       expect(upstreamHits).toBe(1);
+    } finally { await runtime.stop(); }
+  });
+
+  test.runIf(python)("installed Python adapters record only self-reported metadata and expose delivery failures", async () => {
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "bridge:report",
+        routes: "/bridge", models: "*", rpm: 50, tpm: 10000, maxCostUsdPerDay: null }).token;
+      const { stdout, stderr } = await promisify(execFile)(python!, ["-I", "-c", `
+import asyncio, json
+from amc_client import AMCFastAPIMiddleware, AMCLangChainCallback
+messages = []
+async def send(message):
+    messages.append(message)
+async def app(scope, receive, send):
+    await send({"type": "http.response.start", "status": 201})
+    await send({"type": "http.response.body", "body": b"private_reply"})
+handler = AMCFastAPIMiddleware(app, session_id="python-reports")
+asyncio.run(handler({"type":"http","method":"POST","path":"/records/private_name"}, None, send))
+assert messages[0]["status"] == 201 and messages[1]["body"] == b"private_reply"
+callback = AMCLangChainCallback(session_id="python-reports")
+callback.on_llm_start({"name":"private_model"}, ["private_prompt"])
+callback.on_tool_start({"name":"private_tool"}, "private_arguments")
+callback.on_tool_error(RuntimeError("private_failure"))
+callback.on_tool_end("private_result")
+callback.on_llm_error(RuntimeError("private_exception"))
+callback.on_llm_end(None)
+response = handler.client.report_evidence("python-reports", "finished", {"count":7}, complete=True)
+assert response.ok and response.body["received"]
+callback.on_tool_end("private_late")
+print(json.dumps({"session":response.body["sessionId"], "event":response.body["eventId"],
+    "correlation":dict(messages[0]["headers"])[b"x-amc-correlation-id"].decode()}))
+`], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
+        AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
+      const { session, event, correlation } = JSON.parse(stdout);
+      expect(session).toBe("python-reports");
+      expect(stderr).toContain("AMC evidence delivery failed");
+      expect(stderr).not.toContain(token);
+      const reports = sealedBridgeEvents(session).map(row => {
+        expect(row.event_type).toBe("artifact");
+        expect(JSON.parse(row.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED", agentId: "default" });
+        const read = readEventPayload(workspace, row);
+        if (read.status !== "ok") throw new Error("Application report was unreadable");
+        return { ...JSON.parse(read.bytes.toString("utf8")), id: row.id };
+      });
+      expect(JSON.stringify(reports) + stderr).not.toContain("private_");
+      expect(reports.map(row => row.event_type)).toEqual(["api_request", "llm_start", "tool_start", "tool_error", "tool_end", "llm_error", "llm_end", "finished"]);
+      expect(reports[0].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlation });
+      expect(reports.at(-1).id).toBe(event);
+      expect(upstreamHits).toBe(0);
+    } finally { await runtime.stop(); }
+  });
+
+  const frameworkPython = process.env.AMC_SDK_FRAMEWORKS_PYTHON;
+  test.runIf(frameworkPython)("installed Python frameworks record requests and model lifecycle without private content", async () => {
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "bridge:report",
+        routes: "/bridge", models: "*", rpm: 50, tpm: 10000, maxCostUsdPerDay: null }).token;
+      const { stdout, stderr } = await promisify(execFile)(frameworkPython!, ["-I", "-c", `
+import json
+from amc_client import AMCFastAPIMiddleware, AMCFlaskMiddleware, AMCLangChainCallback
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from flask import Flask
+from langchain_core.language_models.fake import FakeListLLM
+session = "framework-session"
+fast = FastAPI()
+fast.add_middleware(AMCFastAPIMiddleware, session_id=session)
+@fast.get("/private_resource")
+async def sample():
+    return {"message":"private_text"}
+with TestClient(fast) as client:
+    fast_reply = client.get("/private_resource?view=private_detail")
+    assert fast_reply.json()["message"] == "private_text"
+    assert "x-amc-correlation-id" not in client.get("/health").headers
+flask = Flask(__name__)
+web = AMCFlaskMiddleware(flask, session_id=session)
+@flask.post("/private_upload")
+def post():
+    return "private_reply", 201
+flask_reply = flask.test_client().post("/private_upload", data="private_body")
+assert flask_reply.status_code == 201 and flask_reply.data == b"private_reply"
+llm = FakeListLLM(responses=["private_model_answer"])
+callback = AMCLangChainCallback(session_id=session)
+assert llm.invoke("private_prompt", config={"callbacks":[callback]}) == "private_model_answer"
+receipt = web.finish()
+assert receipt.ok and receipt.body["received"]
+print(json.dumps([fast_reply.headers["x-amc-correlation-id"], flask_reply.headers["x-amc-correlation-id"]]))
+`], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
+        AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
+      const correlations = JSON.parse(stdout);
+      const reports = sealedBridgeEvents("framework-session").map(row => {
+        expect(JSON.parse(row.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED" });
+        const read = readEventPayload(workspace, row);
+        if (read.status !== "ok") throw new Error("Framework report was unreadable");
+        return JSON.parse(read.bytes.toString("utf8"));
+      });
+      expect(stderr).not.toContain("AMC evidence delivery failed");
+      expect(stderr).not.toContain(token);
+      expect(JSON.stringify(reports) + stderr).not.toContain("private_");
+      expect(reports.map(row => row.event_type)).toEqual(["api_request", "api_request", "llm_start", "llm_end", "report_finished"]);
+      expect(reports[0].payload).toMatchObject({ method: "GET", status: 200, correlation_id: correlations[0] });
+      expect(reports[1].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlations[1] });
+      expect(reports[3].payload).toMatchObject({ generation_count: 1 });
+      expect(upstreamHits).toBe(0);
     } finally { await runtime.stop(); }
   });
 

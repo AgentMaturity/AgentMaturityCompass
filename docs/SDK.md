@@ -7,8 +7,7 @@ Use the main Python SDK to drive a local agent. The Bridge clients route model c
 | Surface | Asset | Current scope |
 |---|---|---|
 | Node/TypeScript | `src/sdk/index.ts` exported through the root package | `AMCClient`, `createAMCClientFromEnv`, provider bridge methods, OpenAI/Anthropic/Gemini/Vercel/LangChain/LangGraph/OpenAI Agents instrumentation, mobile fetch wrapper, telemetry, redaction, and self-scoring guards |
-| Python SDK (`amc-sdk`) | `sdk/python/` | Run and resume a governed agent through a compatible local CLI, then export and verify evidence. |
-| Python bridge client (`amc-bridge-client`) | `src/sdk/python/` and `amc python-sdk` | `AMCClient`, FastAPI/Flask/LangChain middleware, redaction/hash helpers, and a typed package marker `py.typed`. Covers 7 of the 11 model-proxy routes the Bridge serves (`amc python-sdk --coverage`); `batches`, `embeddings`, `images/generations` and `audio/speech` are not generated |
+| Python SDK (`amc-sdk`) | `sdk/python/` and `amc python-sdk` | Run an agent with `AmcAgent` or connect an app using `AMCClient` and optional FastAPI, Flask or LangChain adapters. Both include `py.typed`. Covers 8 of the 11 model-proxy routes (`amc python-sdk --coverage`). There are no methods for `embeddings`, `images/generations` or `audio/speech`. |
 | Go SDK | `src/sdk/go/` | `NewClientFromEnv`, provider bridge methods, telemetry/reporting helpers, response metadata, hashing, redaction, and tests |
 | OpenAPI contract | `website/openapi.yaml` | REST/API contract for clients, tools, and generated integrations |
 
@@ -256,24 +255,27 @@ Use `website/openapi.yaml` as the endpoint contract and capture `x-amc-correlati
 
 ## Python
 
-Use the main Python SDK, `amc-sdk`, to run an agent through an installed AMC CLI. From the root of this checkout, use Python 3.10 or later in a virtual environment. The [Python SDK guide](../sdk/python/README.md) lists the required CLI versions, session steps and proof checks.
+Install one Python SDK in a fresh virtual environment using Python 3.10 or later. From the root of this checkout, run the following commands.
 
 ```sh
 python -m pip install ./sdk/python
-python -I -c "from amc_sdk import AmcAgent"
+python -I -c "from amc_sdk import AmcAgent; from amc_client import AMCClient"
 ```
+
+If you only have the compatible AMC CLI, export the same SDK to a new folder and install it locally.
+
+```sh
+amc python-sdk --out ./amc-python
+python -m pip install ./amc-python
+```
+
+Use [AmcAgent](../sdk/python/README.md) to drive a local agent, resume its work and verify saved evidence. The separate `amc-bridge-client` package is deprecated. Existing imports from `amc_client` and `amc_middleware` work with the combined installation.
 
 ### Connect an existing app to the Bridge
 
-The older name “Python SDK” for the Bridge client is deprecated. The `amc_client` and `amc_middleware` imports remain available. Use this smaller adapter when your app makes its own model calls and needs to route them through AMC. You can install both packages in one virtual environment.
+Use a short-lived `gateway:inference` lease limited to the approved route and model. For application reports, use a separate `bridge:report` lease. Reports remain self-reported after signing. The [Bridge guide](../sdk/python/BRIDGE.md) covers reporting, optional FastAPI, Flask and LangChain adapters, and receipt metadata.
 
-```sh
-amc python-sdk --out ./amc-bridge-client
-python -m pip install ./amc-bridge-client
-python -I -c "from amc_client import AMCClient"
-```
-
-If you have the source checkout, `python -m pip install ./src/sdk/python` installs the same adapter. Both examples use local source. See the [Bridge client guide](../src/sdk/python/README.md) for optional adapters, environment variables and a local model example.
+Set `AMC_BRIDGE_URL` to your Bridge. Use HTTPS outside this computer.
 
 Set `AMC_TOKEN` to a scoped AMC lease. The following example makes a provider call through the Bridge and may incur a charge. Set `AMC_OPENAI_MODEL` to a model allowed by that lease.
 
@@ -338,7 +340,7 @@ The local replacement uses your checkout even when no module release is availabl
 
 - Versioning model:
   - Node SDK follows the main `agent-maturity-compass` package version.
-  - The Python bridge client follows `amc-bridge-client` package SemVer; the evidence/ACP SDK in `sdk/python/` owns the `amc-sdk` name.
+  - The Python agent and Bridge clients share the `amc-sdk` package version.
   - Go module `github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go` uses its own semantic versions.
 - Deprecation policy:
   - Deprecated SDK methods/endpoints receive a `Deprecation: true` response header and warning text.

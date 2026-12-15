@@ -567,9 +567,13 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
         writeControlError(options.res, 400, "event_type, session_id, and payload are required");
         return true;
       }
+      if (row.complete !== undefined && typeof row.complete !== "boolean") {
+        writeControlError(options.res, 400, "complete must be true or false");
+        return true;
+      }
       const appended = appendBridgeEvidence({
         workspace: options.workspace, agentId: auth.payload.agentId, leaseId: auth.payload.leaseId,
-        sessionId, eventType, payload
+        sessionId, eventType, payload, complete: row.complete === true
       });
       writeJson(options.res, 200, { received: true, ...appended });
     } catch (error) {

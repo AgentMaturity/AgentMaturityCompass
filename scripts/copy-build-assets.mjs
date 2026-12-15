@@ -29,7 +29,7 @@ for (const [source, destination] of [
 // Export only the Python client's declared files. Never include local caches,
 // virtual environments or build directories from a developer's checkout.
 const { generatePythonSdkPackage } = await import("../dist/sdk/pythonSdkGenerator.js");
-for (const file of generatePythonSdkPackage(join(root, "src/sdk/python")).files) {
+for (const file of generatePythonSdkPackage(join(root, "sdk/python")).files) {
   const path = join(root, "dist/sdk/python", file.path);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, file.content);

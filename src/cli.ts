@@ -18642,7 +18642,7 @@ program
 // ── Python SDK CLI ───────────────────────────────────────────────────
 program
   .command("python-sdk")
-  .description("Inspect or export the Python client for the AMC Bridge")
+  .description("Inspect or export the Python SDK for agents and Bridge calls")
   .option("--out <directory>", "write an installable client into a new directory")
   .option("--endpoints", "list covered endpoints", false)
   .option("--coverage", "validate endpoint coverage", false)
@@ -18668,14 +18668,14 @@ program
       }
       return;
     }
-    const pkg = opts.out === undefined ? gen.generatePythonSdkPackage() : gen.exportPythonBridgeClient(opts.out);
+    const pkg = opts.out === undefined ? gen.generatePythonSdkPackage() : gen.exportPythonSdk(opts.out);
     console.log(chalk.bold(`\n${pkg.packageName} v${pkg.version}`));
     console.log(`  Files: ${pkg.files.length}`);
     for (const f of pkg.files) {
       console.log(`    ${chalk.hex('#4AEF79')(f.path)} — ${f.description}`);
     }
     if (opts.out === undefined) {
-      console.log("\n  Save a copy with amc python-sdk --out ./amc-bridge-client");
+      console.log("\n  Save a copy with amc python-sdk --out ./amc-python");
       return;
     }
     console.log("\n  Open the new folder. In a Python virtual environment, run " + chalk.green(pkg.installCommand));

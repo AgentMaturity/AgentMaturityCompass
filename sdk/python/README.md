@@ -2,7 +2,7 @@
 
 This is the main AMC Python SDK. From the root of the AMC source checkout, use a virtual environment with Python 3.10 or later and run `python -m pip install ./sdk/python`. Check the installation with `python -I -c "from amc_sdk import AmcAgent"`.
 
-If your existing app only needs to send requests through the AMC Bridge, use the [Bridge client](../../src/sdk/python/README.md). It uses the separate `amc_client` import.
+Already have a Python app? Use the [Bridge client](BRIDGE.md) from the same installation. If you exported this folder with `amc python-sdk`, install it with `python -m pip install .`. Its `amc_sdk`, `amc_client` and `amc_middleware` imports all come from one package.
 
 Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports AMC runtimes `>=1.2.0,<1.3.0`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
 
@@ -245,7 +245,7 @@ handoff/load can mount the same reviewed configuration again.
 Qualification receipts apply only to their recorded source, installed artifacts,
 platforms and exercised behavior. These API descriptions do not extend that scope.
 
-### Regression scope (task10: AUTHORED UNEXECUTED)
+### Test scope
 
 `tests/test_validation.py` covers public options, native result/negative wire
 semantics and pending-request ownership. `tests/test_validation_installed.py`
@@ -264,9 +264,8 @@ installed CLI commands, with reviewed validation/policy pins and expected
 passing/nonzero/unavailable checks (schema documented in the test). Fixture
 checks must fit the consumer's request/cleanup deadlines. No workspace setup,
 signing or provider setup is performed by the test. Without those fixtures that
-lane is skipped, not passed. All new tests remain unexecuted in this authoring
-batch; clean candidate/package/platform, cold verification and release gates
-remain separate and must not reuse these descriptions as acceptance receipts.
+lane is skipped. Check the receipts for the exact CLI, wheel and platform you use.
+Installation, independent verification and release checks each need their own evidence.
 
 ## Execution verbs and phases (P2-13)
 

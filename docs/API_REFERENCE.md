@@ -1126,7 +1126,7 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 1107 | `amc provider` | Provider template operations |
 | 1108 | `amc provider add` | Assign or update provider template for an agent |
 | 1109 | `amc provider list` | List provider templates |
-| 1110 | `amc python-sdk` | Inspect or export the Python client for the AMC Bridge |
+| 1110 | `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls |
 | 1111 | `amc quality-report` | Show quality report |
 | 1112 | `amc quickscore` | Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence |
 | 1113 | `amc quickstart` | 2-minute quickstart with Quick Score assessment |
@@ -10403,7 +10403,7 @@ Assign or update provider template for an agent
 
 #### `amc python-sdk`
 
-Inspect or export the Python client for the AMC Bridge
+Inspect or export the Python SDK for agents and Bridge calls
 
 
 | Option | Description |

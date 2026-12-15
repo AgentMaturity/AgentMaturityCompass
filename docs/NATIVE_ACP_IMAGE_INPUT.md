@@ -133,8 +133,7 @@ a missing capability, `false` or a truthy string does not authorize it.
 
 ## Canonical Python API
 
-The supported Python client is `sdk/python/amc_sdk`, not the separate historical
-bridge wrapper under `src/sdk/python`. `NativeImageInput(data, mime_type)` copies
+For native image input use `amc_sdk` in the [Python SDK](../sdk/python/README.md). `NativeImageInput(data, mime_type)` copies
 bytes/bytearray/memoryview on construction. A memoryview is bounded by `nbytes`,
 not its number of elements. `Session.prompt` and `Session.start_prompt` both take
 keyword-only `images`; legacy positional text calls and result fields remain.

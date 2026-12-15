@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": patch
+"agent-maturity-compass": major
 ---
 
-Export a working Python Bridge client from the installed CLI with `amc python-sdk --out ./amc-bridge-client`. The client keeps its existing imports, works alongside the main Python SDK and refuses to overwrite a folder.
+Install one Python SDK for agents and Bridge integrations. Export it to a new folder with `amc python-sdk --out ./amc-python`. Existing Bridge imports stay available. Remote calls require HTTPS. The adapters record application metadata as self-reported evidence and warn on delivery failure.
