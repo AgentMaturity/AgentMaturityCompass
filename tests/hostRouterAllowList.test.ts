@@ -149,7 +149,8 @@ describe("host router allow list and forwarding", () => {
     const refused = await call(trusted, "/host/healthz", { headers: { "x-forwarded-for": "198.51.100.9" } });
     expect(refused.status).toBe(403);
     expect(JSON.parse(refused.body)).toEqual({ error: "client IP not allowed", ip: "198.51.100.9" });
-    const direct = await router(hostDir, { allowedCidrs: ["10.9.0.0/16"], trustedProxyHops: 0 });
+    // Each live router owns its host directory until shutdown.
+    const direct = await router(host(), { allowedCidrs: ["10.9.0.0/16"], trustedProxyHops: 0 });
     expect((await call(direct, "/host/healthz", { headers: { "x-forwarded-for": "198.51.100.9" } })).status, "an untrusted header is ignored").toBe(200);
   }, 120_000);
 
