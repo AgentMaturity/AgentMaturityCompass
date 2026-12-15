@@ -1,5 +1,9 @@
 # `amc-sdk`
 
+This is the main AMC Python SDK. From the root of the AMC source checkout, use a virtual environment with Python 3.10 or later and run `python -m pip install ./sdk/python`. Check the installation with `python -I -c "from amc_sdk import AmcAgent"`.
+
+If your existing app only needs to send requests through the AMC Bridge, use the [Bridge client](../../src/sdk/python/README.md). It uses the separate `amc_client` import.
+
 Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports AMC runtimes `>=1.2.0,<1.3.0`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
 
 ```python

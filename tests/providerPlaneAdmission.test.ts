@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -134,6 +136,34 @@ describe("the gateway plane", () => {
 });
 
 describe("the bridge plane", () => {
+  // The wheel job sets this after a real install. Python runs outside the checkout,
+  // isolated from PYTHONPATH, with no provider credentials or inherited proxies.
+  const python = process.env.AMC_INSTALLED_BRIDGE_PYTHON;
+  test.runIf(python)("the installed Python client gets a receipt and only a permitted request reaches the provider", async () => {
+    registry({ allowedDataClasses: ["phi"] });
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "gateway:llm",
+        routes: "/openai", models: "gpt-fixture", rpm: 5, tpm: 10000, maxCostUsdPerDay: null }).token;
+      const { stdout } = await promisify(execFile)(python!, ["-I", "-c", [
+        "import amc_client, json, sys",
+        "from amc_client import AMCClient",
+        "assert amc_client.__file__.startswith(sys.prefix)",
+        "client = AMCClient.from_env()",
+        "def ask(message):",
+        "    return client.openai_chat({'model':'gpt-fixture','messages':[{'role':'user','content':message}]})",
+        "blocked = ask('Please email odalys.fenwick@example.com the receipt.')",
+        "allowed = ask('Summarise the changelog.')",
+        "print(json.dumps([blocked.status, blocked.body.get('error'), allowed.status, allowed.body.get('id'),",
+        "    bool(allowed.request_id), bool(allowed.correlation_id), bool(allowed.receipt)]))"
+      ].join("\n")], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
+        AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
+      expect(JSON.parse(stdout)).toEqual([403, "DATA_FLOW_REFUSED", 200, "ok", true, true, true]);
+      expect(upstreamHits).toBe(1);
+    } finally { await runtime.stop(); }
+  });
+
   test("a bridge call a purpose does not admit is refused, typed, before the provider is called", async () => {
     registry({ allowedDataClasses: ["phi"] });
     const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),

@@ -550,6 +550,16 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m pip install build pytest
           "$RUNNER_TEMP/venv/bin/python" -m build --wheel --outdir "$RUNNER_TEMP/dist-py" sdk/python
           "$RUNNER_TEMP/venv/bin/python" -m pip install "$RUNNER_TEMP"/dist-py/*.whl
+      - name: Export the Bridge adapter and check both installed Python packages together
+        run: |
+          node dist/amc.js python-sdk --out "$RUNNER_TEMP/bridge-client"
+          cd "$RUNNER_TEMP"
+          venv/bin/python -m build --wheel --outdir bridge-wheel bridge-client
+          venv/bin/python -m pip install --no-deps bridge-wheel/*.whl
+          venv/bin/python -I -c "from amc_sdk import AmcAgent; from amc_client import AMCClient; from amc_middleware import AMCFastAPIMiddleware"
+          venv/bin/python -I -m pytest -q -p no:cacheprovider bridge-client/test_amc_client.py
+      - name: Check a lease, a policy refusal and a receipt through the installed Bridge client
+        run: AMC_INSTALLED_BRIDGE_PYTHON="$RUNNER_TEMP/venv/bin/python" pnpm exec vitest run tests/providerPlaneAdmission.test.ts -t 'the installed Python client'
       - name: pytest sdk/python/tests against the installed wheel and the built CLI
         working-directory: ${{ runner.temp }}
         env:

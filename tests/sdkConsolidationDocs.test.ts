@@ -42,7 +42,7 @@ describe("SDK consolidation documentation", () => {
     expect(nodeExports).toContain("instrumentOpenAIClient");
     expect(nodeExports).toContain("createReactNativeAMCFetch");
 
-    expect(existsSync(resolve(workspace, "src/sdk/python/py.typed"))).toBe(true);
+    expect(existsSync(resolve(workspace, "src/sdk/python/amc_client/py.typed"))).toBe(true);
     // A SECOND copy of the tautology this doc published. It pinned
     // `coverage: 1` and `missing: []` against a denominator that was a copy of
     // the numerator, so it could not fail — and it asserted `/bridge/telemetry`

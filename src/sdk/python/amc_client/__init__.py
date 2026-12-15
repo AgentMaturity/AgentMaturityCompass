@@ -4,7 +4,7 @@ AMC Bridge Client — Agent Maturity Compass
 A Python client library for the AMC Bridge HTTP API. Distributed as
 `amc-bridge-client`; the evidence/ACP product SDK is the separate `amc-sdk`
 package in sdk/python.
-Provides typed access to all provider endpoints, telemetry reporting,
+Provides typed access to supported Bridge endpoints, telemetry reporting,
 evidence hashing, secret redaction, and framework middleware.
 
 Usage:
@@ -12,7 +12,7 @@ Usage:
     client = AMCClient(bridge_url="http://localhost:3212", token="your-token")
 """
 
-from amc_client import (
+from .client import (
     AMCBridgeResponse,
     AMCClient,
     AMCClientConfig,
@@ -21,7 +21,7 @@ from amc_client import (
     redact_text,
 )
 
-from amc_middleware import (
+from .middleware import (
     AMCFastAPIMiddleware,
     AMCFlaskMiddleware,
     AMCLangChainCallback,

@@ -7,8 +7,9 @@
  */
 
 import { BRIDGE_MODEL_ROUTES, matchBridgeRoute } from "../bridge/bridgeModelRouter.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
 export interface PythonSdkFile {
   path: string;
@@ -29,13 +30,16 @@ export interface PythonSdkPackage {
  * Reads the actual Python source files from src/sdk/python/ and packages them.
  */
 export function generatePythonSdkPackage(sdkDir?: string): PythonSdkPackage {
-  const baseDir = sdkDir ?? join(__dirname, "python");
+  const baseDir = sdkDir ?? fileURLToPath(new URL("./python/", import.meta.url));
   const files: PythonSdkFile[] = [];
 
   const sourceFiles = [
-    { name: "__init__.py", description: "Package init — exports public API" },
-    { name: "amc_client.py", description: "Core AMC client with all provider methods" },
-    { name: "amc_middleware.py", description: "Framework middleware (FastAPI, Flask, LangChain)" },
+    { name: "amc_client/__init__.py", description: "Public Bridge imports" },
+    { name: "amc_client/client.py", description: "Bridge client" },
+    { name: "amc_client/middleware.py", description: "FastAPI, Flask and LangChain adapters" },
+    { name: "amc_client/py.typed", description: "Python typing marker" },
+    { name: "amc_middleware.py", description: "Compatible middleware imports" },
+    { name: "README.md", description: "Install and connect" },
     { name: "pyproject.toml", description: "Package metadata and dependencies" },
     { name: "test_amc_client.py", description: "Unit tests for the Python SDK" },
   ];
@@ -60,9 +64,26 @@ export function generatePythonSdkPackage(sdkDir?: string): PythonSdkPackage {
     packageName: "amc-bridge-client",
     version: "0.1.0",
     files,
-    installCommand: "pip install .",
-    testCommand: "pytest test_amc_client.py -v",
+    installCommand: "python -m pip install .",
+    testCommand: "python -I -m pytest test_amc_client.py -v",
   };
+}
+
+/** Write the bundled files only into a new directory. A failed export can
+ * leave a partial directory, so a retry must choose a new name. */
+export function exportPythonBridgeClient(destination: string) {
+  const pkg = generatePythonSdkPackage();
+  const location = resolve(destination);
+  try {
+    mkdirSync(location, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("That location already exists. Choose a new folder name.");
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("Create the parent directory first. Choose a new folder inside it.");
+    throw error;
+  }
+  mkdirSync(join(location, "amc_client"), { mode: 0o700 });
+  for (const file of pkg.files) writeFileSync(join(location, file.path), file.content, { flag: "wx", mode: 0o600 });
+  return pkg;
 }
 
 /**

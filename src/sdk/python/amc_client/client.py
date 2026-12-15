@@ -1,7 +1,7 @@
 """
-AMC Python SDK — Agent Maturity Compass
+AMC Bridge client for Python
 
-A Python client for the AMC Bridge HTTP API. Provides typed access to all
+A Python client for the AMC Bridge HTTP API. Provides typed access to supported
 provider endpoints (OpenAI, Anthropic, Gemini, OpenRouter, xAI, local),
 telemetry reporting, evidence hashing, and secret redaction.
 

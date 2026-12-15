@@ -1,117 +1,62 @@
-# AMC Bridge Client (Python)
+# AMC Bridge client for Python
 
-Python client library for the [Agent Maturity Compass](https://github.com/AgentMaturity/AgentMaturityCompass) Bridge HTTP API.
+Use this client when an existing Python app needs to send model requests through a running AMC Bridge. For a new agent, use Studio or the main Python SDK in `sdk/python` in the AMC repository.
 
-## Installation
+Older guides called this client the Python SDK. That name is deprecated for the Bridge client. The `amc_client` and `amc_middleware` imports still work. The main SDK uses `amc_sdk`.
 
-```bash
-pip install amc-bridge-client
+## Install the copy that came with AMC
+
+If you already have this folder, open a terminal in it. Otherwise run `amc python-sdk --out ./amc-bridge-client` and open the new folder. Choose a new name if the folder already exists.
+
+Use a Python virtual environment. Run these commands from the folder containing this file and `pyproject.toml`.
+
+```sh
+python -m pip install .
+python -I -c "from amc_client import AMCClient"
 ```
 
-For optional integrations:
+To check the installed copy, run `python -m pip install pytest` and `python -I -m pytest test_amc_client.py -q`. The tests use sample data. The [pip guide](https://pip.pypa.io/en/stable/topics/local-project-installs/) explains local installs.
 
-```bash
-# With httpx async support
-pip install amc-bridge-client[httpx]
+## Connect
 
-# With LangChain callback handler
-pip install amc-bridge-client[langchain]
+Start AMC Studio. Choose the agent, provider and model. Give the app a short-lived AMC lease for the exact route and model. Store the lease in `AMC_TOKEN` in your app’s environment. Keep provider keys in AMC. Set `AMC_BRIDGE_URL` if the Bridge runs elsewhere. The default is `http://localhost:3212`. Set `AMC_WORKSPACE_ID` when your host requires one.
 
-# With FastAPI middleware
-pip install amc-bridge-client[fastapi]
-
-# With Flask middleware
-pip install amc-bridge-client[flask]
-
-# Everything
-pip install amc-bridge-client[all]
-```
-
-## Quick Start
+This example uses a configured local model. Set `AMC_LOCAL_MODEL` to its name. It sends one message to that model.
 
 ```python
-from amc_sdk import AMCClient
+import os
+from amc_client import AMCClient
 
-# Create client (reads AMC_BRIDGE_URL and AMC_TOKEN from env)
-client = AMCClient()
-
-# Or configure explicitly
-client = AMCClient(
-    bridge_url="http://localhost:3212",
-    token="your-token"
-)
-
-# Send a chat completion through the AMC gateway
-response = client.openai_chat({
-    "model": "gpt-4",
-    "messages": [{"role": "user", "content": "Hello!"}]
+client = AMCClient.from_env()
+response = client.local_chat({
+    "model": os.environ["AMC_LOCAL_MODEL"],
+    "messages": [{"role": "user", "content": "Suggest a title for a sample note."}],
 })
-
-print(response.ok)      # True
-print(response.body)    # API response
-print(response.receipt) # AMC evidence receipt
+print(response.status, response.request_id, response.correlation_id)
+if not response.ok:
+    raise RuntimeError("AMC could not complete this request.")
 ```
 
-## Middleware Integration
+The client also exposes `openai_chat`, `openai_responses`, `anthropic_messages`, `gemini_generate_content`, `openrouter_chat` and `xai_chat`. Calling an external service may incur charges. Use fictional data until you have checked where your requests go.
 
-### FastAPI
+## Optional adapters
+
+Install only the adapters you plan to use. The following example adds FastAPI support.
+
+```sh
+python -m pip install ".[fastapi]"
+```
 
 ```python
 from fastapi import FastAPI
-from amc_sdk import AMCFastAPIMiddleware
+from amc_client import AMCFastAPIMiddleware
 
 app = FastAPI()
-app.add_middleware(
-    AMCFastAPIMiddleware,
-    bridge_url="http://localhost:3212",
-    token="your-token"
-)
+app.add_middleware(AMCFastAPIMiddleware)
 ```
 
-### Flask
-
-```python
-from flask import Flask
-from amc_sdk import AMCFlaskMiddleware
-
-app = Flask(__name__)
-AMCFlaskMiddleware(app, bridge_url="http://localhost:3212", token="your-token")
-```
-
-### LangChain
-
-```python
-from langchain.llms import OpenAI
-from amc_sdk import AMCLangChainCallback
-
-callback = AMCLangChainCallback(
-    bridge_url="http://localhost:3212",
-    token="your-token"
-)
-llm = OpenAI(callbacks=[callback])
-```
-
-## Utilities
-
-```python
-from amc_sdk import hash_value, redact_text
-
-# Hash output for evidence verification
-h = hash_value("my agent output")
-
-# Redact secrets from text
-clean = redact_text("my key is sk-abc123xyz456")
-# → "my key is [REDACTED]"
-```
-
-## Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `AMC_BRIDGE_URL` | Bridge server URL | `http://localhost:3212` |
-| `AMC_TOKEN` | Authentication token | _(empty)_ |
-| `AMC_WORKSPACE_ID` | Workspace identifier | _(none)_ |
+Use the `flask` extra with `AMCFlaskMiddleware` or the `langchain` extra with `AMCLangChainCallback`. Review the telemetry fields before connecting a real app. An adapter can continue when telemetry fails. A successful application response alone cannot prove the Bridge recorded an event.
 
 ## License
 
-MIT — see [LICENSE](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/LICENSE).
+[MIT](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/LICENSE)

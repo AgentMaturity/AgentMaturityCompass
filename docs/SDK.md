@@ -1,15 +1,13 @@
 # AMC SDKs (Node, Python, Go)
 
-AMC SDKs route model calls through Bridge and attach deterministic correlation metadata.
-They do **not** allow self-scoring payloads.
+Use the main Python SDK to drive a local agent. The Bridge clients route model calls through AMC and attach a request ID.
 
 ## Current SDK Inventory
-
-AMC has repo-visible SDK surfaces beyond raw REST calls:
 
 | Surface | Asset | Current scope |
 |---|---|---|
 | Node/TypeScript | `src/sdk/index.ts` exported through the root package | `AMCClient`, `createAMCClientFromEnv`, provider bridge methods, OpenAI/Anthropic/Gemini/Vercel/LangChain/LangGraph/OpenAI Agents instrumentation, mobile fetch wrapper, telemetry, redaction, and self-scoring guards |
+| Python SDK (`amc-sdk`) | `sdk/python/` | Run and resume a governed agent through a compatible local CLI, then export and verify evidence. |
 | Python bridge client (`amc-bridge-client`) | `src/sdk/python/` and `amc python-sdk` | `AMCClient`, FastAPI/Flask/LangChain middleware, redaction/hash helpers, and a typed package marker `py.typed`. Covers 7 of the 11 model-proxy routes the Bridge serves (`amc python-sdk --coverage`); `batches`, `embeddings`, `images/generations` and `audio/speech` are not generated |
 | Go SDK | `src/sdk/go/` | `NewClientFromEnv`, provider bridge methods, telemetry/reporting helpers, response metadata, hashing, redaction, and tests |
 | OpenAPI contract | `website/openapi.yaml` | REST/API contract for clients, tools, and generated integrations |
@@ -258,17 +256,37 @@ Use `website/openapi.yaml` as the endpoint contract and capture `x-amc-correlati
 
 ## Python
 
+Use the main Python SDK, `amc-sdk`, to run an agent through an installed AMC CLI. From the root of this checkout, use Python 3.10 or later in a virtual environment. The [Python SDK guide](../sdk/python/README.md) lists the required CLI versions, session steps and proof checks.
+
+```sh
+python -m pip install ./sdk/python
+python -I -c "from amc_sdk import AmcAgent"
+```
+
+### Connect an existing app to the Bridge
+
+The older name “Python SDK” for the Bridge client is deprecated. The `amc_client` and `amc_middleware` imports remain available. Use this smaller adapter when your app makes its own model calls and needs to route them through AMC. You can install both packages in one virtual environment.
+
+```sh
+amc python-sdk --out ./amc-bridge-client
+python -m pip install ./amc-bridge-client
+python -I -c "from amc_client import AMCClient"
+```
+
+If you have the source checkout, `python -m pip install ./src/sdk/python` installs the same adapter. Both examples use local source. See the [Bridge client guide](../src/sdk/python/README.md) for optional adapters, environment variables and a local model example.
+
+Set `AMC_TOKEN` to a scoped AMC lease. The following example makes a provider call through the Bridge and may incur a charge. Set `AMC_OPENAI_MODEL` to a model allowed by that lease.
+
 ```python
+import os
 from amc_client import AMCClient
 
-client = AMCClient.from_env()  # reads AMC_BRIDGE_URL / AMC_TOKEN / AMC_WORKSPACE_ID
-resp = client.openai_chat({
-    "model": "gpt-4o-mini",
-    "messages": [{"role": "user", "content": "hello"}],
+client = AMCClient.from_env()
+response = client.openai_chat({
+    "model": os.environ["AMC_OPENAI_MODEL"],
+    "messages": [{"role": "user", "content": "Suggest a title for a sample note."}],
 })
-
-print(resp.status, resp.ok)
-print(resp.request_id, resp.receipt, resp.correlation_id)
+print(response.status, response.request_id, response.correlation_id)
 ```
 
 ---

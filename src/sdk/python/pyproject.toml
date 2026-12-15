@@ -43,9 +43,9 @@ flask = ["flask>=2.3.0"]
 dev = ["pytest>=7.0", "httpx>=0.24.0"]
 all = ["httpx>=0.24.0", "langchain>=0.1.0", "fastapi>=0.100.0", "flask>=2.3.0"]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["amc_client*", "amc_middleware*"]
+[tool.setuptools]
+packages = ["amc_client"]
+py-modules = ["amc_middleware"]
 
 [tool.setuptools.package-data]
 "*" = ["py.typed"]

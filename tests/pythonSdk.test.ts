@@ -5,7 +5,10 @@ import {
   listPythonSdkEndpoints,
   validatePythonSdkCoverage,
 } from "../src/sdk/pythonSdkGenerator.js";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const SDK_DIR = join(__dirname, "..", "src", "sdk", "python");
 
@@ -13,6 +16,31 @@ const SDK_DIR = join(__dirname, "..", "src", "sdk", "python");
 // Python SDK Package Generation
 // ---------------------------------------------------------------------------
 describe("Python SDK package generation", () => {
+  test("the installed CLI exports an installable client into a fresh folder and refuses a repeat", () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-python-cli-"));
+    try {
+      const run = () => spawnSync(process.execPath, [resolve("dist/amc.js"), "python-sdk", "--out", "bridge client"],
+        { cwd: root, env: { ...process.env, HOME: root, AMC_HOME: root }, encoding: "utf8" });
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      const pkg = generatePythonSdkPackage(SDK_DIR);
+      expect(result.stdout).toContain("amc-bridge-client");
+      expect(result.stdout).toContain("pip install");
+      const dir = join(root, "bridge client");
+      for (const file of pkg.files) expect(readFileSync(join(dir, file.path), "utf8"), file.path).toBe(file.content);
+      for (const item of ["README.md", "pyproject.toml", "amc_client/py.typed", "amc_client/__init__.py", "amc_middleware.py"]) {
+        expect(pkg.files.map(file => file.path)).toContain(item);
+      }
+      const readme = join(dir, "README.md");
+      expect(readFileSync(readme, "utf8")).not.toMatch(/from amc_sdk import|pip install amc-bridge-client/);
+      writeFileSync(readme, "Keep my changes");
+      const duplicate = run();
+      expect(duplicate.status).not.toBe(0);
+      expect(duplicate.stderr).toMatch(/already exists|choose a new/i);
+      expect(readFileSync(readme, "utf8")).toBe("Keep my changes");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 90_000);
+
   test("a missing source tree fails generation instead of emitting stubs", () => {
     // The old fallback packaged `# <description>` as each file's content, so a
     // broken path yielded a "pip-installable package" of comment stubs and a
@@ -28,8 +56,8 @@ describe("Python SDK package generation", () => {
     expect(pkg.files.length).toBeGreaterThanOrEqual(5);
 
     const filenames = pkg.files.map((f) => f.path);
-    expect(filenames).toContain("__init__.py");
-    expect(filenames).toContain("amc_client.py");
+    expect(filenames).toContain("amc_client/__init__.py");
+    expect(filenames).toContain("amc_client/client.py");
     expect(filenames).toContain("amc_middleware.py");
     expect(filenames).toContain("pyproject.toml");
     expect(filenames).toContain("test_amc_client.py");
@@ -37,7 +65,7 @@ describe("Python SDK package generation", () => {
 
   test("amc_client.py contains AMCClient class", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const clientFile = pkg.files.find((f) => f.path === "amc_client.py")!;
+    const clientFile = pkg.files.find((f) => f.path === "amc_client/client.py")!;
     expect(clientFile.content).toContain("class AMCClient:");
     expect(clientFile.content).toContain("def openai_chat");
     expect(clientFile.content).toContain("def anthropic_messages");
@@ -51,14 +79,14 @@ describe("Python SDK package generation", () => {
 
   test("amc_client.py has self-scoring prevention", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const clientFile = pkg.files.find((f) => f.path === "amc_client.py")!;
+    const clientFile = pkg.files.find((f) => f.path === "amc_client/client.py")!;
     expect(clientFile.content).toContain("_assert_no_self_scoring");
     expect(clientFile.content).toContain("Self-scoring detected");
   });
 
   test("amc_client.py has redaction function", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const clientFile = pkg.files.find((f) => f.path === "amc_client.py")!;
+    const clientFile = pkg.files.find((f) => f.path === "amc_client/client.py")!;
     expect(clientFile.content).toContain("def redact_text");
     expect(clientFile.content).toContain("[REDACTED]");
     expect(clientFile.content).toContain("PRIVATE KEY");
@@ -66,21 +94,21 @@ describe("Python SDK package generation", () => {
 
   test("amc_client.py has hashing function", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const clientFile = pkg.files.find((f) => f.path === "amc_client.py")!;
+    const clientFile = pkg.files.find((f) => f.path === "amc_client/client.py")!;
     expect(clientFile.content).toContain("def hash_value");
     expect(clientFile.content).toContain("sha256");
   });
 
   test("amc_middleware.py has FastAPI middleware", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const mwFile = pkg.files.find((f) => f.path === "amc_middleware.py")!;
+    const mwFile = pkg.files.find((f) => f.path === "amc_client/middleware.py")!;
     expect(mwFile.content).toContain("class AMCFastAPIMiddleware");
     expect(mwFile.content).toContain("ASGI middleware");
   });
 
   test("amc_middleware.py has Flask middleware", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const mwFile = pkg.files.find((f) => f.path === "amc_middleware.py")!;
+    const mwFile = pkg.files.find((f) => f.path === "amc_client/middleware.py")!;
     expect(mwFile.content).toContain("class AMCFlaskMiddleware");
     expect(mwFile.content).toContain("before_request");
     expect(mwFile.content).toContain("after_request");
@@ -88,7 +116,7 @@ describe("Python SDK package generation", () => {
 
   test("amc_middleware.py has LangChain callback", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const mwFile = pkg.files.find((f) => f.path === "amc_middleware.py")!;
+    const mwFile = pkg.files.find((f) => f.path === "amc_client/middleware.py")!;
     expect(mwFile.content).toContain("class AMCLangChainCallback");
     expect(mwFile.content).toContain("on_llm_start");
     expect(mwFile.content).toContain("on_llm_end");
@@ -203,7 +231,7 @@ describe("Python SDK source quality", () => {
 
   test("amc_client.py uses stdlib only (no external deps required)", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const clientFile = pkg.files.find((f) => f.path === "amc_client.py")!;
+    const clientFile = pkg.files.find((f) => f.path === "amc_client/client.py")!;
     // Should use urllib.request from stdlib, not requests/httpx as hard dep
     expect(clientFile.content).toContain("urllib.request");
     // Should not have top-level import of external libs
@@ -212,7 +240,7 @@ describe("Python SDK source quality", () => {
 
   test("middleware uses non-blocking telemetry", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const mwFile = pkg.files.find((f) => f.path === "amc_middleware.py")!;
+    const mwFile = pkg.files.find((f) => f.path === "amc_client/middleware.py")!;
     // Should catch exceptions to prevent breaking the app
     expect(mwFile.content).toContain("except Exception:");
     expect(mwFile.content).toContain("pass  # Non-blocking");
@@ -220,7 +248,7 @@ describe("Python SDK source quality", () => {
 
   test("__init__.py exports main classes", () => {
     const pkg = generatePythonSdkPackage(SDK_DIR);
-    const initFile = pkg.files.find((f) => f.path === "__init__.py")!;
+    const initFile = pkg.files.find((f) => f.path === "amc_client/__init__.py")!;
     expect(initFile.content).toContain("AMCClient");
     expect(initFile.content).toContain("AMCBridgeResponse");
     expect(initFile.content).toContain("create_amc_client");

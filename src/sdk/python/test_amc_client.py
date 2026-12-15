@@ -8,12 +8,7 @@ require a running Bridge server — see contract tests instead.
 
 import hashlib
 import json
-import os
 import pytest
-import sys
-
-# Ensure the SDK directory is on the path
-sys.path.insert(0, os.path.dirname(__file__))
 
 from amc_client import (
     AMCBridgeResponse,
