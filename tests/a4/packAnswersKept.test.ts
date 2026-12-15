@@ -24,6 +24,23 @@ describe("kept Industry Pack answers", () => {
     expect(readdirSync(join(workspace, ".amc", "studio", "industry-pack-answers")).join(" ")).not.toContain("user-a");
   });
 
+  test("every pack opens evidence for its station and leaves the framework choice to the reader", () => {
+    const stations = new Set<string>();
+    const agent = "reviewer & pilot";
+    for (const pack of listIndustryPacks()) {
+      const html = industryPackDetailHtml(pack, null, agent);
+      const link = html.match(/href="(\.\/compliance\?[^"]+)"/)?.[1];
+      expect(link, pack.id).toBeDefined();
+      const selected = new URL(link!.replaceAll("&amp;", "&"), "http://localhost/w/example/console/industrypacks");
+      expect(selected.pathname).toBe("/w/example/console/compliance");
+      expect(selected.searchParams.get("station")).toBe(pack.stationId);
+      expect(selected.searchParams.get("framework")).toBe("");
+      expect(selected.searchParams.get("agent")).toBe(agent);
+      stations.add(pack.stationId);
+    }
+    expect(stations.size).toBe(7);
+  });
+
   test("are shown checked when the pack opens again", () => {
     const pack = listIndustryPacks()[0]!;
     const question = pack.questions[0]!;

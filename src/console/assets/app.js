@@ -6,6 +6,7 @@ import { bindLeaseFields, clearLeaseToken, leaseFields, leaseServices } from "./
 import { bindBudgetFields, pageRows, workspaceLinks } from "./workspaceControls.js";
 import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
+import { complianceEvidence, evidenceSelection } from "./complianceEvidence.js";
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
 import { liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath } from "./liveRunCounts.js";
@@ -2557,7 +2558,7 @@ async function renderIndustryPacks() {
       const id = button.getAttribute("data-industry-pack");
       try {
         const loaded = await apiGet(`/industry-packs/${encodeURIComponent(id)}`);
-        detail.innerHTML = industryPackDetailHtml(loaded.pack, loaded.savedResponses);
+        detail.innerHTML = industryPackDetailHtml(loaded.pack, loaded.savedResponses, currentAgent());
         bindIndustryPackDetail(detail, button);
       } catch (error) {
         detail.innerHTML = `<p class="status-bad">${htmlEscape(errText(error))}</p>`;
@@ -2616,35 +2617,33 @@ function bindIndustryPackDetail(detail, opener) {
 }
 
 async function renderCompliance() {
-  const frameworks = ["SOC2", "NIST_AI_RMF", "ISO_27001"];
-  const framework = frameworks.includes(qs("framework")) ? qs("framework") : "SOC2";
   const agentId = currentAgent();
-  const verify = await apiGet("/compliance/verify").catch(() => ({ valid: false, reason: "unavailable" }));
-  const report = await apiGet(
-    `/compliance/report?agentId=${encodeURIComponent(agentId)}&framework=${encodeURIComponent(framework)}&window=14d`
-  );
-  const fleet = await apiGet(`/compliance/fleet?framework=${encodeURIComponent(framework)}&window=30d`).catch(() => null);
-  root.innerHTML = `
-    ${card("Compliance", `
-      <div class="row wrap">
-        ${frameworks
-          .map((item) => `<a class="pill" href="./compliance?agent=${encodeURIComponent(agentId)}&framework=${encodeURIComponent(item)}">${plainCodeHtml(item)}</a>`)
-          .join("")}
-      </div>
-      <p>Config signature: ${verify.valid ? "<strong>VALID</strong>" : verify.reason === "compliance maps missing"
-        ? "<strong>NOT CONFIGURED</strong> <span class='muted'>(no workspace maps file: the built-in maps are used; <code>amc compliance init</code> writes and signs one)</span>"
-        : `<strong>INVALID</strong> <span class="muted">(${htmlEscape(verify.reason || "does not verify")})</span>`}</p>
-      <p>Mappings: <strong>${htmlEscape(report.familyReview?.status || "experimental")}</strong>: drafted and refuted by AI agents, not yet signed off by a named expert.</p>
-      ${(report.familyReview?.flags || []).map((flag) => `<p class="muted">Flag: ${htmlEscape(flag)}</p>`).join("")}
-      <p>Coverage score: <strong>${report.coverage?.score == null ? "not evaluated" : Number(report.coverage.score).toFixed(3)}</strong></p>
-      <p>Evidence by how it was gathered: ${((report.trustTierCoverage?.observed || 0) * 100).toFixed(1)}% seen by AMC,
-      ${((report.trustTierCoverage?.attested || 0) * 100).toFixed(1)}% signed by someone else,
-      ${((report.trustTierCoverage?.selfReported || 0) * 100).toFixed(1)}% self-reported</p>
-      ${jsonDetails(`${(report.categories || []).length} categories: ${["SATISFIED", "MISSING", "NOT_EVALUATED"].map((status) =>
-        `${(report.categories || []).filter((row) => row.status === status).length} ${status.toLowerCase().replace("_", " ")}`).join(", ")}.`, report.categories || [])}
-    `)}
-    ${card("Fleet Compliance Summary", jsonDetails("Per-agent compliance for this framework over 30 days.", fleet || {}))}
-  `;
+  const verify = await apiGet("/compliance/verify");
+  const selection = evidenceSelection(verify, new URL(location.href), agentId);
+  root.innerHTML = selection.html;
+  if (selection.problem) return;
+  const query = new URLSearchParams({ framework: selection.family.id, window: selection.period });
+  if (selection.station) query.set("station", selection.station);
+  const status = document.getElementById("checkStatus");
+  status.textContent = "Checking the workspace records…";
+  let changed = false;
+  root.querySelector(".checks-form form").addEventListener("change", () => {
+    changed = true;
+    document.getElementById("complianceEvidence")?.remove();
+    status.textContent = "Choose Show evidence to check this selection.";
+  });
+  const report = await apiGet(`/compliance/report?agentId=${encodeURIComponent(agentId)}&${query}`);
+  if (changed) return;
+  const matches = data => data?.framework === selection.family.id && data.station === selection.station;
+  if (!matches(report) || report.agentId !== agentId) {
+    status.textContent = "This report covers a different selection. Check the agent and try again.";
+    return;
+  }
+  const flags = (report.familyReview?.flags || []).map(flag => `<p class="muted">${htmlEscape(flag)}</p>`).join("");
+  const fleet = await apiGet(`/compliance/fleet?${query}`).catch(() => null);
+  if (changed) return;
+  status.textContent = "";
+  root.insertAdjacentHTML("beforeend", complianceEvidence(selection, verify, report, matches(fleet) ? fleet : null, flags));
 }
 
 async function renderIntegrations() {
@@ -4347,6 +4346,7 @@ window.addEventListener("offline", () => {
 document.addEventListener("DOMContentLoaded", async () => {
   void installPwa();
   if (root) new MutationObserver(() => applyRoleGates(root)).observe(root, { childList: true, subtree: true });
-  installClaimStrip(page, onClaims);
+  // The compliance page places each label beside its own result, including individual agents.
+  if (page !== "compliance") installClaimStrip(page, onClaims);
   await renderPage();
 });

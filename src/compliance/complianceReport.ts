@@ -1,4 +1,5 @@
 import { dirname, resolve } from "node:path";
+import { writeContained } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { envelopeForComplianceCategory, envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
@@ -146,16 +147,19 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
 export function writeComplianceReport(params: {
   workspace: string;
   outFile: string;
+  createOnly?: boolean;
   report: ComplianceReportJson;
   format: "md" | "json";
 }): string {
   const file = resolve(params.workspace, params.outFile);
-  ensureDir(dirname(file));
-  if (params.format === "json") {
-    writeFileAtomic(file, JSON.stringify(params.report, null, 2), 0o644);
+  const content = params.format === "json" ? JSON.stringify(params.report, null, 2) : complianceReportToMarkdown(params.report);
+  if (params.createOnly) {
+    writeContained(params.workspace, params.outFile, content, 0o600, "create");
   } else {
-    writeFileAtomic(file, complianceReportToMarkdown(params.report), 0o644);
+    ensureDir(dirname(file));
+    writeFileAtomic(file, content, 0o644);
   }
+
   return file;
 }
 

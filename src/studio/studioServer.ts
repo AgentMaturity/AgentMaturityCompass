@@ -215,7 +215,7 @@ import { verifyWorkspaceProofBundle } from "../transparency/workspaceProofBundle
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { writeStudioAuditEvent, writeStudioAuditEventAsync } from "./studioAudit.js";
 import { captureReportSigningAuthority } from "./reportSigningAuthority.js";
-import { frameworkChoices, type ComplianceFramework } from "../compliance/frameworks.js";
+import { complianceChoices, complianceQuery } from "../compliance/reportSelection.js";
 import { generateComplianceReport, verifyComplianceMapsSignature } from "../compliance/complianceEngine.js";
 import { complianceFleetReportCli } from "../compliance/complianceCli.js";
 import { federateExportCli, federateImportCli, federatePeerListCli, federateVerifyCli } from "../federation/federationCli.js";
@@ -985,14 +985,7 @@ function listExperimentHistory(workspace: string, agentId: string): Array<{
   });
 }
 
-function parseComplianceFramework(raw: string | null): ComplianceFramework | null {
-  if (!raw) {
-    return null;
-  }
-  const normalized = raw.trim().toUpperCase();
-  const match = frameworkChoices().find((item) => item === normalized);
-  return (match ?? null) as ComplianceFramework | null;
-}
+
 
 function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, workspace: string, token: () => string,
   initial: NonNullable<ReturnType<typeof authenticate>>, requested: UserRole[]) {
@@ -7495,7 +7488,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, verifyComplianceMapsSignature(options.workspace));
+        json(res, 200, { ...verifyComplianceMapsSignature(options.workspace), ...complianceChoices() });
         return;
       }
 
@@ -7503,15 +7496,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        const framework = parseComplianceFramework(url.searchParams.get("framework")) ?? "SOC2";
-        const window = url.searchParams.get("window") ?? "14d";
-        const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
-        const report = generateComplianceReport({
-          workspace: options.workspace,
-          framework,
-          window,
-          agentId
-        });
+        const selected = complianceQuery(url.searchParams, "agent");
+        if (!selected.ok) { json(res, 400, { error: selected.error }); return; }
+        const report = generateComplianceReport({ workspace: options.workspace, ...selected.data,
+          agentId: resolveAgentId(options.workspace, selected.data.agentId ?? "default") });
+
         json(res, 200, report);
         return;
       }
@@ -7520,13 +7509,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        const framework = parseComplianceFramework(url.searchParams.get("framework")) ?? "SOC2";
-        const window = url.searchParams.get("window") ?? "30d";
-        const report = complianceFleetReportCli({
-          workspace: options.workspace,
-          framework,
-          window
-        });
+        const selected = complianceQuery(url.searchParams, "fleet");
+        if (!selected.ok) { json(res, 400, { error: selected.error }); return; }
+        const report = complianceFleetReportCli({ workspace: options.workspace, ...selected.data });
+
         json(res, 200, report);
         return;
       }

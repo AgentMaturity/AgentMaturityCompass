@@ -32,7 +32,7 @@ Applicability: no compiled plan records yet whether a control applies to this de
 
 Coverage: only an observed or independently reviewed pass earns credit (a self-reported pass counts as not evaluated); `PARTIAL` and `UNKNOWN` earn nothing, and `NOT_EVALUATED` earns 0 and stays in the denominator. `coverage.score` is `null` when no category was evaluated, and the CLI prints `Coverage: not evaluated (0 of N categories passed or failed)`. A report is evidence of conformity, not a certification.
 
-## Built-in Framework Families
+## Examples of built-in framework families
 - `SOC2` (Trust Services categories)
 - `NIST_AI_RMF` (Govern/Map/Measure/Manage)
 - `ISO_27001` (high-level control families)
@@ -50,5 +50,29 @@ AMC intentionally avoids legal-claim language and does not infer unseen controls
 - `amc compliance fleet --framework SOC2 --window 30d --out .amc/reports/fleet-compliance.json`
 - `amc compliance diff <reportA.json> <reportB.json>`
 
-## Console
-Use `/console/compliance` to view per-agent and fleet coverage with trust-tier breakdown.
+## Review evidence in Studio
+
+1. Open **Compliance** in Studio. Choose your framework, a station and a time period. Select **All stations** for the full set of mapped checks.
+2. Select **Show evidence**. Confirm that the report names the agent and framework you chose. The workspace comparison uses the same filters.
+3. Open a check for the reason, evidence references and what to collect next. A gap means a measured check failed. **Needs evidence** means AMC could not assess it. **No score yet** means no check was evaluated.
+4. If there are no mapped checks, broaden the filter. An empty list says nothing about your obligations. Ask a qualified reviewer which instruments apply to the task and jurisdiction.
+
+Station tags group checks for navigation. They do not decide legal applicability. Mappings remain experimental. A verified signature protects the record and identifies its signer. The signer and a reviewer can still be wrong.
+
+## Reporting API
+
+The Studio read routes accept one value per filter. Get the available names and station IDs from `GET /compliance/verify`. Try `GET /compliance/report?framework=HIPAA&station=health&window=14d&agentId=default`. Omit the station to include every mapped check. When the window is omitted, the report defaults to 14 days and the fleet route defaults to 30 days. Omit the framework to use SOC 2. AMC refuses unknown names.
+
+For a new file, send `POST /api/v1/compliance/report` with a relative workspace path. Pick a fresh name for each report.
+
+```json
+{
+  "framework": "HIPAA",
+  "station": "health",
+  "agentId": "default",
+  "window": "14d",
+  "outFile": "out/health-review.json"
+}
+```
+
+Use `.md` for Markdown or `.json` for JSON. The API cannot replace an existing file. The comparison endpoint accepts two regular, unlinked JSON report files inside the workspace, each at most 16 MiB. Protected workspace folders stay private.

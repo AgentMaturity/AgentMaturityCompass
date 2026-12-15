@@ -27,7 +27,7 @@ function questionDetailHtml(pack, q) {
  * `pack` is the `pack` field of Studio's GET /industry-packs/:id. Each question is a labelled radio group offering the
  * levels `amc domain pack run` offers (L1-L5); an unanswered question is not evaluated, as in the CLI baseline.
  */
-export function industryPackDetailHtml(pack, saved = null) {
+export function industryPackDetailHtml(pack, saved = null, agent = "default") {
   const savedLevel = (q) => (saved && typeof saved === "object" ? saved[q.id] : undefined);
   const questions = pack.questions ?? [];
   const levels = (q, i) => [1, 2, 3, 4, 5].map((level) => [level, levelText(q, level)])
@@ -39,7 +39,9 @@ export function industryPackDetailHtml(pack, saved = null) {
     </div>
     <p class="muted">${esc(pack.id)}, station ${esc(pack.stationId)}, risk ${esc(pack.riskTier)}, ${questions.length} questions</p>
     <div class="chip-row">${noticeChip("AI-drafted, not legal advice", `Content: ${pack.contentStatus ?? "experimental"}, self-reported questionnaire. ${QUESTIONNAIRE_NOTICE}`)}</div>
-    <p class="row wrap"><a class="button secondary" href="./a4?new=1&amp;pack=${encodeURIComponent(pack.id)}">Build an agent with this pack</a></p>
+    <p class="row wrap"><a class="button secondary" href="./a4?new=1&amp;pack=${encodeURIComponent(pack.id)}">Build an agent with this pack</a>
+      <a class="button secondary" href="./compliance?station=${encodeURIComponent(pack.stationId)}&amp;framework=&amp;agent=${encodeURIComponent(agent)}">Review evidence for this station</a></p>
+    <p class="muted">Choose a framework to review this agent’s recorded evidence. Questionnaire answers stay separate.</p>
     ${moreInfo("About this pack", `${pack.description ? `<p>${esc(pack.description)}</p>` : ""}
       <p class="muted">Build an agent with this pack starts an agent project (A4 Forge preview) with this pack's sector, risk level and rules suggested. If the preview is off, that page says how to turn it on.</p>
       <h4>Regulatory basis</h4>

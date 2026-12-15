@@ -60,6 +60,39 @@ describe("familyReview on every compliance surface", () => {
     expect(JSON.parse(body).data.familyReview).toEqual(familyReview("HHS_HTI_1"));
   });
 
+  test("applies only requested scopes and stores new reports inside the workspace", async () => {
+    const submit = async (action: string, input: Record<string, unknown>) => {
+      const req = Readable.from([JSON.stringify(input)]) as unknown as IncomingMessage;
+      let status = 0;
+      let body = "";
+      const res = { headersSent: false, writeHead(code: number) { status = code; return this; },
+        end(chunk: string) { body = chunk; } } as unknown as ServerResponse;
+      expect(await handleComplianceRoute("/api/v1/compliance/" + action, "POST", req, res, workspace)).toBe(true);
+      return { status, response: JSON.parse(body) };
+    };
+    const input = { framework: "HIPAA", station: "education", window: "14d", outFile: "out/check-education.json" };
+    const report = await submit("report", input);
+    expect(report.status).toBe(201);
+    const saved = readFileSync(join(workspace, input.outFile), "utf8");
+    expect(JSON.parse(saved)).toMatchObject({ framework: "HIPAA", station: "education", categories: [] });
+    expect(report.response.data).toMatchObject({ framework: "HIPAA", station: "education", coverageScore: null });
+    const fleet = await submit("fleet", { framework: "nist", station: "wealth", window: "7d" });
+    expect(fleet.status).toBe(200);
+    expect(fleet.response.data).toMatchObject({ framework: "NIST_AI_RMF", station: "wealth" });
+    for (const action of ["report", "fleet"]) {
+      for (const invalid of [{ station: "science" }, { framework: "missing" }, { framework: "constructor" }, { window: "forever" }]) {
+        expect((await submit(action, { ...input, ...invalid })).status).toBe(400);
+      }
+    }
+    for (const invalid of [{ format: "csv" }, { outFile: ".amc/private-example.json" }, { outFile: "out/wrong.ts" }]) {
+      expect((await submit("report", { ...input, ...invalid })).status).toBe(400);
+    }
+    expect((await submit("report", { ...input, station: "health" })).status).toBe(409);
+    expect(readFileSync(join(workspace, input.outFile), "utf8")).toBe(saved);
+    expect((await submit("diff", { reportA: input.outFile, reportB: input.outFile })).status).toBe(200);
+    expect((await submit("diff", { reportA: ".amc/private-example.json", reportB: input.outFile })).status).toBe(400);
+  });
+
   test("Studio's compliance page prints the status and flags from the report JSON", () => {
     const app = readFileSync(new URL("../../src/console/assets/app.js", import.meta.url), "utf8");
     const view = app.slice(app.indexOf("async function renderCompliance"), app.indexOf("\n}\n", app.indexOf("async function renderCompliance")));

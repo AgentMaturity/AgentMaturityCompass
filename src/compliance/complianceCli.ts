@@ -35,6 +35,7 @@ export function complianceReportCli(params: {
   framework: ComplianceFramework;
   window: string;
   outFile: string;
+  createOnly?: boolean;
   format: "md" | "json";
   agentId?: string;
   station?: Station;
@@ -52,6 +53,7 @@ export function complianceReportCli(params: {
   const outFile = writeComplianceReport({
     workspace: params.workspace,
     outFile: params.outFile,
+    createOnly: params.createOnly,
     report,
     format: params.format
   });
@@ -65,8 +67,10 @@ export function complianceFleetReportCli(params: {
   workspace: string;
   framework: ComplianceFramework;
   window: string;
+  station?: Station;
 }): {
   framework: ComplianceFramework;
+  station?: Station;
   generatedTs: number;
   /** Experimental until a named expert signs off, with the family's currency flags (P1-45). */
   familyReview: FamilyReview;
@@ -87,6 +91,7 @@ export function complianceFleetReportCli(params: {
   const agents = [...new Set([...listAgents(params.workspace).map((row) => row.id), "default"])];
   return {
     framework: params.framework,
+    ...(params.station ? { station: params.station } : {}),
     generatedTs: Date.now(),
     familyReview: familyReview(params.framework),
     agents: agents.map((agentId) => {
@@ -94,6 +99,7 @@ export function complianceFleetReportCli(params: {
         workspace: params.workspace,
         framework: params.framework,
         window: params.window,
+        station: params.station,
         agentId
       });
       return {

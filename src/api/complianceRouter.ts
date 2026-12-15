@@ -6,7 +6,8 @@ import * as policyPacks from "../policyPacks/packCli.js";
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ComplianceFramework } from '../compliance/frameworks.js';
+import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
+import { readReportText, validReportPath } from './complianceFiles.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
 import { bodyJson, bodyJsonSchema, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
@@ -142,25 +143,17 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/report — generate evidence-linked compliance report
     if (pathname === '/api/v1/compliance/report' && method === 'POST') {
       try {
-        const body = await bodyJson<{
-          framework: string; window: string; outFile: string;
-          format?: string; agentId?: string;
-        }>(req);
-        if (!body.framework || !body.window || !body.outFile) {
-          apiError(res, 400, 'framework, window, and outFile required'); return true;
-        }
+        const body = await bodyJsonSchema(req, reportSelection);
+        const format = body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md');
         const { complianceReportCli } = await import('../compliance/complianceCli.js');
-        const format = (body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md')) as 'md' | 'json';
-        const out = complianceReportCli({
-          workspace,
-          framework: body.framework as ComplianceFramework,
-          window: body.window,
-          outFile: body.outFile,
-          format,
-          agentId: body.agentId,
-        });
+        if (revalidateAuthority?.() === false) return true;
+        if (!validReportPath(workspace, body.outFile, format)) {
+          apiError(res, 400, 'Choose a new workspace-relative .json or .md file matching the report format.'); return true;
+        }
+        const out = complianceReportCli({ workspace, ...body, format, createOnly: true });
         apiSuccess(res, {
-          outFile: out.outFile,
+          outFile: body.outFile, framework: body.framework, ...(body.station ? { station: body.station } : {}),
+
           // Null when no category had control-bound evidence (not evaluated), never a default 0.
           coverageScore: out.report.coverage.score,
           coverageEvaluated: out.report.coverage.evaluated,
@@ -168,7 +161,8 @@ export async function handleComplianceRoute(
           familyReview: out.report.familyReview,
         }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance report failed');
+        if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') apiError(res, 409, 'This file exists. Choose a new report name.');
+        else apiRequestError(res, err, 'Compliance report failed', 500);
       }
       return true;
     }
@@ -176,19 +170,14 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/fleet — generate fleet compliance summary
     if (pathname === '/api/v1/compliance/fleet' && method === 'POST') {
       try {
-        const body = await bodyJson<{ framework: string; window: string }>(req);
-        if (!body.framework || !body.window) {
-          apiError(res, 400, 'framework and window required'); return true;
-        }
+        const body = await bodyJsonSchema(req, fleetSelection);
         const { complianceFleetReportCli } = await import('../compliance/complianceCli.js');
-        const report = complianceFleetReportCli({
-          workspace,
-          framework: body.framework as ComplianceFramework,
-          window: body.window,
-        });
+        if (revalidateAuthority?.() === false) return true;
+        const report = complianceFleetReportCli({ workspace, ...body });
+
         apiSuccess(res, report);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Fleet compliance report failed');
+        apiRequestError(res, err, 'Fleet compliance report failed', 500);
       }
       return true;
     }
@@ -196,20 +185,18 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/diff — diff two compliance report JSON files
     if (pathname === '/api/v1/compliance/diff' && method === 'POST') {
       try {
-        const body = await bodyJson<{ reportA: string; reportB: string }>(req);
-        if (!body.reportA || !body.reportB) {
-          apiError(res, 400, 'reportA and reportB required'); return true;
-        }
+        const body = await bodyJsonSchema(req, reportComparison);
         const { complianceDiffCli } = await import('../compliance/complianceCli.js');
-        const { readFileSync } = await import('node:fs');
-        const { resolve } = await import('node:path');
-        const diff = complianceDiffCli(
-          readFileSync(resolve(workspace, body.reportA), 'utf8'),
-          readFileSync(resolve(workspace, body.reportB), 'utf8'),
-        );
+        if (revalidateAuthority?.() === false) return true;
+        const a = readReportText(workspace, body.reportA), b = readReportText(workspace, body.reportB);
+        if (a === null || b === null) {
+          apiError(res, 400, 'Choose two workspace-relative JSON report files up to 16 MiB each.'); return true;
+        }
+        const diff = complianceDiffCli(a, b);
+
         apiSuccess(res, diff);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance diff failed');
+        apiRequestError(res, err, 'Choose two valid compliance reports.');
       }
       return true;
     }

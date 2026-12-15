@@ -8975,21 +8975,31 @@ paths:
     post:
       tags: [compliance]
       summary: Generate evidence-linked compliance report
+      description: Choose a new relative JSON or Markdown report path under the workspace. A station limits the selection to tagged checks.
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [framework, window, outFile]
               properties:
                 framework:
                   type: string
+                  description: Select a framework ID from the Studio compliance catalog.
+                station:
+                  type: string
+                  enum: [education, environment, health, wealth, technology, mobility, governance]
                 window:
                   type: string
+                  description: Positive duration in days, hours or minutes, such as 14d.
                 outFile:
                   type: string
+                  description: An unused workspace-relative name ending in .md or .json.
                 format:
                   type: string
+                  enum: [json, md]
                 agentId:
                   type: string
       responses:
@@ -8999,22 +9009,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '400':
+          description: Invalid request or unsupported report selection.
+        '409':
+          description: The report file already exists. Choose a fresh name.
 
   /v1/compliance/fleet:
     post:
       tags: [compliance]
       summary: Fleet compliance summary
+      description: Use the same station and time window as the agent report for a consistent comparison.
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [framework, window]
               properties:
                 framework:
                   type: string
+                  description: Select a framework ID from the Studio compliance catalog.
+                station:
+                  type: string
+                  enum: [education, environment, health, wealth, technology, mobility, governance]
                 window:
                   type: string
+                  description: Positive duration in days, hours or minutes, such as 14d.
       responses:
         '200':
           description: Fleet compliance report
@@ -9022,16 +9044,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '400':
+          description: Invalid request or unsupported report selection.
 
   /v1/compliance/diff:
     post:
       tags: [compliance]
       summary: Diff two compliance report JSON files
+      description: Choose two unlinked JSON report files in the workspace, each no larger than 16 MiB.
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [reportA, reportB]
               properties:
                 reportA:
@@ -9045,6 +9072,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '400':
+          description: Invalid request or unsupported report selection.
 
   /v1/enforce/resources/status:
     get:

@@ -26,9 +26,6 @@ GET /canon/verify
 GET /cgx/pack/latest
 GET /cgx/policy
 GET /cgx/verify
-GET /compliance/fleet
-GET /compliance/report
-GET /compliance/verify
 GET /experiments/history
 GET /experiments/list
 GET /experiments/optimizers

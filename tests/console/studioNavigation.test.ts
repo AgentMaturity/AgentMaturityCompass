@@ -1,6 +1,7 @@
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { complianceFrameworkFamilies } from "../../src/compliance/frameworks.js";
 import { resolvePreset } from "../../src/presets/agentPresets.js";
 import { inspectLeaseToken, verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
 import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
@@ -39,6 +40,74 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
+  test("compliance keeps the requested station, framework and unanswered checks on a phone", async () => {
+    await withStudio(async (page, base) => {
+      await page.setViewportSize({ width: 360, height: 810 });
+      const requests: URL[] = [];
+      page.on("request", request => {
+        const url = new URL(request.url());
+        if (["/compliance/report", "/compliance/fleet"].includes(url.pathname)) requests.push(url);
+      });
+      await page.goto(base + "/console/compliance?framework=unknown");
+      await page.getByText("Choose a listed framework", { exact: false }).first().waitFor({ timeout: 8000 });
+      expect(requests).toHaveLength(0);
+      const framework = page.getByRole("combobox", { name: "Framework", exact: true });
+      const station = page.getByRole("combobox", { name: "Station", exact: true });
+      expect(await framework.locator("option:not([disabled])").count()).toBe(complianceFrameworkFamilies.length);
+      expect(await station.locator("option").count()).toBe(8);
+      await page.goto(base + "/console/industrypacks?pack=digital-health-record&agent=default");
+      const link = page.getByRole("link", { name: "Review evidence for this station" });
+      await link.waitFor({ timeout: 10000 });
+      await link.click();
+      await framework.waitFor();
+      expect(await framework.inputValue()).toBe("");
+      expect(await station.inputValue()).toBe("health");
+      expect(requests).toHaveLength(0);
+
+      await framework.selectOption("HIPAA");
+      await station.selectOption("health");
+      await page.getByRole("button", { name: "Show evidence" }).click();
+      const view = page.locator("#complianceEvidence");
+      await view.waitFor({ timeout: 15000 });
+      expect(await view.innerText()).toContain("HIPAA");
+      expect(await view.innerText()).toContain("Health");
+      expect(await view.innerText()).toContain("Experimental");
+      expect(await view.innerText()).toContain("No score yet");
+      expect(await page.locator("#claimStrip").count()).toBe(0);
+      expect(await view.locator("#claim-legend").count()).toBe(1);
+      for (const area of ["report", "mapping", "fleet", "agent"]) {
+        expect(await view.locator('[data-claim-for="' + area + '"] .claim-badge').count(), area).toBeGreaterThan(0);
+      }
+
+      expect(await framework.inputValue()).toBe("HIPAA");
+      expect(await station.inputValue()).toBe("health");
+      expect(requests.map(item => item.pathname).sort()).toEqual(["/compliance/fleet", "/compliance/report"]);
+      expect(requests.every(item => item.searchParams.get("station") === "health" &&
+        item.searchParams.get("framework") === "HIPAA" && item.searchParams.get("window") === "14d")).toBe(true);
+      const shots = process.env.AMC_TRIAL_SHOTS;
+      if (shots) {
+        for (const width of [320, 1280]) {
+          await page.setViewportSize({ width, height: 865 });
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          await page.screenshot({ path: join(shots, "checks-" + width + ".png") });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
+        await page.setViewportSize({ width: 360, height: 810 });
+      }
+
+      const controls = page.locator("#complianceEvidence details[data-check]");
+      expect(await controls.count()).toBeGreaterThan(0);
+      await controls.first().locator(":scope > summary").click();
+      expect(await controls.first().innerText()).toContain("Evidence");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await station.selectOption("education");
+      await page.getByRole("button", { name: "Show evidence" }).click();
+      await page.getByText("No mapped checks", { exact: false }).first().waitFor({ timeout: 15000 });
+      expect(await controls.count()).toBe(0);
+      expect(await view.innerText()).not.toMatch(/100%|passed all/i);
+    });
+  }, 90000);
+
   test("the temporary access screen renders the selected agent as text in both places", async () => {
     await withStudio(async (page, base) => {
       const agent = "Research <team> & review";

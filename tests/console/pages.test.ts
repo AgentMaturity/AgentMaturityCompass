@@ -62,6 +62,7 @@ describe("service worker precache", () => {
 
   test("the shell, sign-in and round-2 modules are precached", () => {
     for (const name of ["assets/focusableScroll.js", "assets/industryPackView.js", "assets/ops.js", "assets/components/claimBadge.js",
+      "assets/complianceEvidence.js", "assets/complianceEvidence.css", "compliance",
       "assets/shell.js", "assets/loginView.js"]) expect(entries, name).toContain(name);
   });
 

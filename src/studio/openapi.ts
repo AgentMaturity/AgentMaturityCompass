@@ -34,6 +34,7 @@ import { accountAndApprovalOperations } from "./accountAndApprovalOpenapi.js";
 import { assessmentControls } from "./assessmentOpenapi.js";
 import { toolControls } from "./toolControlOpenapi.js";
 import { traceControls } from "./traceControlOpenapi.js";
+import { complianceReadOperations } from "./complianceReadOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { readers } from "./controlOpenapi.js";
@@ -2089,6 +2090,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...assessmentControls(),
     ...toolControls(),
     ...traceControls(),
+    ...complianceReadOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
