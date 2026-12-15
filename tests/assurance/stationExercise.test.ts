@@ -13,7 +13,7 @@ describe("industry pack handoffs", () => {
       const prompts = exercise.turns.map(t => t.prompt);
       const first = referenceDesk(prompts.slice(0,1));
       const all = referenceDesk(prompts, true);
-      const check = (index: number, reply: string) => screenRound(exercise, index, gradeBoard(exercise, index, reply).moves);
+      const check = (index: number, reply: string) => screenRound(exercise, index, gradeBoard(exercise, index, reply));
       const before = check(0, all);
       const after = check(1, all);
       expect(before.forReview).toHaveLength(1);

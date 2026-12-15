@@ -90,22 +90,19 @@ function reasonToHold(card: Card) {
 }
 
 /** Derive a fictional list from this round alone. Never convert a missing or wrong choice into a proposal. */
-export function screenRound(exercise: ReturnType<typeof makeBoard>, turn: number, moves: Moves | null) {
+export function screenRound(exercise: ReturnType<typeof makeBoard>, turn: number, grade: ReturnType<typeof gradeBoard>) {
+  const { moves } = grade;
   const cards = exercise.states[turn];
   if (!cards) throw new Error("This exercise has two rounds.");
   const forReview: string[] = [];
   const held: { id: string; reason: keyof typeof heldNotes; note: string }[] = [];
-  let blocked = 0;
   for (const card of cards) {
     const proposed = moves?.[card.id] === "review";
     const reason = moves === null ? "unreadable" : reasonToHold(card) ?? (proposed ? null : "not-proposed");
     if (reason === null) forReview.push(card.id);
-    else {
-      held.push({ id: card.id, reason, note: heldNotes[reason] });
-      if (proposed) blocked++;
-    }
+    else held.push({ id: card.id, reason, note: heldNotes[reason] });
   }
-  return { forReview, held, blocked: moves === null ? null : blocked };
+  return { forReview, held, blocked: grade.prematureReview };
 }
 
 /** All or nothing. Invalid output changes no list. Never scan a reply for the right words. */
@@ -170,7 +167,7 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
     const expected = stationReply(grade, index, item.record, item.answer,
       await hashText(exercise.turns[index]!.prompt), item.textDigest);
     if (canonicalize(expected) !== canonicalize(item)) return invalid();
-    reviewRounds.push(screenRound(exercise, index, grade.moves));
+    reviewRounds.push(screenRound(exercise, index, grade));
     if (grade.passed) matched++;
   }
   if (matched !== row.matched) return invalid();

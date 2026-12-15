@@ -3,7 +3,8 @@ import { pathToFileURL } from "node:url";
 import type { Browser } from "@playwright/test";
 import { expect } from "vitest";
 
-export async function checkOfflinePilot(browser: Browser, checker: string, file: string, code: string, matched: number) {
+export async function checkOfflinePilot(browser: Browser, checker: string, file: string, code: string, matched: number,
+    expected: Record<string, string> = {}) {
   const { expect: check } = await import("@playwright/test");
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 375, height: 812 } });
   const page = await context.newPage(), traffic: string[] = [], errors: string[] = [];
@@ -26,6 +27,10 @@ export async function checkOfflinePilot(browser: Browser, checker: string, file:
     await check(page.locator("#facts")).toContainText(`${matched} of 2`);
     await check(page.locator("#facts")).toContainText("For review after round 2");
     await check(page.locator("#facts")).toContainText("Held after round 2");
+    for (const [label, value] of Object.entries(expected)) {
+      const row = page.locator("#facts dt").filter({ hasText: label });
+      await check(row.locator("xpath=following-sibling::dd[1]")).toHaveText(value);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await verify(code.slice(0,70) + "0".repeat(64));
     await check(status).toContainText("record and code do not match");

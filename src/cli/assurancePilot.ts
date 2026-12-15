@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, writeFileSync } from "node:fs";
 import type { Command } from "commander";
 import { envelopeForUnboundResult } from "../claims/eligibility/adapters.js";
+import type { screenRound } from "../assurance/stationBoard.js";
 import { exerciseLabel } from "../assurance/stationClaim.js";
 import { readBoundedBytes } from "../utils/fs.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -9,7 +10,7 @@ import { emitClaimResult } from "./claimOutput.js";
 
 const safe = (s: string) => oneLineText(s, 400);
 
-function printReview(rounds: Awaited<ReturnType<typeof import("../assurance/stationPilot.js").verifyPilot>>["reviewRounds"]) {
+function printReview(rounds: ReturnType<typeof screenRound>[]) {
   for (const [index, round] of rounds.entries()) {
     console.log(`For review after round ${index + 1}   ${round.forReview.join(", ") || "None"}`);
     for (const { id, note } of round.held) console.log(`Held   ${id} · ${note}`);
