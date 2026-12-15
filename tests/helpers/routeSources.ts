@@ -170,8 +170,19 @@ export function dispatchNames(data: Inventory): string[] {
   const projectRoutes = /!\[([A-Z_, ]+)\]\.includes\(url\.pathname\)/.exec(projects[0]!)?.[1];
   const constants = new Map(projects.flatMap(text => [...text.matchAll(/const ([A-Z_]+) = "(\/[^"]+)";/g)]
     .map(match => [match[1]!, match[2]!] as const)));
+  const trace = projects[0]!;
+  if (!trace.includes("const actor = trackedHuman(req, workspace, adminToken,") || !trace.includes("const actor = principal();") ||
+      !trace.includes('if (admission.readOnly() || !current.roles.has("OWNER") || current.userId !== actor.userId)') ||
+      !trace.includes('currentOwner();') || !trace.includes('current.roles.has("AGENT")) throw new TraceAccessDenied()')) {
+    throw new Error("Check trace projection admission");
+  }
   const delegates: Record<string, () => string[]> = {
     "@handleDecisionReadRoute": () => {
+      if (!decisions.includes("const payload = requireTrackedLocalHuman(sessionFromRequest({ workspace, req })") ||
+          !decisions.includes('const ownerOnly = route === "dataset-revision" || upload') ||
+          !decisions.includes('if (ownerOnly && !payload.roles.includes("OWNER"))') || !decisions.includes("const user = admit();")) {
+        throw new Error("Check decision read admission");
+      }
       if (!base || !routes || !decisions.includes('const method = upload ? "POST" : "GET"') ||
           !decisions.includes('const upload = route === "packet" || route === "comparison"')) throw new Error("Check decision read dispatch");
       return routes.split(",").filter(name => name.trim()).map(name => {

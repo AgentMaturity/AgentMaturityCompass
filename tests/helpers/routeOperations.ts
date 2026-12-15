@@ -6,20 +6,10 @@ const groups = [
     .map(part => "/api/v1/" + part + "/")
 ];
 
-/** Methods checked in a delegated helper or inside an already matched branch.
- * Every other method comes from the syntax walk. Unknown forms must fail CI. */
-const delegated = new Map<string, string[]>([
-  ["/auth/first-owner", ["GET", "POST"]], ["/api/v1/incidents/{}", ["GET", "PATCH"]],
-  ["/api/v1/lifecycle/agents/{}/transition", ["POST"]],
-  ...["/health", "/healthz", "/readyz", "/host/events", "/host/healthz", "/host/readyz",
-    "/api/v1/agents/{}/timeline", "/api/v1/lifecycle/agents/{}", "/api/v1/observe/anomalies", "/api/v1/observe/status",
-    "/api/v1/observe/timeline", "/api/v1/watch/hooks/{}/health", "/api/v1/watch/hook-actions/{}",
-    "/api/v1/native-tasks/{}", "/api/v1/native-tasks/{}/timeline"].map(path => [path, ["GET"]] as [string, string[]]),
-  ...["archive", "cancel", "fork", "release", "resume", "steer", "turn", "verify"].map(action =>
-    ["/api/v1/native-tasks/{}/" + action, ["POST"]] as [string, string[]])
-]);
+import { delegatedMethods, methodAgnostic } from "./delegatedMethods.js";
 
 export function concreteOperations(names: Set<string>): string[] {
+  const delegated = delegatedMethods();
   const operations = new Set([...names].filter(name => !name.includes("*")));
   const keyed = new Set(["GET /api/v1/crypto/receipts-chain/*", "GET /api/v1/vault/secret/*"]);
   const market = "/api/v1/marketplace/packs/{}/";
@@ -36,6 +26,8 @@ export function concreteOperations(names: Set<string>): string[] {
         throw new Error("Check marketplace dispatch");
       }
       for (const item of [market.slice(0, -1), market, market + "ratings"]) operations.add("GET " + item);
+    } else if (name.startsWith("* ") && methodAgnostic.has(path)) {
+      operations.add("GET " + path);
     } else if (name.startsWith("* ") && delegated.has(path)) {
       for (const method of delegated.get(path)!) operations.add(method + " " + path);
     } else if (name.startsWith("* ") && groups.some(group => path === group + "*")) {

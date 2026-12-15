@@ -359,6 +359,7 @@ it("checks permissions, exact models and routes in the published text grant requ
       expect(check({ ...scoped, scopes }), scopes).toBe(true);
     }
     for (const scopes of ["gateway:inference,toolhub:execute", "gateway:llm,bridge:report", "gateway:inference, gateway:inference",
+      "gateway:llm,gateway:llm", "gateway:llm,toolhub:execute, gateway:llm ",
       "workflow:trigger", "not-a-permission", "gateway:inference,"]) {
       const broken = { ...scoped, scopes };
       expect(check(broken), scopes).toBe(false);

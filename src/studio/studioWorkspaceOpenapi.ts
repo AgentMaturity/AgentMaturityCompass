@@ -44,6 +44,10 @@ const legacyPermissions = leaseScopeSchema.options.filter(value =>
 const other = "(?:" + legacyPermissions.join("|") + ")";
 const allowedPermissions = String.raw`^\s*(?:gateway:text|gateway:inference(?:\s*,\s*bridge:report)?|bridge:report(?:\s*,\s*gateway:inference)?|${other}(?:\s*,\s*${other})*)\s*$`;
 
+const uniquePermissions = legacyPermissions.map(name => ({
+  not: { pattern: String.raw`(?:^|,)\s*${name}\s*,(?:[^,]*,)*\s*${name}\s*(?:,|$)` }
+}));
+
 const modelList = { type: "string", description: "Comma-separated model IDs. Use one exact model ID with gateway:text or gateway:inference." };
 const routeList = { type: "string", description: "Comma-separated paths. With gateway:text or gateway:inference choose one exact inference endpoint. For Gemini use the same model ID in the route and the models field. The server checks this match." };
 const agent = { name: "agentId", in: "path", required: true, schema: { type: "string" } };
@@ -64,7 +68,7 @@ function issueLease(byAgent: boolean): OpenApiOperation {
       properties: {
         ...(byAgent ? {} : { agentId: { type: "string", minLength: 1 } }),
         ttl: { type: "string", description: "At least one minute. Use 5m for five minutes. The active plan can limit it." },
-        scopes: { type: "string", maxLength: 4096, pattern: allowedPermissions, description: "List each permission once. Use gateway:text alone for plain text. Use gateway:inference alone or with bridge:report for additional provider options. Use bridge:report alone for reports." },
+        scopes: { type: "string", maxLength: 4096, pattern: allowedPermissions, allOf: uniquePermissions, description: "List each permission once. Use gateway:text alone for plain text. Use gateway:inference alone or with bridge:report for additional provider options. Use bridge:report alone for reports." },
         routes: routeList, models: modelList,
         destinationSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "For gateway:text use the digest of the reviewed destination from GET /leases/status." },
         rpm: { type: "integer", minimum: 1 }, tpm: { type: "integer", minimum: 1 },

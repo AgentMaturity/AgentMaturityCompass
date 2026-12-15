@@ -311,7 +311,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'incidents',
     description: 'Incident operations and dispatch workflows',
     prefixes: ['/api/v1/incidents'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH'],
     auth: 'protected',
     validationPolicy: 'router-local',
     // The oversight route signs a record naming its reviewer: it needs the authenticated principal (P1-17).
@@ -402,7 +402,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'governor',
     description: 'Governor, oversight, and mode APIs',
     prefixes: ['/api/v1/governor', '/api/v1/oversight', '/api/v1/mode'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PUT'],
     auth: 'protected',
     validationPolicy: 'router-local',
     handler: workspaceRoute(handleGovernorRoute)
@@ -510,7 +510,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'metrics',
     description: 'Metrics, SLO, and failure-risk index APIs',
     prefixes: ['/api/v1/metrics', '/api/v1/slo', '/api/v1/indices'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PUT'],
     auth: 'protected',
     validationPolicy: 'router-local',
     handler: workspaceRoute(handleMetricsRoute)

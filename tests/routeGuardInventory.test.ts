@@ -6,6 +6,7 @@ import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRout
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
+import { incidentMethods, methodAgnosticDispatch } from "./helpers/delegatedMethods.js";
 import { concreteOperations } from "./helpers/routeOperations.js";
 import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
 
@@ -165,6 +166,27 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(drift.missing).toEqual(["PATCH /api/v1/incidents/{}"]);
   });
 
+  test("requires a declared method and a role even on API paths with a separate dispatch", () => {
+    const patch = "PATCH /api/v1/incidents/{}";
+    const check = (path: string, verb: string) => verb === "PATCH" ? { roles: [] } : resolveApiRolePolicy(path, verb);
+    expect(missingPermissions([patch], check)).toEqual([patch]);
+    expect(matchApiRoute("/api/v1/incidents/example")!.methods).toContain("PATCH");
+  });
+
+  test("distinguishes method-agnostic dispatch from a supported GET", () => {
+    expect(methodAgnosticDispatch(inventory.routes)).toEqual([
+      "* /health", "* /healthz", "* /host/events", "* /host/healthz", "* /host/readyz", "* /readyz"
+    ]);
+  });
+
+  test("derives methods after matching an incident ID and refuses unknown guards", () => {
+    const source = readFileSync("src/api/incidentRouter.ts", "utf8");
+    const branch = "if (method === 'PATCH')";
+    const more = source.replace(branch, "if (method === 'DELETE') return true;\n  " + branch);
+    expect(incidentMethods(more)).toEqual(["GET", "DELETE", "PATCH"]);
+    expect(() => incidentMethods(source.replace(branch, "if (allowed(method))"))).toThrow(/method/i);
+  });
+
   test("accounts separately for redirects to the default workspace", () => {
     const redirects = inventory.routes.filter(route => route.redirect).map(routeName).sort();
     expect(redirects).toEqual(["* /api", "* /api/*", "* /console/*", "* /events/*"]);
@@ -185,19 +207,28 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     }
   });
 
-  test("visits every registered family and resolves roles on each protected path", () => {
+  function missingPermissions(operations: string[], resolve: (path: string, method: string) => { roles: readonly string[] }) {
+    return operations.filter(name => {
+      const [verb, raw] = name.split(" ");
+      const path = raw!.replaceAll("{}", "example");
+      return !isPublicApiRoute(path) && resolve(path, verb!).roles.length === 0;
+    });
+  }
+
+  test("visits every registered family and resolves roles on each protected method", () => {
     const covered = new Set<string>();
-    for (const route of inventory.routes) {
-      if (route.access !== "api") continue;
-      const { method: verb, path } = route;
-      const name = routeName(route);
-      const concrete = path.replaceAll("{}", "example").replaceAll("*", "example");
-      const definition = matchApiRoute(concrete);
+    // Trace grants, decision reads and workflow leases are admitted before the API registry.
+    const operations = concreteOperations(new Set(inventory.routes.filter(r => r.access === "api").map(routeName)));
+    const separate = routes.filter(name => name.includes(" /api/v1/") && !operations.includes(name));
+    expect(separate.length).toBe(12);
+    expect(separate.filter(name => !/^\w+ \/api\/v1\/(decision-reads|trace-projections|triggers)\//.test(name))).toEqual([]);
+    expect(missingPermissions(operations, resolveApiRolePolicy)).toEqual([]);
+    for (const name of operations) {
+      const [verb, path] = name.split(" ");
+      const definition = matchApiRoute(path!.replaceAll("{}", "example"));
       expect(definition, name).toBeDefined();
       covered.add(definition!.id);
-      if (!isPublicApiRoute(concrete)) for (const method of verb === "*" ? definition!.methods : [verb]) {
-        expect(resolveApiRolePolicy(concrete, method).roles.length, name).toBeGreaterThan(0);
-      }
+      expect(definition!.methods, name).toContain(verb);
     }
     expect([...covered].sort()).toEqual(API_ROUTE_REGISTRY.map(route => route.id).sort());
   });
