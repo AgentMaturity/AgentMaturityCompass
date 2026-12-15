@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID, X509Certificate } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, renameSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import * as authority from "../../src/time/tsaClient.js";
 import { cleanSourceRuntimeEnvironment } from "../../scripts/clean-source-check.mjs";
 import { issueCertificate } from "../../src/assurance/certificate.js";
 import { writeSignedGatePolicy } from "../../src/ci/gate.js";
@@ -27,7 +28,7 @@ import { rawSignature, testKey, trustList } from "../trust/trustFixtures.js";
 import { ANCHOR_ID, POLICY, optionalTsaTest, withGrantFixture, type Fixture } from "./tsaTestFixture.js";
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
-const optionalCheckpointTest = optionalTsaTest(["CHECKPOINT-PENDING-GRANT", "CHECKPOINT-REQUIRED-REFUSAL", "CHECKPOINT-TWO-BOUND-WINDOW", "CHECKPOINT-EVENT-CADENCE", "CHECKPOINT-PERSISTED-PRODUCER-CLAIMS", "CHECKPOINT-SIGNED-ACCURACY", "CHECKPOINT-REVOKED-GRANT", "CHECKPOINT-RESTART"]);
+const optionalCheckpointTest = optionalTsaTest(["CHECKPOINT-PENDING-GRANT", "CHECKPOINT-REQUIRED-REFUSAL", "CHECKPOINT-TWO-BOUND-WINDOW", "CHECKPOINT-EVENT-CADENCE", "CHECKPOINT-PERSISTED-PRODUCER-CLAIMS", "CHECKPOINT-SIGNED-ACCURACY", "CHECKPOINT-REVOKED-GRANT", "CHECKPOINT-RESTART", "CHECKPOINT-RETRY-MISSING", "CHECKPOINT-RETRY-SHORTER"]);
 const sha256 = (bytes: string | Buffer): string => createHash("sha256").update(bytes).digest("hex");
 const runNode = promisify(execFile);
 
@@ -391,6 +392,43 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
       });
     });
   }, 120_000);
+
+  for (const change of ["MISSING", "SHORTER"]) {
+    const caseId = `CHECKPOINT-RETRY-${change}`;
+    optionalCheckpointTest(`declines a late grant when the pending ledger is ${change}`, async () => {
+      await withGrantFixture(caseId, "/checkpoint-retry", async tsa => {
+        await withCheckpointWorkspace(caseId, tsa, async fixture => {
+          fixture.configure(false, "/http-first");
+          const db = join(tsa.workspace, ".amc", "evidence.sqlite");
+          const pool = `ledger:${resolve(tsa.workspace)}:${db}`;
+          closeSqlitePool(pool);
+          const previous = fixture.events().map(row => row.event_hash);
+          copyFileSync(db, db + ".earlier");
+          fixture.appendSealedAudit("after the earlier copy");
+          expect(await checkpointLedger(tsa.workspace, fixture.trust)).toMatchObject({ status: "pending" });
+          fixture.configure(false, "/checkpoint-retry");
+          const issue = authority.timestampDigest;
+          let changed = false;
+          const request = vi.spyOn(authority, "timestampDigest").mockImplementationOnce(async (...args) => {
+            const result = await issue(...args);
+            expect(result.grant).not.toBeNull();
+            closeSqlitePool(pool);
+            renameSync(db, db + ".preserved");
+            if (change === "SHORTER") renameSync(db + ".earlier", db);
+            changed = true;
+            return result;
+          });
+          try {
+            await expect(completePendingCheckpoints(tsa.workspace, fixture.trust)).rejects.toThrow();
+            expect(changed).toBe(true);
+            expect(existsSync(join(checkpointsDir(tsa.workspace), "1.tsr"))).toBe(false);
+            if (change === "MISSING") expect(existsSync(db)).toBe(false);
+            else expect(fixture.events().map(row => row.event_hash)).toEqual(previous);
+          } finally { request.mockRestore(); }
+        });
+      });
+    }, 120_000);
+  }
 
   optionalCheckpointTest("completes the same signed pending checkpoint with a genuine query-bound token and ledger event", async () => {
     await withGrantFixture("CHECKPOINT-PENDING-GRANT", "/checkpoint-good", async tsa => {

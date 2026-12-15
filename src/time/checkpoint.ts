@@ -15,6 +15,8 @@ import { assertPurposePublicationCurrent, capturePurposePublication } from "../k
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { hashBinaryOrPath, openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
 import { checkpointComparisonErrors, compareLedgerWithCheckpoints, readCheckpointFilesForComparison } from "../ledger/sealRefusals.js";
+import { completeSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
+import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import {
@@ -140,12 +142,24 @@ export function readLegacyCheckpointPrefixForKeyMigration(workspace: string, cap
 }
 
 function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: number; checkpointSha256: string; tokenSha256: string }): void {
-  const ledger = openLedger(workspace);
+  // The time authority may answer long after this checkpoint was issued. The original signed chain and
+  // verified prefix must still be present when writing the event, including on a retry after a restart.
+  const trust = workspaceSelfTrust(workspace);
+  const chain = readCheckpointChain(workspace, trust);
+  if (chain[meta.checkpointSequence - 1]?.sha256 !== meta.checkpointSha256) {
+    throw new CheckpointRefused("The pending checkpoint changed while waiting for the timestamp.");
+  }
+  const ledger = openLedger(workspace, { existingOnly: true });
   try {
-    const sessionId = randomUUID();
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-time-checkpoint", binarySha256: hashBinaryOrPath("amc-time-checkpoint", "1") });
-    ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "time/checkpoint", payload: canonicalize(meta), payloadExt: "json", inline: true, meta });
-    ledger.sealSession(sessionId);
+    ledger.db.transaction(() => {
+      verifiedHeadInTransaction(workspace, ledger, trust, { latest: chain.at(-1) });
+      const sessionId = randomUUID();
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-time-checkpoint", binarySha256: hashBinaryOrPath("amc-time-checkpoint", "1") });
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "time/checkpoint", payload: canonicalize(meta), payloadExt: "json", inline: true, meta });
+      ledger.sealSession(sessionId);
+    }).immediate();
+    completeSqliteSessionSealBoundary(workspace);
+    recordLedgerHead(workspace, "sqlite");
   } finally {
     ledger.close();
   }
@@ -157,21 +171,24 @@ function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: nu
  * ponytail: re-verifies from genesis each checkpoint (O(events)); start from the previous checkpoint's head if large
  * ledgers make the scheduler tick slow.
  */
+function verifiedHeadInTransaction(workspace: string, ledger: ReturnType<typeof openLedger>, trust: TrustContext,
+  files: ReturnType<typeof readCheckpointFilesForComparison>): { count: number; hash: string } {
+  assertLedgerHoldsCheckpoints(checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust, files)));
+  const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
+    (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
+    (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
+  if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
+  const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
+  if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
+  return { count: head.count, hash: head.hash };
+}
+
 function verifiedLedgerHead(workspace: string, trust: TrustContext): { count: number; hash: string } {
   // Read before the view below begins (ledger/sealRefusals.ts says why).
   const files = readCheckpointFilesForComparison(workspace, trust);
-  const ledger = openLedger(workspace, { readonly: true });
+  const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
   try {
-    return ledger.db.transaction(() => {
-      assertLedgerHoldsCheckpoints(checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust, files)));
-      const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
-        (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
-        (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
-      if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
-      const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
-      if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
-      return { count: head.count, hash: head.hash };
-    })();
+    return ledger.db.transaction(() => verifiedHeadInTransaction(workspace, ledger, trust, files))();
   } finally {
     ledger.close();
   }

@@ -94,7 +94,7 @@ export interface AppendOutcomeEventInput {
 
 import { hasTable } from "./ledgerSchema.js";
 import { hasOptionalLegacyTable } from "./legacyOptionalTables.js";
-import { openLedgerConnection, type LedgerStore } from "./ledgerConnection.js";
+import { openLedgerConnection, type LedgerOpenOptions } from "./ledgerConnection.js";
 import { canonicalMetadataForHash, sanitizeMetaForHash } from "./eventHash.js";
 import { encryptField, inlinePayloadAad, sealMetadata } from "./encryption/ledgerCipher.js";
 
@@ -201,7 +201,7 @@ export class Ledger {
     return this.getOpsPolicy().opsPolicy.retention.maxPayloadBytesPerEvent;
   }
 
-  constructor(workspace: string, options: { readonly?: boolean; store?: LedgerStore } = {}) {
+  constructor(workspace: string, options: LedgerOpenOptions = {}) {
     this.workspace = workspace;
     this.sealOrigins = new SessionSealOrigins(workspace, "sqlite");
     this.receiptWriter = options.readonly ? null : prepareReceiptWriter(workspace);
@@ -1240,7 +1240,7 @@ export {
 } from "./ledgerVerification.js";
 
 /** `store: "unsigned"` opens the AMC_NO_SIGN=1 store instead of `.amc/evidence.sqlite`, and is refused without it. */
-export function openLedger(workspacePath: string, options: { readonly?: boolean; store?: LedgerStore } = {}): Ledger {
+export function openLedger(workspacePath: string, options: LedgerOpenOptions = {}): Ledger {
   return new Ledger(workspacePath, options);
 }
 
