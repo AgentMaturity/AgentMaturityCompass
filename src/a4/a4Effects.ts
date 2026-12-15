@@ -415,7 +415,16 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
   const verified = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: agentId,
     expectedIntentHash: sha256Hex(canonicalize(effectIntent(input.def, state, input.gate))), expectedToolName: input.def.toolName, expectedActionClass: input.def.actionClass });
   if (!verified.ok || verified.approval === null) throw fail(409, "EFFECT_QUORUM_INSUFFICIENT", verified.error ?? "the effect is not approved");
-  const binding = approvalRequestBindingDigest(verified.approval);
+  return checkedEffectApprovers(store, state, input, verified.approval);
+}
+
+/** Apply A4's membership, requester, builder and distinct-person checks to an exactly verified engine grant. */
+export function checkedEffectApprovers(store: A4Store, state: A4ReadinessState,
+  input: { gate: A4GateRow; approvalRequestId: string; callerKey: string; regulated: boolean },
+  approval: ReturnType<typeof loadApprovalRequestRecord>): string[] {
+  const { workspace } = store;
+  const agentId = state.project.agent_id;
+  const binding = approvalRequestBindingDigest(approval);
   const counted: SodDecision[] = [];
   const checked: SodDecision[] = [];
   for (const decision of listApprovalDecisions({ workspace, agentId, approvalRequestId: input.approvalRequestId })) {
@@ -426,7 +435,7 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
     if (decision.requestDigestSha256 === binding) counted.push(entry);
   }
   const keys = [...new Set(counted.map((entry) => entry.approverKey))];
-  if (keys.length < Math.max(verified.approval.requiredApprovals, input.regulated ? 2 : 1)) {
+  if (keys.length < Math.max(approval.requiredApprovals, input.regulated ? 2 : 1)) {
     throw fail(409, "EFFECT_QUORUM_INSUFFICIENT", `two_person_for_effects: ${keys.length} bound approval(s) from distinct project approvers`);
   }
   return keys;

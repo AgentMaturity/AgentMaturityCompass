@@ -49,6 +49,6 @@ function render(project, readiness, verification, error) {
       <h3 id="a4HoldUnavailable">Unavailable during the storage hold</h3>
       <p>${unavailable.map(esc).join(", ")}.</p>
       <button type="button" disabled aria-describedby="a4HoldUnavailable">Build</button>
-      <p class="muted">Reload this page after storage admission is restored.</p>
+      <p class="muted">If the active catalog changed, open <a href="./a4">Agent projects</a> to check for a reviewed update. Reload this page after storage admission is restored.</p>
     </section>`;
 }

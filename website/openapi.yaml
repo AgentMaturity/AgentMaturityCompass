@@ -4434,6 +4434,87 @@ components:
                 phases:
                   type: integer
                   minimum: 0
+    A4CatalogRefresh:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewDigest
+          properties:
+            action:
+              type: string
+              enum:
+                - request
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewDigest
+            - approvalRequestId
+            - requestDigest
+          properties:
+            action:
+              type: string
+              enum:
+                - approve
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            approvalRequestId:
+              type: string
+              minLength: 1
+              maxLength: 200
+            requestDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewDigest
+            - approvalRequestId
+            - requestDigest
+          properties:
+            action:
+              type: string
+              enum:
+                - deny
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            approvalRequestId:
+              type: string
+              minLength: 1
+              maxLength: 200
+            requestDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewDigest
+            - approvalRequestId
+            - requestDigest
+          properties:
+            action:
+              type: string
+              enum:
+                - apply
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            approvalRequestId:
+              type: string
+              minLength: 1
+              maxLength: 200
+            requestDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
     A4ChatGPTConnection:
       type: object
       additionalProperties: false
@@ -15416,6 +15497,156 @@ paths:
         "200":
           description: Local owner only. Returns the requested selection, review, registration, run receipt or
             revocation. A run sends the practice prompt to the approved model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/catalog-refresh:
+    get:
+      summary: Compare the active local project with a known catalog update during a storage hold
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters: []
+      responses:
+        "200":
+          description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+    post:
+      summary: Request a comparison review, approve or decline as a separate reviewer, or apply an unchanged policy
+        as the requesting owner
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4CatalogRefresh"
+      responses:
+        "200":
+          description: Local workspace only. Signed review status or the new control plan revision.
           content:
             application/json:
               schema:

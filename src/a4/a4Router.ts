@@ -663,6 +663,7 @@ function verifyRead(route: A4Route, projectId: string): true {
 
 async function dispatch(route: A4Route): Promise<void> {
   const rest = route.pathname.slice(A4_API_PREFIX.length);
+  if (rest === "/catalog-refresh") return (await import("./a4CatalogRefresh.js")).handleCatalogRefresh(route);
   if (rest === "/options" && route.method === "GET") return options(route);
   if (rest === "/connections/practice" && route.method === "POST") {
     const { handlePracticeTarget } = await import("./practiceTargetRouter.js");
@@ -766,7 +767,8 @@ export async function handleA4Route(pathname: string, method: string, req: Incom
 export async function serveA4(route: Omit<A4Route, "store" | "assertGateRequestCurrent">): Promise<void> {
   let store: A4Store;
   try {
-    store = openA4RouteStore(route.workspace, route.method, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length)), (members) => assertVisible(route, members));
+    store = openA4RouteStore(route.workspace, route.method, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length)), (members) => assertVisible(route, members),
+      route.pathname === `${A4_API_PREFIX}/catalog-refresh`);
   } catch (error) {
     sendA4Error(route.res, error, null);
     return;

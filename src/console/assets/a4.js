@@ -841,5 +841,6 @@ function pageLoadError(error) {
 
 main().catch((error) => {
   if (page === "a4Project" && projectIdFromUrl && isA4StorageHold(error)) return showStorageHold(error);
+  if (page === "a4" && isA4StorageHold(error)) return import("./a4CatalogRefresh.js").then(m => m.showCatalogReview()).catch(() => { throw error; });
   throw error;
 }).catch(pageLoadError).finally(() => root?.removeAttribute("aria-busy"));

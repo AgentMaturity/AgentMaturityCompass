@@ -1,0 +1,71 @@
+/**
+ * A narrow migration for the source register and vocabulary updates in 0.1.8–0.1.10.
+ * The normal compiler treats any control revision as a possible weakening. Here both
+ * complete catalogs are pinned and the whole recompiled decision must be unchanged.
+ * New catalogs need a new review. Neither a matching version nor equal runtime rules
+ * are sufficient. The only unpinned metadata is the AMC binary version.
+ */
+import { canonicalize } from "../../utils/json.js";
+import { digestOf } from "../digest.js";
+import { planReviewIntent } from "./sign.js";
+import type { CompiledPlan } from "./types.js";
+
+const PREDECESSORS = new Set([
+  "sha256:c3b70947c90d1efa77b39ca21ae95e4d263459d47b1d565632a881070720bff9",
+  "sha256:35aa006f5148edd9f773a90019cedf9390186202321baaf2801dc9bfb6940645",
+  "sha256:f017a3a762384b313308ddb4579ba723845d4980ffd2a2f81536cc70094c6d89",
+  "sha256:800b950606feb79c861cfa87f621dbd01beec9eb4db0d1b985c99d2d2118a91b"
+]);
+const TARGET = "sha256:faf0623a83ff7118126a59f5732bd702b9a908371d7eef23844c56ce6da4c974";
+const SOURCE_UPDATES = new Set([
+  "L0-EXP-02", "L0-EXP-03", "L1-WLT-US-01", "L1-WLT-US-04", "L1-WLT-US-05", "L1-WLT-US-06",
+  "L1-WLT-US-07", "L1-WLT-US-08", "L1-WLT-US-09", "L1-WLT-US-11"
+]);
+
+function lockPin(input: CompiledPlan["lock"]): string {
+  const { generatedBy, ...lock } = input;
+  if (generatedBy.tool !== "agent-maturity-compass") throw new Error("Unknown catalog generator");
+  return digestOf(lock);
+}
+
+function policyDecision(plan: CompiledPlan): string {
+  const { digest, ...body } = plan;
+  const { lock, compiler, requirements, ...decision } = body;
+  if (plan.status !== "ready" || digestOf(body) !== digest) throw new Error("Invalid or blocked plan");
+  const controls = new Map(lock.controls.map(row => [row.id, row]));
+  return canonicalize({ ...decision, compiler: { ...compiler, version: null }, requirements: requirements.map(row => {
+    const control = controls.get(row.controlId);
+    if (!control || control.version !== row.controlVersion || control.digest !== row.controlDigest ||
+      row.exclusion?.source === "reviewer_exception") throw new Error("Unbound control or exception");
+    return SOURCE_UPDATES.has(row.controlId) ? { ...row, controlVersion: null, controlDigest: null } : row;
+  }) });
+}
+
+export function knownCatalogUpdate(previous: CompiledPlan, next: CompiledPlan["lock"]): boolean {
+  return PREDECESSORS.has(lockPin(previous.lock)) && lockPin(next) === TARGET;
+}
+
+export function assertCatalogRefresh(previous: CompiledPlan, next: CompiledPlan): void {
+  if (!knownCatalogUpdate(previous, next.lock)) throw new Error("Unknown catalog transition");
+  if (policyDecision(previous) !== policyDecision(next)) throw new Error("The compiled decisions changed");
+}
+
+/** Also stored in the signed activation journal. A grant cannot follow a later head or a different A4 revision. */
+export interface CatalogRefreshBinding {
+  previousPlanDigest: string;
+  previousEntrySha256: string;
+  projectId: string;
+  projectHead: string;
+  gateId: string;
+  requesterUserId: string;
+}
+
+export function catalogRefreshIntent(plan: CompiledPlan, binding: Omit<CatalogRefreshBinding, "requesterUserId"> & { requesterUserId?: string }) {
+  const base = planReviewIntent(plan);
+  // All reviewers see the same comparison. The engine's grant additionally binds
+  // the requester because the legacy request digest omits its initiator field.
+  const { requesterUserId, ...review } = binding;
+  const comparison = { ...base.intentPayload, schema: "amc.catalog-refresh/v1", ...review };
+  const intentPayload = requesterUserId ? { ...comparison, requesterUserId } : comparison;
+  return { ...base, intentPayload, intentId: `catalog-refresh-${digestOf(comparison).slice(7, 39)}` };
+}

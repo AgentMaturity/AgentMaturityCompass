@@ -122,6 +122,7 @@ import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withCla
 import { respondReportSigningError } from "./reportSigningError.js";
 import { allowStudioCors as allowCors } from "./studioCors.js";
 import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimitHeaders } from "./rateLimiter.js";
+import { catalogRecoveryHead, recoveryRoute, requireRecoveryVault } from "./catalogRecovery.js";
 import { studioPasswordLogin } from "./ownerLogin.js";
 import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
@@ -1075,10 +1076,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
   if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
   prepareAgentTokenIndex(options.workspace);
-  const passportStartup = capturePassportInitialization(options.workspace);
+  const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
-  await promptInitForApi(options.workspace);
-  await passportStartup.initialize();
+  if (recoveryHead) requireRecoveryVault(options.workspace);
+  else {
+    const passportStartup = capturePassportInitialization(options.workspace);
+    await promptInitForApi(options.workspace);
+    await passportStartup.initialize();
+  }
   const toolhub = new ToolHubService(options.workspace);
   const nativeTaskService = createNativeTaskService({ workspace: options.workspace });
   const orgSse = new OrgSseHub();
@@ -1087,7 +1092,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const allowedCidrs = options.allowedCidrs ?? LOOPBACK_CIDRS;
   const allowByIp = (ip: string): boolean => ipAllowedByCidrs(ip, allowedCidrs);
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
-  const passwords = studioPasswordLogin(options.workspace);
+  const passwords = studioPasswordLogin(options.workspace, recoveryHead);
   const signingThrottle = createSigningThrottle(); // review M3-1: signing's own buckets, never /auth/login's
   const healthLimiter = makeRateLimiter(120, 60_000);
   const authLimiter = makeRateLimiter(20, 60_000);
@@ -1306,6 +1311,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (recoveryHead && method === "GET" && ["/", "/console", "/console/", "/console/home"].includes(pathname)) {
+        res.writeHead(302, { location: "/console/a4", "cache-control": "no-store" }).end();
+        return;
+      }
       // Browsers ask for /favicon.ico by themselves: answer with the console's icon instead of a 401 (C-14).
       if (pathname === "/favicon.ico" && method === "GET" && serveConsolePath("/console/assets/icons/favicon-32.png", res)) {
         return;
@@ -1316,6 +1325,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         }
       }
 
+      if (recoveryHead && !recoveryRoute(pathname, method)) {
+        json(res, 403, { ok: false, code: "CATALOG_RECOVERY_ONLY", error: "Only catalog review is available. Restart Studio after the update." });
+        return;
+      }
       if (pathname === "/health" || pathname === "/healthz") {
         if (!healthLimiter(`health:${clientIp}`)) {
           json(res, 429, { error: "rate limited" });

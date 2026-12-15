@@ -314,6 +314,29 @@ async function openGatePins(tokenFile: string | undefined, projectId: string, re
 }
 
 function registerReads(a4: Command): void {
+  leaf(a4, "catalog-refresh", "Compare a paused local project's catalog. Updating keeps the same policy and requires separate reviewers.")
+    .argument("[action]", "inspect, request, approve, deny, or apply", choice(["inspect", "request", "approve", "deny", "apply"]), "inspect")
+    .requiredOption("--session-token-file <file>", "the signed-in operator's private AMC session token file")
+    .option("--review-digest <sha256>", "comparison printed by inspect, required for every decision", shaArg)
+    .option("--approval-request <id>", "exact request printed by inspect, required to vote or apply")
+    .option("--request-digest <sha256>", "signed request fingerprint printed by inspect, required to vote or apply", shaArg)
+    .action((action: string, opts: Base & { reviewDigest?: string; approvalRequest?: string; requestDigest?: string }) =>
+      run("catalog-refresh", opts, async () => {
+        const keys = { approvalRequestId: opts.approvalRequest, requestDigest: opts.requestDigest };
+        const inspect = action === "inspect";
+        const body = inspect ? undefined : { action, reviewDigest: opts.reviewDigest, ...keys };
+        const result = await route(opts.sessionTokenFile, inspect ? "GET" : "POST", "/catalog-refresh", body);
+        if (opts.json) return console.log(JSON.stringify(result, null, 2));
+        console.log(`${safe(result.projectName)} · catalog ${safe(result.before)} → ${safe(result.after)} · ${safe(result.status)}`);
+        console.log(`${safe(result.received)} of ${safe(result.required)} approvals. The compiled policy and evidence requirements match.`);
+        for (const row of (result.changedControls as Data[])) console.log(`${safe(row.id)}  ${safe(row.title)} (${safe(row.applies)})`);
+        console.log(`Policy ${safe(result.policyDigest)}`);
+        if (result.status !== "APPLIED") {
+          console.log(`--review-digest ${safe(result.reviewDigest)}`);
+          if (result.approvalRequestId) console.log(`--approval-request ${safe(result.approvalRequestId)} --request-digest ${safe(result.requestDigest)}`);
+        }
+      }));
+
   reader(leaf(a4, "guide", "Print the A4 stage model and, for a project, its next action and the pins a gate decision needs"))
     .argument("[projectId]", "an A4 project id", projectArg)
     .action((projectId: string | undefined, opts: Base) => run("guide", opts, async () => {

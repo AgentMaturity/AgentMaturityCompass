@@ -1,0 +1,281 @@
+/**
+ * Exercise a finance project that the previous release already put in force.
+ * Only reconstruct the old compiler output during setup. The old rows are the
+ * differences between two actual CLI locks. The current compiler, both plan
+ * signatures, journal, project, grant, votes and storage admission are real.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { openA4Store } from "../../src/a4/a4Store.js";
+import { loadA4State } from "../../src/a4/a4Gates.js";
+import { initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { activeControlPlan, loadActiveCompiledPolicy } from "../../src/catalog/compiler/activate.js";
+import { signAdaptPlan } from "../../src/a4/adaptPolicy.js";
+import { assertCatalogRefresh } from "../../src/catalog/compiler/catalogRefresh.js";
+import type { CompiledPlan } from "../../src/catalog/compiler/types.js";
+import { digestOf } from "../../src/catalog/digest.js";
+import type { CatalogLockfile } from "../../src/catalog/lockfile.js";
+import { assertStorageAdmission, EgressBlocked } from "../../src/residency/checkEgress.js";
+import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
+import { a4, aspireAnswers, type Who } from "./a4Harness.js";
+import { ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
+
+const release = vi.hoisted(() => ({ prior: true }));
+const delta = JSON.parse(readFileSync(new URL("../fixtures/catalog/upgrade/prior-0.1.7.json", import.meta.url), "utf8")) as
+  Pick<CatalogLockfile, "catalog" | "register" | "vocabulary" | "controls" | "packs" | "sources">;
+
+function priorLock(current: CatalogLockfile): CatalogLockfile {
+  return { ...current, ...delta,
+    controls: current.controls.map(row => delta.controls.find(old => old.id === row.id) ?? row),
+    sources: current.sources.map(row => delta.sources.find(old => old.controlId === row.controlId && old.citationKey === row.citationKey) ?? row)
+  };
+}
+
+// A just-activated plan also reads the version on the old records while settling its effect.
+vi.mock("../../src/catalog/admission/gate.js", async original => {
+  const actual = await original<typeof import("../../src/catalog/admission/gate.js")>();
+  return { ...actual, loadAdmittedCatalog: (...args: Parameters<typeof actual.loadAdmittedCatalog>) => {
+    const catalog = actual.loadAdmittedCatalog(...args);
+    if (!release.prior) return catalog;
+    const controls = new Map(catalog.controls);
+    for (const prior of delta.controls) controls.set(prior.id, { ...controls.get(prior.id)!, version: prior.version });
+    return { ...catalog, controls };
+  } };
+});
+
+vi.mock("../../src/catalog/compiler/compile.js", async original => {
+  const actual = await original<typeof import("../../src/catalog/compiler/compile.js")>();
+  return { ...actual, compilePlan: (input: Parameters<typeof actual.compilePlan>[0]) => {
+    const plan = actual.compilePlan(input);
+    if (!release.prior) return plan;
+    const { digest: _digest, ...body } = plan;
+    const requirements = plan.requirements.map(row => {
+      const old = delta.controls.find(c => c.id === row.controlId);
+      return old ? { ...row, controlVersion: old.version, controlDigest: old.digest } : row;
+    });
+    const historical = { ...body, requirements, lock: priorLock(plan.lock) };
+    return { ...historical, digest: digestOf(historical) };
+  } };
+});
+vi.mock("../../src/catalog/lockfile.js", async original => {
+  const actual = await original<typeof import("../../src/catalog/lockfile.js")>();
+  return { ...actual,
+    buildCatalogLock: (cat: Parameters<typeof actual.buildCatalogLock>[0]) =>
+      release.prior ? priorLock(actual.buildCatalogLock(cat)) : actual.buildCatalogLock(cat),
+    verifyCatalogLock: (...args: Parameters<typeof actual.verifyCatalogLock>) =>
+      release.prior && digestOf(args[0]) === digestOf(priorLock(actual.buildCatalogLock(args[1])))
+        ? { ok: true, mismatches: [] } : actual.verifyCatalogLock(...args)
+  };
+});
+
+vi.setConfig({ testTimeout: 240_000 });
+afterEach(() => { release.prior = true; cleanupGovernanceFixtures(); });
+
+const route = "/api/v1/a4/catalog-refresh";
+
+async function activatedFinanceProject(prepare?: (workspace: string) => Promise<void>) {
+  const j = await Journey.start();
+  await prepare?.(j.t.workspace);
+  await j.throughAspire(aspireAnswers({ markets: ["US"], stations: ["wealth", "technology"] }));
+  await j.stage("assemble", ASSEMBLE_ANSWERS);
+  await j.propose("adapt", { ...ADAPT_ANSWERS, primaryStation: "wealth", domains: ["technology.platforms-data"],
+    jurisdictions: ["US"], roles: ["deployer"], entityTypes: ["non_bank_financial_institution"],
+    useCases: ["reconciliation"] }, {}, []);
+  await j.complete("adapt", await j.approve("adapt", "direction"));
+  await j.build("adapt", []);
+  const store = openA4Store(j.t.workspace);
+  try {
+    const state = loadA4State(store, j.p.projectId, Date.now());
+    const { profile } = JSON.parse(state.revisions.at(-1)!.spec_json);
+    writeFileSync(join(j.t.workspace, "fixture-profile.json"), JSON.stringify(profile));
+    initDestinationRegistry(j.t.workspace, { schemaVersion: "amc.residency-destinations/v1",
+      profile: { path: "fixture-profile.json", storageUrl: "http://localhost/amc" },
+      destinations: [{ destinationId: "fixture-local", match: { hosts: ["localhost"] }, channels: ["storage"],
+        region: { jurisdiction: "US", code: "fixture" }, transferBasis: null }],
+      rules: [{ ruleId: "fixture-us", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
+        allowedJurisdictions: ["US"], acceptsTransferBasis: false }] });
+  } finally { store.close(); }
+  const gate = await j.approve("adapt", "completion");
+  await j.openEffect("adapt", "completion", gate);
+  const result = await j.complete("adapt", gate);
+  expect(result.status, JSON.stringify(result.body).slice(0, 400)).toBeLessThan(300);
+  expect(activeControlPlan(j.t.workspace)?.lock.catalog.version).toBe("0.1.7");
+  expect(loadActiveCompiledPolicy(j.t.workspace)?.revision).toBe(1);
+  expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
+  release.prior = false;
+  return j;
+}
+
+test("only a reviewed same-policy catalog refresh can release the storage hold", async () => {
+  const j = await activatedFinanceProject();
+  const { workspace, alice, bob, owner } = j.t;
+  const before = activeControlPlan(workspace)!;
+  const get = (who: Who) => a4(workspace, who, "GET", route);
+  const post = (who: Who, payload: Record<string, unknown>) => a4(workspace, who, "POST", route, payload);
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+  expect(() => loadActiveCompiledPolicy(workspace)).toThrow(expect.objectContaining({ code: "ACTIVE_PLAN_LOCK_MISMATCH" }));
+  const preview = await get(alice);
+  expect(preview.status, JSON.stringify(preview.body).slice(0, 400)).toBe(200);
+  expect(preview.body.data).toMatchObject({ projectId: j.p.projectId, before: "0.1.7", after: "0.1.10", canRequest: true });
+  const reviewDigest = preview.body.data!.reviewDigest;
+  expect((await get("admin")).status).toBe(403);
+  expect((await get("demo")).status).toBe(403);
+  // The auditor is also a named project approver. They may inspect it, never act as a workspace owner.
+  expect((await get(j.t.audrey)).body.data).toMatchObject({ canRequest: false, canVote: false, canApply: false });
+  expect((await post(j.t.audrey, { action: "request", reviewDigest })).status).toBe(403);
+  expect((await post(alice, { action: "request", reviewDigest, roles: ["OWNER"] })).status).toBe(400);
+  expect((await post(alice, { action: "request", reviewDigest: "0".repeat(64) })).status).toBe(409);
+  expect((await a4(workspace, alice, "POST", route, { action: "request", reviewDigest }, { executionAllowed: false })).status).toBe(403);
+  const prior = await post(alice, { action: "request", reviewDigest });
+  expect(prior.status).toBe(200);
+  expect((await post(alice, { action: "request", reviewDigest })).status).toBe(403);
+  const denied = { reviewDigest, requestDigest: prior.body.data!.requestDigest, approvalRequestId: prior.body.data!.approvalRequestId };
+  expect((await post(bob, { ...denied, action: "deny" })).body.data?.status).toBe("DENIED");
+  expect((await post(alice, { ...denied, action: "apply" })).status).toBe(403);
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+
+  const opened = await post(alice, { action: "request", reviewDigest });
+  expect(opened.status, JSON.stringify(opened.body).slice(0, 400)).toBeLessThan(300);
+  const binding = { reviewDigest, requestDigest: opened.body.data!.requestDigest, approvalRequestId: opened.body.data!.approvalRequestId };
+  expect(binding.approvalRequestId).not.toBe(denied.approvalRequestId);
+  expect((await post(bob, { action: "approve", ...denied })).status).toBe(409);
+  const apply = { action: "apply", ...binding };
+  const vote = { action: "approve", ...binding };
+  expect((await post(alice, vote)).status).toBeGreaterThanOrEqual(400);
+  expect((await post(bob, { ...vote, requestDigest: "a".repeat(64) })).status).toBeGreaterThanOrEqual(400);
+  expect((await post(bob, vote)).status).toBeLessThan(300);
+  expect((await post(alice, apply)).status).toBeGreaterThanOrEqual(400);
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+  expect(activeControlPlan(workspace)).toEqual(before);
+  expect((await post(owner, vote)).status).toBeLessThan(300);
+  expect((await post(bob, apply)).status).toBeGreaterThanOrEqual(400);
+  expect((await post(alice, apply)).status).toBeLessThan(300);
+  expect((await post(alice, apply)).status).toBeGreaterThanOrEqual(400);
+  expect(() => assertStorageAdmission(workspace)).not.toThrow();
+  expect(loadActiveCompiledPolicy(workspace)).toMatchObject({ revision: 2, runtimePolicy: before.runtimePolicy });
+  expect(activeControlPlan(workspace)).toMatchObject({ profile: before.profile, lock: { catalog: { version: "0.1.10" } } });
+  const active = activeControlPlan(workspace)!;
+  expect(() => assertCatalogRefresh(before, active)).not.toThrow();
+  const store = openA4Store(workspace);
+  try {
+    const state = loadA4State(store, j.p.projectId, Date.now());
+    const build = signAdaptPlan(workspace, state, active);
+    expect(build.previousPlanDigest).toBe(active.digest);
+  } finally { store.close(); }
+  const revise = (change: (plan: CompiledPlan) => void) => {
+    const clone = structuredClone(active);
+    change(clone);
+    const { digest: _old, ...rest } = clone;
+    return { ...rest, digest: digestOf(rest) };
+  };
+  for (const changed of [
+    revise(plan => { plan.profile.sha256 = "1".repeat(64); }),
+    revise(plan => { plan.requirements[0]!.mandatory = !plan.requirements[0]!.mandatory; }),
+    revise(plan => { plan.requirements[0]!.controlDigest = "sha256:" + "0".repeat(64); }),
+    revise(plan => { plan.lock.sources.pop(); }),
+    revise(plan => { plan.runtimePolicy.policyDigest = "sha256:" + "1".repeat(64); }),
+    revise(plan => { plan.evidencePlan = {} as CompiledPlan["evidencePlan"]; })
+  ]) expect(() => assertCatalogRefresh(before, changed)).toThrow();
+
+  expect((await j.p.get(alice, "/verify")).body.data).toMatchObject({ report: { integrity: { status: "pass" } } });
+});
+
+// The built server has no historical mocks. Three fresh browser contexts use real
+// fixture accounts and owner factors. Only the local Studio origin is allowed.
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people update the catalog from the held Studio home", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const { pathToFileURL } = await import("node:url");
+  const { resolve } = await import("node:path");
+  const { randomUUID } = await import("node:crypto");
+  const { fixtureSessionCookie } = await import("../helpers/ownerFactor.js");
+  const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
+  const project = await activatedFinanceProject(async workspace => {
+    if (process.env.AMC_SOURCE_WEBKIT === "1") return; // First Studio start for a project previously managed by CLI.
+    const first = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
+    await first.close();
+  });
+  const { workspace } = project.t;
+  let ownerCookie = "";
+  const { verifyHumanActionLog } = await import("../../src/auth/humanLog.js");
+  const entries = verifyHumanActionLog(workspace).entryCount;
+  const server = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: `fixture-${randomUUID()}` });
+  try {
+    const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+    const errors: string[] = [], posts: string[] = [], refused: number[] = [];
+    try {
+      async function enter(username: string, password: string, width: number) {
+        const cookie = await fixtureSessionCookie(workspace, server.url, username, password);
+        if (username === "alice") ownerCookie = cookie;
+        const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: "block" });
+        page.setDefaultTimeout(15_000);
+        await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
+        page.on("pageerror", error => errors.push(error.message));
+        page.on("response", response => {
+          if (response.url().endsWith(route) && !response.ok()) refused.push(response.status());
+        });
+        page.on("request", req => { if (req.method() === "POST" && req.url().endsWith(route)) posts.push(String(req.postDataJSON().action)); });
+        await page.route("**/*", req => new URL(req.request().url()).origin === server.url ? req.continue() : req.abort("blockedbyclient"));
+        await page.goto(server.url + "/console/a4?try=1");
+        await check(page.locator("#catalogReview")).toContainText("0.1.10", { timeout: 16_000 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        return page;
+      }
+      const requester = await enter("alice", "p235-alice-password", 320);
+      expect(posts).toHaveLength(0);
+      const other = await requester.request.get(server.url + "/api/v1/a4/projects");
+      expect(other.status()).toBe(403);
+      expect((await other.json()).code).toBe("CATALOG_RECOVERY_ONLY");
+      expect((await requester.request.post(server.url + "/auth/first-owner")).status()).toBe(403);
+      await requester.getByRole("button", { name: "Request review" }).click();
+      await check(requester.locator("#catalogReview")).toContainText("0 of 2");
+      for (const [username, password, width] of [["bob", "p235-bob-password", 1280], ["a4-owner", "p235-owner-password", 320]] as const) {
+        const reviewer = await enter(username, password, width);
+        await reviewer.getByRole("button", { name: "Approve update" }).click();
+        await check(reviewer.locator("#catalogReview")).toContainText(username === "bob" ? "1 of 2" : "2 of 2", { timeout: 12_000 });
+        await reviewer.close();
+      }
+      await requester.getByRole("button", { name: "Check for decisions" }).click();
+      await requester.getByRole("button", { name: "Apply reviewed update" }).click();
+      await check(requester.locator("#catalogReview")).toContainText("Update applied", { timeout: 12_000 });
+      expect(posts).toEqual(["request", "approve", "approve", "apply"]);
+      expect(errors).toEqual([]);
+      expect(refused).toEqual([]);
+      expect(verifyHumanActionLog(workspace)).toMatchObject({ ok: true, entryCount: entries + 3 });
+      expect(loadActiveCompiledPolicy(workspace)?.revision).toBe(2);
+      expect(() => assertStorageAdmission(workspace)).not.toThrow();
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
+  const restarted = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
+  try {
+    const projects = await fetch(restarted.url + "/api/v1/a4/projects", { headers: { cookie: ownerCookie, connection: "close" } });
+    expect(projects.status).toBe(200);
+    expect(await projects.text()).toContain(project.p.projectId);
+  } finally { await restarted.close(); }
+});
+
+test("CLI owners can inspect and request the same held review without Studio", async () => {
+  const { registerA4Commands } = await import("../../src/cli-a4-commands.js");
+  const { Command } = await import("commander");
+  const { loginAs } = await import("../governor/governanceFixture.js");
+  let tokenFile = "";
+  const project = await activatedFinanceProject(async workspace => { tokenFile = loginAs(workspace, "operator-44", ["OWNER"]).tokenFile; });
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(project.t.workspace);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const code = process.exitCode;
+  try {
+    const run = async (...args: string[]) => {
+      const program = new Command().exitOverride();
+      registerA4Commands(program);
+      await program.parseAsync(["node", "amc", "a4", "catalog-refresh", ...args, "--session-token-file", tokenFile, "--json"]);
+      return JSON.parse(String(log.mock.calls.at(-1)?.[0])) as { reviewDigest: string; approvalRequestId: string; status: string };
+    };
+    const preview = await run();
+    expect(preview).toMatchObject({ projectId: project.p.projectId, canRequest: true, status: "NEW" });
+    const request = await run("request", "--review-digest", preview.reviewDigest);
+    expect(request.status).toBe("PENDING");
+    expect(request.approvalRequestId).toBeTruthy();
+    expect((await run()).approvalRequestId).toBe(request.approvalRequestId);
+    expect(() => assertStorageAdmission(project.t.workspace)).toThrow(EgressBlocked);
+  } finally { process.exitCode = code; log.mockRestore(); cwd.mockRestore(); }
+});

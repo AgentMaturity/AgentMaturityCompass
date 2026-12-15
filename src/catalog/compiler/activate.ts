@@ -20,6 +20,7 @@ import { loadAdmittedCatalog } from "../admission/gate.js";
 import { verifyCatalogLock } from "../lockfile.js";
 import { shownReviewStatus } from "../governance/support.js";
 import type { ControlRecord, EnforcementPoint } from "../types.js";
+import { assertCatalogRefresh, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
 import { PARAMETERS } from "./runtimePolicy.js";
 import { CONTROL_PLAN_REVIEW_TOOL, assertSignedPlan, planReviewIntent, planWeakenings } from "./sign.js";
 import type { CompiledPlan, EffectiveRuntimePolicy, SignedPlan } from "./types.js";
@@ -35,6 +36,7 @@ interface Activation {
   signature: SignedPlan["signature"];
   compiledAt: string;
   approvalRequestId: string;
+  refresh?: CatalogRefreshBinding;
 }
 
 /** A control the active plan puts in force, with its catalog binding and review state. */
@@ -121,6 +123,13 @@ export function activeControlPlan(workspace: string): CompiledPlan | null {
   return readJournal(workspace).payload?.plan ?? null;
 }
 
+/** Read the verified, signed activation and its exact predecessor token together. */
+export function activeControlSnapshot(workspace: string): { signed: Activation; entrySha256: string } | null {
+  assertCheckpointRootOutside(workspace);
+  const snapshot = readJournal(workspace);
+  return snapshot.payload && snapshot.entrySha256 ? { signed: snapshot.payload, entrySha256: snapshot.entrySha256 } : null;
+}
+
 /**
  * The active compiled policy, or null when no plan was ever activated. Throws when the journal, the plan's signature
  * or digest, or the shipped catalog against the plan's lockfile does not verify: the caller refuses the session.
@@ -155,6 +164,8 @@ export interface ActivateInput {
   approvalRequestId: string;
   reviewAgentId: string;
   allowWeakening?: boolean;
+  /** A separately reviewed, pinned, decision-preserving catalog migration. */
+  refresh?: CatalogRefreshBinding;
 }
 
 /**
@@ -166,21 +177,30 @@ export function activateControlPlan(input: ActivateInput): { revision: number; w
   const workspace = resolve(input.workspace);
   assertOwnerMode(workspace, "catalog compile");
   const next: Activation = { schema: "amc.control-plan-activation/v1", plan: input.signed.plan, signature: input.signed.signature,
-    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId };
+    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId, ...(input.refresh ? { refresh: input.refresh } : {}) };
   verifiedActivation(workspace, next);
   const lock = verifyCatalogLock(next.plan.lock, loadAdmittedCatalog());
   if (!lock.ok) throw new Error("the shipped catalog differs from the plan's lockfile; recompile against this catalog");
   return withControlFileLock({ root: root(workspace), name: "activation", operation: () => {
     const previous = readJournal(workspace, true);
-    const found = planWeakenings(previous.payload?.plan ?? null, next.plan);
+    if (next.refresh) {
+      if (!previous.payload || previous.entrySha256 !== next.refresh.previousEntrySha256 ||
+        previous.payload.plan.digest !== next.refresh.previousPlanDigest || next.plan.profile.deployment?.deploymentId !== next.refresh.projectId) {
+        throw new Error("The catalog review no longer matches the active project and plan");
+      }
+      assertCatalogRefresh(previous.payload.plan, next.plan);
+    }
+    const found = next.refresh ? [] : planWeakenings(previous.payload?.plan ?? null, next.plan);
     if (found.length > 0 && input.allowWeakening !== true) {
       throw new Error(`activating this plan weakens ${found.join("; ")}; pass --allow-weakening after review`);
     }
-    const intent = planReviewIntent(next.plan);
+    const intent = next.refresh ? catalogRefreshIntent(next.plan, next.refresh) : planReviewIntent(next.plan);
     const review = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       expectedIntentId: intent.intentId, expectedIntentHash: sha256Hex(canonicalize(intent.intentPayload)),
       expectedToolName: CONTROL_PLAN_REVIEW_TOOL, expectedActionClass: intent.actionClass });
     if (!review.ok) throw new Error(`plan review ${input.approvalRequestId} does not authorize this plan: ${review.error ?? "not approved"}`);
+    if (next.refresh && (!review.approval?.requireDistinctUsers || review.approval.requiredApprovals < 2 ||
+      !next.refresh.requesterUserId || review.approval.initiator !== next.refresh.requesterUserId)) throw new Error("Two distinct reviewers and the requesting owner are required");
     const spent = consumeApprovedExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       executionId: `activate-${hexOf(next.plan.digest).slice(0, 32)}` });
     if (!spent.consumed) throw new Error(`plan review ${input.approvalRequestId} was already used`);

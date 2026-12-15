@@ -64,7 +64,7 @@ export class Journey {
   }
 
   /** Ask to propose: answers, Understand (which carries earlier answers), the answers again on top, Understand, confirm, explain, propose. */
-  async propose(stage: string, answers: Answers, spec: Record<string, unknown> = {}): Promise<void> {
+  async propose(stage: string, answers: Answers, spec: Record<string, unknown> = {}, acknowledge = ACKS[stage] ?? []): Promise<void> {
     const { alice } = this.t;
     if (stage === "aspire") return this.p.proposeAspire(answersOf(answers) as ReturnType<typeof aspireAnswers>);
     await this.p.ok(alice, `/stages/${stage}/answers`, { answers: answersOf(answers) });
@@ -74,7 +74,7 @@ export class Journey {
     await this.p.ok(alice, `/stages/${stage}/confirm-understanding`, { confirmed: true });
     await this.p.ok(alice, `/stages/${stage}/explain`, { level: "practitioner" });
     await this.p.ok(alice, `/stages/${stage}/propose`, { spec });
-    for (const itemId of ACKS[stage] ?? []) await this.acknowledge(stage, itemId);
+    for (const itemId of acknowledge) await this.acknowledge(stage, itemId);
   }
 
   /** Opens a documentary gate and records approvals until its quorum is met (bob, then audrey where her role may vote, then a4-owner). */
@@ -113,11 +113,11 @@ export class Journey {
   }
   private releaseGate: Gate | null = null;
 
-  async build(stage: string): Promise<void> {
+  async build(stage: string, acknowledge = ACKS[stage] ?? []): Promise<void> {
     await this.p.ok(this.t.alice, `/stages/${stage}/build`);
     if (stage === "adapt") await this.p.ok(this.t.alice, "/stages/adapt/probe");
     await this.p.ok(this.t.alice, `/stages/${stage}/review`);
-    for (const itemId of ACKS[stage] ?? []) await this.acknowledge(stage, itemId);
+    for (const itemId of acknowledge) await this.acknowledge(stage, itemId);
   }
 
   /** One documentary stage end to end; an effect gate on the completion gate is opened and approved before complete. */

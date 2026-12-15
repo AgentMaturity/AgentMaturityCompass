@@ -46,6 +46,7 @@ const HUMAN_ANALYZER_PATHS = new Set([
 ]);
 
 const APPROVER_PATHS = new Set([
+  "/api/v1/a4/catalog-refresh",
   "/api/v1/tickets/issue"
 ]);
 

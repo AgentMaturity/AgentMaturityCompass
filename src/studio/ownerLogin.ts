@@ -8,13 +8,15 @@ import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
+import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
 
 type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome };
 type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?: unknown };
 const local = new Set(["::1", "127.0.0.1", "::ffff:127.0.0.1"]);
 
-export function studioPasswordLogin(workspace: string) {
+export function studioPasswordLogin(workspace: string, recoveryHead: string | null = null) {
+  const recordLogin = recoveryHead === null ? writeStudioAuditEventAsync : recordRecoveryLogin.bind(null, recoveryHead);
   const throttle = createLoginThrottle({ directory: join(workspace, ".amc") });
   const pending = ownerChecks<Identity>();
   const handle = async (req: IncomingMessage, res: ServerResponse, check: boolean, data: Input, secure: boolean,
@@ -28,10 +30,10 @@ export function studioPasswordLogin(workspace: string) {
     if (check && req.method === "GET") return send(200, pending.view(req));
     if (!await admitLoginAttempt(throttle, { username, clientIp, addressTrusted,
       refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); send(429, { error }); },
-      audit: () => writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
+      audit: () => recordLogin({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
     const fail = async (reason: string) => {
       throttle.fail(username, clientIp, addressTrusted);
-      await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
+      await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
       refused();
     };
     let user: UserRecord, rehash: LoginRehashOutcome | undefined, ownerGeneration: string | undefined;
@@ -45,7 +47,7 @@ export function studioPasswordLogin(workspace: string) {
       const proof = pending.finish(req, data);
       if (!proof) return fail("second factor refused");
       if (!proof.generation) {
-        await writeStudioAuditEventAsync({ workspace, auditType: proof.method === "recovery" ? "OWNER_RECOVERY_STARTED" : "OWNER_PAIRING_STARTED",
+        await recordLogin({ workspace, auditType: proof.method === "recovery" ? "OWNER_RECOVERY_STARTED" : "OWNER_PAIRING_STARTED",
           severity: "MEDIUM", payload: { userId: current.userId, username } });
         return send(202, { check: true });
       }
@@ -76,7 +78,7 @@ export function studioPasswordLogin(workspace: string) {
     }
     const session = await createPasswordSession({ workspace, user, ownerGeneration });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
-    await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
+    await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
       userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
     } }, () => { if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
     throttle.succeed(username, clientIp);

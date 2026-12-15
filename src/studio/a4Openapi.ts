@@ -73,6 +73,12 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "/api/v1/a4/connections/practice": { post: operation("Review a model connection, approve it, run a practice check or withdraw approval",
       "A4Response", { write: true, body: "A4PracticeConnection",
         localOwnerResponse: "Local owner only. Returns the requested selection, review, registration, run receipt or revocation. A run sends the practice prompt to the approved model." }) },
+    "/api/v1/a4/catalog-refresh": {
+      get: { ...operation("Compare the active local project with a known catalog update during a storage hold", "A4Response"),
+        security: [{ sessionCookie: [] }] },
+      post: operation("Request a comparison review, approve or decline as a separate reviewer, or apply an unchanged policy as the requesting owner",
+        "A4Response", { write: true, localOwnerResponse: "Local workspace only. Signed review status or the new control plan revision.", body: "A4CatalogRefresh" })
+    },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
       "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
@@ -271,6 +277,12 @@ export function a4Schemas(): Record<string, unknown> {
       projectId: string, seq: integer, kind: string, bodyDigest: digest, replay: { type: "boolean", enum: [false] },
       mechanic: object({ record: string, phases: integer })
     }) }),
+    A4CatalogRefresh: { oneOf: [
+      practiceAction("request", { reviewDigest: digest }),
+      ...["approve", "deny", "apply"].map(action => practiceAction(action, {
+        reviewDigest: digest, approvalRequestId: { type: "string", minLength: 1, maxLength: 200 }, requestDigest: digest
+      }))
+    ] },
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4StationReview: object(station, Object.keys(station)),

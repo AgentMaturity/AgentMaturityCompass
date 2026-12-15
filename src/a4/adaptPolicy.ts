@@ -7,12 +7,13 @@
  * the engine request signPlan files when an owner opens the effect gate, and activateControlPlan consumes that grant
  * itself. Every catalog record is experimental (D-08); nothing here says a requirement is met.
  */
-import { activateControlPlan, activeControlPlan, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
+import { assertCatalogRefresh } from "../catalog/compiler/catalogRefresh.js";
+import { activateControlPlan, activeControlPlan, activeControlSnapshot, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { compilePlan, parseDeploymentProfile } from "../catalog/compiler/compile.js";
 import { diffPlans } from "../catalog/compiler/diff.js";
 import { evaluatePredicate } from "../catalog/compiler/evaluatePredicate.js";
 import { shownLegalReview, shownReviewStatus } from "../catalog/governance/support.js";
-import { planWeakenings, signPlan } from "../catalog/compiler/sign.js";
+import { assertSignedPlan, planWeakenings, signPlan } from "../catalog/compiler/sign.js";
 import type { CompiledPlan, DeploymentProfile, PlanDiff, SignedPlan } from "../catalog/compiler/types.js";
 import { digestOf } from "../catalog/digest.js";
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
@@ -202,7 +203,7 @@ export const proposalDiff = (state: A4ReadinessState, plan: CompiledPlan): PlanD
  * than `planDigest`: the baseline signPlan lists weakenings against. A plan another project or the CLI activated is
  * checked by activateControlPlan itself, against the journal head, at activation.
  */
-function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | null {
+function inForcePlan(workspace: string, state: A4ReadinessState, planDigest: string): SignedPlan | null {
   // The attempt's own execution id (EFFECT_STARTED's, copied onto EFFECT_FINISHED), never the consumed record's, which
   // is absent when that record could not be read after a successful activation (fail closed: the baseline stays).
   const activated = new Set(state.chain.filter((link) => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID)
@@ -213,7 +214,16 @@ function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | 
     const plan = proposedPlan(spec);
     const build = buildOf(spec);
     if (plan === null || build === null || plan.digest === planDigest || !activated.has(`activate-${hexOf(plan.digest).slice(0, 32)}`)) continue;
-    return { plan, compiledAt: build.compiledAt, diff: null, signature: build.signature as SignedPlan["signature"], review: { status: "pending", approvalRequestId: null } };
+    const original: SignedPlan = { plan, compiledAt: build.compiledAt, diff: null, signature: build.signature as SignedPlan["signature"],
+      review: { status: "pending", approvalRequestId: null } };
+    const active = activeControlSnapshot(workspace)?.signed;
+    if (active?.refresh?.previousPlanDigest !== plan.digest || active.refresh.projectId !== state.project.project_id) return original;
+    // Keep the original approval immutable. Only a signed refresh of that exact
+    // baseline can carry the updated catalog into a subsequent Adapt build.
+    assertSignedPlan(workspace, original);
+    assertCatalogRefresh(plan, active.plan);
+    return { plan: active.plan, compiledAt: active.compiledAt, signature: active.signature, diff: null,
+      review: { status: "pending", approvalRequestId: active.approvalRequestId } };
   }
   return null;
 }
@@ -224,7 +234,7 @@ function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | 
  * (POLICY_WIDENING_REFUSED, `scope_changed`); nothing here accepts one.
  */
 export function signAdaptPlan(workspace: string, state: A4ReadinessState, plan: CompiledPlan): AdaptBuild {
-  const previous = inForcePlan(state, plan.digest);
+  const previous = inForcePlan(workspace, state, plan.digest);
   const weaker = planWeakenings(previous?.plan ?? null, plan);
   if (weaker.length > 0) {
     const tools = toolsBindingWeakened(weaker);
@@ -297,7 +307,7 @@ export function openPlanReview(input: { workspace: string; state: A4ReadinessSta
       : "Activation would weaken the active plan (a workspace has one active plan for every agent); it would be refused.",
       { reasonCodes: ["PLAN_WEAKENS_ACTIVE_PLAN", ...(tools ? ["TOOLS_CONFIG_CHANGED"] : [])], weakenings: weakens.slice(0, 32) });
   }
-  const previous = inForcePlan(input.state, plan.digest);
+  const previous = inForcePlan(input.workspace, input.state, plan.digest);
   let id: string | null;
   try {
     id = signPlan({ workspace: input.workspace, plan, previous, allowWeakening: false, reviewAgentId: input.state.project.agent_id, quorumFloor: input.quorumFloor })

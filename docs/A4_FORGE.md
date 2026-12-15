@@ -508,6 +508,31 @@ effect recompute them; a moved digest is `RESOURCE_DRIFTED`. The catalog lock ch
 merge, so across projects a lock change renders as `scope_changed` ("catalog lock changed"), never as a fault: re-propose
 and re-approve.
 
+### Resume work after a catalog update
+
+If **Agent projects** shows **Work is paused for a catalog review**, the current catalog differs from the one that was signed. Keep the original project and its receipts. Open the local Studio on the same computer with the original workspace and its keys.
+
+1. A workspace owner opens **Agent projects** and expands **Check what changed**. Check the project name, changed controls and source scope. A regulatory specialist still needs to assess what those sources mean for your work.
+2. Choose **Request review**. Two other eligible project approvers or owners must sign in separately. Each person opens **Agent projects**, checks the comparison and chooses **Approve update** or **Decline update**. The signed approval policy can require more reviewers. A person who built the original revision cannot review their own work.
+3. The requesting owner chooses **Check for decisions**. Once the requirement is met, choose **Apply reviewed update**. AMC checks membership, signatures, the original revision and the current policy again. Reopen Studio after applying the change.
+4. Check readiness and verify the project. Open gates that depended on the old catalog or plan must be requested again. Updating the references runs no agent and grants no new permissions.
+
+This path covers the specific source and terminology changes from the recognized 0.1.7, 0.1.8 and 0.1.9 catalogs to 0.1.10. AMC checks complete catalog fingerprints and compares the full compiled decisions. A version number alone is insufficient. Unknown catalogs, changed permissions, different evidence requirements and exceptions need a full plan review. A storage hold can have other causes. An owner can run `amc residency status` to see what needs attention.
+
+The restricted startup runs on the local computer with a local ledger and signing keys. It retains password and owner verification and signs recovery logins in the human action log. The ordinary ledger remains closed for writes. Review decisions stay in the signed approval records. The activation journal records the old plan and journal fingerprints, the project head, its original gate and the requesting owner. Keep these with the original receipts. Shared credentials cannot establish independent review.
+
+Terminal operators can use the same review from the workspace. Each person uses their own private session file from `amc approvals login`. Inspect the comparison before requesting, deciding or applying. Replace the uppercase values with the exact fields printed by the inspection. A new review has its own request ID and fingerprint.
+
+```sh
+amc a4 catalog-refresh --session-token-file "$MY_SESSION"
+amc a4 catalog-refresh request --review-digest COMPARISON --session-token-file "$MY_SESSION"
+amc a4 catalog-refresh approve --review-digest COMPARISON --approval-request ID --request-digest REQUEST --session-token-file "$MY_SESSION"
+amc a4 catalog-refresh apply --review-digest COMPARISON --approval-request ID --request-digest REQUEST --session-token-file "$MY_SESSION"
+```
+
+Use `deny` to decline. The requester cannot vote or apply a denied request. Use `--json` to inspect the exact plan and request fingerprints.
+
+
 An activated compiled plan whose identity binding requires a lease used to deny every native tool call from Studio
 tasks, which carry none. P1-67 has Studio mint a lease per native task runtime, and P1-79 has CLI agent runs
 (`amc agent-loop run`, and a native schedule pass), SDK native client sessions, `amc acp` sessions and an in-process
