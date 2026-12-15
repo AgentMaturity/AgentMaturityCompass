@@ -6,6 +6,8 @@ info:
     Protected `/v1/*` routes use a signed AMC Studio session cookie or the Studio bootstrap admin token.
     Studio applies a least-privilege role policy per route; public compatibility routes opt out explicitly.
     Bridge hook routes override the Studio server and auth defaults with their own Bridge server roots and lease scope.
+    On a multi-workspace host, /api and the /api/, /console and /events/ prefixes redirect to the configured workspace with HTTP 307.
+    The destination checks access. Use the host operations below for liveness, readiness and updates.
   version: 1.2.0
   license:
     name: MIT
@@ -27,6 +29,16 @@ security:
 
 components:
   securitySchemes:
+    hostIdentity:
+      type: apiKey
+      in: cookie
+      name: amc_session
+      description: Signed-in host session. The configured identity cookie name can differ.
+    legacyHostSession:
+      type: apiKey
+      in: cookie
+      name: amc_host_session
+      description: Active local host session when no identity provider configuration exists.
     amcWorkflowLease:
       type: apiKey
       in: header
@@ -7644,6 +7656,71 @@ tags:
     description: Read-only first-run activation outcomes backed by signed runtime evidence
 
 paths:
+  /host/healthz:
+    get:
+      tags: [Host]
+      summary: Check whether the multi-workspace host is running
+      servers:
+        - url: https://{host}
+          variables:
+            host: { default: amc.example.com }
+      security: []
+      responses:
+        "200":
+          description: The host is running. Check readiness separately before sending work.
+          content:
+            application/json:
+              example: { ok: true, mode: host }
+        "403": { description: The connection is outside the allowed host networks. }
+  /host/readyz:
+    get:
+      tags: [Host]
+      summary: Check whether every workspace is ready
+      servers:
+        - url: https://{host}
+          variables:
+            host: { default: amc.example.com }
+      security:
+        - {}
+        - hostIdentity: []
+        - legacyHostSession: []
+      description: |
+        The summary counts all workspaces. Signed-out visitors receive only totals.
+        Members can see details for their own workspaces. Host administrators can see all details.
+      responses:
+        "200":
+          description: All workspaces are ready.
+          content:
+            application/json:
+              example: { status: READY, mode: host, summary: { total: 2, ready: 2, notReady: 0 } }
+        "403": { description: The connection is outside the allowed host networks. }
+        "503":
+          description: At least one workspace needs attention.
+          content:
+            application/json:
+              example: { status: NOT_READY, mode: host, summary: { total: 2, ready: 1, notReady: 1 } }
+  /host/events:
+    get:
+      tags: [Host]
+      summary: Receive updates to the host workspace list
+      servers:
+        - url: https://{host}
+          variables:
+            host: { default: amc.example.com }
+      security:
+        - hostIdentity: []
+        - legacyHostSession: []
+      responses:
+        "200":
+          description: A signed-in host session opens a stream of portfolio notifications.
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: 'data: {"type":"PORTFOLIO_UPDATED","ts":1797218400000,"version":1}'
+        "401": { description: Sign in to the host again. }
+        "403": { description: The connection or host identity is forbidden. }
+        "503": { description: The host cannot open another stream or verify its identity configuration. }
+
   # ── Outcome-based activation ──────────────────────────────────
   /onboarding/status:
     get:
@@ -15125,13 +15202,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -15737,13 +15814,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -15826,13 +15903,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18178,13 +18255,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18273,13 +18350,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18441,13 +18518,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18535,13 +18612,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18705,13 +18782,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19105,13 +19182,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19201,13 +19278,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19313,13 +19390,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19413,13 +19490,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19525,13 +19602,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19694,13 +19771,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -19966,13 +20043,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20071,13 +20148,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20175,13 +20252,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20285,13 +20362,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20397,13 +20474,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20496,13 +20573,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20596,13 +20673,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20698,13 +20775,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20794,13 +20871,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20891,13 +20968,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -20987,13 +21064,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21085,13 +21162,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21186,13 +21263,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21287,13 +21364,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21387,13 +21464,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21492,13 +21569,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21601,13 +21678,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21713,13 +21790,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21817,13 +21894,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -21921,13 +21998,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22025,13 +22102,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22129,13 +22206,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22233,13 +22310,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22341,13 +22418,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22446,13 +22523,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22540,13 +22617,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22634,13 +22711,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22728,13 +22805,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22822,13 +22899,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -22916,13 +22993,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -23012,13 +23089,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.

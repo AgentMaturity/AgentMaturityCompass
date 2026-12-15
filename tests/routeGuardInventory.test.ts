@@ -1,11 +1,31 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import YAML from "yaml";
 import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRoute } from "../src/api/index.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
-import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeNames } from "./helpers/routeInventory.js";
+import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
 import { requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
+
+const routeList = "tests/fixtures/undocumentedRoutes.txt";
+const entries = (text: string) => text.split(/\r?\n/).filter(Boolean);
+function addedExceptions(current: string[], prior: string[]) {
+  const allowed = new Set(prior);
+  return current.filter(route => !allowed.has(route));
+}
+
+function previousEntries(): string[] | undefined {
+  // The CI checkout has full history. A source archive can still run the shape and documentation checks.
+  const base = process.env.AMC_ROUTE_BASE;
+  if (base && !/^[a-f0-9]{40}$/.test(base)) throw new Error("AMC_ROUTE_BASE must be a commit SHA");
+  if ((!base && !existsSync(".git")) || base === "0".repeat(40)) return undefined;
+  const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" });
+  const parent = base ? git("merge-base", "HEAD", base).trim() : "HEAD";
+  // One-time introduction, as in the existing source quality baseline.
+  if (!git("ls-tree", "--name-only", parent, "--", routeList).trim()) return undefined;
+  return entries(git("show", parent + ":" + routeList));
+}
 
 describe("request inventory", () => {
   const scan = (body: string) => scanDispatch("studio", "example.ts", `
@@ -24,6 +44,8 @@ describe("request inventory", () => {
     expect(compareAccess(before, {})).toEqual([expect.stringContaining("/early")]);
     const host = scanDispatch("host", "host.ts", `if (pathname === "/host/api/sample") return;`);
     expect(compareAccess(host, {})).toEqual([expect.stringContaining("/host/api/sample")]);
+    const events = scanDispatch("host", "host.ts", 'if (pathname === "/host/events") { sendStream(); return; }');
+    expect(compareAccess(events, {})).toEqual([expect.stringContaining("/host/events")]);
   });
 
   test("requires an effective guard in the route block and tracks removed exceptions", () => {
@@ -50,6 +72,8 @@ describe("request inventory", () => {
 
   test("detects indirect route checks, dynamic shapes and unchecked conditions", () => {
     for (const code of [
+      'const match = pathname.match(/^\\/hidden$/); if (Boolean(match)) run();',
+      'const match = pathname.match(/^\\/hidden$/); const hit = match; if (unknown(hit)) run();',
       'const ok = debug ? pathname === "/hidden" : false; if (ok) run();',
       'const path = pathname; if (path === "/hidden") run();',
       'const match = pathname.match(/^\\/hidden$/); if (match?.[0]) run();',
@@ -70,6 +94,11 @@ describe("request inventory", () => {
     expect(routeNames(result)).toEqual(["* /export/*", "GET /checks/{}", "GET /cli/index", "POST /cli/check", "POST /one", "POST /two"]);
   });
 
+  test("will not trade a resolved omission for a new one", () => {
+    expect(addedExceptions(["GET /keep", "POST /new"], ["GET /old", "GET /keep"])).toEqual(["POST /new"]);
+    expect(addedExceptions(["GET /keep"], ["GET /old", "GET /keep"])).toEqual([]);
+  });
+
   test("refuses new omissions, a method change and resolved or deleted exceptions", () => {
     const inventory = ["GET /one", "PUT /two", "* /three", "GET /known"];
     const documented = ["GET /one", "GET /two", "POST /three"];
@@ -87,12 +116,20 @@ describe("Studio, hosted workspaces and the versioned API", () => {
   test("keeps a guard or a reason for every Studio and host route", () => {
     expect(compareAccess(inventory, reviewedAccess)).toEqual([]);
     expect(routes).toEqual(expect.arrayContaining([
+      "* /host/events", "* /host/healthz", "* /host/readyz",
       "GET /api/v1/health", "POST /api/v1/runtime/kill-switch/release", "GET /api/v1/incidents/{}/clocks",
       "POST /api/v1/incidents/{}/oversight", "POST /api/v1/a4/projects/{}/stages/assemble/connect",
       "POST /api/v1/a4/projects/{}/releases/{}/rollback", "POST /approvals/requests/{}/decide",
       "GET /api/v1/decision-reads/annotations", "GET /api/v1/trace-projections/spans", "POST /trace-reviews/drafts"
     ]));
     expect(routes).not.toContain("GET /api/v1/a4/projects/{}/releases/{}/rollback");
+  });
+
+  test("accounts separately for redirects to the default workspace", () => {
+    const redirects = inventory.routes.filter(route => route.redirect).map(routeName).sort();
+    expect(redirects).toEqual(["* /api", "* /api/*", "* /console/*", "* /events/*"]);
+    const site = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+    expect(site.info.description).toContain("/api and the /api/, /console and /events/ prefixes redirect to the configured workspace with HTTP 307");
   });
 
   test("pins exact public paths and whole public families, including their boundary", () => {
@@ -110,9 +147,10 @@ describe("Studio, hosted workspaces and the versioned API", () => {
 
   test("visits every registered family and resolves roles on each protected path", () => {
     const covered = new Set<string>();
-    for (const { name, access } of inventory.routes) {
-      if (access !== "api") continue;
-      const [verb, path] = name.split(" ");
+    for (const route of inventory.routes) {
+      if (route.access !== "api") continue;
+      const { method: verb, path } = route;
+      const name = routeName(route);
       const concrete = path.replaceAll("{}", "example").replaceAll("*", "example");
       const definition = matchApiRoute(concrete);
       expect(definition, name).toBeDefined();
@@ -134,11 +172,15 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       }
     };
     expect(describedRoutes(doc)).toEqual(["GET /api/v1/items/{}", "GET /other/{}", "POST /api/gate/direction", "POST /api/gate/{}", "POST /v1/items/{}"]);
+    expect(describedRoutes({ paths: { "/api/readyz": { get: {} }, "/api/leases/issue": { post: {} } } }))
+      .toEqual(["GET /api/readyz", "GET /readyz", "POST /api/leases/issue", "POST /leases/issue"]);
     expect(describedRoutes({ paths: { "/v1/test": { get: {} } } })).toEqual(["GET /api/v1/test", "GET /v1/test"]);
   });
 
   test("requires a matching OpenAPI path or a current, shrinking exception", () => {
-    const recorded = readFileSync("tests/fixtures/undocumentedRoutes.txt", "utf8").split("\n").filter(Boolean);
+    const recorded = entries(readFileSync(routeList, "utf8"));
+    const prior = previousEntries();
+    if (prior) expect(addedExceptions(recorded, prior), "New operations must be documented").toEqual([]);
     const documented = [
       ...describedRoutes(YAML.parse(readFileSync("website/openapi.yaml", "utf8"))),
       ...describedRoutes(generateFullOpenApiSpec())
@@ -147,6 +189,6 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
     expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
     expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(462);
+    expect(recorded.length).toBeLessThanOrEqual(452);
   });
 });

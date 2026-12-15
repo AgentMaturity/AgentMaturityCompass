@@ -24,7 +24,15 @@ describe("full OpenAPI contract", () => {
     expect([generateBridgeOpenApiSpec(), generateFullOpenApiSpec(), published].map(doc => doc.info.version))
       .toEqual([version, version, version]);
     expect(published.servers[0].url).toBe("http://localhost:" + apiPort + "/api");
-    const ports = Array.from(source.matchAll(/^\s*- url: http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/gm), match => Number(match[1]));
+    const ports: number[] = [];
+    JSON.stringify(published, (key, value) => {
+      if (key === "servers" && Array.isArray(value)) for (const { url } of value) {
+        const local = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/.exec(url);
+        if (local) ports.push(Number(local[1]));
+      }
+      return value;
+    });
+    expect(ports.length).toBeGreaterThan(1);
     expect(new Set(ports)).toEqual(new Set([apiPort]));
   });
 
@@ -35,11 +43,32 @@ describe("full OpenAPI contract", () => {
     expect(run.status).toBe(0);
   });
 
+  test("host probes describe public summaries and the event stream needs a host session", () => {
+    const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const paths = spec.paths;
+    for (const name of ["healthz", "readyz", "events"]) {
+      const op = paths["/host/" + name]?.get;
+      expect(op?.servers[0].url).toBe("https://{host}");
+      expect(op.security.some((rule: object) => !Object.keys(rule).length) || !op.security.length).toBe(name !== "events");
+    }
+    expect(paths["/host/readyz"].get.responses["503"].description).toContain("workspace");
+    expect(paths["/host/events"].get.security).toEqual([{ hostIdentity: [] }, { legacyHostSession: [] }]);
+    expect(paths["/host/events"].get.responses["200"].content["text/event-stream"]).toBeDefined();
+  });
+
   test("practice registration and attaching a plan describe the exact owner requests", () => {
     const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
     const id = "a0fbbf1b-d153-41da-bfcc-769222cc278e";
     const ajv = new Ajv({ strict: true, formats: { uuid: /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i } });
     for (const [spec, root, session] of [[site, "/v1/a4", "amcSessionCookie"], [generateFullOpenApiSpec(), "/api/v1/a4", "sessionCookie"]] as const) {
+      const writes = Object.keys(spec.paths).filter(path => path.startsWith(root + "/") && spec.paths[path].post);
+      expect(writes.length).toBeGreaterThan(50);
+      for (const path of writes) {
+        const op = spec.paths[path].post;
+        expect(op.security, path).toEqual([{ [session]: [] }]);
+        expect(op.parameters.filter((p: { in: string; required: boolean }) => p.in === "header" && p.required)
+          .map((p: { name: string }) => p.name).sort(), path).toEqual(["Origin", "x-amc-native-csrf", "x-amc-native-intent"]);
+      }
       const practice = spec.paths[root + "/connections/practice"]?.post;
       const attach = spec.paths[root + "/projects/{projectId}/mechanic/attach"]?.post;
       for (const [op, schema] of [[practice, "A4PracticeConnection"], [attach, "A4MechanicAttach"]]) {

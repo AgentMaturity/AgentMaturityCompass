@@ -31,6 +31,14 @@ export const reviewedAccess: Exceptions = {
   "before POST /feedback/ingest": "Checks the operator session or webhook signature",
   "before POST /outcomes/ingest": "Checks the operator session or webhook signature",
   "before POST /value/ingest/webhook": "Authenticates the webhook at ingestion",
+  "host * /host/healthz": "Host liveness without tenant data",
+  "host * /host/readyz": "Public counts. Workspace detail requires host identity and membership.",
+  "host * /healthz": "Root alias for host liveness",
+  "host * /readyz": "Root alias for host readiness",
+  "host * /api": "Redirects to the configured workspace where access is checked",
+  "host * /api/*": "Redirects API calls to the configured workspace",
+  "host * /console/*": "Redirects to the configured workspace console",
+  "host * /events/*": "Redirects to the workspace event handler",
   "host * /host/api/auth/*": "Refuses invalid identity configuration before authentication",
   "host GET /host/api/owner-check": "Host owner sign-in discovery",
   "host POST /host/api/owner-check": "Host owner credential check",
@@ -88,7 +96,7 @@ export function requestInventory(): Inventory {
       const handler = /\b(handle\w+Route)\b/.exec(fn)?.[1];
       if (handler && handlers.has(handler)) return;
       if (fn.includes("buildHealthPayload(") && node.parent.getText().includes("id: 'health'")) {
-        result.routes.push({ name: "GET /api/v1/health", where: api + ":health", access: "api", checks: [] });
+        result.routes.push({ method: "GET", path: "/api/v1/health", where: api + ":health", access: "api", checks: [] });
       } else result.problems.push("Unclassified versioned API handler " + fn.slice(0, 75));
     }
     ts.forEachChild(node, checkHandler);
@@ -143,7 +151,8 @@ export function dispatchNames(data: Inventory): string[] {
       return [...(signals ?? "").matchAll(/"(\/[^"]+)":/g)].map(m => "* " + m[1]);
     }
   };
-  for (const name of routeNames(data)) {
+  // Redirects to the default workspace have their own access and description assertions.
+  for (const name of routeNames({ ...data, routes: data.routes.filter(route => !route.redirect) })) {
     if (!name.includes(" @")) { paths.add(name); continue; }
     const targets = delegates[name.slice(name.indexOf("@"))]?.();
     if (!targets?.length) throw new Error("Check Studio delegate " + name);

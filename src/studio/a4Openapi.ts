@@ -26,9 +26,9 @@ const query = (name: string, schema: Record<string, unknown>, description: strin
 const mutationHeaders = [
   { name: "x-amc-native-intent", in: "header", required: true, schema: { type: "string", enum: ["task-workspace-v1"] },
     description: "Explicit native mutation intent." },
-  { name: "x-amc-native-csrf", in: "header", required: false, schema: string,
+  { name: "x-amc-native-csrf", in: "header", required: true, schema: string,
     description: "Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL." },
-  { name: "Origin", in: "header", required: false, schema: string, description: "Required for cookie mutations; must match a configured browser origin and the request Host." }
+  { name: "Origin", in: "header", required: true, schema: string, description: "Required for cookie mutations; must match a configured browser origin and the request Host." }
 ];
 const project = path("projectId", { type: "string", pattern: "^a4p_[0-9a-f]{32}$" });
 const releasePath = path("releaseId", { type: "string", pattern: "^a4r_[0-9a-f]{32}$" });
@@ -37,7 +37,7 @@ function operation(summary: string, response: string, options: { write?: boolean
   const status = options.status ?? "200";
   return {
     summary, tags: ["Studio", "A4 Forge"], security: options.write ? [{ sessionCookie: [] }] : [{ adminToken: [] }, { sessionCookie: [] }],
-    parameters: [...(options.parameters ?? []), ...(options.localOwnerResponse ? mutationHeaders.map(header => ({ ...header, required: true })) : options.write ? mutationHeaders : [])],
+    parameters: [...(options.parameters ?? []), ...(options.write ? mutationHeaders : [])],
     ...(options.body ? { requestBody: { required: true, content: { "application/json": { schema: ref(options.body) } } } } : {}),
     responses: {
       [status]: json(options.localOwnerResponse ?? (options.write ? "Recorded transition (or the recorded result of a retried request ID)." : "Current A4 state; no-store."), ref(response)),

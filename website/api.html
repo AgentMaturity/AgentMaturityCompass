@@ -295,8 +295,8 @@
             status.textContent = 'Could not load the examples. Download the OpenAPI file to read it locally.';
             return response;
           }
-          response.text = response.text.replace(/^( +- url: )http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/api)?$/gm,
-            (_, prefix, api) => prefix + JSON.stringify(api ? base : base.slice(0, -4)));
+          response.text = response.text.replace(/^( +- url:\s+)(["']?)http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/api)?\2(?=[ \t]*(?:#.*)?$)/gm,
+            (_, prefix, quote, api) => prefix + JSON.stringify(api ? base : base.slice(0, -4)));
           status.textContent = 'Showing examples for ' + base + '. This page sends no requests to that server.';
           return response;
         },

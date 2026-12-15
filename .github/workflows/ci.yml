@@ -122,6 +122,7 @@ jobs:
         shell: bash
         env:
           AMC_COVERAGE_SHARD: "1"
+          AMC_ROUTE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
           AMC_REQUIRE_BROWSER_CHECKER: "1"
           # The Linux escape suite must run against real Bubblewrap here; a missing prerequisite fails instead of skipping.
           AMC_REQUIRE_REAL_SANDBOX: "1"

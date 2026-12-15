@@ -35,14 +35,11 @@
 * /console/*
 * /health
 * /host/api/auth/*
-* /readyz
 * /v1/logs
 * /v1/metrics
 * /v1/traces
 GET /advisories
 GET /agent/approvals/{}/status
-GET /agents
-GET /agents/{}/status
 GET /agents/{}/targets
 GET /agents/{}/transform/latest
 GET /api/v1/adapters/env
@@ -119,7 +116,6 @@ GET /approvals
 GET /approvals/{}
 GET /assurance/cert/latest
 GET /assurance/policy
-GET /assurance/runs
 GET /assurance/runs/{}
 GET /assurance/scheduler/status
 GET /assurance/waiver/status
@@ -164,7 +160,6 @@ GET /experiments/optimizers/{}
 GET /experiments/{}/analyze
 GET /favicon.ico
 GET /federation/status
-GET /forecast/latest
 GET /forecast/policy
 GET /forecast/scheduler/status
 GET /host/api/audit/portfolio
@@ -324,7 +319,6 @@ POST /approvals/{}/approve
 POST /approvals/{}/deny
 POST /assurance/cert/issue
 POST /assurance/policy/apply
-POST /assurance/run
 POST /assurance/scheduler/disable
 POST /assurance/scheduler/enable
 POST /assurance/scheduler/run-now
@@ -353,13 +347,11 @@ POST /bench/registry/add
 POST /benchmarks/ingest
 POST /budgets/apply
 POST /canon/apply
-POST /cgx/build
 POST /cgx/policy/apply
 POST /cli/batch
 POST /cli/exec
 POST /cli/validate
 POST /diagnostic/bank/apply
-POST /diagnostic/run
 POST /diagnostic/self-run
 POST /experiments/create
 POST /experiments/optimize
@@ -395,8 +387,6 @@ POST /industry-packs/{}/test
 POST /integrations/dispatch
 POST /integrations/test
 POST /integrations/verify-receipt
-POST /leases/issue
-POST /leases/revoke
 POST /mechanic/plan/create
 POST /mechanic/plan/diff
 POST /mechanic/plan/execute

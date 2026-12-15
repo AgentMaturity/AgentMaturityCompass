@@ -92,7 +92,8 @@ const { apiPort } = resolveListenPolicy({ env: {}, hostMode: false });
 if (amcVersion === "unknown" || original.match(/^  version: .+$/gm)?.length !== 1) throw new Error("Missing API package version");
 const versioned = original
   .replace(/^  version: .+$/m, () => `  version: ${amcVersion}`)
-  .replace(/^( +- url: http:\/\/(?:localhost|127\.0\.0\.1):)\d+(?=(?:\/api)?$)/gm, (_, prefix) => prefix + apiPort);
+  .replace(/^( +- url:\s+(["']?)http:\/\/(?:localhost|127\.0\.0\.1):)\d+(?=(?:\/api)?\2[ \t]*(?:#.*)?$)/gm,
+    (_, prefix) => prefix + apiPort);
 const document = YAML.parse(versioned);
 if (document.info.version !== amcVersion || document.servers[0].url !== `http://localhost:${apiPort}/api`) {
   throw new Error("Review the public API header and Studio server configuration");

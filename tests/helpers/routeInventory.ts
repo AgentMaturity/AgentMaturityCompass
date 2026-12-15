@@ -2,18 +2,24 @@ import ts from "typescript";
 
 export type Surface = "studio" | "host" | "api";
 export type Access = "before" | "after" | "host" | "guarded" | "api";
-export type Route = { name: string; where: string; access: Access; checks: string[] };
+export type Route = { path: string; method: string; where: string; access: Access; checks: string[]; redirect?: boolean };
 export type Inventory = { routes: Route[]; problems: string[] };
 export type Exceptions = Readonly<Record<string, string>>;
 
+export function routeName({ path, method }: Route) {
+  return method + " " + path;
+}
+
 export function routeNames(data: Inventory) {
-  return [...new Set(data.routes.map(route => route.name))].sort();
+  return [...new Set(data.routes.map(routeName))].sort();
 }
 
 export function compareAccess(data: Inventory, exceptions: Exceptions): string[] {
   const used = new Set<string>();
   const problems = [...data.problems];
-  for (const { name, access, where } of data.routes) {
+  for (const route of data.routes) {
+    const { access, where } = route;
+    const name = routeName(route);
     if (access === "guarded" || access === "api") continue;
     const key = `${access} ${name}`;
     if (Object.hasOwn(exceptions, key) && exceptions[key]?.trim() && !used.has(key)) used.add(key);
@@ -88,6 +94,20 @@ function hasPath(expr: ts.Node, ctx: Context): boolean {
   return ts.forEachChild(expr, child => hasPath(child, ctx) || undefined) === true;
 }
 
+/** A matcher can be hidden behind a guard expression or a local alias. */
+function usesMatcher(expr: ts.Node, ctx: Context, seen = new Set<string>()): boolean {
+  if (ts.isIdentifier(expr)) {
+    const bound = ctx.values.get(expr.text);
+    if (!bound || seen.has(expr.text)) return false;
+    seen.add(expr.text);
+    const value = unwrap(bound);
+    if (ts.isCallExpression(value) && hasPath(value, ctx) &&
+        /(?:\.match|\.exec|\.test|\.startsWith|pathParam)$/.test(value.expression.getText())) return true;
+    return ts.isIdentifier(value) && usesMatcher(value, ctx, seen);
+  }
+  return ts.forEachChild(expr, child => usesMatcher(child, ctx, seen) || undefined) === true;
+}
+
 function includesRoutes(expr: ts.CallExpression): Pattern[] {
   if (!ts.isPropertyAccessExpression(expr.expression) || !ts.isArrayLiteralExpression(expr.expression.expression)) {
     throw new Error("unrecognized dispatch list");
@@ -150,7 +170,7 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
     if (node.text === "refusal" && binding && ts.isConditionalExpression(binding) &&
         binding.condition.getText() === 'pathname === "/cli/batch"' && binding.whenTrue.getText() === "cliBatchRefusal(parsed, access)" &&
         binding.whenFalse.getText() === "cliExecRefusal(parsed, access)") return [];
-    if (!binding || seen.has(node.text) || !hasPath(binding, ctx)) return [];
+    if (!binding || seen.has(node.text) || (!hasPath(binding, ctx) && !usesMatcher(binding, ctx))) return [];
     return patterns(binding, ctx, new Set([...seen, node.text]));
   }
   if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) {
@@ -188,7 +208,11 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
     const found = callPaths(node, ctx);
     if (found) return found;
   }
-  if (hasPath(node, ctx)) throw new Error("unclassified " + node.getText().slice(0, 100));
+  // Versioned handlers also inventory the matcher at its declaration. Later checks on captured
+  // parameters (e.g. a gate ID) refine the same route. Unknown selectors still need classification.
+  if (hasPath(node, ctx) || ((ctx.surface !== "api" || ts.isCallExpression(node)) && usesMatcher(node, ctx))) {
+    throw new Error("unclassified " + node.getText().slice(0, 100));
+  }
   return [];
 }
 
@@ -311,7 +335,7 @@ export function scanDispatch(surface: Surface, file: string, text: string,
       if (alias !== undefined) ctx.roots = { ...ctx.roots, [node.name.text]: alias };
     }
     const apiPath = (pattern: Pattern) => {
-      if (pattern.path) result.routes.push({ name: (pattern.method ?? ctx.method ?? "*") + " " + pathShape(pattern.path),
+      if (pattern.path) result.routes.push({ method: pattern.method ?? ctx.method ?? "*", path: pathShape(pattern.path),
         where: where(node), access: "api", checks: [] });
     };
     if (ts.isIfStatement(node) && surface === "api" && node.thenStatement.getText() === "return false;") {
@@ -360,7 +384,9 @@ export function scanDispatch(surface: Surface, file: string, text: string,
           if (!branch.path) continue;
           let path = branch.path;
           if (branch.suffix) path = path.replace(/\/\*$/, "/{}") + branch.suffix;
-          if (surface === "host" && !path.startsWith("/host/api/")) continue;
+          if (surface === "host" && path === "/host/*" &&
+              node.expression.getText() === 'pathname.startsWith("/host/") && pathname !== "/host/healthz" && pathname !== "/host/readyz"' &&
+              node.thenStatement.getText().includes("leasePresentForRequest(req, url)")) continue;
           const checks = surface === "api" ? [] : accessCalls(node.thenStatement, surface, pathShape(path));
           if (path === "/cli/validate" && ts.isBlock(node.parent) && ts.isIfStatement(node.parent.parent) &&
               node.parent.parent.expression.getText().includes('"POST /cli/validate"') &&
@@ -368,8 +394,10 @@ export function scanDispatch(surface: Surface, file: string, text: string,
           if (path === "@handleStudioEsignRoutes" && node.expression.getText().includes("auth, requireRouteRoles,") && stops(node.thenStatement)) checks.push("handleStudioEsignRoutes");
           const access = surface === "api" ? "api" : node.getStart() < (boundary?.start ?? 0) ? "before" :
             checks.length ? "guarded" : surface === "host" ? "host" : "after";
-          const name = (branch.method ?? ctx.method ?? "*") + " " + pathShape(path);
-          result.routes.push({ name, where: where(node), access, checks });
+          const redirect = surface === "host" && node.expression.getText() === "isDefaultWorkspaceAlias" &&
+            node.thenStatement.getText().includes('res.statusCode = 307;') && node.thenStatement.getText().includes('res.setHeader("location", `/w/') &&
+            stops(node.thenStatement);
+          result.routes.push({ method: branch.method ?? ctx.method ?? "*", path: pathShape(path), where: where(node), access, checks, redirect });
         }
       } catch (error) {
         result.problems.push(where(node) + " " + String(error));
@@ -407,7 +435,11 @@ export function describedRoutes(doc: { paths: Paths; servers?: Servers }): strin
           if (typeof value === "string") variants.push(path.replace("{" + param.name + "}", value));
         }
       }
-      for (const base of bases) for (const variant of variants) names.add(method + " " + pathShape(base + variant));
+      for (const base of bases) for (const variant of variants) {
+        const normalized = pathShape(base + variant);
+        names.add(method + " " + normalized);
+        if (!servers?.length && normalized.startsWith("/api/")) names.add(method + " " + normalized.slice(4));
+      }
     }
   }
   return [...names].sort();

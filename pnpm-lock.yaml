@@ -16,6 +16,7 @@ overrides:
   markdown-it: ^14.3.3
   source-map-js: ^1.2.2
   cross-spawn: ^7.1.0
+  swagger-ui-dist>@scarf/scarf: '-'
 
 importers:
 
@@ -124,6 +125,9 @@ importers:
       publint:
         specifier: ^0.3.24
         version: 0.3.24
+      swagger-ui-dist:
+        specifier: 5.34.0
+        version: 5.34.0
       tsx:
         specifier: ^4.23.0
         version: 4.23.12
@@ -2790,6 +2794,9 @@ packages:
   supports-color@9.4.0:
     resolution: {integrity: sha512-VL+lNrEoIXww1coLPOmiEmK/0sGigko5COxI09KzHc2VJXJsQ37UaQ+8quuxjDeA7+KnLGTWRyOXSLLR2Wb4jw==}
     engines: {node: '>=12'}
+
+  swagger-ui-dist@5.34.0:
+    resolution: {integrity: sha512-H6tAIjr3XqE31PbkZl0OFya1ziRLDfTwh3J6OHdumPtPCLfjTnyLeagl/55kFNZcTOz9a9QI9WP0FXldwiGJag==}
 
   tar-fs@2.1.5:
     resolution: {integrity: sha512-OboTd8mmMhZDNPV+UjQcK9yKAatXu2aJ+r1w4im1Otd4M4fl2hwvdoXUxIYHFTHWK/3y3FarBP70v3vwmGlOxw==}
@@ -5489,6 +5496,8 @@ snapshots:
       has-flag: 4.0.0
 
   supports-color@9.4.0: {}
+
+  swagger-ui-dist@5.34.0: {}
 
   tar-fs@2.1.5:
     dependencies:

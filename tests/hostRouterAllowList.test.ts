@@ -86,6 +86,28 @@ describe("host router readiness", () => {
     expect(JSON.parse(live.body)).toEqual({ ok: true, mode: "host" });
   }, 120_000);
 
+  test("the portfolio stream needs a current host login before the first event", async () => {
+    const hostDir = host(), port = await router(hostDir);
+    const readFirst = async (cookie = "") => {
+      const response = await fetch("http://127.0.0.1:" + port + "/host/events", {
+        headers: cookie ? { cookie } : {}, signal: AbortSignal.timeout(10_000)
+      });
+      const reader = response.body!.getReader();
+      try {
+        const first = await reader.read();
+        return { status: response.status, type: response.headers.get("content-type"), text: new TextDecoder().decode(first.value) };
+      } finally { await reader.cancel(); }
+    };
+    const guest = await readFirst();
+    expect(guest.status).toBe(401);
+    expect(guest.text).not.toContain("PORTFOLIO_UPDATED");
+    const member = await readFirst(await login(hostDir, port, "member", "member-pass-123"));
+    expect(member.status).toBe(200);
+    expect(member.type).toContain("text/event-stream");
+    expect(member.text).toContain('"type":"PORTFOLIO_UPDATED"');
+    expect(member.text).not.toContain("ws-a");
+  }, 120_000);
+
   test("anonymous /w/<id>/readyz answers the same 401 for known and unknown ids; a host session sees readiness", async () => {
     const hostDir = host(), port = await router(hostDir);
     const known = await call(port, "/w/ws-a/readyz");
