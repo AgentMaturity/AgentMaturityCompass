@@ -8,7 +8,7 @@
  */
 import Database from "better-sqlite3";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type BigIntStats } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const HEADER = Buffer.from("SQLite format 3\0", "binary");
 const SIDECAR = /-(wal|shm|journal)$/;
@@ -26,6 +26,29 @@ function identity(stat: BigIntStats): string {
 function checkSource(path: string, expected: string) {
   const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
   if (!now?.isFile() || identity(now) !== expected) throw new Error("backup SQLite source changed while preparing");
+  return now;
+}
+
+// SQLite opens by name. A temporary rename can leave the original inode back at the path after open.
+// Check metadata around just that call, before reading any rows. Ordinary WAL appends may continue
+// during VACUUM. Retry a busy directory or checkpoint, never a different selected inode.
+function openSelected(path: string, expected: string): Database.Database {
+  const parent = dirname(path);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const folder = lstatSync(parent, { bigint: true });
+    const before = checkSource(path, expected);
+    const db = new Database(path, { readonly: true, fileMustExist: true });
+    let accepted = false;
+    try {
+      const after = checkSource(path, expected);
+      const current = lstatSync(parent, { bigint: true });
+      accepted = before.ctimeNs === after.ctimeNs && identity(folder) === identity(current) && folder.ctimeNs === current.ctimeNs;
+      if (accepted) return db;
+    } finally {
+      if (!accepted) db.close();
+    }
+  }
+  throw new Error("backup SQLite source changed while preparing");
 }
 
 export function checkSqliteSources(workspace: string, snapshots: ReadonlyMap<string, SQLiteSnapshot>) {
@@ -58,8 +81,7 @@ export function snapshotSqliteFiles(workspace: string, files: string[], tempDir:
     if (!opened) continue;
     const expected = identity(opened);
     const dest = join(tempDir(), `snapshot-${index}.sqlite`);
-    checkSource(source, expected);
-    const db = new Database(source, { readonly: true, fileMustExist: true });
+    const db = openSelected(source, expected);
     try {
       db.pragma("busy_timeout = 5000");
       db.prepare("VACUUM INTO ?").run(dest);

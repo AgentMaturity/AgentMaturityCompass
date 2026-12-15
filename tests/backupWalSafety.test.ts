@@ -17,6 +17,18 @@ import { snapshotSqliteFiles, withoutSqliteSidecars } from "../src/ops/backup/sq
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
+const monitorOpen = vi.hoisted(() => ({ before: undefined as ((path: string) => () => void) | undefined }));
+vi.mock("better-sqlite3", async importOriginal => {
+  const sqlite = await importOriginal<typeof import("better-sqlite3")>();
+  return { ...sqlite, default: new Proxy(sqlite.default, {
+    construct(target, args) {
+      const finish = monitorOpen.before?.(args[0]);
+      try { return Reflect.construct(target, args); }
+      finally { finish?.(); }
+    }
+  }) };
+});
+
 const BACKUP_PASS = "wal-safety-backup-passphrase";
 const roots: string[] = [];
 afterEach(() => {
@@ -98,6 +110,38 @@ it("refuses a different database between identification and the SQLite snapshot"
     renameSync(join(root, "replacement.sqlite"), join(root, "selected.sqlite"));
     return root;
   })).toThrow("backup SQLite source changed while preparing");
+});
+
+it.each([false, true])("takes no snapshot from a database temporarily moved into the selected path during open (repeated %s)", repeated => {
+  const root = mkdtempSync(join(tmpdir(), "amc-open-db-"));
+  roots.push(root);
+  const source = join(root, "selected.sqlite"), other = join(root, "other.sqlite"), previous = join(root, "previous.sqlite");
+  for (const [index, file] of [source, other].entries()) {
+    const db = new Database(file);
+    try {
+      db.exec("CREATE TABLE rows (id INTEGER PRIMARY KEY)");
+      db.prepare("INSERT INTO rows VALUES (?)").run(index + 1);
+    } finally { db.close(); }
+  }
+  let moved = 0;
+  monitorOpen.before = path => {
+    if (path !== source || (moved && !repeated)) return () => {};
+    moved++;
+    renameSync(source, previous);
+    renameSync(other, source);
+    return () => { renameSync(source, other); renameSync(previous, source); };
+  };
+  try {
+    const capture = () => snapshotSqliteFiles(root, ["selected.sqlite"], () => root);
+    if (repeated) expect(capture).toThrow("backup SQLite source changed while preparing");
+    else {
+      const bytes = capture().get("selected.sqlite")!.bytes;
+      const db = new Database(bytes);
+      try { expect(db.prepare("SELECT id FROM rows").pluck().get()).toBe(1); }
+      finally { db.close(); }
+    }
+    expect(moved).toBeGreaterThan(0);
+  } finally { monitorOpen.before = undefined; }
 });
 
 it("drops only the sidecars of SQLite files that are themselves backed up", () => {
