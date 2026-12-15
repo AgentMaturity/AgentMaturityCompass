@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import YAML from "yaml";
 import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRoute } from "../src/api/index.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
+import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
 import { incidentMethods, methodAgnosticDispatch } from "./helpers/delegatedMethods.js";
@@ -36,6 +37,19 @@ describe("request inventory", () => {
       if (!auth) return;
       ${body}
     }`);
+  test("copies literal Studio role lists from the same direct denial that protects a handler", () => {
+    const route = scan(`if (pathname === "/report" && method === "POST") {
+      if (!requireRouteRoles(["AUDITOR", "OWNER"])) return;
+      handler();
+    }`).routes[0]!;
+    expect(route.guardedRoles).toEqual(["AUDITOR", "OWNER"]);
+    const nested = scan(`if (pathname === "/report" && method === "POST") {
+      another(() => { if (!requireRouteRoles(["OWNER"])) return; });
+      handler();
+    }`).routes[0]!;
+    expect(nested.guardedRoles).toBeUndefined();
+  });
+
   test("finds new dispatches even when the number of guard calls stays constant", () => {
     const result = scan(`if (pathname === "/fresh" && method === "PUT") { handler(); return; }`);
     expect(compareAccess(result, {})).toEqual([expect.stringContaining("PUT /fresh")]);
@@ -114,6 +128,22 @@ describe("Studio, hosted workspaces and the versioned API", () => {
   const inventory = requestInventory();
   const routes = dispatchNames(inventory);
   const expected = { paths: publicPaths, prefixes: publicPrefixes };
+
+  test("agrees with the Studio roles checked at every documented literal guard", () => {
+    const paths = generateFullOpenApiSpec().paths;
+    const byName = new Map(Object.entries(paths).flatMap(([template, methods]) =>
+      Object.entries(methods).map(([verb, op]) => [
+        verb.toUpperCase() + " " + template.replace(/\{[^}]+\}/g, "{}"), (op as OpenApiOperation)["x-amc-roles"]
+      ] as const)));
+    const roles = inventory.routes.filter(r => r.guardedRoles && r.method !== "*" && !r.path.startsWith("/api/v1/"));
+    expect(roles.length).toBeGreaterThanOrEqual(200);
+    const missing = new Set(entries(readFileSync(routeList, "utf8")));
+    for (const row of roles) {
+      const name = routeName(row);
+      if (missing.has(name)) continue;
+      expect(byName.get(name)?.slice().sort(), name + " at " + row.where).toEqual(row.guardedRoles!.slice().sort());
+    }
+  });
 
   test("keeps a guard or a reason for every Studio and host route", () => {
     expect(compareAccess(inventory, reviewedAccess)).toEqual([]);
@@ -261,6 +291,6 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
     expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
     expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(244);
+    expect(recorded.length).toBeLessThanOrEqual(203);
   });
 });

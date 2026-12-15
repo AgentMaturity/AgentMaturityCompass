@@ -25,7 +25,7 @@ const body = (schema: string) => ({ required: true, content: { "application/json
 const agentParameter = { name: "agentId", in: "query", required: false, schema: agent,
   description: "Selected agent; defaults to the workspace selection. A task remains pinned to its original owner and agent." };
 const taskParameter = { name: "taskId", in: "path", required: true, schema: digest };
-const mutationHeaders = [
+export const mutationHeaders = [
   { name: "x-amc-native-intent", in: "header", required: true,
     schema: { type: "string", const: "task-workspace-v1" }, description: "Explicit native task/approval mutation intent." },
   { name: "x-amc-native-csrf", in: "header", required: false, schema: string,

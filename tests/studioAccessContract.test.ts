@@ -15,7 +15,8 @@ import { initWorkspace } from "../src/workspace.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import * as audit from "../src/studio/studioAudit.js";
-import { initUsersConfig, usersConfigSigPath } from "../src/auth/authApi.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
+import { addUser, createSession, initUsersConfig, usersConfigSigPath } from "../src/auth/authApi.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
@@ -65,6 +66,13 @@ async function fromContract(path: string, input?: unknown, template?: string) {
 
 it("delivers the CLI document to an authenticated Studio reader", async () => {
   expect((await request("/openapi.yaml", undefined, false)).status).toBe(401);
+  const agentToken = issueAgentToken(workspace, "default").token;
+  const denied = await fetch(server.url + "/openapi.yaml", { headers: { "x-amc-agent-token": agentToken } });
+  expect(denied.status).toBe(403);
+  const viewer = createSession({ workspace, user: addUser({ workspace, username: "reader", password: randomUUID(), roles: ["VIEWER"] }) });
+  const reader = await fetch(server.url + "/openapi.yaml", { headers: { cookie: "amc_session=" + viewer.token } });
+  expect(reader.status).toBe(200);
+  expect(await reader.text()).toContain("/approvals/{id}/approve");
   const reply = await request("/openapi.yaml");
   expect(reply.status).toBe(200);
   expect(reply.headers.get("content-type")).toContain("yaml");

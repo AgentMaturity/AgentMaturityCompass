@@ -51,7 +51,21 @@ function currentGuardCalls(source: string): string[] {
     'pathname === "/value/report" && req.method === "GET"'
   ]);
   let valueReadGuard: ts.CallExpression | undefined;
+  let documentGuard: ts.CallExpression | undefined;
   function walk(node: ts.Node) {
+    // The reference download was added after the 232-call refactor. Verify its direct refusal
+    // separately so none of the original route positions move or disappear from the comparison.
+    if (ts.isIfStatement(node) && node.expression.getText(ast) === 'pathname === "/openapi.yaml" && req.method === "GET"') {
+      const first = ts.isBlock(node.thenStatement) ? node.thenStatement.statements[0] : undefined;
+      const test = first && ts.isIfStatement(first) ? first.expression : undefined;
+      if (documentGuard || !first || !ts.isIfStatement(first) || first.thenStatement.getText(ast) !== "return;"
+        || !test || !ts.isPrefixUnaryExpression(test) || test.operator !== ts.SyntaxKind.ExclamationToken
+        || !ts.isCallExpression(test.operand) ||
+        test.operand.getText(ast) !== 'requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])') {
+        throw new Error("Actual Studio API reference guard changed");
+      }
+      documentGuard = test.operand;
+    }
     // Follow-up 9 shares these two routes' lease and role check in valueReadQuery.
     // Count the actual role guard at each guarded route instead of at its definition.
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "valueReadQuery") {
@@ -79,7 +93,7 @@ function currentGuardCalls(source: string): string[] {
       }
       rows.push(valueReadGuard.getText(ast));
     }
-    if (ts.isCallExpression(node) && node !== valueReadGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
+    if (ts.isCallExpression(node) && node !== valueReadGuard && node !== documentGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
       let call = node.getText(ast);
       const argument = node.arguments[0];
       if (argument && ts.isIdentifier(argument)) {
@@ -122,7 +136,7 @@ function currentGuardCalls(source: string): string[] {
     ts.forEachChild(node, walk);
   }
   walk(ast);
-  if (valueReadRoutes.size > 0 || rows.length !== map.calls.length) throw new Error("Actual Studio guard call inventory changed");
+  if (!documentGuard || valueReadRoutes.size > 0 || rows.length !== map.calls.length) throw new Error("Actual Studio guard call inventory changed");
   return rows;
 }
 

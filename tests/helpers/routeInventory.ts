@@ -2,7 +2,7 @@ import ts from "typescript";
 
 export type Surface = "studio" | "host" | "api";
 export type Access = "before" | "after" | "host" | "guarded" | "api";
-export type Route = { path: string; method: string; where: string; access: Access; checks: string[]; redirect?: boolean };
+export type Route = { path: string; method: string; where: string; access: Access; checks: string[]; guardedRoles?: string[]; redirect?: boolean };
 export type Inventory = { routes: Route[]; problems: string[] };
 export type Exceptions = Readonly<Record<string, string>>;
 
@@ -225,7 +225,7 @@ function stops(statement: ts.Statement): boolean {
 }
 
 /** Direct denial branches in the handler. Discarded predicates and checks inside callbacks do not count. */
-function accessCalls(body: ts.Statement, surface: Surface, path: string): string[] {
+function accessCalls(body: ts.Statement, surface: Surface, path: string, roles?: string[]): string[] {
   const checks = new Set<string>();
   const assignments = new Map<string, string>();
   for (const statement of ts.isBlock(body) ? body.statements : [body]) {
@@ -256,6 +256,13 @@ function accessCalls(body: ts.Statement, surface: Surface, path: string): string
     if (ts.isPrefixUnaryExpression(test) && test.operator === K.ExclamationToken && ts.isCallExpression(test.operand)) {
       const fn = test.operand.expression.getText();
       if (["requireRouteRoles", "requireRoles", "hasScope"].includes(fn)) checks.add(fn);
+      const arg = test.operand.arguments[0];
+      if (roles && fn === "requireRouteRoles" && arg && ts.isArrayLiteralExpression(arg)) {
+        for (const item of arg.elements) {
+          if (!ts.isStringLiteral(item)) throw new Error("Unresolved Studio role " + item.getText());
+          roles.push(item.text);
+        }
+      }
     }
     if (/^(?:!hasScope\(auth, "[\w:-]+"\)\s*&&\s*)+!hasAnyRole\(\[\.\.\.auth\.roles\], \["[A-Z, "]+"]\)$/.test(condition)) checks.add("hasScope");
     if (condition === "query === null" && assignments.get("query") === "valueReadQuery") checks.add("valueReadQuery");
@@ -387,7 +394,8 @@ export function scanDispatch(surface: Surface, file: string, text: string,
           if (surface === "host" && path === "/host/*" &&
               node.expression.getText() === 'pathname.startsWith("/host/") && pathname !== "/host/healthz" && pathname !== "/host/readyz"' &&
               node.thenStatement.getText().includes("leasePresentForRequest(req, url)")) continue;
-          const checks = surface === "api" ? [] : accessCalls(node.thenStatement, surface, pathShape(path));
+          const guardedRoles: string[] = [];
+          const checks = surface === "api" ? [] : accessCalls(node.thenStatement, surface, pathShape(path), guardedRoles);
           if (path === "/cli/validate" && ts.isBlock(node.parent) && ts.isIfStatement(node.parent.parent) &&
               node.parent.parent.expression.getText().includes('"POST /cli/validate"') &&
               accessCalls(node.parent.statements[0]!, surface, path).includes("requireRoles")) continue;
@@ -397,7 +405,8 @@ export function scanDispatch(surface: Surface, file: string, text: string,
           const redirect = surface === "host" && node.expression.getText() === "isDefaultWorkspaceAlias" &&
             node.thenStatement.getText().includes('res.statusCode = 307;') && node.thenStatement.getText().includes('res.setHeader("location", `/w/') &&
             stops(node.thenStatement);
-          result.routes.push({ method: branch.method ?? ctx.method ?? "*", path: pathShape(path), where: where(node), access, checks, redirect });
+          result.routes.push({ method: branch.method ?? ctx.method ?? "*", path: pathShape(path), where: where(node), access, checks, redirect,
+            ...(guardedRoles.length ? { guardedRoles } : {}) });
         }
       } catch (error) {
         result.problems.push(where(node) + " " + String(error));

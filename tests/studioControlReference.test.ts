@@ -21,6 +21,73 @@ function payload(row: OpenApiOperation, format = "application/json") {
 }
 
 describe("unversioned Studio and host operations", () => {
+  test("describes temporary pairing and validation without promising command execution", () => {
+    const pair = route("/pair/create", "post");
+    expect(pair["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
+    expect(pair.description).toMatch(/owner/i);
+    const claim = route("/pair/claim", "post");
+    expect(claim.security).toEqual([]);
+    expect(payload(claim)({})).toBe(false);
+    expect(payload(route("/pair/redeem", "post"))({ code: "example" })).toBe(true);
+    const valid = payload(route("/cli/validate", "post"));
+    expect(valid({ command: "help", args: { all: "true" } })).toBe(true);
+    expect(valid({ command: "help", args: { all: true } })).toBe(false);
+    expect(valid({ command: "help", timeout: 0 })).toBe(false);
+    expect(valid({ command: " " })).toBe(false);
+    const batch = payload(route("/cli/batch", "post"));
+    expect(batch({ commands: Array.from({ length: 21 }, () => ({ command: "help" })) })).toBe(false);
+    expect(route("/cli/exec", "post").responses).toHaveProperty("422");
+    expect(route("/agents/{agentId}/full-score", "post").responses).toHaveProperty("404");
+    expect(route("/events/org").responses).toHaveProperty("503");
+  });
+
+  test("publishes the choice, authority and binding needed to approve", () => {
+    const old = route("/approvals/{id}/approve", "post");
+    const canonical = route("/approvals/requests/{id}/decide", "post");
+    for (const entry of [old, canonical]) {
+      expect(entry.parameters?.some(p => p.name === "x-amc-native-intent" && p.required)).toBe(true);
+      expect(entry["x-amc-roles"]?.slice().sort()).toEqual(["APPROVER", "AUDITOR", "OWNER"]);
+      const choose = payload(entry);
+      expect(choose({ reason: "Review later" })).toBe(false);
+      expect(choose({ decision: "APPROVE_SIMULATE", mode: "EXECUTE" })).toBe(false);
+      expect(choose({ decision: "DENY" })).toBe(true);
+      const request = { decision: "APPROVE_SIMULATE", esign: { meaning: "reviewed",
+        statementSha256: "b".repeat(64), password: "fixture" } };
+      expect(choose(request)).toBe(false);
+      expect(choose({ ...request, expectedRequestDigestSha256: "d".repeat(64) })).toBe(true);
+    }
+    expect(payload(old)({ mode: "SIMULATE" })).toBe(true);
+    expect(payload(canonical)({ mode: "SIMULATE" })).toBe(false);
+    expect(payload(route("/approvals/{id}/deny", "post"))({ decision: "APPROVE_EXECUTE" })).toBe(false);
+    expect(route("/approvals/{id}").description).toMatch(/expir/i);
+  });
+
+  test("a shared token cannot change a console account", () => {
+    for (const action of ["add", "roles", "revoke"]) {
+      const entry = route("/users/" + action, "post");
+      expect(entry.security).toEqual([{ sessionCookie: [] }]);
+      expect(entry["x-amc-roles"]).toEqual(["OWNER"]);
+      expect(payload(entry)({})).toBe(false);
+    }
+  });
+
+  test("distinguishes a preview, owner-only application and a scoped self-check", () => {
+    const preview = route("/agents/{agentId}/targets/whatif", "post");
+    const apply = route("/agents/{agentId}/targets/apply", "post");
+    expect(preview["x-amc-roles"]).toContain("VIEWER");
+    expect(apply["x-amc-roles"]).toEqual(["OWNER"]);
+    expect(payload(apply)({ mapping: { trial: 6 } })).toBe(false);
+    expect(payload(preview)({ mapping: { trial: 3 } })).toBe(true);
+    const bank = payload(route("/diagnostic/bank/apply", "post"));
+    expect(bank({ bank: {} })).toBe(false);
+    const self = route("/diagnostic/self-run", "post");
+    expect(self.security).toEqual([{ leaseToken: [] }]);
+    expect(self.description).toContain("diagnostic:self-run");
+    expect(self.requestBody).toBeUndefined();
+    expect(route("/diagnostic/auto-answer").responses).toHaveProperty("404");
+    expect(route("/runs/{runId}/report.md").responses?.["200"]).toMatchObject({ content: { "text/markdown": {} } });
+  });
+
   test("separates an owner challenge from a Studio or host session", () => {
     for (const base of ["", "/host/api"]) {
       const path = base ? base + "/owner-check" : "/auth/owner-check";

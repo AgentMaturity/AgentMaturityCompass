@@ -60,6 +60,7 @@ const forbidden = { description: "The current account does not have permission."
 function issueLease(byAgent: boolean): OpenApiOperation {
   return {
     summary: "Issue temporary access for one agent",
+    "x-amc-roles": ["OWNER"],
     description: "Owner access required. The lease is a private bearer token. Keep it out of logs. Save the lease ID to revoke it.",
     tags: ["Studio", "Leases"], security,
     ...(byAgent ? { parameters: [agent] } : {}),
@@ -102,7 +103,8 @@ export function studioLeaseEndpoints(): Record<string, Record<string, OpenApiOpe
     "/leases/issue": { post: issueLease(false) },
     "/agents/{agentId}/lease": { post: issueLease(true) },
     "/leases/revoke": { post: {
-      summary: "Revoke one lease by its ID", description: "Owner access required. Send the ID, never the token.",
+      summary: "Revoke one lease by its ID",
+      "x-amc-roles": ["OWNER"], description: "Owner access required. Send the ID, never the token.",
       tags: ["Studio","Leases"], security,
       requestBody: { required: true, content: json({ type: "object", additionalProperties: false, required: ["leaseId"],
         properties: { leaseId: { type: "string", pattern: "^lease_[0-9a-f]{32}$" }, reason: { type: "string", minLength: 1, maxLength: 512 } } }) },
@@ -112,7 +114,8 @@ export function studioLeaseEndpoints(): Record<string, Record<string, OpenApiOpe
       }
     } },
     "/leases/status": { get: {
-      summary: "Check the lease revocation list", tags: ["Studio","Leases"], security,
+      summary: "Check the lease revocation list",
+      "x-amc-roles": ["VIEWER", "OPERATOR", "AUDITOR", "OWNER"], tags: ["Studio","Leases"], security,
       description: "Available to viewers, operators, auditors and owners. An unverified list has no trusted count or update time.",
       responses: {
         "200": { description: "Revocation list status", content: json({ type: "object",

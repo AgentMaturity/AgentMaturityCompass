@@ -29,13 +29,16 @@ import { reviewOperations } from "./shieldOpenapi.js";
 import { driftOperations } from "./driftOpenapi.js";
 import { signInOperations } from "./signInOpenapi.js";
 import { hostOperations } from "./hostOpenapi.js";
+import { localControlOperations } from "./localControlOpenapi.js";
+import { accountAndApprovalOperations } from "./accountAndApprovalOpenapi.js";
+import { assessmentControls } from "./assessmentOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
-import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
+import { readers } from "./controlOpenapi.js";
+import { mutationHeaders } from "./nativeTaskOpenapi.js";
 import { onboardingActivationEvidenceRefSchema } from "./onboardingActivationOpenapi.js";
 import { API_RESULT_ROUTES, claimOpenApiSchemas, withClaimResponses } from "../api/resultRouteRegistry.js";
 import { STUDIO_RESULT_ROUTES } from "./studioClaimOutput.js";
-const nativeMutationParameters = nativeTaskEndpoints()["/api/v1/native-tasks"]!.post!.parameters!.filter(parameter => parameter.in === "header");
 
 export interface OpenApiContractIssue {
   severity: "error" | "warning";
@@ -52,7 +55,7 @@ function jsonResponse(description: string, schemaRef: string, example?: Record<s
 
 /** GET one approval request: the observing read and its `/view` twin, which writes nothing, answer alike. */
 function approvalDetailGet(summary: string): Record<string, OpenApiOperation> {
-  return { get: { summary, tags: ["Studio", "Approvals", "Enforce"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+  return { get: { summary, "x-amc-roles": [...readers], tags: ["Studio", "Approvals", "Enforce"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
     security: [{ adminToken: [] }, { sessionCookie: [] }], responses: { "200": jsonResponse("Canonical approval request", "#/components/schemas/ApprovalDetailResponse"),
       "401": errJson("Unauthorized"), "404": errJson("Approval request not found") } } };
 }
@@ -96,6 +99,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/agents": {
       get: {
         summary: "List registered agents",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Fleet"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
@@ -120,6 +124,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/diagnostic/run": {
       post: {
         summary: "Run diagnostic for an agent",
+        "x-amc-roles": ["OPERATOR", "OWNER"],
         tags: ["Studio", "Diagnostic"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         parameters: [{ name: "agentId", in: "query", schema: { type: "string" } }],
@@ -161,6 +166,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/assurance/run": {
       post: {
         summary: "Run assurance pack(s)",
+        "x-amc-roles": ["OWNER", "OPERATOR"],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         requestBody: {
@@ -176,6 +182,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/assurance/runs": {
       get: {
         summary: "List assurance run history",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
@@ -186,6 +193,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/cgx/build": {
       post: {
         summary: "Build Context Graph (CGX)",
+        "x-amc-roles": ["OWNER", "OPERATOR"],
         description: "An operator or owner can rebuild the workspace or agent graph.",
         requestBody: { content: { "application/json": { schema: { type: "object", properties: {
           scope: { type: "string", enum: ["workspace", "agent"] }, targetId: { type: ["string", "null"] }
@@ -200,6 +208,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/cgx/graph/latest": {
       get: {
         summary: "Get latest CGX graph",
+        "x-amc-roles": [...readers],
         parameters: [
           { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent"] } },
           { name: "targetId", in: "query", schema: { type: "string" } }
@@ -228,6 +237,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/approvals/requests": {
       get: {
         summary: "List canonical approval requests",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Approvals", "Enforce"],
         parameters: [
           { name: "agentId", in: "query", required: false, schema: { type: "string" } },
@@ -264,39 +274,8 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     },
     "/approvals/requests/{id}": approvalDetailGet("Get a canonical approval request"),
     "/approvals/requests/{id}/view": approvalDetailGet("Get a canonical approval request without observing its expiry (writes nothing)"),
-    "/approvals/requests/{id}/decide": {
-      post: {
-        summary: "Record a canonical approval decision",
-        tags: ["Studio", "Approvals", "Enforce"],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...nativeMutationParameters],
-        security: [{ adminToken: [] }, { sessionCookie: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                  decision: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
-                  mode: { type: "string", enum: ["SIMULATE", "EXECUTE"] },
-                  reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
-                  esign: { type: "object", additionalProperties: false, required: ["meaning", "statementSha256", "password"], description: "HP-40: sign the decision as the signed-in user (session cookie only, loopback or TLS); needs expectedRequestDigestSha256. The response then carries signature { signatureId, manifestation }", properties: { meaning: { type: "string", maxLength: 70 }, statementSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, password: { type: "string", format: "password", maxLength: 1024 } } },
-                },
-                required: ["decision"],
-              },
-            },
-          },
-        },
-        responses: {
-          "200": jsonResponse("Decision recorded", "#/components/schemas/DecisionResponse"),
-          "400": errJson("Invalid decision"),
-          "401": errJson("Unauthorized"),
-          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user, with a wrong password, or over plain HTTP from a LAN address"),
-          "409": errJson("Approval request is no longer pending, needs an electronic signature (ESIGN_REQUIRED), or the signing statement changed"), "429": errJson("Too many failed password checks (the login throttle)")
-        },
-      },
-    },
+
+
     "/api/approvals/{agentId}/{approvalId}/signing-statement": { get: { summary: "The exact signing statement for a decision by the signed-in user (HP-40)", tags: ["Studio", "Approvals"],
       parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }, { name: "approvalId", in: "path", required: true, schema: { type: "string" } },
         { name: "meaning", in: "query", required: true, schema: { type: "string" } }, { name: "decision", in: "query", required: false, schema: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"], default: "APPROVE_EXECUTE" } },
@@ -305,8 +284,9 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/approvals/requests/{id}/cancel": {
       post: {
         summary: "Cancel a pending canonical approval request",
+        "x-amc-roles": ["OWNER"],
         tags: ["Studio", "Approvals", "Enforce"],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...nativeMutationParameters],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...mutationHeaders],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
           "200": jsonResponse("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
@@ -591,6 +571,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/plugins/installed": {
       get: {
         summary: "List installed plugins",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Plugins"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: { "200": jsonResponse("Installed plugin list", "#/components/schemas/PluginListResponse") },
@@ -599,6 +580,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/forecast/latest": {
       get: {
         summary: "Get latest forecast",
+        "x-amc-roles": [...readers],
         parameters: [
           { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent", "node"] } },
           { name: "targetId", in: "query", schema: { type: "string" } },
@@ -615,6 +597,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/openapi.yaml": {
       get: {
         summary: "Download the Studio API reference",
+        "x-amc-roles": [...readers],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         tags: ["Meta"],
         responses: {
@@ -1926,6 +1909,7 @@ function studioSchemas(): Record<string, unknown> {
     DecisionResponse: {
       type: "object",
       properties: {
+        signature: { type: "object", properties: { signatureId: { type: "string" }, manifestation: { type: "string" } } },
         approval: { type: "object" },
         approvalDelivery: { type: "object" },
       },
@@ -2097,6 +2081,9 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...driftOperations(),
     ...signInOperations(),
     ...hostOperations(),
+    ...localControlOperations(),
+    ...accountAndApprovalOperations(),
+    ...assessmentControls(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
