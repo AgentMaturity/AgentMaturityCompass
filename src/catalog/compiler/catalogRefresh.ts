@@ -9,7 +9,9 @@ import { canonicalize } from "../../utils/json.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { digestOf } from "../digest.js";
-import { planReviewIntent } from "./sign.js";
+import { loadManagedState } from "../../managed/managedPolicy.js";
+import { managedApprovalRule } from "../../managed/managedFloorMerge.js";
+import { CONTROL_PLAN_REVIEW_TOOL, planReviewIntent } from "./sign.js";
 import type { CompiledPlan } from "./types.js";
 
 const PREDECESSORS = new Set([
@@ -86,8 +88,10 @@ export interface CatalogRefreshBinding {
 export function catalogApprovalRules(workspace: string) {
   const { policy } = loadVerifiedApprovalPolicy(workspace);
   if (!policy) throw new Error("A signed approval policy is required to review a catalog change");
-  const rule = approvalRuleForAction(policy, "SECURITY");
-  return { approvalPolicySha256: sha256Hex(canonicalize(policy)), required: Math.max(2, rule.requiredApprovals) };
+  const local = approvalRuleForAction(policy, "SECURITY");
+  const rule = managedApprovalRule(loadManagedState(), { ...local, requiredApprovals: Math.max(2, local.requiredApprovals),
+    requireDistinctUsers: true }, CONTROL_PLAN_REVIEW_TOOL, "SECURITY");
+  return { approvalPolicySha256: sha256Hex(canonicalize({ policy, rule })), required: rule.requiredApprovals };
 }
 
 export function catalogRefreshIntent(plan: CompiledPlan, binding: Omit<CatalogRefreshBinding, "requesterUserId"> & { requesterUserId?: string }) {

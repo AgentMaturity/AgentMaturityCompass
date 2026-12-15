@@ -316,7 +316,7 @@ async function startCatalogListener(params: Parameters<typeof runStudioForegroun
     const state: StudioState = {
       pid: process.pid, startedTs: Date.now(), host: api.host, apiPort: api.port, catalogRecovery: true,
       gatewayPort: 0, dashboardPort: 0, metricsPort: 0, proxyPort: 0, currentAgent: resolveAgentId(workspace),
-      vaultUnlocked: vaultStatus(workspace).unlocked, untrustedConfig: false, logFile: join(studioLogsDir(workspace), "studio.log"),
+      vaultUnlocked: vaultStatus(workspace).unlocked, untrustedConfig: true, logFile: join(studioLogsDir(workspace), "studio.log"),
       ...(notes.length ? { portNotes: notes } : {})
     };
     writeStudioState(workspace, state);
@@ -329,7 +329,7 @@ async function startCatalogListener(params: Parameters<typeof runStudioForegroun
 
 export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPort">): string {
   const host = state.host === "::1" ? "[::1]" : state.host;
-  return `Work is paused for a catalog review. Open http://${host}:${state.apiPort}/console/a4\nOnly local review is available. Restart Studio after applying the update.`;
+  return `Work is paused for a catalog review. Open http://${host}:${state.apiPort}/console/a4\nOnly local review is available. Normal configuration checks have not run. Restart Studio after applying the update.`;
 }
 
 

@@ -38,7 +38,7 @@ export function verifiedLocalBackend(workspace: string) {
   return backend;
 }
 
-export function assertLocalDiagnostic(workspace: string, refusal: EgressBlocked): void {
+function assertLocalDiagnostic(workspace: string, refusal: EgressBlocked): void {
   const selected = process.env.AMC_SESSION_STORE?.trim().toLowerCase();
   const marker = readSessionStoreMarker(workspace);
   if (selected === "postgres" || marker === "postgres") {
@@ -49,22 +49,39 @@ export function assertLocalDiagnostic(workspace: string, refusal: EgressBlocked)
   try { verifiedLocalBackend(workspace); } catch { throw refusal; }
 }
 
+/** Never simulate a refused write to detect recovery. Refused writes can emit evidence themselves. */
+export function localCatalogHold(workspace: string): boolean {
+  try { loadActiveCompiledPolicy(workspace); }
+  catch (error) {
+    if ((error as { code?: string } | null)?.code !== "ACTIVE_PLAN_LOCK_MISMATCH") return false;
+    verifiedLocalBackend(workspace);
+    return true;
+  }
+  return false;
+}
+
 /** A storage hold permits inspection of existing signed records. No producer runs on a read-only store. */
 export function openA4RouteStore(workspace: string, method: string, project: RegExpExecArray | null,
   assertVisible: (members: readonly A4Member[]) => void, catalogReview = false): A4Store {
+  if (catalogReview) {
+    try {
+      if (localCatalogHold(workspace)) return readA4Store(openLedger(workspace, { readonly: true }), undefined, "ACTIVE_PLAN_LOCK_MISMATCH");
+    } catch {
+      throw new A4StoreError(403, "AMC_RESIDENCY_EGRESS_BLOCKED", "A local ledger and verified local keys are required for this review.");
+    }
+    throw new A4StoreError(409, "CATALOG_REFRESH_UNAVAILABLE", "This workspace has no eligible local catalog update.");
+  }
   try { return openA4Store(workspace); }
   catch (error) {
     if (!(error instanceof EgressBlocked)) throw error;
     const nativeBuild = method === "POST" && project?.[2] === "/stages/assemble/build";
     const diagnosticRead = method === "GET" && project !== null && [undefined, "/readiness", "/verify"].includes(project[2]);
-    if (!diagnosticRead && !nativeBuild && !catalogReview) throw error;
+    if (!diagnosticRead && !nativeBuild) throw error;
     assertLocalDiagnostic(workspace, error);
     let store: A4Store;
     try { store = readA4Store(openLedger(workspace, { readonly: true }), undefined, storageHold(error, workspace)); }
     catch { throw error; } // A new workspace has no signed records to read yet.
-    // Catalog review writes only the separate signed approval and activation journals.
-    // Never give that route a writable ledger or remote storage under a hold.
-    if (method === "GET" || catalogReview) return store;
+    if (method === "GET") return store;
     try {
       const state = withA4StoreAccess(store, () => loadA4State(store, project![1]!, Date.now()));
       assertVisible(state.members);

@@ -337,3 +337,50 @@ test("a stricter signed approval rule and a demoted reviewer both invalidate old
   expect((await open()).approvalRequestId).not.toBe(replacement.approvalRequestId);
   expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
 });
+
+test("catalog recovery probes and comparisons keep even the CUTOVER ledger unchanged", async () => {
+  const { workspace, alice } = (await activatedFinanceProject()).t;
+  const { default: Database } = await import("better-sqlite3");
+  const { closeGuardDb } = await import("../../src/enforce/evidenceEmitter.js");
+  const { catalogRecoveryHead } = await import("../../src/studio/catalogRecovery.js");
+  const count = () => {
+    closeGuardDb();
+    const db = new Database(join(workspace, ".amc", "evidence.sqlite"), { readonly: true });
+    try {
+      return db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='amc_guard_events'").get()
+        ? (db.prepare("SELECT count(*) AS n FROM amc_guard_events").get() as { n: number }).n : 0;
+    } finally { db.close(); }
+  };
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "CUTOVER");
+  const before = count();
+  expect(catalogRecoveryHead(workspace, "127.0.0.1", false)).toBeTruthy();
+  expect((await a4(workspace, alice, "GET", route)).status).toBe(200);
+  expect(count()).toBe(before);
+  // A real attempt to open a new writable session must still emit its denial.
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+  expect(count()).toBeGreaterThan(before);
+});
+
+test("a revoked pending vote or a demoted requester lets another owner restart immediately", async () => {
+  const { workspace, alice, owner, bob, audrey } = (await activatedFinanceProject()).t;
+  const { setUserRoles } = await import("../../src/auth/authApi.js");
+  const inspect = async (who: Who) => (await a4(workspace, who, "GET", route)).body.data!;
+  const request = async (who: Who) => {
+    const { reviewDigest } = await inspect(who);
+    const reply = await a4(workspace, who, "POST", route, { action: "request", reviewDigest });
+    expect(reply.status).toBe(200);
+    return { reviewDigest, requestDigest: reply.body.data!.requestDigest, approvalRequestId: reply.body.data!.approvalRequestId };
+  };
+  const first = await request(alice);
+  expect((await a4(workspace, bob, "POST", route, { action: "approve", ...first })).status).toBe(200);
+  expect(await inspect(owner)).toMatchObject({ received: 1, canVote: true });
+  setUserRoles({ workspace, username: "bob", roles: ["VIEWER"] });
+  expect(await inspect(owner)).toMatchObject({ status: "STALE", received: 0, canRequest: true, canVote: false });
+  const next = await request(alice);
+  for (const voter of [owner, audrey]) expect((await a4(workspace, voter, "POST", route, { action: "approve", ...next })).status).toBe(200);
+  expect(await inspect(alice)).toMatchObject({ canApply: true });
+  setUserRoles({ workspace, username: "alice", roles: ["VIEWER"] });
+  expect(await inspect(owner)).toMatchObject({ status: "STALE", canApply: false, canRequest: true, canVote: false });
+  expect((await request(owner)).approvalRequestId).not.toBe(next.approvalRequestId);
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+});

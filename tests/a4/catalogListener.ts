@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "vitest";
@@ -36,6 +36,10 @@ export async function startRecoveryFromCli(workspace: string, mode: "up" | "star
         expect(state).toMatchObject({ host: "127.0.0.1", gatewayPort: 0, proxyPort: 0, dashboardPort: 0, metricsPort: 0 });
         expect(output.includes("/console/a4")).toBe(true);
         expect(output.includes("Gateway: http")).toBe(false);
+        const status = execFileSync(process.execPath, [entry, "status"], { cwd: workspace, env, encoding: "utf8", timeout: 25_000 });
+        expect(status).toContain("Normal configuration checks have not run");
+        expect(status).toContain(`:${port}/console/a4`);
+        expect(status).not.toMatch(/:0[\/\s]|Untrusted config: no|Readiness: READY/);
         return { url: `http://127.0.0.1:${port}`, close };
       }
       if (child.exitCode !== null || child.signalCode !== null) break;

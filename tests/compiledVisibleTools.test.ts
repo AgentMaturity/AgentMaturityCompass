@@ -18,6 +18,7 @@ vi.mock("node:fs", async (importOriginal) => {
 import { driftedSlots, RESOURCE_SLOTS } from "../src/a4/a4Gates.js";
 import type { A4GateRow, A4ReadinessState } from "../src/a4/a4Readiness.js";
 import { activationExecutionId, openPlanReview, signAdaptPlan, understandAdapt } from "../src/a4/adaptPolicy.js";
+import { CATALOG_AS_OF } from "./catalog/assessmentDate.js";
 import { ACTIVATE_PLAN_EFFECT_ID, ADAPT_SPEC_SCHEMA, type AdaptBuild } from "../src/a4/spec/adapt.js";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
@@ -322,7 +323,7 @@ const TOOLS_WIDER = "The plan's tools.yaml binding is missing or wider than the 
 
 describe("A4 Adapt compiles from the same verified tools.yaml (P1-10F)", () => {
   const adapt = (ws: string) => understandAdapt({ workspace: ws, projectId: "a4p_p110f", workspaceId: "ws-p110f", agentId: "default", answers: [],
-    now: Date.parse("2026-10-18T00:00:00Z") });
+    now: Date.parse(CATALOG_AS_OF) });
 
   it("the same workspace and profile give the same plan digest from amc catalog compile and from Adapt's Understand", () => {
     const ws = governedWorkspace();

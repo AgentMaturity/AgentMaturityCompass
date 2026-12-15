@@ -3969,6 +3969,7 @@ program
     console.log(`Studio running: ${studio.running ? "YES" : "NO"}`);
     console.log(`Vault: exists=${vault.exists ? "yes" : "no"} unlocked=${vault.unlocked ? "yes" : "no"}`);
     if (studio.state) {
+      if (studio.state.catalogRecovery) return console.log(catalogRecoveryMessage(studio.state));
       console.log(`Agent: ${studio.state.currentAgent}`);
       console.log(`Gateway: http://${studio.state.host}:${studio.state.gatewayPort}`);
       if (studio.state.proxyPort > 0) {

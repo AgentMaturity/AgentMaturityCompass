@@ -20,9 +20,9 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { assertEffectVoteAllowed, checkedEffectApprovers } from "./a4Effects.js";
+import { assertEffectVoteAllowed, boundMemberApprovalKeys, checkedEffectApprovers } from "./a4Effects.js";
 import { gateRowOf, livePrincipal, loadA4State } from "./a4Gates.js";
-import { assertMember } from "./a4Identity.js";
+import { assertMember, liveRolesFor } from "./a4Identity.js";
 import { a4Fail, assertQuery, callOf, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError, refreshVolatileFacts } from "./a4Store.js";
 import { verifyA4Chain } from "./a4Verify.js";
@@ -104,10 +104,18 @@ function comparison(route: A4Route) {
   const requestDigest = request ? approvalRequestBindingDigest(request) : null;
   const requester = request?.initiator === principal.userId;
   const owner = principal.roles.includes("OWNER");
-  const invalid = request && current?.status === "QUORUM_MET" && (current.nextStep === "STOP" ||
-    !validGrant(store, state, gate, request, catalogRefreshIntent(next, { ...refresh, requesterUserId: request.initiator })));
+  let invalid = false;
+  if (request && current && (current.status === "PENDING" || current.status === "QUORUM_MET")) {
+    const userId = request.initiator;
+    const requesterLive = userId && liveRolesFor(workspace, { authSource: "LOCAL_USER", userId }).includes("OWNER");
+    invalid = !requesterLive || (current.status === "QUORUM_MET" ? current.nextStep === "STOP" ||
+      !validGrant(store, state, gate, request, catalogRefreshIntent(next, { ...refresh, requesterUserId: userId })) :
+      boundMemberApprovalKeys(workspace, state, { approvalRequestId: request.approvalRequestId,
+        bindingDigest: approvalRequestBindingDigest(request), excludedKeys: [gate.requested_by_key, `LOCAL_USER:${userId}`],
+        regulated: true }).length !== current.quorum.received);
+  }
   let canVote = false;
-  if (request && !requester && current?.status === "PENDING" && request.rolesAllowed.some(role => principal.roles.includes(role))) {
+  if (request && !invalid && !requester && current?.status === "PENDING" && request.rolesAllowed.some(role => principal.roles.includes(role))) {
     try { assertEffectVoteAllowed(workspace, state, gate, request.approvalRequestId, principal, true); canVote = true; }
     catch (error) { if (!(error instanceof A4StoreError)) throw error; }
   }
@@ -121,7 +129,7 @@ function comparison(route: A4Route) {
     canRequest: owner && (!current || !!invalid || ["EXPIRED", "DENIED", "CANCELLED", "CONSUMED"].includes(current.status)),
     canVote, canApply: owner && requester && !invalid && current?.status === "QUORUM_MET",
     requester, approvalRequestId: request?.approvalRequestId ?? null, requestDigest,
-    status: invalid ? "STALE" : current?.status ?? "NEW", required: current?.quorum.required ?? required, received: current?.quorum.received ?? 0,
+    status: invalid ? "STALE" : current?.status ?? "NEW", required: current?.quorum.required ?? required, received: invalid ? 0 : current?.quorum.received ?? 0,
     expiresAt: request?.expiresTs ?? null
   };
   const bound = { ...refresh, requesterUserId: principal.userId };

@@ -3,7 +3,7 @@
  * start this restricted listener. No workspace services are initialized by
  * recovery. Restart Studio after applying the plan for a normal startup.
  */
-import { assertLocalDiagnostic } from "../a4/a4RouteStore.js";
+import { localCatalogHold } from "../a4/a4RouteStore.js";
 import { profileIdOf } from "../a4/spec/adapt.js";
 import { prepareHumanActionEvent, verifyHumanActionLog } from "../auth/humanLog.js";
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
@@ -11,7 +11,6 @@ import { activeControlSnapshot } from "../catalog/compiler/activate.js";
 import { knownCatalogUpdate } from "../catalog/compiler/catalogRefresh.js";
 import { buildCatalogLock } from "../catalog/lockfile.js";
 import { signingRoute } from "../crypto/signing/signer.js";
-import { assertStorageAdmission, EgressBlocked } from "../residency/checkEgress.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import type { writeStudioAuditEventAsync } from "./studioAudit.js";
@@ -25,12 +24,7 @@ export function catalogRecoveryHead(workspace: string, host: string, hosted: boo
     if (!current || !plan || !project || plan.profile.profileId !== profileIdOf(project) ||
       !knownCatalogUpdate(plan, buildCatalogLock(loadAdmittedCatalog())) ||
       signingRoute(workspace, "CONTROL_PLAN") !== "vault" || signingRoute(workspace, "BUNDLE") !== "vault") return null;
-    try { assertStorageAdmission(workspace); }
-    catch (error) {
-      if (!(error instanceof EgressBlocked) || error.decision.detail !== "active_policy_unverifiable") return null;
-      assertLocalDiagnostic(workspace, error);
-      return current.entrySha256;
-    }
+    if (localCatalogHold(workspace)) return current.entrySha256;
   } catch { /* No alternate startup for an unverified journal, remote storage, or a broken configuration. */ }
   return null;
 }
