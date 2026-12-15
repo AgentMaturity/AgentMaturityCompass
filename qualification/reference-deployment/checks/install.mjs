@@ -69,6 +69,7 @@ async function ins1(ctx) {
   criteria.push(criterion("the chart renders no Secret (created out of band)", !/^kind:\s*Secret\s*$/m.test(manifest)));
   const pin = pinMonitor(ctx);
   ctx.state.monitor = pin;
+  if (pin) ctx.state.studioReadyAt = performance.now(); // After the pin rollout, not the replaced pod.
   criteria.push(criterion("monitor key pinned (trust on first use, read through the cluster API)", pin !== null, pin?.fingerprint ?? null));
   const turn = await governedTurn(ctx);
   ctx.state.receipts = [turn.taskId].filter(Boolean);

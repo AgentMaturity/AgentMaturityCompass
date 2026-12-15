@@ -265,8 +265,18 @@ function captureBackups(ctx, labels, monitor, afterAdmission) {
   if (labels.some(label => !/^[a-z0-9-]+$/.test(label))) return fail("Invalid backup label.");
   const paths = labels.map(label => `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`);
   const commands = paths.map(path => `echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
-  const created = inPod(ctx, `cd /data/amc && ${wait}${commands.join(" && ")}`);
-  if (created.status !== 0) return fail(created.stderr.trim().split("\n").at(-1) || "backup create failed");
+  const created = inPod(ctx, `cd /data/amc && ${wait}${commands.join(" && ")}`, { quiet: true });
+  if (created.status !== 0) {
+    // kubectl appends its own footer. Keep a known reason only. Raw diagnostics may include workspace data.
+    const known = [
+      "backup inputs changed while preparing. A selected file was added.",
+      "backup inputs changed while preparing. A selected file disappeared.",
+      "backup SQLite source changed while preparing",
+      "backup inputs changed while preparing"
+    ];
+    const lines = (created.stderr ?? "").split("\n");
+    return fail(known.find(reason => lines.some(line => line.startsWith(reason))) ?? "backup create failed");
+  }
   const measurements = [...created.stdout.matchAll(/^(started|finished)=(\d+)$/gm)];
   if (measurements.length !== paths.length * 2) return fail("Incomplete backup timing.");
   const auditor = inPod(ctx, "cat /data/amc/.amc/keys/auditor_ed25519.pub", { quiet: true });

@@ -148,6 +148,11 @@ export function reviewRestoredCopy(ctx, { namespace, monitor, username, source, 
 async function br1(ctx) {
   const criteria = [];
   ctx.state.loadBackup = null;
+  // The first 60 s Studio tick builds forecasts and scorecards. Allow that cycle a head start
+  // before capturing the control baseline. Never pause writers or retry a failed command.
+  const warmupMs = Number.isFinite(ctx.state.studioReadyAt)
+    ? Math.max(0, Math.ceil(ctx.state.studioReadyAt + 80_000 - performance.now())) : 0;
+  if (warmupMs) await new Promise(resolve => setTimeout(resolve, warmupMs));
   const controls = captureControls(ctx);
   if (!controls) return verdict([criterion("read the separate checkpoint store", false)]);
   if (controls.count === 0) return notRun("Create a signed control in the rehearsal workspace before testing its recovery.");
@@ -177,7 +182,7 @@ async function br1(ctx) {
   });
 
   criteria.push(criterion("amc backup create and governed turn both complete", backup.ok && turn.ok && !!turn.sessionId,
-    { backup: backup.ok ? backup.backupId : backup.error, turn, windows }));
+    { backup: backup.ok ? backup.backupId : backup.error, turn, windows, warmupMs }));
   if (!backup.ok) return verdict(criteria);
   const stable = controls.digest === captureControls(ctx)?.digest;
   criteria.push(criterion("the separate control archive stayed unchanged across backup", stable,

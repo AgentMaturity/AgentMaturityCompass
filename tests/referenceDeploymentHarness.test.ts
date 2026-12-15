@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
 import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator, reviewRestoredCopy, verifyRestoredWorkspace } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
@@ -396,6 +396,40 @@ describe("which image each check qualifies (H1, H2)", () => {
     expect(result).toMatchObject({ status: "failed", criteria: expect.arrayContaining([
       expect.objectContaining({ ok: false, detail: expect.objectContaining({ head: "store-shorter", position: 125 }) })
     ]) });
+  });
+
+  it("allows the first scheduled refresh to start before taking the comparison copy", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout"] });
+    try {
+      const cluster = fakeCluster();
+      Object.assign(cluster.ctx.state, { studioReadyAt: performance.now() });
+      await vi.advanceTimersByTimeAsync(49_000);
+      const check = backupChecks["BR-1"](cluster.ctx);
+      await vi.advanceTimersByTimeAsync(30_999);
+      expect(cluster.calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await check).status).toBe("not_run");
+      expect(cluster.calls.length).toBeGreaterThan(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reports a bounded backup refusal without preserving filenames, raw diagnostic text or the kubectl footer", () => {
+    const run = (message: string) => {
+      let quiet = false;
+      const ctx = { run: (_tool: string, _args: string[], options: { quiet?: boolean }) => {
+        quiet = !!options?.quiet;
+        return { status: 1, stdout: "", stderr: message + "\ncommand terminated with exit code 1\n" };
+      } };
+      const result = createBackup(ctx, "test", "a".repeat(64));
+      return { ...result, quiet };
+    };
+    expect(run("backup inputs changed while preparing. A selected file was added.")).toEqual({
+      ok: false, error: "backup inputs changed while preparing. A selected file was added.", quiet: true
+    });
+    expect(run("private/path/record\nbackup inputs changed while preparing. Private detail")).toEqual({
+      ok: false, error: "backup inputs changed while preparing", quiet: true
+    });
+    expect(run("private/path/record")).toEqual({ ok: false, error: "backup create failed", quiet: true });
   });
 
   it("an empty archive cannot qualify a signed control transfer", async () => {
