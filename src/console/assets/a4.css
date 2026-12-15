@@ -177,3 +177,46 @@ body[data-page="a4Project"] #app button:not(.a4-primary):not(.danger) { backgrou
 .a4-storage-confirm { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
 .a4-storage-confirm input[type=checkbox] { width: 20px; min-width: 20px; height: 20px; margin-top: 2px; }
 .a4-storage-review button { min-height: 44px; white-space: normal; }
+
+/* The A4 form keeps native inputs for keyboard, touch and screen reader navigation. */
+.a4-choices {
+  min-inline-size: 0;
+  max-width: 100%;
+  border: 0;
+  margin: 20px 0 8px;
+  padding: 0;
+}
+.a4-choices legend { padding: 0; max-width: 100%; overflow-wrap: anywhere; }
+.a4-choices [hidden] { display: none !important; }
+.a4-choices select, .a4-choices summary { box-sizing: border-box; max-width: 100%; min-height: 44px; }
+.a4-choices details {
+  padding: 0 12px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.a4-choices details[open] { padding-bottom: 12px; }
+.a4-choices summary { padding: 10px 0; cursor: pointer; font-weight: 500; line-height: 1.5; }
+.a4-choice-list {
+  display: grid;
+  gap: 4px 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  margin-bottom: 8px;
+}
+.a4-form .a4-choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-height: 44px;
+  padding: 7px 9px;
+  line-height: 1.4;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.a4-form .a4-choices label:has(:checked) { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: var(--accent); }
+.a4-form .a4-choices label:has(:focus-visible), .a4-choices summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.a4-form .a4-choices input[type="checkbox"] { width: 19px; height: 19px; flex: none; margin: 0; accent-color: var(--accent); }
+.a4-choices button { min-height: 44px; max-width: 100%; white-space: normal; }

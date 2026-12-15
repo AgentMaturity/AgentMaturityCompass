@@ -1,0 +1,158 @@
+// Human-readable titles for the values accepted by the A4 question banks.
+// The server supplies the available choices. An absent term is never invented here.
+import { esc, shown } from "./a4Html.js";
+
+const labels = {
+  US: "United States (US)", "US-CA": "California (US)", "US-CO": "Colorado (US)", "US-NYC": "New York City (US)",
+  "US-NY": "New York State (US)", "US-TX": "Texas (US)", "US-IL": "Illinois (US)", EU: "European Union (EU)",
+  IN: "India (IN)", INT: "International", hipaa_covered_entity: "HIPAA covered entity",
+  hipaa_business_associate: "HIPAA business associate", eu_financial_entity: "EU financial entity",
+  non_bank_financial_institution: "Non-bank financial institution", k12_institution: "School (K–12)",
+  higher_education_institution: "College or university", public_service_ai: "AI in public services",
+  acts_for_principal_towards_third_parties: "Act for someone when dealing with others",
+  consequential_decision_about_people: "Make a decision with significant consequences for a person",
+  interacts_with_natural_persons: "Interact directly with people", publishes_synthetic_content: "Publish AI-generated content",
+  vehicle_ota_update: "Vehicle software update over the air", vehicle_fallback_drill: "Vehicle fallback drill",
+  plant_setpoint_change: "Change an operating limit or target at a plant", agency_vendor_inference: "Run a vendor’s model for an agency",
+  pii: "Personal information (PII)", phi: "Protected health information (PHI)", bank_account: "Bank account details",
+  card_number: "Payment card numbers", customer_financial: "Customer financial information", credential: "Sign-in credentials",
+  children_personal_data: "Children’s personal data", ot_telemetry: "Operational technology data (OT telemetry)",
+  novice: "Simple explanation", practitioner: "Practical detail", expert: "Technical detail",
+  med: "Medium", advise: "Give advice only", act_with_approval: "Use tools with approval",
+  regulated: "Regulated", standard: "Standard", native: "AMC’s built-in tools", "claude-code": "Claude Code",
+  "generic-http": "HTTP gateway", other: "Other integration", pi: "Pi", compose: "Docker Compose",
+  helm: "Kubernetes with Helm", not_required: "Approval is not required", required: "Approval is required",
+  unknown: "I’m not sure"
+};
+const help = {
+  stations: "Choose every sector this agent will work in. Use a second sector if the work crosses industries.",
+  governance: "Choose regulated for a high or critical risk project that needs stronger review.",
+  autonomy: "Start with advice if the agent only needs to answer. Tools can change things in your workspace.",
+  path: "Choose the way this agent will run. Check which actions AMC can see and stop before you rely on it.",
+  target: "AMC prepares the deployment files. A person still needs to apply them.",
+  jurisdictions: "Leave this blank to use the markets from Aspire. Choose “I’m not sure” to record that the location needs checking.",
+  primaryStation: "Choose one of the sectors brought over from Aspire.",
+  domains: "Choose the areas the agent works in. You can select several.",
+  roles: "Select the roles your organisation has confirmed for this work. You can choose both.",
+  entityTypes: "Choose the descriptions that apply to your organisation.",
+  useCases: "Select every activity the agent will take part in.",
+  riskClass: "Use the classification your reviewer confirmed. If it is still being checked, choose “I’m not sure”.",
+  dataClasses: "Include information the agent can read, receive, create or share."
+};
+
+const title = value => value.charAt(0).toUpperCase() + value.slice(1);
+const words = term => Object.hasOwn(labels, term) ? labels[term] : title(term.replaceAll("_", " ").replaceAll("-", " "));
+const labelFor = term => term.includes(".") ? term.split(".").map(words).join(" · ") : words(term);
+
+function entries(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split("\n") : [];
+  return list.filter(value => typeof value === "string").map(value => value.trim()).filter(Boolean);
+}
+
+function choices(ctx, question) {
+  const id = question.id;
+  if (ctx.stage === "adapt" && id === "primaryStation") {
+    const carried = entries(ctx.answers.find(row => row.questionId === "stations")?.value);
+    const stations = ctx.options?.choices?.aspire?.stations ?? [];
+    return { values: stations.filter(term => carried.includes(term)), single: true, uncertain: true };
+  }
+  if (ctx.stage === "adapt" && Array.isArray(question.terms)) return {
+    values: question.terms, single: id === "riskClass", uncertain: true
+  };
+  const values = ctx.options?.choices?.[ctx.stage]?.[id];
+  if (Array.isArray(values)) return { values, single: id !== "stations", uncertain: false };
+  return null;
+}
+
+function canDisplay(answer, spec) {
+  if (!answer) return true;
+  const raw = answer.value;
+  if (typeof raw !== "string" && (spec.single || !Array.isArray(raw) || raw.some(value => typeof value !== "string"))) return false;
+  const selected = entries(raw);
+  if (spec.single && selected.length > 1 || selected.includes("unknown") && selected.length > 1) return false;
+  return selected.every(value => spec.values.includes(value) || (spec.uncertain && value === "unknown"));
+}
+
+/** Keep text and array answer shapes intact. Unrecognised historical values retain the original editor. */
+export function choiceField(ctx, question, answer, label) {
+  const spec = choices(ctx, question);
+  if (!spec || !canDisplay(answer, spec)) return null;
+  const id = esc(question.id);
+  if (spec.values.length === 0) return `<div class="a4-q-label">${esc(label)}</div><p class="muted">${question.id === "primaryStation" ?
+    "Finish Understand to bring over your sectors from Aspire. Then choose the main one here." : "There are no choices for this question yet."}</p>`;
+  const options = spec.uncertain ? [...spec.values, "unknown"] : spec.values;
+  const field = `<textarea name="${id}" data-choice-value hidden${Array.isArray(answer?.value) ? " data-json" : ""}>${esc(answer ? shown(answer.value) : "")}</textarea>`;
+  const hint = help[question.id];
+  const body = spec.single
+    ? `<select data-choice data-choice-focus="${id}" aria-labelledby="a4-choice-${id}"><option value="">Choose an answer</option>
+      ${options.map(value => `<option value="${esc(value)}">${esc(labelFor(value))}</option>`).join("")}</select>`
+    : `<details data-a4-open="choice-${id}"><summary><span data-choice-summary>Choose all that apply</span></summary>
+      <div class="a4-choice-list">${options.map(value => `<label><input type="checkbox" data-choice data-choice-focus="${id}-${esc(value)}"
+        value="${esc(value)}"><span>${esc(labelFor(value))}</span></label>`).join("")}</div>
+      <button class="secondary" type="button" data-choice-clear data-choice-focus="${id}-clear">Clear selection</button></details>`;
+  return `<fieldset class="a4-choices" data-choice-group="${id}"><legend><span class="a4-q-label" id="a4-choice-${id}">${esc(label)}</span>
+    ${question.required ? "(required)" : "(optional)"}</legend>
+    ${hint ? `<small class="a4-q-help muted">${esc(hint)}</small>` : ""}${field}${body}</fieldset>`;
+}
+
+/** Show the actual saved answer in ordinary language without changing its provenance or the stored value. */
+export function answerSummary(ctx, answer) {
+  const question = ctx.questions.find(row => row.id === answer.questionId);
+  const spec = question && choices(ctx, question);
+  if (spec && canDisplay(answer, spec)) return entries(answer.value).map(labelFor).join(", ");
+  if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return answer.value.join(", ");
+  return shown(answer.value);
+}
+
+export const choiceTarget = field => field?.matches("[data-choice-value]") ?
+  field.closest("[data-choice-group]").querySelector("[data-choice]") : field;
+
+function readItems(field, value) {
+  if (!value) return [];
+  if (!field.hasAttribute("data-json")) return entries(value);
+  try { return entries(JSON.parse(value)); } catch { return []; }
+}
+const sameSet = (left, right) => left.length === right.length && left.every(entry => right.includes(entry));
+
+/** Restore each control after draft replay and emit the same input event as ordinary answers. */
+export function bindChoices(root, focus) {
+  for (const group of root.querySelectorAll("[data-choice-group]")) {
+    const original = group.querySelector("[data-choice-value]");
+    const items = [...group.querySelectorAll("[data-choice]")];
+    const select = group.querySelector("select");
+    const summary = group.querySelector("[data-choice-summary]");
+    const clear = group.querySelector("[data-choice-clear]");
+    const saved = readItems(original, original.defaultValue);
+    const refresh = () => {
+      const current = readItems(original, original.value);
+      if (select) select.value = current[0] ?? "";
+      else {
+        for (const item of items) item.checked = current.includes(item.value);
+        summary.textContent = current.length ? current.map(labelFor).join(", ") : "Choose all that apply";
+        clear.disabled = !current.length;
+      }
+    };
+    const set = values => {
+      original.value = sameSet(saved, values) ? original.defaultValue : values.length === 0 ? "" :
+        original.hasAttribute("data-json") ? JSON.stringify(values) : values.join("\n");
+      original.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    original.addEventListener("input", refresh);
+    group.addEventListener("change", ({ target }) => {
+      if (!target.matches("[data-choice]")) return;
+      if (select) return set(select.value ? [select.value] : []);
+      if (target.checked) {
+        for (const other of items) {
+          if (target !== other && (target.value === "unknown" || other.value === "unknown")) other.checked = false;
+        }
+      }
+      set(items.filter(item => item.checked).map(item => item.value));
+    });
+    clear?.addEventListener("click", () => {
+      set([]);
+      items[0]?.focus({ preventScroll: true });
+    });
+    refresh();
+  }
+  if (focus) [...root.querySelectorAll("[data-choice-focus]")].find(el => el.dataset.choiceFocus === focus)?.focus({ preventScroll: true });
+}

@@ -5,9 +5,9 @@ predicates may use, the admitted evidence producers, and JSON fixtures for each 
 rule, the support gates, the digests and the lockfile are described in
 [docs/catalog/CONTROL_RECORD.md](../docs/catalog/CONTROL_RECORD.md).
 
-What a control produces is evidence of conformity, never proof of compliance. Every record here is `experimental`: it
-was drafted by an agent, most of its citations are not yet fetched or hashed, none is legally reviewed, and no named
-expert has approved it. A control leaves `experimental` only through the support gates and a named expert's review.
+What a control produces is evidence of conformity, never proof of compliance. Every record here is `experimental`.
+An agent drafted it. Some source documents have been checked and others still need checking.
+No named expert has approved these records or completed a legal review. A control leaves `experimental` only through the support gates and a named expert's review.
 
 The tree is fixed; any other file is refused by the loader (`CAT_STRAY_FILE`):
 

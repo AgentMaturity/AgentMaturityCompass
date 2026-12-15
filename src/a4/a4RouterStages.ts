@@ -36,18 +36,28 @@ import {
 import { flatSlots,
   a4ResourceDigestsSchema, clientRequestIdSchema, gatePolicyDigestOf, headSeqSchema, reasonSchema, type A4ChainLink, type A4Principal, type A4Question, type A4Stage, type A4Step
 } from "./a4Schema.js";
-import { PRODUCERS as ACTIVATE_PRODUCERS, QUESTIONS as ACTIVATE_QUESTIONS } from "./spec/activate.js";
+import { STATIONS } from "../domains/stations.js";
+import { INTEGRATION_PATHS } from "./assemblePaths.js";
+import { CHOICES as ACTIVATE_CHOICES, PRODUCERS as ACTIVATE_PRODUCERS, QUESTIONS as ACTIVATE_QUESTIONS } from "./spec/activate.js";
 import { PRODUCERS as ADAPT_PRODUCERS, QUESTIONS as ADAPT_QUESTIONS } from "./spec/adapt.js";
 import {
-  hypothesisDigestOf, previousHypotheses, PRODUCERS as ASPIRE_PRODUCERS, QUESTIONS as ASPIRE_QUESTIONS, stageSpecOf, understandingCurrent
+  CHOICES as ASPIRE_CHOICES, hypothesisDigestOf, previousHypotheses, PRODUCERS as ASPIRE_PRODUCERS, QUESTIONS as ASPIRE_QUESTIONS, stageSpecOf, understandingCurrent
 } from "./spec/aspire.js";
-import { PRODUCERS as ASSEMBLE_PRODUCERS, QUESTIONS as ASSEMBLE_QUESTIONS } from "./spec/assemble.js";
+import { AUTONOMY, PRODUCERS as ASSEMBLE_PRODUCERS, QUESTIONS as ASSEMBLE_QUESTIONS } from "./spec/assemble.js";
 import { openA4Store, type A4ChangeSpec, type A4RequestKey, type A4TransitionResult } from "./a4Store.js";
 import { assertStagingRevocable, revokeStagingAfterDeny } from "./a4Deploy.js";
 import { buildRetryAllowed } from "./assembleBuild.js";
 import { handleAssembleRoute } from "./assembleResolve.js";
 import { handleAdaptRoute } from "./adaptContextPlugin.js";
 import { handleMechanicRoute } from "./a4Mechanic.js";
+
+/** The choices here use the stage validators' values. Adapt uses the versioned catalog and carried stations. */
+const aspireChoices: typeof ASPIRE_CHOICES = { ...ASPIRE_CHOICES, stations: STATIONS };
+export const STAGE_CHOICES = {
+  aspire: aspireChoices,
+  assemble: { autonomy: AUTONOMY, path: INTEGRATION_PATHS },
+  activate: ACTIVATE_CHOICES
+};
 
 /** Each stage's question bank as its lane publishes it (P1-59…P1-62). */
 export const STAGE_QUESTIONS: Readonly<Record<A4Stage, readonly A4Question[]>> = {

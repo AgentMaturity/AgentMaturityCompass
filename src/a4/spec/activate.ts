@@ -57,7 +57,7 @@ export const QUESTIONS: A4Question[] = [
 ];
 
 /** The values a choice question takes. */
-const CHOICES: Readonly<Record<string, readonly string[]>> = { target: ["compose", "helm"], updateApproval: ["required", "not_required"] };
+export const CHOICES: Readonly<Record<string, readonly string[]>> = { target: ["compose", "helm"], updateApproval: ["required", "not_required"] };
 
 export const ACTIVATE_SPEC_SCHEMA = "amc.a4-activate-spec/v1";
 export const ACTIVATE_CLAIM_BOUNDARY = "Deployment is recorded from the operator's receipt; AMC did not execute it. Recorded: what the operator stated. Checked: what AMC's own probe found.";

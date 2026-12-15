@@ -3,6 +3,7 @@
 // unchanged, under "Show the record" in that section.
 import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
+import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
 import { exclusionLine, PRACTICE_CHOICE } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
@@ -328,7 +329,7 @@ const RESTARTS = "Saving answers records a new revision, which supersedes the cu
 /**
  * Ask: unanswered questions are open fields. Answers so far are listed read-only and collapsed, carried and inferred
  * ones with Confirm (records that value, unchanged, as the user's); "Change my answers" holds their fields. Save sends
- * only the fields the user changed, and a non-text answer is edited as JSON and sent parsed (a4.js).
+ * only changed fields. Lists stay lists and structured answers retain their original shape.
  */
 export function renderConversation(ctx) {
   const { answers, allowed, reflection, explanation, answerDrift } = ctx;
@@ -339,19 +340,18 @@ export function renderConversation(ctx) {
   const open = questions.filter((question) => !answered.has(question.id));
   const field = (question) => {
     const answer = answered.get(question.id);
-    const json = answer !== undefined && typeof answer.value !== "string";
-    const shownDisplay = questionDisplay(question, question.example);
-    // Adapt's fact questions take catalog terms: name them, so nobody has to guess (an unknown term is refused).
-    const termsHelp = !Array.isArray(question.terms) ? "" : question.terms.length
-      ? ` Choose from: ${question.terms.join(", ")}. Or write unknown.` : " The catalog lists no terms for this yet, so leave it empty.";
-    const display = { ...shownDisplay, help: `${shownDisplay.help}${termsHelp}`.trim() };
+    const lines = Array.isArray(answer?.value) && answer.value.every(entry => typeof entry === "string" && !/[\r\n]/.test(entry));
+    const json = answer !== undefined && !lines && typeof answer.value !== "string";
+    const display = questionDisplay(question, question.example);
+    const control = choiceField(ctx, question, answer, display.label);
+    if (control !== null) return control;
     const helpId = `a4q-${esc(question.id)}-help`;
     return `<label><span class="a4-q-label">${esc(display.label)}</span>${question.required ? " (required)" : " (optional)"}${json ? " (JSON)" : ""}
       ${display.help ? `<small class="a4-q-help muted" id="${helpId}">${esc(display.help)}</small>` : ""}
-      <textarea name="${esc(question.id)}" rows="2"${display.help ? ` aria-describedby="${helpId}"` : ""}${json ? " data-json" : ""}${display.example ? ` placeholder="${esc(display.example)}"` : ""}>${esc(answerText(answers, question.id))}</textarea></label>`;
+      <textarea name="${esc(question.id)}" rows="2"${display.help ? ` aria-describedby="${helpId}"` : ""}${lines ? " data-lines" : json ? " data-json" : ""}${display.example ? ` placeholder="${esc(display.example)}"` : ""}>${esc(lines ? answer.value.join("\n") : answerText(answers, question.id))}</textarea></label>`;
   };
   const answerRow = (answer) => `<li><span title="${esc(answer.questionId)}">${esc(QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId)}</span>
-    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(shown(answer.value))}${
+    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(answerSummary(ctx, answer))}${
     answer.source === "user" ? "" : ` ${actionButton("Confirm", "confirm-answer", ask, `data-question="${esc(answer.questionId)}"`)}`}</li>`;
   const notMine = answers.filter((answer) => answer.source !== "user").length;
   const change = questions.filter((question) => answered.has(question.id));

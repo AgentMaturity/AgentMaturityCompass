@@ -78,7 +78,7 @@ export const QUESTIONS: A4Question[] = [
 export const ADAPT_SPEC_SCHEMA = "amc.a4-adapt-spec/v1";
 export const ADAPT_CLAIM_BOUNDARY = "Applicability is compiled from declared facts and an experimental catalog; an expert has not reviewed it.";
 /** catalog/README.md lines 8-10, verbatim (D-08). Adapt never composes an "experimental" sentence of its own. */
-export const CATALOG_EXPERIMENTAL_NOTICE = "Every record here is `experimental`: it was drafted by an agent, its citations are not yet fetched, hashed or legally reviewed, and no named expert has approved it.";
+export const CATALOG_EXPERIMENTAL_NOTICE = "Every record here is `experimental`. An agent drafted it. Some source documents have been checked and others still need checking. No named expert has approved these records or completed a legal review.";
 export const ACTIVATE_PLAN_EFFECT_ID = "a4.adapt.activate_plan";
 /** The native task lease (P1-67): a Studio workspace-tools task started after activation runs under one. */
 export const NATIVE_LEASE_KEY = "P1-67";

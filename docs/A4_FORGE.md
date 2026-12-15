@@ -220,9 +220,17 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    fills a sample project marked `(sample)` in its name so the records show it is sample data.
 
    The console names the four stages in plain words, with the A4 name beside them: 1 Say what it is for (Aspire), 2 Build
-   it (Assemble), 3 Fit it to your rules (Adapt), 4 Release it (Activate). Each question shows a plain label (for example
-   "Which sector is this agent for?" for `stations`), the question bank's own wording as help, and an example; the stored
-   question ids and wording are unchanged.
+   it (Assemble), 3 Fit it to your rules (Adapt), 4 Release it (Activate).
+
+   In **Ask**, use the checkboxes to choose the sectors this agent touches. Menus show the choices AMC accepts.
+   If a question takes a list, write one answer per line. **Use an example** fills empty fields. Check every answer
+   before saving. Your current choices stay in place.
+
+   In **Adapt**, select **Understand** to bring over your sectors. Choose one as the main sector. Open the optional
+   questions to choose locations, roles, activities, organisation types, domains and the data the agent handles.
+   Leaving the location list empty uses the markets from Aspire. **I’m not sure** records uncertainty instead.
+   If something is missing from a list, ask a qualified reviewer how to proceed. A choice on this screen records what
+   you told AMC. It does not establish which laws apply. Only answers you edit are submitted when you save.
 
    **Starting from an Industry Pack.** The start form has an optional **Your industry** list with every Industry Pack,
    grouped by station. Pick the pack closest to what the agent will do (or press **Build an agent with this pack** on a
@@ -702,9 +710,7 @@ the agent's prompt pack.
   against the values Understand carries, so the first carry does not mark it stale; one given against another, earlier
   carried value stays stale. A carried question the earlier stage left empty (Aspire's `markets`, Adapt's
   `deploymentNeeds`) keeps the answer a person gives at the later stage; once the earlier stage has a value, it wins.
-- **Explain** quotes the catalog's own notice at every level, never a sentence of Adapt's: "Every record here is `experimental`: it
-  was drafted by an agent, its citations are not yet fetched, hashed or legally reviewed, and no named expert has
-  approved it." (D-08). It renders applicability, missing facts, the required reviews of the completion rule (a role's
+- **Explain** quotes the catalog's own notice at every level, never a sentence of Adapt's: "Every record here is `experimental`. An agent drafted it. Some source documents have been checked and others still need checking. No named expert has approved these records or completed a legal review." (D-08). It renders applicability, missing facts, the required reviews of the completion rule (a role's
   approval is an acknowledgement, not an expert review), activation and the lockout, and what is declared but not
   enforced (data handling: P2-01, P2-02; reporting clocks: P3-23).
 - **Propose** freezes the profile, the plan, the diff against this project's previous proposal, the operating scope
@@ -863,6 +869,8 @@ the agent's prompt pack.
   For a new local workspace, an owner can select the location of this computer from the places already in the plan. Select **Review local storage**. Read the data classes and consider where backups and synced folders go. If the location is accurate and allowed, tick the confirmation and choose **Save local storage rule**. This creates a signed storage rule for the local ledger. The location is your declaration. AMC cannot independently establish where the device is.
 
   **Storage only is the default.** AMC uses `https://workspace.invalid/evidence` to name the local ledger and never contacts that address. If you expect to revise the project, select **Allow future offline rehearsals** before you review. This lets the built-in test model repeat input on this computer for Adapt checks. The rehearsal produces synthetic evidence. Neither choice connects a real model. A separate rule is required for that.
+
+  **When you vote**, follow **Review plan and storage** from the inbox. Check the location, hosts, paths and fingerprint in **Check destinations and fingerprint**. If the request changed while you were reading it, use the current request. Changing settings between votes needs another review. If activation fails after completion, reopen the plan review. Once the new votes are in, choose **Retry activation**. AMC keeps the earlier completion on record.
 
   **When you revise this project**, build the new plan and select **Review this version**. Check the data and the unchanged storage location. Select **Prepare signed copy** only if the current rules also cover this version. Your current plan stays in force. The revised plan still needs its own review, separate approvals and completion. A changed location, a different project or a blocked rehearsal needs an owner to review the existing rules first.
 

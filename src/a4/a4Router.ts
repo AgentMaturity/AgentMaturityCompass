@@ -46,7 +46,7 @@ import { buildSessionRefusal } from "./assembleBuild.js";
 import { valueView } from "./a4Value.js";
 import { handleA4ReleaseRoute } from "./a4RouterReleases.js";
 import { assertTuneMechanicPlan } from "./a4Mechanic.js";
-import { handleA4StageRoute, STAGE_QUESTIONS } from "./a4RouterStages.js";
+import { handleA4StageRoute, STAGE_CHOICES, STAGE_QUESTIONS } from "./a4RouterStages.js";
 import {
   A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
   type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage
@@ -281,7 +281,7 @@ function options(route: A4Route): void {
   }
   apiSuccess(route.res, {
     schema: "amc.a4-options/v1", previewEnabled: true, stages: A4_STAGES, steps: A4_STEPS, gates: A4_GATES, projectRoles: A4_PROJECT_ROLES,
-    refKinds: A4_REF_KINDS, expertise: ["novice", "practitioner", "expert"], questions: STAGE_QUESTIONS,
+    refKinds: A4_REF_KINDS, expertise: ["novice", "practitioner", "expert"], questions: STAGE_QUESTIONS, choices: STAGE_CHOICES,
     catalogTerms: catalogTerms(), // the terms each Adapt fact question takes (catalog/vocabulary.yaml); null when it does not read
     limits: { eventWindow: A4_EVENT_WINDOW, presenceTtlMs: A4_PRESENCE_TTL_MS, requestWindowMs: A4_REQUEST_WINDOW_MS, bodyBytes: BODY_LIMIT },
     workspace: { signingRoute: route_, readOnly: route.native?.executionAllowed() !== true, start: startFacts(route.workspace, route.principal, route.principal?.authSource === "WORKSPACE_ROUTER") },

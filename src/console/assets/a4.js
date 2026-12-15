@@ -1,6 +1,6 @@
-// A4 Studio page module (P1-58, design §11). a4.html and a4Project.html mount it from their own <script type="module">,
-// and home.html loads it for the "Start an agent project" card; app.js is byte-pinned and never learns about these pages.
+// Shared by the A4 project pages and the home page’s “Start an agent project” card.
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
+import { bindChoices, choiceTarget } from "./a4Choices.js";
 import { apiGet, apiNativeRequest, onClaims, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
@@ -270,7 +270,8 @@ function mountProject(projectId, options) {
   function render() {
     if (holding) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
-    const focused = document.activeElement && root.contains(document.activeElement) ? draftKey(document.activeElement) : null;
+    const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active && draftKey(active), choice = active?.dataset.choiceFocus;
     const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
       if (details.open === details.hasAttribute("data-a4-default-open")) toggled.delete(detailsKey(details));
@@ -283,8 +284,7 @@ function mountProject(projectId, options) {
       questions: listOf(state.options?.questions?.[stage], "questions").map((question) => ({ ...question, example: start.placeholderOf(stage, question.id),
         ...(stage === "adapt" && Array.isArray(state.options?.catalogTerms?.[question.id]) ? { terms: state.options.catalogTerms[question.id] } : {}) })),
       answers: shownAnswers(), understandingCurrent: state.understandingCurrent, exampleOffered: start.FILLABLE.has(stage) && stage === state.project.stage };
-    // The panel carries the project's name, notices and route; who the project is, its version and its stage links
-    // sit one click away under "About this project", with the eight steps in a list.
+    // The project summary also carries the current version and stage links.
     root.innerHTML = `${view.holdBanner(project)}${start.renderStartHere(ctx)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0, project.industryPack, project.agentId) : ""}${conflict ? view.renderConflict(conflict) : ""}
       <details class="card more-info a4-about" data-a4-open="about"><summary>About this project</summary><div class="more-info-body"><p class="muted">Agent <code>${view.esc(project.agentId)}</code> ·
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
@@ -315,6 +315,7 @@ function mountProject(projectId, options) {
       if (drafts.has(key)) field.value = drafts.get(key);
       if (key === focused) { field.focus(); if (caret && typeof field.setSelectionRange === "function") field.setSelectionRange(...caret); }
     }
+    bindChoices(root, choice);
   }
 
   /**
@@ -363,8 +364,8 @@ function mountProject(projectId, options) {
       expectedReadinessBindingDigest: pin.readinessBindingDigest, clientRequestId: uuid() };
   }
 
-  /** A changed answer as typed; a non-text answer (data-json) goes back parsed, never as its display string. */
   function answerValue(field) {
+    if (field.hasAttribute("data-lines")) return field.value.split("\n").map(item => item.trim()).filter(Boolean);
     if (!field.hasAttribute("data-json")) return field.value.trim();
     try { return JSON.parse(field.value); } catch { throw new Error(`The answer to ${field.name} is structured: edit it as JSON. Nothing was sent.`); }
   }
@@ -625,7 +626,7 @@ function mountProject(projectId, options) {
    * step runs through the same handler, bindings and checks as the button itself. A disabled control says why instead.
    */
   function goTo(go) {
-    const target = root.querySelector(go.dataset.a4Go);
+    const target = choiceTarget(root.querySelector(go.dataset.a4Go));
     if (!target) return tell("That control is not on this page yet. Reload the page.");
     // Open every fold around the target, "Everything else" included, so the step never points at a hidden field (A4-08).
     for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
@@ -645,7 +646,6 @@ function mountProject(projectId, options) {
     for (const field of root.querySelectorAll("form[data-a4-answers] textarea[name]")) {
       if (field.value.trim() || typeof values[field.name] !== "string" || !values[field.name]) continue;
       field.value = values[field.name];
-      // A filled field is never left inside a closed fold (optional questions): the person sees every sample before saving.
       for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       filled += 1;
