@@ -93,6 +93,10 @@ If `amc init --coding` stopped while moving an existing workspace, return to the
 - If the signing step had not started, AMC checks the saved copies against the record of the move. Once it tells you the earlier files are back, run the command again to finish setup. The firewall remains in place.
 - If a file changed, a signature fails or the records disagree, stop there. Keep the folder and its saved copies. Ask the owner to check the signed history and recover from a known backup. Removing `.amc` or its approval rules can prevent recovery.
 
+If AMC says setup began in an earlier version, its signed record lacks the vault identity required to resume. Keep the workspace and the saved copies together. Finish the interrupted move with the original trusted version before upgrading, or recover from a verified backup. Never invent the missing fields or remove the pending record.
+
+If setup stopped just after creating the first firewall policy, AMC can put the earlier workspace files back while keeping the signed policy. It stops if someone revised the policy or renewed the vault in the meantime. Check the change with the owner before continuing.
+
 A new starter profile in an empty folder has a different setup path. These steps cover only the move from an existing menu workspace.
 
 ### The console or the app shows `Starting AMC…` for a long time

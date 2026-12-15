@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** UX-01: a folder bare `amc` set up moves to the `init --coding` setup in place, by a person, keeping keys and records. */
-const faults = vi.hoisted(() => ({ approvalPolicy: false, afterSigned: false, adoptedRow: false, afterVaultCommit: false, afterTerminal: "" }));
+const faults = vi.hoisted(() => ({ afterFirewall: false, legacyStart: false, approvalPolicy: false, afterSigned: false, adoptedRow: false, afterVaultCommit: false, afterTerminal: "" }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
   const real = await original<typeof import("../src/approvals/approvalPolicyEngine.js")>();
   return { ...real, createFirstApprovalPolicySync: (...args: Parameters<typeof real.createFirstApprovalPolicySync>) => {
@@ -15,10 +15,25 @@ vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
     return ready;
   } };
 });
+vi.mock("../src/runtime/firewall.js", async (original) => {
+  const real = await original<typeof import("../src/runtime/firewall.js")>();
+  return { ...real, writeRuntimeFirewallPolicy: (...args: Parameters<typeof real.writeRuntimeFirewallPolicy>) => {
+    const result = real.writeRuntimeFirewallPolicy(...args);
+    if (faults.afterFirewall) { faults.afterFirewall = false; throw new Error("injected crash after firewall commit"); }
+    return result;
+  } };
+});
 vi.mock("../src/ops/audit.js", async (original) => {
   const real = await original<typeof import("../src/ops/audit.js")>();
   return { ...real, appendOpsAuditEvent: (params: Parameters<typeof real.appendOpsAuditEvent>[0]) => {
     if (faults.adoptedRow && params.auditType === "WORKSPACE_CODING_SETUP_ADOPTED") { faults.adoptedRow = false; throw new Error("injected crash before the adopted row"); }
+    if (faults.legacyStart && params.auditType === "WORKSPACE_CODING_SETUP_STARTED") {
+      const old = { ...params.payload };
+      delete old.vault;
+      delete old.journalVersion;
+      params = { ...params, payload: old };
+      faults.legacyStart = false;
+    }
     const receipt = real.appendOpsAuditEvent(params);
     if (faults.afterTerminal === params.auditType) { faults.afterTerminal = ""; throw new Error("injected crash after terminal record"); }
     return receipt;
@@ -33,7 +48,7 @@ vi.mock("../src/vault/passphraseStore.js", async (original) => {
   } };
 });
 
-import { keysetAnchoring, keysetRecoveryDir } from "../src/keys/keyset.js";
+import { boundKeyset, commitKeyset, keysetAnchoring, keysetRecoveryDir } from "../src/keys/keyset.js";
 import { runStarterKit } from "../src/setup/starterKit.js";
 import { vaultEnvelopeKeyIds } from "../src/vault/vault.js";
 import { breakRowSignatures } from "./helpers/checkpointWorkspace.js";
@@ -78,6 +93,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", temp("amc-adopt-home-"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(temp("amc-adopt-ckpt-"), "checkpoints"));
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  faults.afterFirewall = false; faults.legacyStart = false;
   faults.approvalPolicy = false; faults.afterSigned = false; faults.adoptedRow = false; faults.afterTerminal = ""; faults.afterVaultCommit = false;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
@@ -477,6 +493,65 @@ describe("a move that stops half way (review MEDIUM-2)", () => {
     await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
     expect(readFileSync(tools, "utf8")).toBe("later changes");
     expect(codingMoveInterrupted(dir)).toBe(true);
+  });
+
+  it.each(["unchanged", "newer-policy"])("recovers a first firewall commit only at its original revision (%s)", async state => {
+    const dir = menuWorkspace();
+    const tools = toolsConfigPath(dir), original = fileDigest(tools);
+    expect(loadRuntimeFirewallPolicy(dir)).toBeNull();
+    faults.afterFirewall = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after firewall commit");
+    expect(loadRuntimeFirewallPolicy(dir)?.mode).toBe("warn");
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    if (state === "newer-policy") {
+      writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+      await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
+      expect(codingMoveInterrupted(dir)).toBe(true);
+      expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_PUT_BACK");
+      return;
+    }
+    const published = loadRuntimeFirewallPolicy(dir);
+    await runStarterInit(dir, "coding", false, [], typed());
+    expect(fileDigest(tools)).toBe(original);
+    expect(loadRuntimeFirewallPolicy(dir)).toEqual(published);
+    expect(codingMoveInterrupted(dir)).toBe(false);
+    expect(types(dir)).toContain("WORKSPACE_CODING_SETUP_PUT_BACK");
+    await runStarterInit(dir, "coding", false, [], typed());
+    expect(loadRuntimeFirewallPolicy(dir)).toEqual(published);
+    expect(types(dir)).toContain("WORKSPACE_CODING_SETUP_ADOPTED");
+  });
+
+  it("explains how to recover a signed legacy move without its vault identity", async () => {
+    const dir = menuWorkspace();
+    faults.legacyStart = true;
+    faults.approvalPolicy = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("injected crash");
+    const before = fileDigest(toolsConfigPath(dir));
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow(/earlier version.*saved copies.*verified backup/i);
+    expect(fileDigest(toolsConfigPath(dir))).toBe(before);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+  });
+
+  it("holds a vault generation renewed with the same keys during a recovery prompt", async () => {
+    const dir = menuWorkspace();
+    faults.afterSigned = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after signing");
+    const before = boundKeyset(dir)!;
+    const previous = fileDigest(localVaultPassphrasePath(dir));
+    let renewed = false;
+    await expect(runStarterInit(dir, "coding", false, [], { ...typed(), newSecret: async () => {
+      if (!renewed) {
+        commitKeyset(dir, { keys: before.keys, writes: [], expectedGeneration: before.generation });
+        renewed = true;
+      }
+      return NEW_PASSPHRASE;
+    } })).rejects.toThrow(/vault|signing history/i);
+    expect(renewed).toBe(true);
+    expect(keysetAnchoring(dir).generation).toBe(before.generation + 1);
+    expect(fileDigest(localVaultPassphrasePath(dir))).toEqual(previous);
+    expect(vaultOpensWith(dir, NEW_PASSPHRASE)).toBe(false);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_ADOPTED");
   });
 
   it("resumes after the new vault committed while the previous local passphrase file remains", async () => {

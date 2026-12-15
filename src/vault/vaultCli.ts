@@ -128,7 +128,8 @@ export function finishCommittedMovePassword(workspace: string, generation: numbe
  * passphrase). Then this process's session is locked, the remembered entry and `.amc/local-vault-passphrase` (both hold
  * the old passphrase) are removed, and every copy of the vault AMC keeps in AMC home is re-sealed.
  */
-export function changeVaultPassphrase(workspace: string, current: string, next: string): VaultPassphraseChange {
+export function changeVaultPassphrase(workspace: string, current: string, next: string,
+  guard?: { beforeCommit(): void; beforeRetire(): void }): VaultPassphraseChange {
   if (next === current) throw new Error("The new vault passphrase is the current one; nothing changed.");
   if (next.length < 8) throw new Error("Vault passphrase must be at least 8 characters.");
   const contents = (payload: object) => sha256Hex(JSON.stringify(payload));
@@ -152,8 +153,9 @@ export function changeVaultPassphrase(workspace: string, current: string, next: 
       const sealed = resealVaultEnvelope(readFileSync(path), current, next);
       if (sealed === null) unopened.push(path); else writes.push({ path, bytes: sealed, mode: 0o600 });
     }
+    guard?.beforeCommit();
     const { generation } = commitKeyset(workspace, { keys: keyIdsOf(payload), writes, expectedGeneration: keyset?.generation });
-    return finishPasswordChange(workspace, generation, current, next, unopened);
+    return finishPasswordChange(workspace, generation, current, next, unopened, guard?.beforeRetire);
   }) });
 }
 

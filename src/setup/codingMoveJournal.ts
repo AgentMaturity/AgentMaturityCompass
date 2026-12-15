@@ -14,7 +14,7 @@ import { issuanceContext } from "../ledger/issuanceVerification.js";
 import { openLedger } from "../ledger/ledger.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { assertOrgPairsCurrent, captureOrgFiles, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
-import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { defaultRuntimeFirewallPolicy, inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { readEventPayload } from "../session/eventPayload.js";
@@ -30,6 +30,7 @@ export const moveManifest = z.object({
   startedEventId: z.string().min(1), startedAt: z.string().datetime(), passphraseChange: z.boolean()
 }).strict();
 const startPayload = z.object({
+  journalVersion: z.literal(2).optional(),
   auditType: z.literal(STARTED), owner: z.string().min(1), osAccount: z.string().min(1), atTerminal: z.literal(true),
   startedAt: z.string().datetime(), passphraseChange: z.boolean(), before: snapshot,
   vault: z.object({ generation: z.number().int().positive(), keys: hash, localFile: hash.nullable() }),
@@ -42,7 +43,7 @@ const terminalPayload = z.discriminatedUnion("auditType", [
 ]);
 const checkpointPayload = z.object({
   auditType: z.literal(PROGRESS), startedEventId: z.string().min(1), current: snapshot, firewall: hash.nullable(),
-  phase: z.enum(["tools", "config", "users", "action", "ready"])
+  phase: z.enum(["tools", "firewall", "config", "users", "action", "ready"])
 });
 
 /** No passwords or password hashes in the receipt. The local file must remain the
@@ -62,6 +63,15 @@ export function firewallState(workspace: string): string | null {
   return integrity === "uninitialized" ? null : sha256Hex(canonicalize({ policy, revision }));
 }
 
+/** A crash can separate the first journal commit from its setup checkpoint.
+ * Rollback never edits this policy. A later revision or a different policy is a hold. */
+export function firstMoveFirewall(workspace: string, startedAt: string): boolean {
+  const { integrity, policy, revision } = inspectRuntimeFirewallPolicy(workspace);
+  return integrity === "trusted" && revision === 1 && policy !== null
+    && Date.parse(policy.updatedAt) >= Date.parse(startedAt)
+    && canonicalize(policy) === canonicalize({ ...defaultRuntimeFirewallPolicy("warn"), updatedAt: policy.updatedAt });
+}
+
 export function fingerprints(files: OrgPairsSnapshot): Record<string, string | null> {
   return Object.fromEntries(files.members.map(file => [basename(file.path), file.bytes === null ? null : sha256Hex(file.bytes)]));
 }
@@ -79,7 +89,7 @@ export function moveCheckpoints(workspace: string, startedEventId: string, befor
       assertOrgPairsCurrent({ members: untouched });
       const saved = captureOrgFiles(last.members.map(m => m.path), workspace);
       const observed = firewallState(workspace);
-      if (observed !== firewall && !(phase === "config" && firewall === null && observed !== null)) invalid();
+      if (observed !== firewall && !(phase === "firewall" && firewall === null && observed !== null)) invalid();
       firewall = observed;
       appendOpsAuditEvent({ workspace, auditType: PROGRESS,
         payload: { startedEventId, phase, current: fingerprints(saved), firewall } });
@@ -129,7 +139,12 @@ export function verifiedMove(workspace: string, manifest: z.infer<typeof moveMan
     const currentId = () => lookup([STARTED, PROGRESS, ADOPTED, PUT_BACK]);
     const id = currentId(), startId = lookup([STARTED]), boundary = lookup([STARTED, ADOPTED, PUT_BACK]);
     if (startId !== manifest.startedEventId) invalid();
-    const start = startPayload.parse(read(startId));
+    const record = read(startId);
+    if (typeof record === "object" && record && !Object.hasOwn(record, "vault") && !Object.hasOwn(record, "journalVersion")) {
+      throw new Error("This setup began in an earlier version without a recorded vault identity. Keep the folder and its saved copies. "
+        + "Finish with the original trusted version or recover from a verified backup.");
+    }
+    const start = startPayload.parse(record);
     if (start.passphraseChange !== manifest.passphraseChange || start.startedAt !== manifest.startedAt) invalid();
     if (boundary !== startId && id !== boundary) invalid();
     const terminal = boundary === startId ? null : terminalPayload.parse(read(boundary));

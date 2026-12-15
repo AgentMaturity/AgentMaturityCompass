@@ -22,7 +22,7 @@ import { vaultOpensWith } from "../vault/vault.js";
 import { changeVaultPassphrase, finishCommittedMovePassword } from "../vault/vaultCli.js";
 import { assertPersonAdopts, chooseMovePassphrase, codingAdoptionBlockers, CODING_MOVE_PHRASE, currentPassphrase, hasCodingSetup,
   prepareCodingAdoption, type CodingAdoption, type CodingAdoptionIo } from "./codingAdoption.js";
-import { ADOPTED, checkMoveLedger, fingerprints, firewallState, moveCheckpoints, moveManifest, PUT_BACK, STARTED, vaultState, verifiedMove } from "./codingMoveJournal.js";
+import { ADOPTED, checkMoveLedger, fingerprints, firewallState, firstMoveFirewall, moveCheckpoints, moveManifest, PUT_BACK, STARTED, vaultState, verifiedMove } from "./codingMoveJournal.js";
 
 const moveDir = (workspace: string): string => join(workspace, ".amc", "coding-move");
 const manifestPath = (workspace: string): string => join(moveDir(workspace), "manifest.json");
@@ -98,6 +98,7 @@ export async function runCodingMove<R>(workspace: string, webHosts: readonly str
 async function startMove<R>(workspace: string, webHosts: readonly string[], io: CodingAdoptionIo, steps: CodingMoveApply<R>): Promise<R | null> {
   const files = movedFiles(workspace), original = captureOrgFiles(files, workspace), before = fingerprints(original);
   const consent = captureOrgFiles([localVaultPassphrasePath(workspace), runtimeFirewallPolicyPath(workspace), manifestPath(workspace)], workspace);
+  const vault = vaultState(workspace);
   const adoption = await prepareCodingAdoption(workspace, webHosts, io);
   if (!adoption) return null;
   const late = codingAdoptionBlockers(workspace);
@@ -109,6 +110,7 @@ async function startMove<R>(workspace: string, webHosts: readonly string[], io: 
   const keepApproval = existsSync(approvalPolicyPath(workspace));
   process.env.AMC_VAULT_PASSPHRASE = adoption.passphrase.current;
   checkMoveLedger(workspace);
+  assertVault(workspace, vault);
   checkCopies(workspace);
   mkdirSync(moveDir(workspace), { recursive: true, mode: 0o700 });
   for (const file of original.members) {
@@ -121,7 +123,7 @@ async function startMove<R>(workspace: string, webHosts: readonly string[], io: 
   const expectedApproval = before[basename(approvalPolicyPath(workspace))] ?? steps.firstApprovalDigest;
   const started = appendOpsAuditEvent({ workspace, auditType: STARTED, severity: "HIGH", payload: {
     owner: adoption.owner.username, atTerminal: true, osAccount: adoption.osAccount, passphraseChange, startedAt,
-    before, keepFirewall, expectedApproval, webHosts, vault: vaultState(workspace) } });
+    before, keepFirewall, expectedApproval, webHosts, vault, journalVersion: 2 } });
   const manifest = { startedEventId: started.eventId, startedAt, passphraseChange };
   assertOrgPairsCurrent(consent);
   assertOrgPairsCurrent(original);
@@ -129,10 +131,14 @@ async function startMove<R>(workspace: string, webHosts: readonly string[], io: 
   const move = { keepApproval, ...moveCheckpoints(workspace, started.eventId, original) };
   const questions = captureOrgFiles([manifestPath(workspace), localVaultPassphrasePath(workspace)], workspace);
   const report = await steps.apply(adoption.owner, keepFirewall, move);
-  move.assertCurrent();
-  assertOrgPairsCurrent(questions);
-  checkMoveCopies(workspace, before);
-  if (adoption.passphrase.next !== null) changeVaultPassphrase(workspace, adoption.passphrase.current, adoption.passphrase.next);
+  const checkInputs = () => {
+    move.assertCurrent();
+    assertOrgPairsCurrent(questions);
+    checkMoveCopies(workspace, before);
+  };
+  checkInputs();
+  if (adoption.passphrase.next !== null) changeMovePassword(workspace, vault, adoption.passphrase.current, adoption.passphrase.next, checkInputs);
+  assertVault(workspace, vault, passphraseChange, passphraseChange);
   process.env.AMC_VAULT_PASSPHRASE = adoption.passphrase.next ?? adoption.passphrase.current;
   move.assertCurrent();
   checkMoveCopies(workspace, before);
@@ -154,6 +160,21 @@ function hold(): never {
   throw new Error("Setup files changed or their signing history is incomplete. Keep the saved copies and check the folder before continuing.");
 }
 
+type MoveVault = ReturnType<typeof vaultState>;
+function assertVault(workspace: string, recorded: MoveVault, changed = false, retired = false): void {
+  const actual = vaultState(workspace);
+  if (actual.keys !== recorded.keys || actual.generation !== recorded.generation + Number(changed)
+    || actual.localFile !== (retired ? null : recorded.localFile)) hold();
+}
+
+function changeMovePassword(workspace: string, vault: MoveVault, current: string, next: string, checkFiles: () => void): void {
+  // Take the final snapshots inside both password-change locks, including after a prompt.
+  changeVaultPassphrase(workspace, current, next, {
+    beforeCommit: () => { checkFiles(); assertVault(workspace, vault); },
+    beforeRetire: () => { checkFiles(); assertVault(workspace, vault, true); }
+  });
+}
+
 async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promise<void> {
   const paths = movedFiles(workspace);
   const manifestFiles = captureOrgFiles([manifestPath(workspace), localVaultPassphrasePath(workspace)], workspace);
@@ -166,10 +187,8 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
   assertOrgPairsCurrent(manifestFiles);
   process.env.AMC_VAULT_PASSPHRASE = passphrase;
   const { start, progress, current, terminal } = verifiedMove(workspace, manifest, paths);
-  const vault = vaultState(workspace);
   const passwordCommitted = start.passphraseChange && (stale || !generated);
-  if (vault.keys !== start.vault.keys || vault.generation !== start.vault.generation + (passwordCommitted ? 1 : 0)
-    || (generated && vault.localFile !== start.vault.localFile)) hold();
+  assertVault(workspace, start.vault, passwordCommitted, !generated);
   if (terminal) {
     const adopted = terminal.auditType === ADOPTED;
     const confirmed = adopted ? terminal.written : terminal.restored;
@@ -195,7 +214,9 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
     if (actual !== current[name] && (finish || actual !== start.before[name])) hold();
   }
   const fixed = () => {
-    if (progress && progress.firewall !== firewallState(workspace)) hold();
+    if (progress && progress.firewall !== firewallState(workspace)
+      && !(progress.phase === "tools" && !start.keepFirewall && progress.firewall === null
+        && firstMoveFirewall(workspace, start.startedAt))) hold();
     checkMoveCopies(workspace, start.before);
     assertPersonAdopts(workspace);
     checkCopies(workspace);
@@ -218,7 +239,8 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
     || !hasCodingSetup(workspace) || !loadRuntimeFirewallPolicy(workspace) || now[approval] !== start.expectedApproval
     || loadVerifiedApprovalPolicy(workspace).verdict !== "valid" || (generated && !start.passphraseChange)) hold();
   if (stale) {
-    const resumed = finishCommittedMovePassword(workspace, vault.generation, previous, passphrase, fixed);
+    const resumed = finishCommittedMovePassword(workspace, start.vault.generation + 1, previous, passphrase,
+      () => { fixed(); assertVault(workspace, start.vault, true); });
     if (resumed.unopenedCopies.length) io.log("Some older vault copies could not be opened. Check them separately before relying on recovery.");
   } else if (generated) {
     io.log("Your account and approval rules are signed. Finish by choosing a vault passphrase. The current rules will stay in place.");
@@ -230,10 +252,11 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
     fixed();
     const checked = verifiedMove(workspace, manifest, paths);
     if (checked.terminal || checked.progress?.phase !== progress?.phase || checked.start.expectedApproval !== start.expectedApproval) hold();
-    changeVaultPassphrase(workspace, passphrase, next);
+    changeMovePassword(workspace, start.vault, passphrase, next, fixed);
     process.env.AMC_VAULT_PASSPHRASE = next;
   }
   assertOrgPairsCurrent(state);
+  assertVault(workspace, start.vault, start.passphraseChange, true);
   if (!progress || progress.firewall !== firewallState(workspace) || !hasCodingSetup(workspace)) hold();
   checkMoveCopies(workspace, start.before);
   recordAdopted(workspace, start.before, { startedEventId: manifest.startedEventId, finishedAfterInterruption: manifest.startedEventId,

@@ -228,6 +228,7 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
     const firewallMode: RuntimeFirewallMode = kept ?? (kind === "coding" ? "warn" : "block");
     // A workspace moved in place keeps the firewall policy it has (UX-01): the starter's warn mode never replaces block.
     phase = "firewall"; const firewall = options.keepFirewall === true ? null : writeRuntimeFirewallPolicy({ workspace, mode: firewallMode }); completed.push(phase);
+    if (firewall) options.move?.record("firewall");
     phase = "config-body"; saveAMCConfig(workspace, applyAMCConfigProfile(kind === "coding" ? "dev" : "prod", loadAMCConfig(workspace))); completed.push(phase);
     phase = "config-signature"; signAmcConfig(workspace); completed.push(phase);
     options.move?.record("config", join(workspace, ".amc", "amc.config.yaml"));
