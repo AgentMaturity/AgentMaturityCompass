@@ -21,6 +21,38 @@ function payload(row: OpenApiOperation, format = "application/json") {
 }
 
 describe("unversioned Studio and host operations", () => {
+  test("keeps report readers separate from issuers and files separate from approval IDs", () => {
+    const issue = route("/assurance/cert/issue", "post");
+    expect(issue["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
+    const certificate = payload(issue);
+    expect(certificate({})).toBe(false);
+    expect(certificate({ runId: "run-42", outFile: "review.amccert" })).toBe(true);
+    expect(route("/assurance/runs/{runId}").responses).toHaveProperty("404");
+    expect(payload(route("/assurance/waiver/request", "post"))({ reason: " " })).toBe(false);
+    expect(route("/passport/policy")["x-amc-roles"]).not.toContain("APPROVER");
+    expect(route("/passport/badge").security).toContainEqual({ agentToken: [] });
+    expect(route("/passport/export", "post").responses).toHaveProperty("202");
+    expect(route("/passport/verify", "post").responses).toHaveProperty("422");
+    expect(payload(route("/passport/verify", "post"))({ approvalRequestId: "approval" })).toBe(false);
+  });
+
+  test("documents pinned benchmark registries, imports and both halves of publication", () => {
+    const entry = payload(route("/bench/registry/add", "post"));
+    const registry = { id: "example", base: "file", type: "file", pinnedRegistryFingerprint: "d".repeat(64) };
+    expect(entry(registry)).toBe(true);
+    expect(entry({ ...registry, pinnedRegistryFingerprint: "short" })).toBe(false);
+    expect(entry({ replaceAll: true, config: { benchRegistries: { registries: [registry] } } })).toBe(true);
+    const publish = payload(route("/bench/publish", "post"));
+    const fields = { registryDir: "local", registryKeyPath: "key", file: "sample.amcbench" };
+    expect(publish(fields)).toBe(false);
+    expect(publish({ ...fields, explicitOwnerAck: true })).toBe(true);
+    expect(publish({ execute: true })).toBe(false);
+    expect(publish({ execute: true, approvalRequestId: "approval" })).toBe(true);
+    expect(payload(route("/bench/import", "post"))({ registryId: "example" })).toBe(false);
+    expect(route("/benchmarks/ingest", "post")["x-amc-roles"]).toContain("AUDITOR");
+    expect(route("/bench/registry/browse").parameters).toContainEqual(expect.objectContaining({ name: "registryId", required: true }));
+  });
+
   test("requires named reviewers and describes the same bounded selections for requests and reports", () => {
     const request = route("/audit/requests/create", "post", "201");
     expect(request.security).toEqual([{ sessionCookie: [] }]);
