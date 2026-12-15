@@ -3,7 +3,6 @@ import { approvalAssuranceError } from "./approvalAssurance.js";
 import { readFileSync } from "node:fs";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import YAML from "yaml";
 import { captureApprovalBoundInputs, captureApprovalRequestPublication, ApprovalRequestContinuationError } from "./approvalRequestPublication.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
 import { userInfo } from "node:os";
@@ -17,7 +16,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
   a4FloorFor, approvalRuleForAction, evaluateApprovalRequestPolicy, intersectApprovalRules,
-  initApprovalPolicy, requireFirstApprovalPolicy, approvalPolicyPath, defaultApprovalPolicy, captureApprovalPolicyPublication,
+  createFirstApprovalPolicySync, requireFirstApprovalPolicy, approvalPolicyPath, firstPolicyBytes, captureApprovalPolicyPublication,
   loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
 import {
@@ -229,20 +228,12 @@ export function createSubjectErasureApproval(authority: SubjectErasureApprovalAu
 function createApproval(input: ApprovalRequestInput, authority?: SubjectErasureApprovalAuthority): ApprovalCreation {
   let policySig = verifyApprovalPolicySignature(input.workspace);
   if (!policySig.valid) {
-    // Bootstrap ONLY when there is no policy at all. The previous test was
-    // `reason.includes("missing")`, which also matched "approval policy
-    // SIGNATURE missing" — a policy that EXISTS but is unsigned. On that path
-    // initApprovalPolicy overwrites the operator's rules with the default and
-    // signs the default, so deleting a .sig file silently replaced a
-    // deliberate policy with a permissive one and gave it a valid signature.
-    // Deleting a file must never be a way to widen what an agent may do.
-    //
-    // An unsigned-but-present policy is tampering or a broken deployment.
-    // Either way the answer is to refuse and say so, never to repair it.
+    // Missing signatures and incomplete history are holds. Only a workspace
+    // with neither a policy nor a previous signing record can start here.
+
     const noPolicyAtAll = !policySig.signatureExists && policySig.reason === "approval policy missing";
     if (noPolicyAtAll) {
-      requireFirstApprovalPolicy(input.workspace);
-      initApprovalPolicy(input.workspace);
+      createFirstApprovalPolicySync(input.workspace);
       policySig = verifyApprovalPolicySignature(input.workspace);
     }
   }
@@ -369,7 +360,7 @@ export async function createApprovalForIntentAsync(input: ApprovalRequestInput, 
       requireFirstApprovalPolicy(workspace);
       // Missing bootstrap moves this actual two-read/fallback/throw recipe before its first await, never after it.
       hashes = captureHashes(); capturePublication();
-      const bootstrap = captureApprovalPolicyPublication(workspace, Buffer.from(YAML.stringify(defaultApprovalPolicy())),
+      const bootstrap = captureApprovalPolicyPublication(workspace, firstPolicyBytes(),
         { previous: expected, beforePublish: baseCurrent });
       const prepared = await bootstrap.prepare(); baseCurrent(); requireFirstApprovalPolicy(workspace);
       prepared.publish(path => {

@@ -19,7 +19,7 @@ import inquirer from "inquirer";
 import YAML from "yaml";
 import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
-import { defaultApprovalPolicy, initApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { defaultApprovalPolicy, createFirstApprovalPolicySync } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import { defaultActionPolicy, initActionPolicy, initActionPolicyAsync } from "../governor/actionPolicyStore.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
@@ -180,10 +180,10 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
   const users = initUsersConfig({ workspace, username: owner.username, password: owner.password });
   if (kind === "coding") {
     initActionPolicy(workspace, codingActionPolicy());
-    initApprovalPolicy(workspace, codingApprovalPolicy());
+    createFirstApprovalPolicySync(workspace, codingApprovalPolicy());
   }
   if (kind === "regulated") {
-    initApprovalPolicy(workspace);
+    createFirstApprovalPolicySync(workspace);
     savePresets(workspace, [{ id: "regulated", description: "Regulated starter (amc init --regulated): every tool call waits for a "
       + "signed human approval decided under the WRITE_HIGH rule. The stub provider is a synthetic demonstration; name your own provider and model.",
     model: STUB_PROVIDER_MODEL, providerId: STUB_PROVIDER_ID, tools: "workspace", approveTools: "WRITE_HIGH" }]);
@@ -236,7 +236,7 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
       phase = "action-policy"; const action = await initActionPolicyAsync(workspace, codingActionPolicy()); completed.push(phase);
       paths.push(action.policyPath, action.signaturePath);
     }
-    phase = "approval-policy"; const approval = initApprovalPolicy(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
+    phase = "approval-policy"; const approval = createFirstApprovalPolicySync(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
     completed.push(phase); paths.push(approval.path, approval.sigPath);
     let presetsCurrent = () => {};
     const sources = captureOrgFiles(paths), stable = () => { inputs?.(); original(); assertOrgPairsCurrent(sources); presetsCurrent(); };

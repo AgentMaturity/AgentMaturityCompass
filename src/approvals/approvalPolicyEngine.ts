@@ -188,9 +188,9 @@ export function requireFirstApprovalPolicy(workspace: string): void {
 
 const firstRules = "# AMC approval setup v1 ";
 
-function firstPolicyBytes(studioOwnerId?: string): Buffer {
+export function firstPolicyBytes(studioOwnerId?: string, policy?: ApprovalPolicy): Buffer {
   const actor = studioOwnerId ? "owner-sha256=" + sha256Hex(studioOwnerId) : "local-setup";
-  return Buffer.from(firstRules + actor + "\n" + YAML.stringify(defaultApprovalPolicy()));
+  return Buffer.from(firstRules + actor + "\n" + YAML.stringify(approvalPolicySchema.parse(policy ?? defaultApprovalPolicy())));
 }
 
 /** A signed setup must also have its signing event. Check the same signed
@@ -222,11 +222,11 @@ export async function createFirstApprovalPolicy(workspace: string, checkActor?: 
 
 /** Hook installers run synchronously. Use the same creation lock and signed setup
  * marker as Studio. A failed append leaves the pair on hold for recovery. */
-export function createFirstApprovalPolicySync(workspace: string) {
+export function createFirstApprovalPolicySync(workspace: string, policy?: ApprovalPolicy) {
   return withConfigSignaturePairLock(workspace, () => {
     assertOwnerMode(workspace, "policy approval init");
     requireFirstApprovalPolicy(workspace);
-    const bytes = firstPolicyBytes(), path = approvalPolicyPath(workspace);
+    const bytes = firstPolicyBytes(undefined, policy), path = approvalPolicyPath(workspace);
     writeFileAtomic(path, bytes, 0o644);
     const sigPath = signApprovalPolicy(workspace);
     assertSetupComplete(workspace, bytes, sha256Hex(bytes));
