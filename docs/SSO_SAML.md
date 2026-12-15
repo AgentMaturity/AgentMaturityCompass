@@ -2,24 +2,24 @@
 
 AMC currently accepts only its own compact JSON assertion. Standard SAML 2.0 responses with XML signatures are not supported yet, so identity providers such as Azure AD cannot sign in through these endpoints until real SAML lands.
 
-This document calls the feature the compact sign-in. OIDC is the standards-based single sign-on path; no identity-provider interoperability has been recorded for it yet. See [OIDC login](SSO_OIDC.md).
+This document calls the feature the compact sign-in. Use [OpenID Connect](SSO_OIDC.md) for standards-based single sign-on.
 
-The endpoints below run at host scope. Like [OIDC login](SSO_OIDC.md), this login is unqualified: no interoperability with any identity provider has been recorded.
+The endpoints below run at host scope. The compact format has only been tested with AMC fixtures.
 
 ## Add a compact sign-in provider
 
-The command shows the configuration shape only. `azuread` and the URLs are placeholders; an Azure AD tenant cannot complete a login against this configuration (see above).
+Use this example only with a service that issues AMC's compact JSON format. The URLs are placeholders.
 
 ```bash
 amc identity provider add saml \
   --host-dir /path/to/amc-host \
-  --id azuread \
-  --display-name "Azure AD SAML" \
+  --id compact-demo \
+  --display-name "Compact JSON demo" \
   --entry-point https://idp.example.com/saml/login \
   --issuer https://idp.example.com/issuer \
   --idp-cert-file /secure/path/idp-cert.pem \
-  --sp-entity-id https://amc.example.com/host/api/auth/saml/azuread/metadata \
-  --acs-url https://amc.example.com/host/api/auth/saml/azuread/acs
+  --sp-entity-id https://amc.example.com/host/api/auth/saml/compact-demo/metadata \
+  --acs-url https://amc.example.com/host/api/auth/saml/compact-demo/acs
 ```
 
 ## Metadata and Endpoints

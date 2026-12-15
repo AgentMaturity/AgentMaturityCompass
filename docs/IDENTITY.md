@@ -37,7 +37,7 @@ amc identity verify --host-dir /path/to/amc-host
 - `enabled=false` or `passwordLoginEnabled=false`: local login disabled
 
 To reduce lockout risk, keep at least one working auth path:
-- at least one enabled OIDC provider (the standards-based single sign-on path; no identity-provider interoperability has been recorded for it yet) or compact signed-JSON sign-in provider (not SAML 2.0), or
+- at least one enabled OIDC provider (the standards-based path, tested with a local OpenID provider) or compact signed-JSON sign-in provider (not SAML 2.0), or
 - local password login enabled for break-glass admin
 
 ## Role Mapping

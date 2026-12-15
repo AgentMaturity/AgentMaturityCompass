@@ -4,7 +4,7 @@ import { verifyJwtIdToken, validateOidcUrl } from "./jwtVerify.js";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
-import { applyMembershipRolesFromSource, appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
+import { appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
 import { createIdentitySession, revokeIdentitySession } from "../sessionStore.js";
 import { consumePendingOidcLogin, savePendingOidcLogin } from "../pendingLoginStore.js";
 
@@ -129,18 +129,10 @@ export async function completeOidcCallback(params: {
       authType: "OIDC",
       providerId: provider.id,
       subject,
-      isHostAdmin: grants.hostAdmin
+      isHostAdmin: grants.hostAdmin,
+      workspaceGrants: grants.workspaceGrants
     });
-    for (const workspaceGrant of grants.workspaceGrants) {
-      applyMembershipRolesFromSource({
-        hostDir: params.hostDir,
-        userId: user.userId,
-        workspaceId: workspaceGrant.workspaceId,
-        roles: workspaceGrant.roles,
-        sourceType: "SSO_GROUP",
-        sourceId: workspaceGrant.sourceId
-      });
-    }
+
     const session = createIdentitySession({
       hostDir: params.hostDir,
       userId: user.userId,

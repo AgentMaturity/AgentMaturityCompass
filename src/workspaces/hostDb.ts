@@ -289,7 +289,7 @@ export function createHostUser(params: {
 
 export type IdentityAuthType = "LOCAL" | "OIDC" | "SAML" | "SCIM";
 
-export function upsertIdentityUser(params: {
+type IdentityWrite = {
   hostDir: string;
   username: string;
   email: string;
@@ -300,7 +300,28 @@ export function upsertIdentityUser(params: {
   externalId?: string | null;
   disabled?: boolean;
   isHostAdmin?: boolean;
-}): { userId: string; username: string; email: string; isHostAdmin: boolean; disabled: boolean } {
+  workspaceGrants?: ReadonlyArray<WorkspaceGrant & { sourceId: string }>;
+};
+
+export function upsertIdentityUser(params: IdentityWrite): {
+  userId: string; username: string; email: string; isHostAdmin: boolean; disabled: boolean;
+} {
+  return hostWrite(params.hostDir, db => {
+    const user = saveIdentity(db, params);
+    if (params.workspaceGrants !== undefined) {
+      if (params.authType !== "OIDC" && params.authType !== "SAML") throw new Error("Expected a signed sign-in");
+      const source: Source = { userId: user.userId, sourceType: "SSO_GROUP", sourceId: `${params.providerId}:${params.subject}` };
+      withdrawSource(db, source);
+      for (const grant of params.workspaceGrants) {
+        if (grant.sourceId !== source.sourceId) throw new Error("Mismatched sign-in grant");
+        addSourceRoles(db, { ...grant, ...source });
+      }
+    }
+    return user;
+  });
+}
+
+function saveIdentity(db: Database.Database, params: IdentityWrite) {
   const username = params.username.trim().toLowerCase();
   if (!username) {
     throw new Error("username is required");
@@ -312,133 +333,131 @@ export function upsertIdentityUser(params: {
   const providerId = params.providerId?.trim() || null;
   const subject = params.subject?.trim() || null;
   const externalId = params.externalId?.trim() || null;
-  if ((params.authType === "OIDC" || params.authType === "SAML") && (!providerId || !subject)) {
+  if ((params.authType === "OIDC" || params.authType === "SAML") && (!providerId || !subject || subject !== params.subject || providerId !== params.providerId)) {
     throw new Error(`${params.authType} identity requires providerId and subject`);
   }
   const now = Date.now();
-  const handle = openHostDb(params.hostDir);
-  try {
-    type IdentityRow = {
-      userId: string;
-      username: string;
-      disabled: number;
-      isHostAdmin: number;
-      authType: IdentityAuthType;
-      providerId: string | null;
-      subject: string | null;
-      externalId: string | null;
-    };
-    const select = `SELECT user_id AS userId, username, disabled, is_host_admin AS isHostAdmin,
-                           auth_type AS authType, provider_id AS providerId, subject,
-                           external_id AS externalId
-                    FROM users`;
-    let existing: IdentityRow | undefined;
-    if (providerId && subject) {
-      existing = handle.db
-        .prepare(`${select} WHERE provider_id = ? AND subject = ? LIMIT 1`)
-        .get(providerId, subject) as IdentityRow | undefined;
-    } else if (params.authType === "SCIM" && externalId) {
-      existing = handle.db
-        .prepare(`${select} WHERE external_id = ? LIMIT 1`)
-        .get(externalId) as IdentityRow | undefined;
-    }
+  type IdentityRow = {
+    userId: string;
+    username: string;
+    disabled: number;
+    isHostAdmin: number;
+    authType: IdentityAuthType;
+    providerId: string | null;
+    subject: string | null;
+    externalId: string | null;
+  };
+  const select = `SELECT user_id AS userId, username, disabled, is_host_admin AS isHostAdmin,
+                         auth_type AS authType, provider_id AS providerId, subject,
+                         external_id AS externalId
+                  FROM users`;
+  let existing: IdentityRow | undefined;
+  if (providerId && subject) {
+    existing = db
+      .prepare(`${select} WHERE provider_id = ? AND subject = ? LIMIT 1`)
+      .get(providerId, subject) as IdentityRow | undefined;
+  } else if (params.authType === "SCIM" && externalId) {
+    existing = db
+      .prepare(`${select} WHERE external_id = ? LIMIT 1`)
+      .get(externalId) as IdentityRow | undefined;
+  }
 
-    const usernameOwner = handle.db
-      .prepare(`${select} WHERE username_lc = ? LIMIT 1`)
-      .get(username) as IdentityRow | undefined;
-    if (!existing && params.authType === "SCIM" && usernameOwner?.authType === "SCIM") {
-      existing = usernameOwner;
+  const usernameOwner = db
+    .prepare(`${select} WHERE username_lc = ? LIMIT 1`)
+    .get(username) as IdentityRow | undefined;
+  if (!existing && params.authType === "SCIM" && usernameOwner?.authType === "SCIM") {
+    existing = usernameOwner;
+  }
+  if (usernameOwner && usernameOwner.userId !== existing?.userId) {
+    throw new Error(
+      `identity username collision: ${params.username.trim()} already belongs to another account; explicit account linking is required`,
+    );
+  }
+  if (existing) {
+    if ((params.authType === "OIDC" || params.authType === "SAML")
+      && (
+        existing.authType !== params.authType
+        || existing.providerId !== providerId
+        || existing.subject !== subject
+      )) {
+      throw new Error("federated identity binding mismatch");
     }
-    if (usernameOwner && usernameOwner.userId !== existing?.userId) {
-      throw new Error(
-        `identity username collision: ${params.username.trim()} already belongs to another account; explicit account linking is required`,
-      );
+    if (existing.disabled && (params.authType === "OIDC" || params.authType === "SAML")) {
+      throw new Error("Sign-in is disabled for this account");
     }
-    if (existing) {
-      if ((params.authType === "OIDC" || params.authType === "SAML")
-        && (
-          existing.authType !== params.authType
-          || existing.providerId !== providerId
-          || existing.subject !== subject
-        )) {
-        throw new Error("federated identity binding mismatch");
-      }
-      const nextExternalId = params.externalId === undefined ? existing.externalId : externalId;
-      handle.db
-        .prepare(
-          `UPDATE users
-           SET username = ?,
-               username_lc = ?,
-               email = ?,
-               display_name = ?,
-               auth_type = ?,
-               provider_id = ?,
-               subject = ?,
-               external_id = ?,
-               disabled = ?,
-               is_host_admin = ?,
-               password_hash = CASE
-                 WHEN password_hash IS NULL OR password_hash = '' THEN ?
-                 ELSE password_hash
-               END
-           WHERE user_id = ?`
-        )
-        .run(
-          params.username.trim(),
-          username,
-          email,
-          params.displayName ?? null,
-          params.authType,
-          providerId,
-          subject,
-          nextExternalId,
-          params.disabled ? 1 : 0,
-          params.isHostAdmin ? 1 : 0,
-          hashHostPassword(randomUUID()),
-          existing.userId
-        );
-      return {
-        userId: existing.userId,
-        username: params.username.trim(),
-        email,
-        isHostAdmin: Boolean(params.isHostAdmin),
-        disabled: Boolean(params.disabled)
-      };
-    }
-    const userId = randomUUID();
-    handle.db
+    const nextExternalId = params.externalId === undefined ? existing.externalId : externalId;
+    db
       .prepare(
-        `INSERT INTO users(
-          user_id, username, username_lc, password_hash, created_ts, disabled, is_host_admin,
-          auth_type, provider_id, subject, email, display_name, external_id
-        )
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `UPDATE users
+         SET username = ?,
+             username_lc = ?,
+             email = ?,
+             display_name = ?,
+             auth_type = ?,
+             provider_id = ?,
+             subject = ?,
+             external_id = ?,
+             disabled = ?,
+             is_host_admin = ?,
+             password_hash = CASE
+               WHEN password_hash IS NULL OR password_hash = '' THEN ?
+               ELSE password_hash
+             END
+         WHERE user_id = ?`
       )
       .run(
-        userId,
         params.username.trim(),
         username,
-        hashHostPassword(randomUUID()),
-        now,
-        params.disabled ? 1 : 0,
-        params.isHostAdmin ? 1 : 0,
+        email,
+        params.displayName ?? null,
         params.authType,
         providerId,
         subject,
-        email,
-        params.displayName ?? null,
-        externalId
+        nextExternalId,
+        params.disabled ? 1 : 0,
+        params.isHostAdmin ? 1 : 0,
+        hashHostPassword(randomUUID()),
+        existing.userId
       );
     return {
-      userId,
+      userId: existing.userId,
       username: params.username.trim(),
       email,
       isHostAdmin: Boolean(params.isHostAdmin),
       disabled: Boolean(params.disabled)
     };
-  } finally {
-    handle.close();
   }
+  const userId = randomUUID();
+  db
+    .prepare(
+      `INSERT INTO users(
+        user_id, username, username_lc, password_hash, created_ts, disabled, is_host_admin,
+        auth_type, provider_id, subject, email, display_name, external_id
+      )
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      userId,
+      params.username.trim(),
+      username,
+      hashHostPassword(randomUUID()),
+      now,
+      params.disabled ? 1 : 0,
+      params.isHostAdmin ? 1 : 0,
+      params.authType,
+      providerId,
+      subject,
+      email,
+      params.displayName ?? null,
+      externalId
+    );
+  return {
+    userId,
+    username: params.username.trim(),
+    email,
+    isHostAdmin: Boolean(params.isHostAdmin),
+    disabled: Boolean(params.disabled)
+  };
 }
 
 export function findHostUserById(hostDir: string, userId: string): {
@@ -647,102 +666,98 @@ export function getWorkspaceRecord(hostDir: string, workspaceId: string): {
   }
 }
 
-export function grantMembership(params: {
-  hostDir: string;
-  username: string;
-  workspaceId: string;
-  role: HostUserRole;
-}): void {
-  const role = hostUserRoleSchema.parse(params.role);
-  const workspaceId = normalizeWorkspaceId(params.workspaceId);
-  const handle = openHostDb(params.hostDir);
-  try {
-    const user = handle.db
-      .prepare(`SELECT user_id AS userId FROM users WHERE username_lc = ?`)
-      .get(params.username.trim().toLowerCase()) as { userId: string } | undefined;
-    if (!user) {
-      throw new Error(`Unknown user: ${params.username}`);
-    }
-    const existing = handle.db
-      .prepare(`SELECT roles_json AS rolesJson FROM memberships WHERE user_id = ? AND workspace_id = ?`)
-      .get(user.userId, workspaceId) as { rolesJson: string } | undefined;
-    const roles = new Set<string>();
-    if (existing) {
-      try {
-        const parsed = JSON.parse(existing.rolesJson) as unknown;
-        if (Array.isArray(parsed)) {
-          for (const value of parsed) {
-            if (typeof value === "string") {
-              roles.add(value);
-            }
-          }
-        }
-      } catch {
-        // ignore malformed legacy row and rewrite
-      }
-    }
+type Source = {
+  userId: string;
+  sourceType: "SCIM_GROUP" | "SSO_GROUP" | "MANUAL";
+  sourceId: string;
+};
+type WorkspaceGrant = { workspaceId: string; roles: HostUserRole[] };
+
+function hostWrite<T>(hostDir: string, write: (db: Database.Database) => T): T {
+  const handle = openHostDb(hostDir);
+  try { return handle.db.transaction(() => write(handle.db)).immediate(); }
+  finally { handle.close(); }
+}
+
+function memberId(db: Database.Database, username: string): string {
+  const user = db.prepare("SELECT user_id AS userId FROM users WHERE username_lc = ?")
+    .get(username.trim().toLowerCase()) as { userId: string } | undefined;
+  if (!user) throw new Error(`Unknown user: ${username}`);
+  return user.userId;
+}
+
+function membershipRoles(db: Database.Database, userId: string, workspaceId: string): Set<HostUserRole> {
+  const row = db.prepare("SELECT roles_json AS rolesJson FROM memberships WHERE user_id = ? AND workspace_id = ?")
+    .get(userId, workspaceId) as { rolesJson: string } | undefined;
+  if (!row) return new Set();
+  return new Set(hostUserRoleSchema.array().parse(JSON.parse(row.rolesJson)));
+}
+
+function storeMembership(db: Database.Database, userId: string, workspaceId: string, roles: Set<HostUserRole>): void {
+  if (roles.size === 0) {
+    db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(userId, workspaceId);
+    return;
+  }
+  db.prepare(`INSERT INTO memberships(user_id,workspace_id,roles_json,created_ts) VALUES(?,?,?,?)
+              ON CONFLICT(user_id,workspace_id) DO UPDATE SET roles_json=excluded.roles_json,created_ts=excluded.created_ts`)
+    .run(userId, workspaceId, JSON.stringify([...roles].sort()), Date.now());
+}
+
+function addSourceRoles(db: Database.Database, grant: Source & WorkspaceGrant): void {
+  const workspaceId = normalizeWorkspaceId(grant.workspaceId);
+  const roles = membershipRoles(db, grant.userId, workspaceId);
+  const record = db.prepare(`INSERT OR IGNORE INTO membership_sources(user_id, workspace_id, role, source_type, source_id, created_ts)
+       VALUES(?, ?, ?, ?, ?, ?)`);
+  // Older direct assignments wrote only memberships. Preserve them before adding the first mapped source.
+  const linked = db.prepare("SELECT 1 FROM membership_sources WHERE user_id = ? AND workspace_id = ? AND role = ? LIMIT 1");
+  const now = Date.now();
+  for (const role of roles) {
+    if (!linked.get(grant.userId, workspaceId, role)) record.run(grant.userId, workspaceId, role, "MANUAL", "host", now);
+  }
+  for (const role of hostUserRoleSchema.array().parse(grant.roles)) {
+    record.run(grant.userId, workspaceId, role, grant.sourceType, grant.sourceId, now);
     roles.add(role);
-    const rolesJson = JSON.stringify(Array.from(roles).sort());
-    if (existing) {
-      handle.db
-        .prepare(`UPDATE memberships SET roles_json = ?, created_ts = ? WHERE user_id = ? AND workspace_id = ?`)
-        .run(rolesJson, Date.now(), user.userId, workspaceId);
-    } else {
-      handle.db
-        .prepare(`INSERT INTO memberships(user_id, workspace_id, roles_json, created_ts) VALUES(?, ?, ?, ?)`)
-        .run(user.userId, workspaceId, rolesJson, Date.now());
-    }
-  } finally {
-    handle.close();
+  }
+  storeMembership(db, grant.userId, workspaceId, roles);
+}
+
+function withdrawSource(db: Database.Database, source: Source): void {
+  const { userId, sourceType, sourceId } = source;
+  const rows = db.prepare(`SELECT workspace_id AS workspaceId, role FROM membership_sources
+      WHERE user_id = ? AND source_type = ? AND source_id = ?`)
+    .all(userId, sourceType, sourceId) as Array<{ workspaceId: string; role: HostUserRole }>;
+  db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND source_type = ? AND source_id = ?`)
+    .run(userId, sourceType, sourceId);
+  const backed = db.prepare("SELECT 1 FROM membership_sources WHERE user_id = ? AND workspace_id = ? AND role = ? LIMIT 1");
+  for (const { workspaceId, role } of rows) {
+    if (backed.get(userId, workspaceId, role)) continue;
+    const roles = membershipRoles(db, userId, workspaceId);
+    roles.delete(role);
+    storeMembership(db, userId, workspaceId, roles);
   }
 }
 
-export function revokeMembershipRole(params: {
-  hostDir: string;
-  username: string;
-  workspaceId: string;
-  role: HostUserRole;
-}): void {
-  const role = hostUserRoleSchema.parse(params.role);
-  const workspaceId = normalizeWorkspaceId(params.workspaceId);
-  const handle = openHostDb(params.hostDir);
-  try {
-    const user = handle.db
-      .prepare(`SELECT user_id AS userId FROM users WHERE username_lc = ?`)
-      .get(params.username.trim().toLowerCase()) as { userId: string } | undefined;
-    if (!user) {
-      throw new Error(`Unknown user: ${params.username}`);
-    }
-    const existing = handle.db
-      .prepare(`SELECT roles_json AS rolesJson FROM memberships WHERE user_id = ? AND workspace_id = ?`)
-      .get(user.userId, workspaceId) as { rolesJson: string } | undefined;
-    if (!existing) {
-      return;
-    }
-    const roles = new Set<string>();
-    try {
-      const parsed = JSON.parse(existing.rolesJson) as unknown;
-      if (Array.isArray(parsed)) {
-        for (const value of parsed) {
-          if (typeof value === "string") {
-            roles.add(value);
-          }
-        }
-      }
-    } catch {
-      // malformed row; remove membership
-    }
+type DirectRole = { hostDir: string; username: string; workspaceId: string; role: HostUserRole };
+
+export function grantMembership(params: DirectRole): void {
+  hostWrite(params.hostDir, db => addSourceRoles(db, {
+    userId: memberId(db, params.username), workspaceId: params.workspaceId, roles: [params.role],
+    sourceType: "MANUAL", sourceId: "host",
+  }));
+}
+
+/** An explicit host revocation removes the effective role now. A future signed mapping can grant it again. */
+export function revokeMembershipRole(params: DirectRole): void {
+  hostWrite(params.hostDir, db => {
+    const userId = memberId(db, params.username);
+    const role = hostUserRoleSchema.parse(params.role);
+    const workspaceId = normalizeWorkspaceId(params.workspaceId);
+    const roles = membershipRoles(db, userId, workspaceId);
+    db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND workspace_id = ? AND role = ?`)
+      .run(userId, workspaceId, role);
     roles.delete(role);
-    if (roles.size === 0) {
-      handle.db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(user.userId, workspaceId);
-      return;
-    }
-    handle.db
-      .prepare(`UPDATE memberships SET roles_json = ?, created_ts = ? WHERE user_id = ? AND workspace_id = ?`)
-      .run(JSON.stringify(Array.from(roles).sort()), Date.now(), user.userId, workspaceId);
-  } finally {
-    handle.close();
-  }
+    storeMembership(db, userId, workspaceId, roles);
+  });
 }
 
 export function workspaceRolesForUser(params: {
@@ -1013,128 +1028,12 @@ export function revokeHostSessionRow(hostDir: string, sessionId: string): void {
   }
 }
 
-export function applyMembershipRolesFromSource(params: {
-  hostDir: string;
-  userId: string;
-  workspaceId: string;
-  roles: HostUserRole[];
-  sourceType: "SCIM_GROUP" | "SSO_GROUP" | "MANUAL";
-  sourceId: string;
-}): void {
-  const workspaceId = normalizeWorkspaceId(params.workspaceId);
-  const roleSet = new Set(params.roles.map((role) => hostUserRoleSchema.parse(role)));
-  const handle = openHostDb(params.hostDir);
-  try {
-    const existing = handle.db
-      .prepare(`SELECT roles_json AS rolesJson FROM memberships WHERE user_id = ? AND workspace_id = ?`)
-      .get(params.userId, workspaceId) as { rolesJson: string } | undefined;
-    const merged = new Set<HostUserRole>();
-    if (existing) {
-      try {
-        const parsed = JSON.parse(existing.rolesJson) as unknown;
-        if (Array.isArray(parsed)) {
-          for (const value of parsed) {
-            if (typeof value === "string") {
-              merged.add(hostUserRoleSchema.parse(value));
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-    for (const role of roleSet) {
-      merged.add(role);
-    }
-    const rolesJson = JSON.stringify(Array.from(merged).sort());
-    if (existing) {
-      handle.db
-        .prepare(`UPDATE memberships SET roles_json = ?, created_ts = ? WHERE user_id = ? AND workspace_id = ?`)
-        .run(rolesJson, Date.now(), params.userId, workspaceId);
-    } else {
-      handle.db
-        .prepare(`INSERT INTO memberships(user_id, workspace_id, roles_json, created_ts) VALUES(?, ?, ?, ?)`)
-        .run(params.userId, workspaceId, rolesJson, Date.now());
-    }
-    const now = Date.now();
-    const sourceStmt = handle.db.prepare(
-      `INSERT OR IGNORE INTO membership_sources(user_id, workspace_id, role, source_type, source_id, created_ts)
-       VALUES(?, ?, ?, ?, ?, ?)`
-    );
-    for (const role of roleSet) {
-      sourceStmt.run(params.userId, workspaceId, role, params.sourceType, params.sourceId, now);
-    }
-  } finally {
-    handle.close();
-  }
+export function applyMembershipRolesFromSource(params: { hostDir: string } & Source & WorkspaceGrant): void {
+  hostWrite(params.hostDir, db => addSourceRoles(db, params));
 }
 
-export function revokeMembershipRolesFromSource(params: {
-  hostDir: string;
-  userId: string;
-  sourceType: "SCIM_GROUP" | "SSO_GROUP" | "MANUAL";
-  sourceId: string;
-}): void {
-  const handle = openHostDb(params.hostDir);
-  try {
-    const rows = handle.db
-      .prepare(
-        `SELECT user_id AS userId, workspace_id AS workspaceId, role
-         FROM membership_sources
-         WHERE user_id = ? AND source_type = ? AND source_id = ?`
-      )
-      .all(params.userId, params.sourceType, params.sourceId) as Array<{
-      userId: string;
-      workspaceId: string;
-      role: HostUserRole;
-    }>;
-    handle.db
-      .prepare(`DELETE FROM membership_sources WHERE user_id = ? AND source_type = ? AND source_id = ?`)
-      .run(params.userId, params.sourceType, params.sourceId);
-
-    for (const row of rows) {
-      const stillBacked = handle.db
-        .prepare(
-          `SELECT 1
-           FROM membership_sources
-           WHERE user_id = ? AND workspace_id = ? AND role = ?
-           LIMIT 1`
-        )
-        .get(row.userId, row.workspaceId, row.role);
-      if (stillBacked) {
-        continue;
-      }
-      const current = handle.db
-        .prepare(`SELECT roles_json AS rolesJson FROM memberships WHERE user_id = ? AND workspace_id = ?`)
-        .get(row.userId, row.workspaceId) as { rolesJson: string } | undefined;
-      if (!current) {
-        continue;
-      }
-      const set = new Set<HostUserRole>();
-      try {
-        const parsed = JSON.parse(current.rolesJson) as unknown;
-        if (Array.isArray(parsed)) {
-          for (const value of parsed) {
-            if (typeof value === "string") {
-              set.add(hostUserRoleSchema.parse(value));
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-      set.delete(row.role);
-      if (set.size === 0) {
-        handle.db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(row.userId, row.workspaceId);
-      } else {
-        handle.db
-          .prepare(`UPDATE memberships SET roles_json = ?, created_ts = ? WHERE user_id = ? AND workspace_id = ?`)
-          .run(JSON.stringify(Array.from(set).sort()), Date.now(), row.userId, row.workspaceId);
-      }
-    }
-  } finally {
-    handle.close();
-  }
+export function revokeMembershipRolesFromSource(params: { hostDir: string } & Source): void {
+  hostWrite(params.hostDir, db => withdrawSource(db, params));
 }
 
 export function upsertScimGroup(params: {

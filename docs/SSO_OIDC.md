@@ -1,6 +1,6 @@
 # SSO OIDC (Auth Code + PKCE)
 
-AMC has host-level OIDC login for multi-workspace deployments. Browser-bound state, restart survival, wrong-browser refusal, and prior-session revocation are verified through the host router against a local emulated provider; live interoperability with Okta, Entra, or any other external identity provider has not been recorded (see [Current boundaries](#current-boundaries)).
+Use OpenID Connect (OIDC) for company sign-in to a host with multiple workspaces. A local browser check with `oidc-provider` 9.16.1 passed in Chromium and WebKit. It used a development account and a loopback network. Confirm your issuer, token claims and group rules before giving the host access to real workspaces. See [current boundaries](#current-boundaries).
 
 ## Add an OIDC Provider
 
@@ -75,6 +75,27 @@ Host mode returns 404 for the workspace identity configuration API. In single-wo
 - OIDC client secret is read from host vault via `clientSecretRef`.
 
 `AMC_IDENTITY_ALLOW_INSECURE_LOOPBACK=1` permits literal `127.0.0.1` or `[::1]` endpoints for local identity development. It does not allow `localhost`, other private addresses or a DNS name that resolves inward. It is unset by default. Private-network identity providers require a separately reviewed address policy; previously accepted HTTP/private URLs now fail login rather than breaking configuration loading.
+
+## When someone changes teams
+
+At the next successful sign-in, AMC replaces the person's group grants with the roles from the current signed rules. This includes an empty group list. A direct grant or a separate directory grant can still give that person access. A disabled host account stays disabled. An invalid grant rolls back the account and membership update together.
+
+AMC does not poll your provider for changes. For urgent removal, use `amc host user disable --dir /path/to/amc-host --username analyst@example.com` and check active sessions. Removing someone from a provider group alone leaves their old grants in effect until AMC receives another sign-in or a separate revocation. An explicit host role revocation removes that role now. Remove the upstream rule too if a later sign-in would grant it again.
+
+When upgrading an older host, review manual grants that also came from a group. Earlier versions could store a direct assignment without its source. If the only recorded source is the group, AMC withdraws the role when that source disappears. Reconfirm intended direct assignments with `amc host membership grant` before switching groups.
+
+## Repeat the local browser check
+
+From a built source checkout with development dependencies and the Playwright browsers installed, use a dedicated fixture directory. The following commands install the development provider only in that directory. The test requires both IPv4 and IPv6 loopback.
+
+```sh
+fixture="$(mktemp -d)"
+npm install --prefix "$fixture" --ignore-scripts --no-fund --no-audit --save-exact oidc-provider@9.16.1
+node scripts/qualify-oidc-provider.mjs "$fixture" chromium
+node scripts/qualify-oidc-provider.mjs "$fixture" webkit
+```
+
+The script creates an isolated host, uses the provider's development screens and exchanges the authorization code with PKCE and `client_secret_post`. It checks callback reuse, unverified email, and the change from Auditor to Viewer to no workspace. It checks the earlier session too. The server only permits loopback in the test process. These development keys, accounts and settings must stay out of production.
 
 ## Current boundaries
 
