@@ -1,6 +1,6 @@
 import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
-import type { ApprovalDecisionKind, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
+import { needsPlanReview, type ApprovalDecisionKind, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { managedEsignRefusal, managedEsignSelectors } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { closedMeaningLabel } from "./esignRecord.js";
@@ -107,7 +107,8 @@ export function esignDecisionFields(workspace: string, request: ApprovalRequestR
   }
   if (decision.esign === undefined) {
     if (decision.decision !== "DENY" && esignRequiredFor(request, decision.decision)) {
-      throw new EsignRequiredError(`this request needs an electronic signature for ${decision.decision}. No decision was recorded. ${SIGN_COMMAND}`);
+      const next = needsPlanReview(request) ? "Open the plan in Studio and choose Sign decision." : SIGN_COMMAND;
+      throw new EsignRequiredError(`this request needs an electronic signature for ${decision.decision}. No decision was recorded. ${next}`);
     }
     return {};
   }

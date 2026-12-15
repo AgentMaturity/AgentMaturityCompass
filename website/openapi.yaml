@@ -6187,19 +6187,60 @@ components:
           pattern: ^[A-Za-z0-9_-]{8,128}$
           description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
     A4EngineDecision:
-      type: object
-      additionalProperties: false
-      required:
-        - reason
-        - expectedRequestDigestSha256
-      properties:
-        reason:
-          type: string
-          minLength: 1
-          maxLength: 1000
-        expectedRequestDigestSha256:
-          type: string
-          pattern: ^[a-f0-9]{64}$
+      description: For a signed project plan, review the statement in Studio. A signed vote cannot include clientRequestId.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - reason
+            - expectedRequestDigestSha256
+          properties:
+            reason:
+              type: string
+              minLength: 1
+              maxLength: 1000
+            expectedRequestDigestSha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            clientRequestId:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{8,128}$
+              description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
+        - type: object
+          additionalProperties: false
+          required:
+            - reason
+            - expectedRequestDigestSha256
+            - esign
+          properties:
+            reason:
+              type: string
+              minLength: 1
+              maxLength: 1000
+            expectedRequestDigestSha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            esign:
+              type: object
+              additionalProperties: false
+              required:
+                - meaning
+                - statementSha256
+                - password
+              properties:
+                meaning:
+                  type: string
+                  minLength: 1
+                  maxLength: 70
+                statementSha256:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+                  writeOnly: true
+                  format: password
     A4Deployment:
       type: object
       additionalProperties: false

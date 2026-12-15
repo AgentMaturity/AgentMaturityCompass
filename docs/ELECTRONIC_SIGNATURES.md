@@ -101,6 +101,14 @@ Every rule fails closed:
 - Studio never logs, audits or echoes the request body or the password. A malformed body is answered with a fixed message, never the parser's text, and the password field is blanked on every object the route holds once the decision returns. JavaScript cannot wipe a string from memory.
 - A request that needs no signature and carries no `esign` is decided exactly as before.
 
+### Signing a project plan
+
+Choose **Review plan and storage** in Approvals. On **Plan activation**, check the plan, the data classes, and the destinations. Select **Sign decision**. Choose Approve or Deny, state what your signature means and give a reason. Use **Show what I will sign**, read the entire statement and enter your own workspace password. After a disconnect, open the project again and check the votes before resubmitting. A plan decision cannot approve a simulation.
+
+The project uses the statement endpoint above and submits to `POST /api/v1/a4/projects/{projectId}/approvals/{approvalRequestId}/approve` or `/deny`. Supply the reviewed `expectedRequestDigestSha256`, the same reason and the `esign` object above. The path chooses the decision. Omit `clientRequestId`. AMC rejects a signed request carrying that field so the retry store never receives a hash of the password-bearing body. The signing form stays outside the draft cache. The project must still accept the request after signing. A change during the signature step can leave an orphan signature without a recorded vote.
+
+These controls apply to project plan decisions. The general approval commands cannot sign them. During a catalog storage hold AMC cannot append signature records. If a held catalog comparison requires a new electronic signature, keep work paused and follow the operator's recovery process. Never weaken the signature policy to complete the update.
+
 ## Signing files and validation packages
 
 ```bash

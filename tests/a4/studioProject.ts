@@ -6,7 +6,8 @@ import type { Page, expect as matcher } from "@playwright/test";
 import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
 import type { Journey } from "./a4Journey.js";
 
-export async function studioProject(journey: Journey, card: string, inspect: (page: Page, check: typeof matcher) => Promise<void>) {
+export async function studioProject(journey: Journey, card: string, inspect: (page: Page, check: typeof matcher) => Promise<void>,
+  login: "alice" | "bob" | "a4-owner" = "alice") {
   const { chromium, webkit, expect: verify } = await import("@playwright/test");
   const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
   const { workspace } = journey.t;
@@ -16,7 +17,7 @@ export async function studioProject(journey: Journey, card: string, inspect: (pa
   try {
     const browser = await (web ? webkit : chromium).launch({ headless: true });
     try {
-      const cookie = await fixtureSessionCookie(workspace, server.url, "alice", "p235-alice-password");
+      const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
       const page = await browser.newPage({ viewport: { width: web ? 320 : 1280, height: 800 }, serviceWorkers: "block" });
       page.setDefaultTimeout(15_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);

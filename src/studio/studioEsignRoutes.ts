@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { StudioSignatureInput } from "../approvals/approvalStudioService.js";
+import type { StudioApiAuthContext } from "./apiDelegation.js";
 import { authenticateUser, sessionFromRequest } from "../auth/authApi.js";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
 import type { UserRole } from "../auth/roles.js";
@@ -53,6 +55,11 @@ interface StudioEsignContext {
   trustForwarded: boolean;
 }
 
+export type StudioSigningOptions = Pick<StudioEsignContext, "signingThrottle" | "trustForwarded">;
+type SigningRequest = StudioSigningOptions & Pick<StudioEsignContext, "req" | "workspace" | "clientIp"> & {
+  auth: Pick<StudioApiAuthContext, "isAdmin" | "agentId" | "userId" | "sessionAuthSource">;
+};
+
 const DECIDER_ROLES: UserRole[] = ["APPROVER", "OWNER", "AUDITOR"];
 const STATEMENT_ROUTE = /^\/api\/approvals\/([^/]+)\/([^/]+)\/signing-statement$/;
 const DECIDE_ROUTE = /^\/approvals\/(?:([^/]+)\/approve|requests\/([^/]+)\/decide)$/;
@@ -60,7 +67,7 @@ const DECIDE_ROUTE = /^\/approvals\/(?:([^/]+)\/approve|requests\/([^/]+)\/decid
 type Signer = { userId: string; username: string; roles: UserRole[]; sessionToken: string; sessionIssuedTs: number };
 
 /** The signed-in workspace user behind this request, from the session cookie itself; null for the admin token, an agent or a router session. */
-function sessionSigner(ctx: StudioEsignContext): Signer | null {
+function sessionSigner(ctx: SigningRequest): Signer | null {
   const { auth } = ctx;
   if (auth.isAdmin || auth.agentId !== null || auth.sessionAuthSource !== "LOCAL_USER" || !auth.userId) return null;
   const session = sessionFromRequest({ workspace: ctx.workspace, req: ctx.req });
@@ -71,7 +78,7 @@ function sessionSigner(ctx: StudioEsignContext): Signer | null {
 }
 
 /** A password crosses the wire only on loopback at both ends, or over TLS (directly or from a trusted proxy). */
-function transportRefusal(ctx: StudioEsignContext): string | null {
+function transportRefusal(ctx: SigningRequest): string | null {
   const local = (ctx.req.socket.localAddress ?? "").replace(/^::ffff:/, "");
   if (ipAllowedByCidrs(local, LOOPBACK_CIDRS) && ipAllowedByCidrs(ctx.clientIp, LOOPBACK_CIDRS)) return null;
   return requestUsesHttps(ctx.req, ctx.trustForwarded) ? null
@@ -88,7 +95,18 @@ function statementFor(workspace: string, signer: Signer, request: ApprovalReques
 const refusal = (error: unknown, status: 403 | 409 = 409): ApprovalStudioError =>
   error instanceof ApprovalStudioError ? error : new ApprovalStudioError(status, error instanceof Error ? error.message : String(error));
 
-function makeSigner(ctx: StudioEsignContext, signer: Signer, esign: { meaning: string; statementSha256: string; password: string }): StudioDecisionSigner {
+/** Use the same transport, cookie, reauthentication and throttle for a reviewed A4 decision. */
+export function projectSigner(ctx: SigningRequest) {
+  return (userId: string, esign: StudioSignatureInput): StudioDecisionSigner => {
+    const transport = transportRefusal(ctx);
+    if (transport) throw new ApprovalStudioError(403, transport);
+    const signer = sessionSigner(ctx);
+    if (!signer || signer.userId !== userId) throw new ApprovalStudioError(403, "Sign in to this workspace to sign your decision.");
+    return makeSigner(ctx, signer, esign);
+  };
+}
+
+function makeSigner(ctx: SigningRequest, signer: Signer, esign: StudioSignatureInput): StudioDecisionSigner {
   const { workspace } = ctx;
   return async ({ request, decision, reason }) => {
     // Read-only refusals first, so that only a race leaves a signature row with no decision (an orphan).

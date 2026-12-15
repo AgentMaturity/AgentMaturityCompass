@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openA4Store } from "../../src/a4/a4Store.js";
-import { a4Endpoints } from "../../src/studio/a4Openapi.js";
+import { a4Endpoints, a4Schemas } from "../../src/studio/a4Openapi.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, a4Workspace, requestId } from "./a4Harness.js";
 
@@ -31,6 +31,19 @@ const reads = routes.filter((route) => route.method === "GET");
 const untouched = (root: string) => join(root, "never-created-workspace");
 
 describe("A4 router admission refusals (P2-35 negative fixtures)", () => {
+  test("the project signing contract keeps passwords write-only and outside the replayable decision", () => {
+    const fields = { reason: expect.anything(), expectedRequestDigestSha256: expect.anything() };
+    const credentials = { meaning: expect.anything(), statementSha256: expect.anything(), password: expect.objectContaining({ writeOnly: true }) };
+    expect(a4Schemas().A4EngineDecision).toMatchObject({ oneOf: [
+      { additionalProperties: false, properties: { ...fields, clientRequestId: expect.anything() } },
+      { additionalProperties: false, required: ["reason", "expectedRequestDigestSha256", "esign"],
+        properties: { ...fields, esign: { additionalProperties: false, properties: credentials } } }
+    ] });
+    const decision = a4Schemas().A4EngineDecision as { oneOf: Array<{ properties: Record<string, unknown> }> };
+    expect(decision.oneOf[0]!.properties).not.toHaveProperty("esign");
+    expect(decision.oneOf[1]!.properties).not.toHaveProperty("clientRequestId");
+  });
+
   test("the route table is the published one: both mutation and read routes exist, POST /projects among them", () => {
     expect(mutations.length).toBeGreaterThan(20);
     expect(reads.length).toBeGreaterThan(15);

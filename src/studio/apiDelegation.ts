@@ -3,6 +3,7 @@ import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
+import { projectSigner, type StudioSigningOptions } from "./studioEsignRoutes.js";
 import { assertNativeBrowserAdmission, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
@@ -45,6 +46,7 @@ export interface StudioApiDelegationParams {
   setRateLimitHeaders: (res: ServerResponse, decision: StudioApiRateLimitDecision) => void;
   nativeTaskService?: NativeTaskService;
   catalogRecoveryOnly?: boolean;
+  signing?: StudioSigningOptions;
   nativeAllowedOrigins?: readonly string[];
   nativeExecutionAllowed?: () => boolean;
 }
@@ -190,6 +192,9 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return service;
         }, principalId, demo: actor.userId === "local-demo",
           nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
+          ...(params.signing && !params.catalogRecoveryOnly && params.pathname.startsWith("/api/v1/a4/projects/")
+            ? { projectSigner: projectSigner({ ...params.signing, auth: apiAuth, req: params.req, workspace: params.workspace, clientIp: params.clientIp }) }
+            : {}),
           executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }
     }

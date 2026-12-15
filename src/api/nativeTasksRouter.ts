@@ -10,6 +10,7 @@ import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
   readonly service: NativeTaskService;
+  readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
   readonly principalId: string;
   readonly demo: boolean;
   readonly nativeCsrfToken: string | null;

@@ -371,6 +371,89 @@ test("a new revision keeps the active profile usable until a separate vote switc
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
 }, 300_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electronic signatures can be decided only by the signed-in project reviewers", async () => {
+  const j = await financeProject();
+  const { workspace, alice, bob } = j.t;
+  const gate = await j.approve("adapt", "completion");
+  const here = { action: "inspect", jurisdiction: "US" };
+  const preview = (await j.p.ok(alice, path, here)).body.data!;
+  await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
+  const operator = await import("../../src/vault/operatorContext.js");
+  const { listUsers, createSession } = await import("../../src/auth/authApi.js");
+  const { installEsignPolicy } = await import("../../src/esign/esignPolicyAdmin.js");
+  const { policyYaml } = await import("../esign/esignHarness.js");
+  const { checkApprovalSignatures, esignReport } = await import("../../src/esign/esignVerify.js");
+  const { studioProject } = await import("./studioProject.js");
+  const sessionTokenFile = join(workspace, "..", "owner-esign-fixture.session");
+  const user = listUsers(workspace).find(row => row.userId === alice.userId)!;
+  const { token } = createSession({ workspace, user });
+  writeFileSync(sessionTokenFile, token, { mode: 0o600, flag: "wx" });
+  for (const name of operator.AGENT_ENV_MARKERS) vi.stubEnv(name, "");
+  const witness = vi.spyOn(operator, "interactiveOperator").mockReturnValue({ ok: true });
+  try {
+    await installEsignPolicy({ workspace, sessionTokenFile, bytes: policyYaml([{ select: "approval:class:SECURITY", meanings: ["approval"] }]) });
+  } finally { witness.mockRestore(); }
+  const approvalId = await j.openEffect("adapt", "completion", gate, []);
+  const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  const agent = String((await j.p.get(alice)).body.data!.agentId);
+  const unsigned = await j.engineDecide(bob, pending);
+  expect(unsigned.status).toBe(409);
+  expect(JSON.stringify(unsigned.body)).toMatch(/signature/i);
+  const verify = () => checkApprovalSignatures(workspace, agent, approvalId);
+  expect(verify().signatures).toHaveLength(0);
+  for (const login of ["bob", "a4-owner"] as const) {
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      const button = card.getByRole("button", { name: "Sign decision" });
+      await check(button).toBeEnabled({ timeout: 6_000 });
+      await button.click();
+      const sign = page.getByRole("form", { name: "Sign this decision" });
+      expect(await sign.locator('select[name="decision"] option').allTextContents()).toEqual(["Approve", "Deny"]);
+      await sign.locator('input[name="reason"]').fill("I checked the storage location and this plan.");
+      await sign.getByRole("button", { name: "Show what I will sign" }).click();
+      const password = sign.locator('input[type="password"]');
+      await check(password).toBeVisible();
+      const submit = sign.getByRole("button", { name: "Sign and record the decision" });
+      const vote = async (value: string) => {
+        await password.fill(value);
+        const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/approvals/" + approvalId + "/approve"));
+        await submit.click();
+        const response = await sent;
+        const parsed = response.request().postDataJSON();
+        expect(parsed.clientRequestId).toBeUndefined();
+        expect(parsed.esign.password === value).toBe(true);
+        expect((await response.text()).includes(value)).toBe(false);
+        return response.status();
+      };
+      if (login === "bob") {
+        expect(await vote("not-the-right-password")).toBe(403);
+        await check(password).toHaveValue("");
+        expect(verify().signatures).toHaveLength(0);
+        const origin = new URL(page.url()).origin;
+        const who = await (await page.request.get(origin + "/auth/me")).json();
+        const headers = { origin, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": (who.data ?? who).nativeCsrfToken };
+        const reason = "I checked the storage location and this plan.";
+        const query = new URLSearchParams({ decision: "APPROVE_EXECUTE", reason, meaning: "approval" });
+        const statement = await (await page.request.get(origin + "/api/approvals/" + agent + "/" + approvalId + "/signing-statement?" + query)).json();
+        const url = origin + "/api/v1/a4/projects/" + j.p.projectId + "/approvals/" + approvalId + "/approve";
+        const esign = { password: "p235-bob-password", meaning: "approval", statementSha256: statement.statementSha256 };
+        const data = { reason, expectedRequestDigestSha256: statement.requestBindingDigest, esign };
+        const tryDecision = (change: Record<string, unknown>) => page.request.post(url, { headers, data: { ...data, ...change } });
+        expect((await tryDecision({ clientRequestId: "must-not-record-a-hash" })).status()).toBe(400);
+        expect((await tryDecision({ expectedRequestDigestSha256: "0".repeat(64) })).status()).toBe(409);
+        expect((await tryDecision({ reason: "A different reason" })).status()).toBe(409);
+        expect(verify().signatures).toHaveLength(0);
+      }
+      expect(await vote(login === "bob" ? "p235-bob-password" : "p235-owner-password")).toBe(201);
+      await check(page.getByText(/Signed and recorded/).first()).toBeVisible();
+    }, login);
+  }
+  expect(verify().signatures).toHaveLength(2);
+  expect(esignReport([verify()]).exitCode).toBe(0);
+  await j.complete("adapt", gate);
+  expect(activeControlPlan(workspace)).not.toBeNull();
+}, 240_000);
+
 test("a changed membership withdraws the old plan request before either decision", async () => {
   const j = await financeProject();
   const { workspace, alice, bob, owner } = j.t;

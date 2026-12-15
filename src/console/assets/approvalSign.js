@@ -31,7 +31,7 @@ function select(name, options, label) {
 }
 
 /** The step after the statement is shown: the password and the button that signs. */
-function passwordStep(form, choice, statement, onDone) {
+function passwordStep(form, choice, statement, onDone, projectVote) {
   // The digest the reviewer saw on the row when it has one (Studio accepts it or the binding digest the statement names).
   const reviewedDigest = /^[0-9a-f]{64}$/.test(choice.reviewedDigest ?? "") ? choice.reviewedDigest : statement.requestBindingDigest;
   const status = form.querySelector("[data-sign-status]");
@@ -49,14 +49,15 @@ function passwordStep(form, choice, statement, onDone) {
     status.className = "muted";
     status.textContent = "Signing…";
     try {
-      const out = await apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, {
+      const input = {
         decision: choice.decision, reason: choice.reason, expectedRequestDigestSha256: reviewedDigest,
         esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
-      });
+      };
+      const out = await (projectVote ? projectVote(choice.approvalId, input) : apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, input));
       status.className = "status-ok";
       status.textContent = out?.signature?.manifestation ? `Signed and recorded: ${visible(out.signature.manifestation)}` : "The decision was recorded.";
       form.querySelectorAll("input, select, button").forEach((control) => { control.disabled = true; });
-      onDone?.(status.textContent);
+      onDone?.(status.textContent, choice.approvalId);
     } catch (error) {
       status.className = "status-bad";
       status.textContent = `${refusalText(error)}${error?.status === 409 ? " Show the statement again before you sign." : ""}`;
@@ -72,8 +73,9 @@ function passwordStep(form, choice, statement, onDone) {
  * (the inbox redraws itself); `onClose` after Cancel (the inbox redraws if activity arrived while the form was open).
  * One form at a time.
  */
-function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone, onClose, returnFocus }) {
+function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffered, onDone, onClose, returnFocus, projectVote }) {
   anchor.parentElement?.querySelector(":scope > .approval-sign")?.remove();
+  const choices = DECISIONS.filter(([value]) => value === "DENY" || (approveOffered && !(projectVote && value === "APPROVE_SIMULATE")));
   const statementBox = el("div", { "data-sign-statement": "" });
   const status = el("p", { class: "muted", role: "status", "aria-live": "polite", "data-sign-status": "" });
   const show = el("button", { type: "button", class: "secondary", text: "Show what I will sign" });
@@ -81,7 +83,7 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
   const form = el("form", { class: "approval-sign card", "aria-label": "Sign this decision", novalidate: true },
     el("h3", { text: "Sign this decision" }),
     note("A signature records who decided, what the decision means, and the statement below, in the signed evidence. Your password is checked again; it is not kept."),
-    el("div", { class: "row wrap" }, select("decision", approveOffered ? DECISIONS : DECISIONS.filter(([value]) => value === "DENY"), "Decision"), select("meaning", MEANINGS, "What your signature means"),
+    el("div", { class: "row wrap" }, select("decision", choices, "Decision"), select("meaning", MEANINGS, "What your signature means"),
       el("label", {}, el("span", { class: "muted", text: "Or a meaning your organisation's policy names (org:…)" }), el("input", { name: "orgMeaning", maxlength: "70", placeholder: "org:qa-release" }))),
     el("label", {}, el("span", { class: "muted", text: "Reason (kept in the signed record)" }), el("input", { name: "reason", maxlength: "1000", required: true })),
     el("div", { class: "row wrap" }, show, cancel), statementBox, status);
@@ -114,13 +116,15 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
       if (typeof statement?.statement !== "string" || !/^[0-9a-f]{64}$/.test(statement.statementSha256 ?? "") || !/^[0-9a-f]{64}$/.test(statement.requestBindingDigest ?? "")) {
         throw new Error("Studio returned a statement this page cannot read. Nothing was signed.");
       }
+      if (projectVote && reviewedDigest !== statement.requestBindingDigest) throw new Error("The plan request changed. Open the current review before signing.");
+      if (JSON.stringify(choice) !== JSON.stringify(choiceOf())) throw new Error("Your decision changed. Check the new statement before signing.");
       statementBox.replaceChildren(
         el("p", { text: "You are signing exactly this statement:" }),
         el("pre", { class: "scroll", tabindex: "0", style: "white-space:pre-wrap", text: visible(statement.statement) }),
         note(signatureRequirementText(statement.requirement)),
         el("ul", { class: "muted" }, (Array.isArray(statement.limits) ? statement.limits : []).map((line) => el("li", { text: line }))));
       status.textContent = "";
-      passwordStep(form, choice, statement, onDone);
+      passwordStep(form, choice, statement, onDone, projectVote);
     } catch (error) {
       status.className = "status-bad";
       status.textContent = refusalText(error);
@@ -133,12 +137,12 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
 }
 
 /** Binds every "Sign…" button (data-sign; data-sign-approve="1" where the row offers Approve) in `root`; the row holder carries data-agent and data-digest. */
-export function bindSignButtons(root, onDone, onClose) {
+export function bindSignButtons(root, onDone, onClose, projectVote) {
   root.querySelectorAll("button[data-sign]").forEach((button) => {
     button.addEventListener("click", () => {
       const holder = button.closest("[data-agent]") ?? button;
       openSignForm(holder, { approvalId: button.getAttribute("data-sign"), agentId: holder.getAttribute("data-agent") || "default",
-        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone, onClose, returnFocus: button });
+        reviewedDigest: holder.getAttribute("data-digest") || "", approveOffered: button.getAttribute("data-sign-approve") === "1", onDone, onClose, projectVote, returnFocus: button });
     });
   });
 }

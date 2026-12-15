@@ -20,22 +20,9 @@ import { bindCreateForm, renderListPage, showApprovalSetup } from "./a4ListPage.
 import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
-import { approvalPeopleHtml } from "./dailyView.js";
 import { mountProjectReview } from "./a4DraftReview.js";
-// A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
-const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
-function showSecondPeople() {
-  const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
-  if (!id) return;
-  if (secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
-  apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
-    const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
-    const html = approvalPeopleHtml({ status, quorum: detail?.quorum }, detail);
-    secondPeople.set(id, html);
-    const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
-    if (now) now.innerHTML = html;
-  }).catch(() => root?.querySelector(`[data-a4-second="${CSS.escape(id)}"] [data-a4-second-fallback]`)?.removeAttribute("hidden"));
-}
+import { bindProjectSigners, showSecondPeople } from "./a4Approvals.js";
+const WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 
 const page = document.body.dataset.page;
 const projectIdFromUrl = params.get("project");
@@ -148,7 +135,7 @@ function mountProject(projectId, options) {
   const detailsKey = (details) => `${details.closest("[data-card]")?.dataset.card ?? "page"}:${details.dataset.a4Open}`;
   // A candidate's role select is kept per principal, so a poll's re-render never resets it to the first role.
   const draftKey = (field) => {
-    if (!field.name) return null;
+    if (!field.name || field.type === "password" || field.closest(".approval-sign")) return null;
     const principal = field.closest("[data-principal]")?.dataset.principal;
     return principal !== undefined ? `member:${principal}:${field.name}` : `${field.closest("[data-card]")?.dataset.card ?? "page"}:${field.name}`;
   };
@@ -297,8 +284,9 @@ function mountProject(projectId, options) {
       ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT(state.laterError)}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
-    showSecondPeople();
+    showSecondPeople(root);
     mountProjectReview(root, state, stage, load);
+    bindProjectSigners(root, project, me, message => { tell(message); void load(); });
     renderPresenceChips();
     foldAway();
     for (const details of root.querySelectorAll("details[data-a4-open]")) {

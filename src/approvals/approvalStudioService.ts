@@ -37,6 +37,7 @@ export const studioApprovalDenyInputSchema = z.object({
   reason: z.string().trim().min(1).max(1_000).optional()
 }).strict();
 
+export type StudioSignatureInput = NonNullable<z.infer<typeof studioApprovalDecisionInputSchema>["esign"]>;
 export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
 export class ApprovalStudioError extends Error {
@@ -231,6 +232,9 @@ export async function decideApprovalInStudio(params: {
   // Only the project handler supplies the outer digest. An inbox body or signing form cannot select this route.
   if (needsPlanReview(inbox.request) && params.expectedRequestDigestSha256 === undefined) {
     throw new ApprovalStudioError(403, PROJECT_PLAN_REVIEW_REQUIRED);
+  }
+  if (params.expectedRequestDigestSha256 !== undefined && params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(inbox.request)) {
+    throw new ApprovalStudioError(409, "This request changed. Review it again before deciding.");
   }
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
     throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.");

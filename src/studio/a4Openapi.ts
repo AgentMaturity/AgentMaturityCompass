@@ -226,6 +226,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 }
 
 export function a4Schemas(): Record<string, unknown> {
+  const decision = { reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: digest };
   const phrase = { type: "string", minLength: 1, maxLength: 240 };
   const checks = { ...object({ include: phrase, avoid: phrase, exact: { type: "string", minLength: 1, maxLength: 2000 },
     requiredTerms: { ...phrase, description: "Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms." },
@@ -375,7 +376,12 @@ export function a4Schemas(): Record<string, unknown> {
     A4AssembleScaffold: control({ directory: { type: "string", minLength: 1, maxLength: 200, description: "Workspace-relative; plain names without a leading dot; no symbolic link or file on the way (400 PATH_NOT_PLAIN), so never under .amc/; must not exist yet." } }),
     A4AssembleConnect: control({ mode: { type: "string", enum: ["supervise", "sandbox"] }, adapterId: { type: ["string", "null"], pattern: "^[a-z0-9][a-z0-9._-]{0,63}$" } }, ["mode"]),
     A4AssembleImport: control({ inputPath: { type: "string", minLength: 1, maxLength: 512, description: "A workspace file or directory: plain names without a leading dot, no symbolic link on the way or at the end (400 PATH_NOT_PLAIN), so never under .amc/. A source already imported is 409 IMPORT_EXISTS (an existing import is never rewritten or rolled back)." } }),
-    A4EngineDecision: object({ reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: digest }),
+    A4EngineDecision: {
+      description: "For a signed project plan, review the statement in Studio. A signed vote cannot include clientRequestId.",
+      oneOf: [object({ ...decision, clientRequestId: requestId }, Object.keys(decision)),
+        object({ ...decision, esign: object({ meaning: { type: "string", minLength: 1, maxLength: 70 }, statementSha256: digest,
+          password: { type: "string", minLength: 1, maxLength: 1024, writeOnly: true, format: "password" } }) })]
+    },
     A4Deployment: control({ kind: { type: "string", enum: ["deploy", "rollback"] }, environment: { type: "string", enum: ["staging", "production"] },
       target: { type: "string", enum: ["compose", "helm"] }, packageDigest: { ...digest, type: ["string", "null"] },
       imageDigest: { type: ["string", "null"], pattern: "^sha256:[0-9a-f]{64}$" }, overlayDigest: digest, restartedAt: { type: "string", format: "date-time", description: "Operator-stated; recorded as a claim beside the server time." },

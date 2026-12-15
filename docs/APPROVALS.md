@@ -70,6 +70,8 @@ An exception or review is a recorded human decision, never a certification or a 
 
 In Studio, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If the inbox cannot load the project, go to **Agent projects**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
 
+When an electronic signature is required, choose **Sign decision** in the current project review. Read the statement and re-enter your password to sign. Each reviewer uses their own account. Check the recorded votes after a network interruption. A changed plan, replaced request or change in project membership can require another review. See [Signing in Studio](ELECTRONIC_SIGNATURES.md#signing-in-studio).
+
 The signed request identifies a project plan with `planReview: "project"`. Only the project review can record those votes. A new standalone catalog review carries `planReview: "catalog"`. The generic commands below apply to standalone reviews. For an older plan request without either field, use its existing project review or ask the operator to request a fresh standalone review. Upgrading leaves old signatures intact.
 
 ## CLI

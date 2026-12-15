@@ -1367,7 +1367,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService, catalogRecoveryOnly: !!recoveryHead,
+          nativeTaskService, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,

@@ -1,9 +1,11 @@
 // A4 engine requests (an effect gate's request, an outcome_unknown resolution) are decided through the project's own route,
 // bound to the request digest the project published (src/a4/assembleResolve.ts decideEngineRequest). The Assemble card and
 // the general inbox both use this route. A plan review always goes to the signed declaration on its project.
-import { apiNativeRequest, whoami } from "./api.js";
+import { approvalPeopleHtml } from "./dailyView.js";
+import { apiGet, apiNativeRequest, whoami } from "./api.js";
 import { actionButton, approveOffer, currentGates, esc, held } from "./a4View.js";
-import { decidedByMe } from "./a4Who.js";
+import { decidedByMe, rememberDecided } from "./a4Who.js";
+import { bindSignButtons } from "./approvalSign.js";
 
 const API = "/api/v1/a4/projects";
 
@@ -93,7 +95,35 @@ export async function a4Projects() {
   }
 }
 
-export { rememberDecided } from "./a4Who.js";
+export { rememberDecided };
+
+// A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
+const secondPeople = new Map();
+export function showSecondPeople(root) {
+  const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
+  if (!id) return;
+  if (secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
+  apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
+    const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
+    const html = approvalPeopleHtml({ status, quorum: detail?.quorum }, detail);
+    secondPeople.set(id, html);
+    const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
+    if (now) now.innerHTML = html;
+  }).catch(() => root?.querySelector(`[data-a4-second="${CSS.escape(id)}"] [data-a4-second-fallback]`)?.removeAttribute("hidden"));
+}
+
+/** Password-bearing decisions go straight to the reviewed project, never to the generic inbox or the retry cache. */
+export function bindProjectSigners(root, project, me, done) {
+  bindSignButtons(root, (message, id) => {
+    rememberDecided(id, me?.username);
+    done(message);
+  }, undefined, (id, input) => {
+    if (!project?.planStorage?.matchesReview || project.planStorage.approvalRequestId !== id ||
+      !["APPROVE_EXECUTE", "DENY"].includes(input.decision)) throw new Error("Open the current plan review before signing.");
+    const signed = engineDecision(project.projectId, id, input.decision === "DENY" ? "deny" : "approve", input.reason, input.expectedRequestDigestSha256);
+    return apiNativeRequest(signed.path, { method: "POST", body: { ...signed.body, esign: input.esign }, nativeCsrfToken: me?.nativeCsrfToken });
+  });
+}
 
 /**
  * Approve and Deny for a stage's effect request. Approve is refused (400 SOD_VIOLATION) to anyone the stage's completion
@@ -104,5 +134,10 @@ export function effectDecideButtons(ctx, stage, approvalRequestId, digest) {
   const done = decidedByMe(ctx.me?.username, approvalRequestId) ? held("You have already decided this request.") : null;
   const button = (verb, label, offer) => actionButton(label, "decide-engine", done ?? offer,
     `data-approval="${esc(approvalRequestId)}" data-digest="${esc(digest)}" data-verb="${verb}"`);
-  return `${button("approve", "Approve", approveOffer(ctx.allowed.requestChanges, gate, ctx.readiness, ctx.me, true))} ${button("deny", "Deny", ctx.allowed.requestChanges)}`;
+  const approval = approveOffer(ctx.allowed.requestChanges, gate, ctx.readiness, ctx.me, true);
+  const actions = `${button("approve", "Approve", approval)} ${button("deny", "Deny", ctx.allowed.requestChanges)}`;
+  if (stage !== "adapt" || done || !ctx.allowed.requestChanges?.allowed || !ctx.project?.planStorage?.matchesReview ||
+      ctx.project.planStorage.approvalRequestId !== approvalRequestId) return actions;
+  return `${actions} <span data-agent="${esc(ctx.project.agentId)}" data-digest="${esc(digest)}">
+    <button type="button" class="secondary" data-sign="${esc(approvalRequestId)}" data-sign-approve="${approval?.allowed ? "1" : "0"}">Sign decision</button></span>`;
 }

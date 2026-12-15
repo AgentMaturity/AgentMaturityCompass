@@ -1,6 +1,6 @@
 /**
  * studio-ui inherit slice: once a step's own approval has its quorum, the panel waits on a second request (Assemble's
- * apply, Adapt's plan activation, Activate's release). Readiness names no people, so the panel holds a place that a4.js
+ * apply, Adapt's plan activation, Activate's release). Readiness names no people, so the panel holds a place that a4Approvals.js
  * fills from GET /approvals/requests/:id/view (the read that writes nothing), drawn as people like the Approvals page.
  */
 import { readFileSync } from "node:fs";
@@ -45,11 +45,11 @@ describe("a second request's people in the A4 panel", () => {
   test("Activate shows the plan approval's people as the fallback; a failed read reveals it", () => {
     const html = start.renderStartHere(ctx("activate", "release_effect") as never);
     expect(html).toMatch(/<div hidden data-a4-second-fallback><ul class="a4-people-row" aria-label="Who approves">[\s\S]*first/);
-    expect(readFileSync("src/console/assets/a4.js", "utf8")).toMatch(/\.catch\(\(\) => root\?\.querySelector\(`\[data-a4-second="[^`]*\] \[data-a4-second-fallback\]`\)\?\.removeAttribute\("hidden"\)\)/);
+    expect(readFileSync("src/console/assets/a4Approvals.js", "utf8")).toMatch(/\.catch\(\(\) => root\?\.querySelector\(`\[data-a4-second="[^`]*\] \[data-a4-second-fallback\]`\)\?\.removeAttribute\("hidden"\)\)/);
   });
 
-  test("a4.js fills it from the read that writes nothing, drawn as people", () => {
-    const a4 = readFileSync("src/console/assets/a4.js", "utf8");
+  test("a4Approvals.js fills it from the read that writes nothing, drawn as people", () => {
+    const a4 = readFileSync("src/console/assets/a4Approvals.js", "utf8");
     expect(a4).toContain("apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`)");
     expect(a4).not.toMatch(/apiGet\(`\/approvals\/requests\/\$\{encodeURIComponent\(id\)\}`\)/);
     const people = approvalPeopleHtml({ status: "PENDING", quorum: { required: 2, received: 1 } },
