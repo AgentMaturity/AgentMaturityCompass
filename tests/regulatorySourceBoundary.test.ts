@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RegulatoryMonitor, DEFAULT_REGULATORY_FEEDS, type FeedFetch } from "../src/compliance/regulatoryAutomation.js";
+import { RegulatoryMonitor, getRegulatoryChanges, DEFAULT_REGULATORY_FEEDS, type FeedFetch } from "../src/compliance/regulatoryAutomation.js";
 import * as egress from "../src/residency/checkEgress.js";
 
 const rss = DEFAULT_REGULATORY_FEEDS.find(f => f.type === "rss")!;
@@ -53,6 +53,19 @@ describe("automatic source admission", () => {
     const monitor = new RegulatoryMonitor({ fetchImpl: async () => new Response(body) });
     const result = await monitor.checkFeed({ ...rss, lastContentHash: "old" });
     expect(result.changes.map(c => c.title)).toEqual(["AI & policy"]);
+  });
+
+  it("leaves invented or invalid calendar days out of the SDK deadline and urgency calculation", async () => {
+    const row = { title: "AI risk assessment", publication_date: "2023-12-01" };
+    for (const effective_on of [null, "2027-02-30", "2025-02-29", "2026-08-32", "02/03/27", "2026-13-01"]) {
+      const monitor = new RegulatoryMonitor({ fetchImpl: async () => new Response(JSON.stringify({ results: [{ ...row, effective_on }] })) });
+      const change = (await monitor.checkFeed({ ...api, lastContentHash: "old" })).changes[0]!;
+      expect(change.effectiveDate).toBeNull();
+      expect(monitor.analyzeGap(change, [])).toMatchObject({ daysUntilEffective: null });
+      const legacy = { ...change, effectiveDate: Date.now() + 86400000, effectiveDateEstimated: true };
+      expect(getRegulatoryChanges([legacy], { upcoming: true })).toEqual([]);
+      expect(monitor.analyzeGap(legacy, []).riskLevel).not.toMatch(/high|critical/);
+    }
   });
 
   it("retains the FCA publication day without supplying an unstated time zone", async () => {

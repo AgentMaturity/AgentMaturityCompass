@@ -25,8 +25,8 @@ export interface RegulatoryChange {
   changeType: "new_requirement" | "amendment" | "deprecation" | "guidance_update" | "enforcement_action" | "interpretation";
   title: string;
   description: string;
-  effectiveDate: number;
-  publishedDate: number;
+  effectiveDate: number | null;
+  publishedDate: number | null;
   impactedControls: string[];
   source: string;
   sourceType: "rss" | "api" | "manual" | "web_scrape";
@@ -39,7 +39,7 @@ export interface RegulatoryChange {
   humanReviewed: boolean;
   /** Hash of the source content for change detection */
   contentHash: string;
-  /** True when the source gave no effective date and effectiveDate is a placeholder (publication + 90 days), not a legal date. */
+  /** A missing date is null. Legacy estimated values are excluded from deadlines. */
   effectiveDateEstimated?: boolean;
   publishedDateEstimated?: boolean;
 }
@@ -89,7 +89,7 @@ export interface ComplianceGapAnalysis {
   sampleSize: number;
   gaps: ComplianceGap[];
   remediationPlan: RemediationStep[];
-  daysUntilEffective: number;
+  daysUntilEffective: number | null;
   riskLevel: "critical" | "high" | "medium" | "low";
   estimatedRemediationHours: number;
 }
@@ -387,12 +387,11 @@ export class RegulatoryMonitor extends EventEmitter {
         for (const entry of sourceItems(content, feed)) {
           const text = entry.title + " " + entry.description;
           if (!this.isRelevantContent(text, feed.framework)) continue;
-          const publishedDate = entry.published ?? Date.now();
           changes.push({
             id: randomUUID(), framework: feed.framework, changeType: this.inferChangeType(text),
             title: entry.title.slice(0, 500), description: entry.description.slice(0, 500),
-            effectiveDate: entry.effective ?? publishedDate + 90 * 86400000,
-            effectiveDateEstimated: entry.effective === null, publishedDate, publishedDateEstimated: entry.published === null,
+            effectiveDate: entry.effective,
+            effectiveDateEstimated: entry.effective === null, publishedDate: entry.published, publishedDateEstimated: entry.published === null,
             impactedControls: this.inferImpactedControls(text, feed.framework),
             source: entry.url, sourceType: feed.type, severity: this.inferSeverity(text),
             jurisdictions: feed.jurisdictions, humanReviewed: false, contentHash: this.hashContent(JSON.stringify(entry))
@@ -410,9 +409,8 @@ export class RegulatoryMonitor extends EventEmitter {
           changeType: "guidance_update",
           title: `${feed.name} — content updated`,
           description: `Content at ${feed.url} has changed since last check. Manual review recommended.`,
-          effectiveDate: Date.now(),
-          effectiveDateEstimated: true,
-          publishedDate: Date.now(),
+          effectiveDate: null, effectiveDateEstimated: true,
+          publishedDate: null, publishedDateEstimated: true,
           impactedControls: this.inferImpactedControls(content.slice(0, 2000), feed.framework),
           source: feed.url,
           sourceType: "web_scrape",
@@ -546,7 +544,8 @@ export class RegulatoryMonitor extends EventEmitter {
     }
 
     const totalHours = remediationPlan.reduce((sum, s) => sum + s.estimatedHours, 0);
-    const daysUntilEffective = Math.max(0, Math.floor((change.effectiveDate - Date.now()) / 86400000));
+    const deadline = effectiveDay(change);
+    const daysUntilEffective = deadline === null ? null : Math.max(0, Math.floor((deadline - Date.now()) / 86400000));
 
     return {
       id: randomUUID(),
@@ -560,8 +559,8 @@ export class RegulatoryMonitor extends EventEmitter {
       gaps,
       remediationPlan,
       daysUntilEffective,
-      riskLevel: daysUntilEffective < 30 && gaps.length > 0 ? "critical"
-        : daysUntilEffective < 90 && gaps.length > 0 ? "high"
+      riskLevel: daysUntilEffective !== null && daysUntilEffective < 30 && gaps.length > 0 ? "critical"
+        : daysUntilEffective !== null && daysUntilEffective < 90 && gaps.length > 0 ? "high"
         : gaps.length > 0 ? "medium" : "low",
       estimatedRemediationHours: totalHours,
     };
@@ -647,12 +646,17 @@ export class RegulatoryMonitor extends EventEmitter {
 
 // ── Standalone convenience functions ───────────────────────────────────────
 
+function effectiveDay(change: RegulatoryChange): number | null {
+  return change.effectiveDateEstimated || !Number.isFinite(change.effectiveDate) ? null : change.effectiveDate;
+}
+
 export function getRegulatoryChanges(changeLog: RegulatoryChange[], opts?: {
   framework?: string; severity?: string; upcoming?: boolean;
 }): RegulatoryChange[] {
   let changes = [...changeLog];
   if (opts?.framework) changes = changes.filter(c => c.framework === opts.framework);
   if (opts?.severity) changes = changes.filter(c => c.severity === opts.severity);
-  if (opts?.upcoming) changes = changes.filter(c => c.effectiveDate > Date.now());
-  return changes.sort((a, b) => a.effectiveDate - b.effectiveDate);
+  const now = Date.now();
+  if (opts?.upcoming) changes = changes.filter(c => (effectiveDay(c) ?? 0) > now);
+  return changes.sort((a, b) => (effectiveDay(a) ?? Number.MAX_SAFE_INTEGER) - (effectiveDay(b) ?? Number.MAX_SAFE_INTEGER));
 }

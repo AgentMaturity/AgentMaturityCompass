@@ -37,11 +37,27 @@ function plain(value: unknown): string {
   if (typeof value !== "string") return "";
   return value.replace(/<[^<>]*>/g, " ").replace(/[<>\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
 }
+const months = "January February March April May June July August September October November December".split(" ");
+function calendarDay(year: number, month: number, day: number): number | null {
+  const stamp = Date.UTC(year, month - 1, day);
+  const utc = new Date(stamp);
+  return utc.getUTCFullYear() === year && utc.getUTCMonth() + 1 === month && utc.getUTCDate() === day ? stamp : null;
+}
+
 function date(value: unknown): number | null {
   if (typeof value !== "string" || value.length > 96) return null;
-  // FCA supplies a day and an unzoned clock. Keep the printed day only, just like an ISO date-only notice.
-  const local = /^[A-Za-z]+, ([A-Za-z]+) (\d{1,2}), (\d{4}) - \d{2}:\d{2}$/.exec(value);
-  const stamp = Date.parse(local ? local[1] + " " + local[2] + ", " + local[3] + " 00:00 UTC" : value);
+  const text = value.trim();
+  // Validate the calendar day before Date.parse can normalize February 30 into March.
+  const iso = /^(\d{4})-(\d\d)-(\d\d)(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d))?$/.exec(text);
+  if (iso && calendarDay(+iso[1]!, +iso[2]!, +iso[3]!) === null) return null;
+  if (!iso) {
+    // FCA supplies a day and an unzoned clock. Keep the day printed by the publisher.
+    const local = /^[A-Za-z]+, ([A-Za-z]+) (\d{1,2}), (\d{4}) - (?:[01]\d|2[0-3]):[0-5]\d$/.exec(text);
+    if (local) return calendarDay(+local[3]!, months.indexOf(local[1]!) + 1, +local[2]!);
+    const rss = /^(?:[A-Za-z]{3}, )?(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)? (?:GMT|UTC|[+-]\d{4})$/.exec(text);
+    if (!rss || calendarDay(+rss[3]!, months.findIndex(m => m.startsWith(rss[2]!)) + 1, +rss[1]!) === null) return null;
+  }
+  const stamp = Date.parse(text);
   return Number.isFinite(stamp) ? stamp : null;
 }
 

@@ -39,7 +39,7 @@ For example, ask for a list of fictional records missing a consent reference. A 
 
 Choose **Find official sources** to see what the pack links to. Use the location list to browse the wider register. **Save review sheet** gives you a copy of the starter, review questions and listed sources. It leaves out your edits.
 
-**Check for publisher updates** opens the last saved reading. To make an online check, select **Check 6 public sources**. The number goes down if some sources were read recently. The workspace contacts the European Commission, the European Data Protection Board, NIST, the US Federal Register and the UK Financial Conduct Authority. They can see your server’s network address. The public requests carry no draft, model key or workspace credentials.
+**Check for publisher updates** opens the last saved reading. If you own the workspace, select **Check 6 public sources** to make an online check. The number goes down if some sources were read recently. The workspace contacts the European Commission, the European Data Protection Board, NIST, the US Federal Register and the UK Financial Conduct Authority. They can see your server’s network address. The public requests carry no draft, model key or workspace credentials.
 
 - The first successful reading sets a starting point. Check again after the next time shown. An unavailable source keeps its last successful reading and can be retried after 15 minutes.
 - **See each source** shows the last results and five sources to review by hand. The six feeds cover part of the EU, UK and US material across packs. The location list changes the register view only.

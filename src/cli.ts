@@ -21518,7 +21518,7 @@ compliance
   .action(async (opts: { framework?: string; json?: boolean }) => {
     try {
       const { sourceReviewCli } = await import("./compliance/regulatory/watchCli.js");
-      await sourceReviewCli(process.cwd(), true, opts);
+      await sourceReviewCli(process.cwd(), "check", opts);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exitCode = 1; }
   });
 
@@ -21530,7 +21530,7 @@ compliance
   .action(async (opts: { framework?: string; json?: boolean }) => {
     try {
       const { sourceReviewCli } = await import("./compliance/regulatory/watchCli.js");
-      await sourceReviewCli(process.cwd(), false, opts);
+      await sourceReviewCli(process.cwd(), "review", opts);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exitCode = 1; }
   });
 

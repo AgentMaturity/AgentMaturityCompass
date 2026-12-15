@@ -57,7 +57,7 @@ function select(input: unknown, writing: boolean) {
 function stored(workspace: string) {
   try {
     const prior = captureWorkspaceRecordPredecessor(workspace, location, "watch");
-    const { records, findings } = readTrustedWorkspaceRecords<RecordEnvelope>(workspace, location);
+    const { records, findings } = readTrustedWorkspaceRecords<RecordEnvelope>(workspace, location, { requireEmptyHistoryProof: true });
     if (findings.length || records.length > 1) throw damaged();
     const current = records[0];
     if (!current) {
@@ -186,8 +186,13 @@ export async function checkSources(workspace: string, input: unknown = {}, reval
       truncated: value?.truncated || recent.length > noticeLimit
     });
     const publication = await prepareWorkspaceRecordAsync(root, location, body.id, body, checkedAt, prior, { beforePublish });
-    const record = withWorkspaceRecordPublicationLock(root, location, () => publication.publish());
-    return view(filter, body, record.record_hash, attempted, additions);
+    return withWorkspaceRecordPublicationLock(root, location, () => {
+      if (stored(root).hash !== hash) throw damaged();
+      const record = publication.publish();
+      const confirmed = stored(root);
+      if (confirmed.hash !== record.record_hash) throw damaged();
+      return view(filter, confirmed.value, confirmed.hash, attempted, additions);
+    });
   } catch (error) {
     if (error instanceof WatchError) throw error;
     throw new WatchError(409, "Could not save a signed comparison. Check the workspace, signing access and history, then try again.");

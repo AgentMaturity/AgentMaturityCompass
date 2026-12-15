@@ -1,4 +1,5 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
+import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
@@ -7,7 +8,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { initUsersConfig } from "../src/auth/authApi.js";
+import { initUsersConfig, addUser, createSession } from "../src/auth/authApi.js";
+import { nativeCsrfTokenForSession } from "../src/studio/nativeAdmission.js";
 import { DEFAULT_REGULATORY_FEEDS } from "../src/compliance/regulatory/feeds.js";
 import { checkSources, readSourceHistory } from "../src/compliance/regulatory/workspaceWatch.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
@@ -22,7 +24,7 @@ let server: Awaited<ReturnType<typeof startStudioApiServer>>;
 const prefix = "/api/v1/compliance/regulatory/";
 const spec = generateFullOpenApiSpec();
 const schemas = new Map(["feeds", "changes", "check"].map(action => {
-  const op = spec.paths[prefix + action]![action === "check" ? "post" : "get"]!;
+  const op = spec.paths[prefix + action]![action === "check" ? "post" : "get"] as OpenApiOperation;
   const ok = op.responses!["200"] as { content: Record<string, { schema: object }> };
   return [action, new Ajv2020({ strict: false, validateFormats: false }).compile({
     components: spec.components, ...ok.content["application/json"]!.schema
@@ -107,6 +109,17 @@ it("makes no unrequested network call and separates an empty history from manual
   expect(calls).toEqual([]);
 });
 
+it("rejects a signed-in operator before any public request or signing", async () => {
+  const user = addUser({ workspace, username: "checker", password: randomUUID(), roles: ["OPERATOR"] });
+  const session = createSession({ workspace, user });
+  const headers = { cookie: "amc_session=" + session.token, origin: server.url, "content-type": "application/json",
+    "x-amc-native-csrf": nativeCsrfTokenForSession(session.payload), "x-amc-native-intent": "task-workspace-v1" };
+  expect((await request(server.url + prefix + "changes", { headers })).status).toBe(200);
+  const response = await request(server.url + prefix + "check", { method: "POST", headers, body: "{}" });
+  expect(response.status).toBe(403);
+  expect(calls).toHaveLength(0);
+});
+
 it("seals all six baselines including the UK, respects the interval and keeps them after restart", async () => {
   const initial = await check();
   expect(initial).toMatchObject({ state: "baseline", count: 0, attempted: 6, changes: [], historyHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
@@ -186,6 +199,23 @@ it("is local to one workspace and refuses an absent latest record with a survivi
   } finally { renameSync(held, file); }
   expect(readSourceHistory(workspace).count).toBe(2);
 }, 25_000);
+
+it("checks the ledger even when the entire source store and head are absent", async () => {
+  const folder = join(workspace, ".amc", "compliance", "regulatory-watch");
+  const held = join(root, "prior-readings");
+  const attempts = calls.length;
+  renameSync(folder, held);
+  renameSync(folder + ".head.json", held + ".head.json");
+  try {
+    expect((await api()).status).toBe(409);
+    expect((await api("check", {})).status).toBe(409);
+    expect(calls).toHaveLength(attempts);
+  } finally {
+    renameSync(held, folder);
+    renameSync(held + ".head.json", folder + ".head.json");
+  }
+  expect((await read()).count).toBe(2);
+});
 
 it("refuses to serve or replace a damaged record and reports no successful check", async () => {
   const record = JSON.parse(readFileSync(file, "utf8"));

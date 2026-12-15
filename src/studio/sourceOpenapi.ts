@@ -38,7 +38,7 @@ export function sourceOperations(): Paths {
       description: "Up to 60 recent matches across all sources are retained before filtering. Review the coverage and due dates even when there are no matches.",
       query: { framework, severity }, data: report, responses },
     { method: "POST", path: path + "check", summary: "Contact due sources and sign a comparison in this workspace",
-      description: "Only configured public URLs can be checked. Cookie requests require the Studio origin and the session proof. The first successful reading sets a baseline. Changes are unreviewed leads. A successful response can report unavailable sources and never establishes legal compliance.",
+      description: "An owner session or the admin token is required for this signing action. Only configured public URLs can be checked. Cookie requests require the Studio origin and the session proof. The first successful reading sets a baseline. Changes are unreviewed leads. A successful response can report unavailable sources and never establishes legal compliance.",
       body: { ...object({ framework }), additionalProperties: false }, bodyOptional: true, data: report, responses }
   ]);
   result["/api/v1" + path + "check"]!.post!.parameters = [

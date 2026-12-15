@@ -1,3 +1,4 @@
+import chalk from "chalk";
 import { checkSources, readSourceHistory, WatchError } from "./workspaceWatch.js";
 
 const summary = {
@@ -10,14 +11,15 @@ const summary = {
   compared: "All selected live sources have a comparison on file."
 };
 
-export async function sourceReviewCli(workspace: string, check: boolean, opts: { framework?: string; json?: boolean }) {
+export async function sourceReviewCli(workspace: string, mode: "check" | "review", opts: { framework?: string; json?: boolean }) {
   const input = { framework: opts.framework };
   try {
-    const report = check ? await checkSources(workspace, input) : readSourceHistory(workspace, input);
+    const report = mode === "check" ? await checkSources(workspace, input) : readSourceHistory(workspace, input);
     const message = summary[report.state as keyof typeof summary];
     if (opts.json) console.log(JSON.stringify({ ...report, message }, null, 2));
     else {
-      console.log(message);
+      const color = report.state === "compared" || report.state === "baseline" ? chalk.cyan : chalk.yellow;
+      console.log(color.bold(message));
       if (report.attempted) console.log("Public sources contacted  " + report.attempted);
       if (report.manualCount) console.log("Sources for manual review  " + report.manualCount);
       for (const source of report.observations) {
@@ -34,14 +36,14 @@ export async function sourceReviewCli(workspace: string, check: boolean, opts: {
       if (report.truncated) console.log("The saved list shows up to 60 recent matches. Check each publisher for the full history.");
       if (report.dueCount) console.log("Sources due for a check  " + report.dueCount);
       if (report.historyHash) console.log("Signed workspace record  " + report.historyHash);
-      console.log("Source matches are prompts for human review. AMC has not assessed compliance or identified legal duties.");
+      console.log(chalk.yellow("Source matches are prompts for human review. AMC has not assessed compliance or identified legal duties."));
     }
     if (["manual-only", "unobserved", "partial", "unavailable"].includes(report.state) ||
-        (!check && (report.state !== "compared" || report.dueCount))) process.exitCode = 2;
+        (mode === "review" && (report.state !== "compared" || report.dueCount))) process.exitCode = 2;
   } catch (error) {
     const message = error instanceof WatchError ? error.message : "The source history is unavailable. Check the workspace and signing access.";
     if (opts.json) console.log(JSON.stringify({ state: "error", reviewRequired: true, message }));
-    else console.error(message);
+    else console.error(chalk.red(message));
     process.exitCode = 1;
   }
 }

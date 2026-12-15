@@ -437,9 +437,17 @@ const RECORD_REFUSALS: ReadonlySet<WorkspaceRecordFinding["code"]> = new Set(["H
  * An unsigned record stays in only where the workspace has no artifact-seal verification key (a keyless workspace
  * writes nothing else); with a key, a stripped signature must not downgrade a record to "reported but kept".
  */
-export function readTrustedWorkspaceRecords<T>(workspace: string, at: RecordLocation): { records: T[]; unverified: string[]; findings: WorkspaceRecordFinding[] } {
+export function readTrustedWorkspaceRecords<T>(workspace: string, at: RecordLocation,
+  options: { requireEmptyHistoryProof?: boolean } = {}): { records: T[]; unverified: string[]; findings: WorkspaceRecordFinding[] } {
   // The rows returned are the rows verified: a file swapped after its check is never what a report reads (WP37 review).
-  const { current, findings, keyed } = verifyStoredRecords(workspace, at);
+  const { current, revisions, findings, keyed } = verifyStoredRecords(workspace, at);
+  // A comparison that signs a first reading must distinguish a new store from a
+  // missing current record and head. An unreadable ledger cannot prove first use.
+  if (options.requireEmptyHistoryProof && !current.length && !findings.length &&
+      (revisions.length || anchoredBefore(workspace, at) !== false)) {
+    findings.push({ file: headAnchorPath(workspace, at), code: "HEAD_MISSING",
+      detail: "cannot confirm an empty store against the ledger and prior revisions" });
+  }
   const refused = new Set(findings.filter((row) => RECORD_REFUSALS.has(row.code) || (keyed && row.code === "UNSIGNED")).map((row) => row.file));
   return { records: current.filter((row) => !refused.has(row.file)).map((row) => row.record as unknown as T),
     unverified: findings.map((row) => `UNVERIFIED: ${at.kind} ${row.code} ${basename(row.file)}: ${row.detail}`), findings };

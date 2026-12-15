@@ -23872,14 +23872,14 @@ paths:
       tags:
         - Official sources
       x-amc-roles:
-        - OPERATOR
         - OWNER
       security:
         - amcSessionCookie: []
         - amcAdminToken: []
-      description: Only configured public URLs can be checked. Cookie requests require the Studio origin and the
-        session proof. The first successful reading sets a baseline. Changes are unreviewed leads. A successful
-        response can report unavailable sources and never establishes legal compliance.
+      description: An owner session or the admin token is required for this signing action. Only configured public
+        URLs can be checked. Cookie requests require the Studio origin and the session proof. The first
+        successful reading sets a baseline. Changes are unreviewed leads. A successful response can report
+        unavailable sources and never establishes legal compliance.
       requestBody:
         required: false
         content:
