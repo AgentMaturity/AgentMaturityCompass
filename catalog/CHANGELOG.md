@@ -89,3 +89,11 @@ Catalog 0.1.9 updates the [credit assessment references](../qualification/2026-1
 ```amc-catalog-change
 {"catalog":{"digest":"sha256:4933f2cde0d3cfb4d759f6ed5d16b36f77dc0f60f66a1a1149127c06ac6ce720","id":"amc.catalog","version":"0.1.9"},"controls":[{"change":"changed","id":"L0-EXP-02","reason":"Record that national implementation measures for human intervention now apply and pin the official Article 18(8) text behind the explanation notice.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L0-EXP-03","reason":"Update the credit assessment review route for the elapsed application date and pin the official Article 18(8) text.","reviewRecordIds":[],"version":"0.1.1"}],"entryVersion":1}
 ```
+
+## Guided station choices on 15 December 2026
+
+Catalog 0.1.10 adds nine named Health and Wealth domains to Adapt, along with the US finance example's activity, risk and data terms and five protected data labels. The 18 named domains cover seven stations. A selection records a declaration. It cannot enable a processor, authorize a payment or establish a legal classification. The controls and their predicates are unchanged.
+
+```amc-catalog-change
+{"catalog":{"digest":"sha256:70359058d89e75c2775c70e7d6d6f6f59bb97997492671f003d362eb1954c0ae","id":"amc.catalog","version":"0.1.10"},"controls":[],"entryVersion":1}
+```
