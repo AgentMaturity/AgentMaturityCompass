@@ -223,10 +223,23 @@ const BACKUP_ENV = `${VAULT_ENV} AMC_BACKUP_PASSPHRASE_FILE="$AMC_VAULT_PASSPHRA
  * `amc backup create` in the Studio pod, copied into private runner memory (never into the receipt folder) together with
  * the auditor public key that signs it (trust on first use, read through the cluster API).
  */
-export function createBackup(ctx, label, monitor) {
+export function createBackup(ctx, label, monitor, afterAdmission = null) {
+  // Wait outside the measured interval. Only signed session events inside the CLI interval count.
+  if (afterAdmission !== null && (!Number.isSafeInteger(afterAdmission) || afterAdmission < 1))
+    return { ok: false, error: "Missing Studio pod clock before admission." };
+  const wait = afterAdmission === null ? "" : `node -e '
+    const fs = require("node:fs"), dir = ".amc/studio-native-tasks", since = Number(process.argv[1]);
+    const deadline = Date.now() + 60000;
+    const tick = () => {
+      if (fs.existsSync(dir) && fs.readdirSync(dir).some(name => /^[a-f0-9]{64}[.]json$/.test(name)
+        && fs.statSync(dir + "/" + name, { throwIfNoEntry: false })?.mtimeMs >= since)) return;
+      if (Date.now() >= deadline) throw new Error("No new task admission in the last minute");
+      setTimeout(tick, 15);
+    };
+    tick();' ${afterAdmission} && `;
   if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return { ok: false, error: "No pinned monitor for backup and recovery." };
   const path = `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`;
-  const created = inPod(ctx, `cd /data/amc && echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
+  const created = inPod(ctx, `cd /data/amc && ${wait}echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
   if (created.status !== 0) return { ok: false, error: created.stderr.trim().split("\n").at(-1) ?? "backup create failed" };
   const bytes = inPod(ctx, `cat ${path}`, { binary: true, quiet: true });
   const auditor = inPod(ctx, "cat /data/amc/.amc/keys/auditor_ed25519.pub", { quiet: true });

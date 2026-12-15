@@ -1,7 +1,7 @@
 // BR-1, BR-2 and BR-3 (docs/deploy/reference/BACKUP_RESTORE.md).
 import { captureControls, restoreControls } from "./controlArchive.mjs";
 import { spawn } from "node:child_process";
-import { createBackup, criterion, fullname, imageUnderTest, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, probeReport, restoreInPod, restoreNamespace, restoreWarnings,
+import { createBackup, criterion, fullname, imageUnderTest, inPod, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, probeReport, restoreInPod, restoreNamespace, restoreWarnings,
   startToolPod, summary, verdict, withDeploymentOperator } from "./lib.mjs";
 
 /** The restore namespace with its own volume and the one out-of-band passphrase it needs. */
@@ -93,6 +93,16 @@ export function retireRestoredOperator(ctx, namespace, username) {
   return list.status === 0 && list.stdout.split("\n").some(line => line.startsWith(username + " | ") && line.includes(" | status=REVOKED | "));
 }
 
+export function verifyRestoredWorkspace(ctx, namespace, monitor) {
+  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return criterion("amc verify on the restored ledger", false);
+  const result = kubectl(ctx, ["exec", "restore", "--", "sh", "-c",
+    `cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=${monitor} amc verify --json`], { namespace, quiet: true });
+  let report;
+  try { report = JSON.parse(result.stdout); } catch { /* Missing evidence fails the check. */ }
+  return criterion("amc verify on the restored ledger", result.status === 0 && report?.ok === true,
+    { exit: result.status, head: report?.headAnchor?.status ?? "unknown" });
+}
+
 async function br1(ctx) {
   const criteria = [];
   ctx.state.loadBackup = null;
@@ -100,6 +110,8 @@ async function br1(ctx) {
   if (!controls) return verdict([criterion("read the separate checkpoint store", false)]);
   const windows = [];
   const { backup, turn, username } = await withDeploymentOperator(ctx, async (username) => {
+    const clock = inPod(ctx, "date +%s%3N", { quiet: true });
+    const since = clock.status === 0 ? Number(clock.stdout.trim()) : NaN;
     const load = turnInBackground(ctx);
     let turn;
     let backup;
@@ -107,7 +119,7 @@ async function br1(ctx) {
       const pod = `pod/${fullname(ctx)}-governed-turn`;
       const running = kubectl(ctx, ["wait", "--for=create", pod, "--timeout=60s"]).status === 0
         && kubectl(ctx, ["wait", "--for=condition=Ready", pod, "--timeout=60s"]).status === 0;
-      backup = running ? await recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint),
+      backup = running ? await recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint, index === 1 ? since : null),
         () => ledgerSnapshot(ctx), windows, load)
         : { ok: false, error: "The governed workload did not start." };
     } finally {
@@ -147,7 +159,10 @@ async function br1(ctx) {
   } finally {
     if (username) criteria.push(criterion("operator revoked on restored copy", retireRestoredOperator(ctx, namespace, username)));
   }
-  if (restored.status === 0 && warnings.unexpected.length === 0 && criteria.at(-1).ok) ctx.state.loadBackup = { ...backup, controls };
+  const retired = criteria.at(-1).ok;
+  const verified = verifyRestoredWorkspace(ctx, namespace, backup.monitor);
+  criteria.push(verified);
+  if (restored.status === 0 && warnings.unexpected.length === 0 && retired && verified.ok) ctx.state.loadBackup = { ...backup, controls };
 
   criteria.push(criterion("restored ledger verifies (chain links, integrity_check, no restore warning beyond open-session seals)",
     copy?.linked === true && copy.integrity === "ok" && warnings.unexpected.length === 0, { ...summary(copy), unexpected: warnings.unexpected }));

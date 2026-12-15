@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
-import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
+import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator, verifyRestoredWorkspace } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
 import { createBackup, governedTurn, isPrefix, isRestoredPrefix, probeReport, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
@@ -69,6 +69,17 @@ describe("reference deployment operator", () => {
     const late: unknown[] = [];
     const confirmation = new Promise(resolve => setTimeout(() => resolve({ ok: true, sessionId: "probe" }), 15));
     expect((await recordBackupWindow(capture, sample, late, confirmation)).backupId).toBe("b3");
+  });
+
+  it("requires amc verify with the original monitor pin on the restored directory", () => {
+    const replies = [ { status: 0, stdout: "not json" }, { status: 0, stdout: JSON.stringify({ ok: false }) },
+      { status: 1, stdout: JSON.stringify({ ok: true }) }, { status: 0, stdout: JSON.stringify({ ok: true }) } ];
+    const pin = "a".repeat(64);
+    const ctx = { run: (_cmd: string, args: string[]) => {
+      expect(args.join(" ")).toContain("cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=" + pin + " amc verify --json");
+      return replies.shift();
+    } };
+    for (const ok of [false, false, false, true]) expect(verifyRestoredWorkspace(ctx, "recovery", pin).ok).toBe(ok);
   });
 
   it("requires independent confirmation of a revoked probe in the restored workspace", () => {
@@ -387,11 +398,12 @@ describe("which image each check qualifies (H1, H2)", () => {
   it("runs the current backup CLI with an initialized operator and the independently pinned monitor", () => {
     const cluster = fakeCluster();
     const monitor = "a".repeat(64);
-    createBackup(cluster.ctx, "test", monitor);
+    createBackup(cluster.ctx, "test", monitor, 1040);
     const backup = { bytes: Buffer.from("test"), auditorPem: "k", monitor };
     restoreInPod(cluster.ctx, { pod: "restore", backup, target: "/data/amc" });
     const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
     expect(commands).toContain("amc backup create --workspace /data/amc");
+    expect(commands).toMatch(/studio-native-tasks[\s\S]*1040[\s\S]*echo started=[\s\S]*amc backup create/);
     expect(commands).toMatch(/amc backup restore [^\n]+--workspace \/data\/\.p206-operator --to \/data\/amc/);
     expect(commands).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT=" + monitor);
   });
