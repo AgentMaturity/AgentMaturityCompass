@@ -53,7 +53,7 @@ export async function governedTurnProbe(options) {
     timeoutMs = 120_000, readyTimeoutMs = 0, pollMs = 500 } = options;
   const origin = new URL(baseUrl).origin;
   const steps = [];
-  const result = { kind: "amc.governed-turn-probe/1", status: "failed", failedStep: null, baseUrl: origin, agentId, taskId: null, sessionId: null, verification: null, verificationScope: null, steps };
+  const result = { kind: "amc.governed-turn-probe/1", status: "failed", failedStep: null, baseUrl: origin, agentId, taskId: null, sessionId: null, verificationAttempts: 0, verification: null, verificationScope: null, steps };
   const deadline = Date.now() + timeoutMs;
   let cookie = "";
   let csrf = "";

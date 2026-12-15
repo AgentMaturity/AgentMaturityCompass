@@ -19,7 +19,7 @@ import { initWorkspace } from "../src/workspace.js";
 
 const monitorOpen = vi.hoisted(() => ({ before: undefined as ((path: string) => () => void) | undefined }));
 vi.mock("better-sqlite3", async importOriginal => {
-  const sqlite = await importOriginal<typeof import("better-sqlite3")>();
+  const sqlite = await importOriginal<{ default: typeof Database }>();
   return { ...sqlite, default: new Proxy(sqlite.default, {
     construct(target, args) {
       const finish = monitorOpen.before?.(args[0]);
