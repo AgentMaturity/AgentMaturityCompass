@@ -184,6 +184,7 @@ export function verifyBridgeLease(params: {
   headers: Record<string, string | string[] | undefined>;
   expectedAgentId?: string;
   routePath?: string;
+  requestMethod?: string;
   model?: string | null;
   requiredScope?: LeaseScope;
 }): BridgeLeaseAuthResult {
@@ -219,6 +220,7 @@ export function verifyBridgeLease(params: {
     expectedAgentId: params.expectedAgentId,
     requiredScope: params.requiredScope ?? "gateway:llm",
     routePath: params.routePath,
+    requestMethod: params.requestMethod,
     model: params.model,
     revokedLeaseIds
   });

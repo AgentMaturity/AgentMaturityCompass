@@ -38,7 +38,7 @@ def command(tmp_path: Path, version):
     return [sys.executable, str(peer), json.dumps(version), str(capture)], capture
 
 
-@pytest.mark.parametrize("version", ["missing", None, 1.2, "", "unknown", "1.1.9", "1.3.0", "2.0.0", "99.0.0", "1.2.0-rc.1", "1.02.0", "9" * 5000 + ".2.0"])
+@pytest.mark.parametrize("version", ["missing", None, 1.2, "", "unknown", "1.1.9", "1.3.0", "2.0.0-rc.1", "2.0.1", "2.1.0", "99.0.0", "1.2.0-rc.1", "1.02.0", "9" * 5000 + ".2.0"])
 def test_incompatible_runtime_is_refused_before_a_session(tmp_path, version):
     executable, capture = command(tmp_path, version)
     with pytest.raises(AmcProtocolError, match="compatible runtime"):
@@ -47,7 +47,7 @@ def test_incompatible_runtime_is_refused_before_a_session(tmp_path, version):
     assert [request["method"] for request in requests] == ["initialize"]
 
 
-@pytest.mark.parametrize("version", ["1.2.0", "1.2.1", "1.2.999", "1.2.0+release.1"])
+@pytest.mark.parametrize("version", ["1.2.0", "1.2.1", "1.2.999", "1.2.0+release.1", "2.0.0", "2.0.0+bundle.1"])
 def test_declared_compatible_runtime_is_accepted(tmp_path, version):
     executable, _capture = command(tmp_path, version)
     with AmcAgent(str(tmp_path), provider="stub", amc_bin=executable, timeout=5) as agent:

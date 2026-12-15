@@ -289,3 +289,11 @@ class TestBridgeTransport:
             finally:
                 bridge.shutdown()
                 server.join(3)
+
+
+@pytest.mark.parametrize("invalid", ["", " ", "trailing ", "../other", "x" * 161, False])
+def test_reporting_groups_require_a_valid_id(invalid):
+    from amc_client import AMCLangChainCallback
+
+    with pytest.raises(ValueError, match="session_id"):
+        AMCLangChainCallback(session_id=invalid)

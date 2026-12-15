@@ -1,5 +1,6 @@
 import { createPreAuthAuditLimiter } from "../gateway/preAuthAudit.js";
-import { verifyLeaseToken } from "../leases/leaseVerifier.js";
+import { matchBridgeRoute } from "../bridge/bridgeModelRouter.js";
+import { verifyLeaseToken, type VerifyLeaseOptions } from "../leases/leaseVerifier.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -33,10 +34,28 @@ function workspaceFromLeaseToken(token: string): string | null {
   }
 }
 
+interface HostRequest {
+  method: string | undefined;
+  workspacePath: string;
+}
+
+// The host authenticates the route before proxying the body. The inner Bridge
+// checks the exact model and lease again. Generic workspace access stays denied.
+function bridgeUse(request?: HostRequest): Pick<VerifyLeaseOptions, "requiredScope" | "requestMethod" | "routePath"> {
+  if (request?.method !== "POST") return {};
+  const { workspacePath } = request;
+  if (workspacePath === "/bridge/evidence" || workspacePath === "/bridge/telemetry") {
+    return { requiredScope: "bridge:report", requestMethod: request.method };
+  }
+  const match = matchBridgeRoute(workspacePath);
+  return match ? { requiredScope: "gateway:llm", requestMethod: request.method, routePath: match.gatewayPath } : {};
+}
+
 function verifyWorkspaceLeaseToken(
   manager: WorkspaceManager,
   workspaceId: string,
-  leaseToken: string
+  leaseToken: string,
+  request?: HostRequest
 ): LeaseAdmission {
   try {
     const workspace = manager.existingWorkspaceDir(workspaceId);
@@ -53,7 +72,7 @@ function verifyWorkspaceLeaseToken(
       workspace: workspace,
       token: leaseToken,
       expectedWorkspaceId: workspaceId,
-      revokedLeaseIds
+      ...bridgeUse(request), revokedLeaseIds
     });
     if (verification.ok) {
       return { ok: true, status: 200 };
@@ -137,16 +156,16 @@ function appendOverrideAudit(manager: WorkspaceManager, urlWorkspaceId: string, 
  */
 export function createWorkspaceLeaseAdmission(
   manager: WorkspaceManager
-): (urlWorkspaceId: string, leaseToken: string, pathname: string, clientIp: string) => LeaseAdmission {
+): (urlWorkspaceId: string, leaseToken: string, pathname: string, clientIp: string, request?: HostRequest) => LeaseAdmission {
   const logLimiter = createPreAuthAuditLimiter({
     appendSummary: (row) => console.error(`host router: ${row.suppressed} further unverified lease workspace mismatches suppressed from ${row.clientIp}`)
   });
-  return (urlWorkspaceId, leaseToken, pathname, clientIp) => {
+  return (urlWorkspaceId, leaseToken, pathname, clientIp, request) => {
     const claimWorkspaceId = workspaceFromLeaseToken(leaseToken);
     if (!claimWorkspaceId || claimWorkspaceId === urlWorkspaceId) {
-      return verifyWorkspaceLeaseToken(manager, urlWorkspaceId, leaseToken);
+      return verifyWorkspaceLeaseToken(manager, urlWorkspaceId, leaseToken, request);
     }
-    if (verifyWorkspaceLeaseToken(manager, claimWorkspaceId, leaseToken).ok) {
+    if (verifyWorkspaceLeaseToken(manager, claimWorkspaceId, leaseToken, request).ok) {
       appendOverrideAudit(manager, urlWorkspaceId, claimWorkspaceId, pathname);
     } else if (logLimiter.shouldAudit(clientIp, "LEASE_INVALID_OR_MISSING")) {
       console.error(`host router: unverified lease naming workspace ${claimWorkspaceId} refused on workspace ${urlWorkspaceId} from ${clientIp}`);

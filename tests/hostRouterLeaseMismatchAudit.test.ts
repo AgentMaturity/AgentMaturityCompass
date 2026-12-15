@@ -123,6 +123,48 @@ function editedPayload(lease: string): string {
 }
 
 describe("host router lease workspace mismatch", () => {
+  test("a hosted reporting lease can close its own report but cannot grant other access", async () => {
+    const { hostDir, workspaceA } = setupHost();
+    const report = issueLeaseForCli({ workspace: workspaceA, workspaceId: "ws-a", agentId: "default", ttl: "10m",
+      scopes: "bridge:report", routes: "/bridge", models: "*", rpm: 30, tpm: 10000 }).token;
+    const inference = issueLeaseForCli({ workspace: workspaceA, workspaceId: "ws-a", agentId: "default", ttl: "10m",
+      scopes: "gateway:inference", routes: "/openai/v1/chat/completions", models: "gpt-fixture", rpm: 30, tpm: 10000 }).token;
+    await withRouter(hostDir, async port => {
+      const call = async (path: string, token: string, body: object | undefined = undefined, workspaceId = "ws-a") => {
+        const response = await fetch(`http://127.0.0.1:${port}/w/${workspaceId}${path}`, {
+          method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(body), redirect: "manual"
+        });
+        return { status: response.status, body: await response.json() };
+      };
+      const sample = { session_id: "app-notice", event_type: "reviewed", payload: { items: 2 }, complete: true };
+      const chat = { model: "gpt-fixture", messages: [{ role: "user", content: "Fictional note." }] };
+      const modelPath = "/bridge/openai/v1/chat/completions";
+      expect(await call("/bridge/evidence", report, sample)).toMatchObject({ status: 200, body: { received: true, sessionId: "app-notice" } });
+      expect(await call("/bridge/telemetry", report, { sessionId: "app-finish", eventType: "agent_process_exited", payload: "done" }))
+        .toMatchObject({ status: 200, body: { ok: true, sessionId: "app-finish" } });
+      const ledger = openLedger(workspaceA, { readonly: true });
+      try {
+        expect(ledger.getSessionById("app-notice")?.ended_ts).toEqual(expect.any(Number));
+        expect(ledger.getSessionById("app-finish")?.ended_ts).toEqual(expect.any(Number));
+        const recorded = ledger.getAllEvents().filter(event => event.session_id === "app-notice");
+        expect(recorded).toHaveLength(1);
+        expect(JSON.parse(recorded[0]!.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED" });
+      } finally { ledger.close(); }
+      expect((await call("/bridge/evidence", report, sample, "ws-b")).status).toBe(403);
+      expect((await call("/bridge/evidence", inference, sample)).status).toBe(403);
+      expect((await call(modelPath, report, chat)).status).toBe(403);
+      for (const token of [report, inference]) {
+        expect((await call("/api/status", token)).status).toBe(401);
+        expect((await call("/bridge/evidence", token)).status).toBe(401);
+      }
+      expect((await call("/bridge/openai/v1/responses", inference, chat)).status).toBe(403);
+      expect((await call(modelPath, inference, { ...chat, model: "other" })).status).toBe(403);
+      // A real host with no running model gateway must refuse after matching the model.
+      expect(await call(modelPath, inference, chat)).toEqual({ status: 503, body: { error: "gateway unavailable" } });
+    });
+  }, 45_000);
+
   test("an unsigned-claim token naming another workspace is refused and writes no ledger row", async () => {
     const { hostDir, workspaceA, workspaceB } = setupHost();
     const beforeA = ledgerCounts(workspaceA);

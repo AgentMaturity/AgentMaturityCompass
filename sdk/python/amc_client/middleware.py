@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from typing import Any, Callable
@@ -34,6 +35,10 @@ class _Reporter:
         self, bridge_url: str | None = None, token: str | None = None, session_id: str | None = None,
         *, timeout: float = 3.0,
     ):
+        if session_id is not None and (
+            not isinstance(session_id, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}", session_id)
+        ):
+            raise ValueError("Use a short session_id starting with a letter or number, or omit it.")
         self.client = AMCClient(bridge_url=bridge_url, token=token, timeout=timeout)
         self.session_id = session_id
 
@@ -42,7 +47,7 @@ class _Reporter:
         # delivery problem. Never log a token, payload, response body or exception.
         try:
             reply = self.client.report_evidence(
-                session_id=self.session_id or str(uuid.uuid4()),
+                session_id=str(uuid.uuid4()) if self.session_id is None else self.session_id,
                 event_type=event, payload=payload, complete=self.session_id is None,
             )
             if reply.ok and isinstance(reply.body, dict) and reply.body.get("received") is True and reply.body.get("eventId"):
@@ -53,7 +58,7 @@ class _Reporter:
 
     def finish(self) -> AMCBridgeResponse:
         """Seal an explicitly grouped session. The caller checks the response."""
-        if not self.session_id:
+        if self.session_id is None:
             raise ValueError("Only a named reporting session needs finish().")
         return self.client.report_evidence(self.session_id, "report_finished", {}, complete=True)
 

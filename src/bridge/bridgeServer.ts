@@ -665,6 +665,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     requestUrl: options.url,
     headers: options.req.headers,
     routePath: route.gatewayPath,
+    requestMethod: options.req.method,
     model: intent.model
   });
   if (!lease.ok || !lease.payload || !lease.leaseToken) {

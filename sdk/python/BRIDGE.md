@@ -22,6 +22,10 @@ Supply a short-lived AMC lease through `AMC_TOKEN` using your service's secret m
 | Record application metadata | `bridge:report` | The holder submitted a statement to AMC. It remains self-reported even after signing. |
 | Make an approved model request | `gateway:inference` scoped to the exact route and model | The Bridge can record the request and response. Check a receipt against a separately trusted monitor key and compare the response digest. |
 
+For the model call below, approve the gateway path `/openai/v1/chat/completions` and a single model ID. The SDK adds the `/bridge` prefix. The other model-specific routes are `/local/v1/chat/completions`, `/anthropic/v1/messages` and `/gemini/v1beta/models/{model}:generateContent`. Use the exact Gemini model name in the path. A method being present in the SDK does not grant access. The narrower `gateway:text` permission is for a direct gateway request using a reviewed destination.
+
+On a workspace host include the workspace, for example `https://amc.example.org/w/alpha`. The host checks the permission before proxying. Studio checks the reporting lease or the exact model again. Model calls require an available gateway.
+
 ## Record one event
 
 This example uses the reporting lease. It makes no model call. Keep personal data, raw prompts, URLs, tool arguments, keys and exception details out of reports.
@@ -71,4 +75,4 @@ flask_reports = AMCFlaskMiddleware(flask_app)
 callback = AMCLangChainCallback()
 ```
 
-By default, each event has its own sealed reporting session. To group events, supply `session_id` when constructing the adapter and call `finish()` after the last event. Check the returned status and acknowledgement. In FastAPI, keep a reference to the wrapper if you plan to call `finish()`. The adapters warn on delivery failure and let the application continue. Use explicit acknowledgement checks in any flow that must stop when recording fails. Flask reports when a response is prepared. FastAPI reports after the app returns and flags interruptions. The default timeout for adapter reporting is three seconds.
+By default, each event has its own sealed reporting session. To group events, supply a nonempty `session_id` of up to 160 characters when constructing the adapter and call `finish()` after the last event. Check the returned status and acknowledgement. In FastAPI, keep a reference to the wrapper if you plan to call `finish()`. The adapters warn on delivery failure and let the application continue. Use explicit acknowledgement checks in any flow that must stop when recording fails. Flask reports when a response is prepared. FastAPI reports after the app returns and flags interruptions. The default timeout for adapter reporting is three seconds.

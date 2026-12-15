@@ -157,6 +157,30 @@ function sealedBridgeEvents(sessionId: string) {
   } finally { ledger.close(); }
 }
 
+async function runInstalledReporter(executable: string, script: string) {
+  const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+    gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+  try {
+    const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "bridge:report",
+      routes: "/bridge", models: "*", rpm: 50, tpm: 10000, maxCostUsdPerDay: null }).token;
+    const result = await promisify(execFile)(executable, ["-I", "-c", script], { cwd: root, timeout: 30_000, env: {
+      PATH: process.env.PATH, HOME: root, AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*"
+    } });
+    expect(result.stderr + result.stdout).not.toContain(token);
+    return result;
+  } finally { await runtime.stop(); }
+}
+
+function applicationReports(session: string) {
+  return sealedBridgeEvents(session).map(row => {
+    expect(row.event_type).toBe("artifact");
+    expect(JSON.parse(row.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED", agentId: "default" });
+    const read = readEventPayload(workspace, row);
+    if (read.status !== "ok") throw new Error("Application report was unreadable");
+    return { ...JSON.parse(read.bytes.toString("utf8")), id: row.id };
+  });
+}
+
 describe("the bridge plane", () => {
   // The wheel job sets this after a real install. Python runs outside the checkout,
   // isolated from PYTHONPATH, with no provider credentials or inherited proxies.
@@ -166,8 +190,8 @@ describe("the bridge plane", () => {
     const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
       gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
     try {
-      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "gateway:llm",
-        routes: "/openai", models: "gpt-fixture", rpm: 5, tpm: 10000, maxCostUsdPerDay: null }).token;
+      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "gateway:inference",
+        routes: "/openai/v1/chat/completions", models: "gpt-fixture", rpm: 5, tpm: 10000, maxCostUsdPerDay: null }).token;
       const { stdout } = await promisify(execFile)(python!, ["-I", "-c", [
         "import amc_client, json, sys",
         "from amc_client import AMCClient",
@@ -175,6 +199,9 @@ describe("the bridge plane", () => {
         "client = AMCClient.from_env()",
         "def ask(message):",
         "    return client.openai_chat({'model':'gpt-fixture','messages':[{'role':'user','content':message}]})",
+        "assert client.openai_chat({'model':'other'}).status == 403",
+        "assert client.openai_responses({'model':'gpt-fixture'}).status == 403",
+        "assert client.report_evidence('other','event',{}).status == 403",
         "blocked = ask('Please email odalys.fenwick@example.com the receipt.')",
         "allowed = ask('Summarise the changelog.')",
         "print(json.dumps([blocked.status, blocked.body.get('error'), allowed.status, allowed.body.get('id'),",
@@ -201,12 +228,7 @@ describe("the bridge plane", () => {
   });
 
   test.runIf(python)("installed Python adapters record only self-reported metadata and expose delivery failures", async () => {
-    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
-      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
-    try {
-      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "bridge:report",
-        routes: "/bridge", models: "*", rpm: 50, tpm: 10000, maxCostUsdPerDay: null }).token;
-      const { stdout, stderr } = await promisify(execFile)(python!, ["-I", "-c", `
+    const { stdout, stderr } = await runInstalledReporter(python!, `
 import asyncio, json
 from amc_client import AMCFastAPIMiddleware, AMCLangChainCallback
 messages = []
@@ -228,37 +250,40 @@ callback.on_llm_end(None)
 response = handler.client.report_evidence("python-reports", "finished", {"count":7}, complete=True)
 assert response.ok and response.body["received"]
 callback.on_tool_end("private_late")
+try:
+    AMCLangChainCallback(session_id="")
+    raise AssertionError("empty reporting group accepted")
+except ValueError:
+    pass
+ungrouped = AMCLangChainCallback()
+ungrouped.on_tool_end("private_answer")
+ungrouped.on_tool_error(ValueError("private_error"))
 print(json.dumps({"session":response.body["sessionId"], "event":response.body["eventId"],
     "correlation":dict(messages[0]["headers"])[b"x-amc-correlation-id"].decode()}))
-`], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
-        AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
-      const { session, event, correlation } = JSON.parse(stdout);
-      expect(session).toBe("python-reports");
-      expect(stderr).toContain("AMC evidence delivery failed");
-      expect(stderr).not.toContain(token);
-      const reports = sealedBridgeEvents(session).map(row => {
-        expect(row.event_type).toBe("artifact");
-        expect(JSON.parse(row.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED", agentId: "default" });
-        const read = readEventPayload(workspace, row);
-        if (read.status !== "ok") throw new Error("Application report was unreadable");
-        return { ...JSON.parse(read.bytes.toString("utf8")), id: row.id };
-      });
-      expect(JSON.stringify(reports) + stderr).not.toContain("private_");
-      expect(reports.map(row => row.event_type)).toEqual(["api_request", "llm_start", "tool_start", "tool_error", "tool_end", "llm_error", "llm_end", "finished"]);
-      expect(reports[0].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlation });
-      expect(reports.at(-1).id).toBe(event);
-      expect(upstreamHits).toBe(0);
-    } finally { await runtime.stop(); }
+`);
+    const { session, event, correlation } = JSON.parse(stdout);
+    expect(session).toBe("python-reports");
+    expect(stderr).toContain("AMC evidence delivery failed");
+    const reports = applicationReports(session);
+    expect(JSON.stringify(reports) + stderr).not.toContain("private_");
+    expect(reports.map(row => row.event_type)).toEqual(["api_request", "llm_start", "tool_start", "tool_error", "tool_end", "llm_error", "llm_end", "finished"]);
+    expect(reports[0].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlation });
+    expect(reports.at(-1).id).toBe(event);
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      const others = ledger.getAllEvents().filter(row => row.session_id !== session && JSON.parse(row.meta_json).source === "bridge-report");
+      expect(new Set(others.map(row => row.session_id)).size).toBe(2);
+      const ungrouped = others.map(row => applicationReports(row.session_id));
+      expect(ungrouped.every(group => group.length === 1)).toBe(true);
+      expect(ungrouped.flat().map(row => row.event_type)).toEqual(["tool_end", "tool_error"]);
+      expect(JSON.stringify(ungrouped)).not.toContain("private_");
+    } finally { ledger.close(); }
+    expect(upstreamHits).toBe(0);
   });
 
   const frameworkPython = process.env.AMC_SDK_FRAMEWORKS_PYTHON;
   test.runIf(frameworkPython)("installed Python frameworks record requests and model lifecycle without private content", async () => {
-    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
-      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
-    try {
-      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "bridge:report",
-        routes: "/bridge", models: "*", rpm: 50, tpm: 10000, maxCostUsdPerDay: null }).token;
-      const { stdout, stderr } = await promisify(execFile)(frameworkPython!, ["-I", "-c", `
+    const { stdout, stderr } = await runInstalledReporter(frameworkPython!, `
 import json
 from amc_client import AMCFastAPIMiddleware, AMCFlaskMiddleware, AMCLangChainCallback
 from fastapi import FastAPI
@@ -288,24 +313,16 @@ assert llm.invoke("private_prompt", config={"callbacks":[callback]}) == "private
 receipt = web.finish()
 assert receipt.ok and receipt.body["received"]
 print(json.dumps([fast_reply.headers["x-amc-correlation-id"], flask_reply.headers["x-amc-correlation-id"]]))
-`], { cwd: root, timeout: 30_000, env: { PATH: process.env.PATH, HOME: root,
-        AMC_BRIDGE_URL: `http://${runtime.state.host}:${runtime.state.apiPort}`, AMC_TOKEN: token, NO_PROXY: "*" } });
-      const correlations = JSON.parse(stdout);
-      const reports = sealedBridgeEvents("framework-session").map(row => {
-        expect(JSON.parse(row.meta_json)).toMatchObject({ source: "bridge-report", trustTier: "SELF_REPORTED" });
-        const read = readEventPayload(workspace, row);
-        if (read.status !== "ok") throw new Error("Framework report was unreadable");
-        return JSON.parse(read.bytes.toString("utf8"));
-      });
-      expect(stderr).not.toContain("AMC evidence delivery failed");
-      expect(stderr).not.toContain(token);
-      expect(JSON.stringify(reports) + stderr).not.toContain("private_");
-      expect(reports.map(row => row.event_type)).toEqual(["api_request", "api_request", "llm_start", "llm_end", "report_finished"]);
-      expect(reports[0].payload).toMatchObject({ method: "GET", status: 200, correlation_id: correlations[0] });
-      expect(reports[1].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlations[1] });
-      expect(reports[3].payload).toMatchObject({ generation_count: 1 });
-      expect(upstreamHits).toBe(0);
-    } finally { await runtime.stop(); }
+`);
+    const correlations = JSON.parse(stdout);
+    const reports = applicationReports("framework-session");
+    expect(stderr).not.toContain("AMC evidence delivery failed");
+    expect(JSON.stringify(reports) + stderr).not.toContain("private_");
+    expect(reports.map(row => row.event_type)).toEqual(["api_request", "api_request", "llm_start", "llm_end", "report_finished"]);
+    expect(reports[0].payload).toMatchObject({ method: "GET", status: 200, correlation_id: correlations[0] });
+    expect(reports[1].payload).toMatchObject({ method: "POST", status: 201, correlation_id: correlations[1] });
+    expect(reports[3].payload).toMatchObject({ generation_count: 1 });
+    expect(upstreamHits).toBe(0);
   });
 
   test("a bridge call a purpose does not admit is refused, typed, before the provider is called", async () => {

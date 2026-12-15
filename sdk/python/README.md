@@ -4,7 +4,7 @@ This is the main AMC Python SDK. From the root of the AMC source checkout, use a
 
 Already have a Python app? Use the [Bridge client](BRIDGE.md) from the same installation. If you exported this folder with `amc python-sdk`, install it with `python -m pip install .`. Its `amc_sdk`, `amc_client` and `amc_middleware` imports all come from one package.
 
-Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports AMC runtimes `>=1.2.0,<1.3.0`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
+Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper accepts AMC 1.2.x and the exact planned release 2.0.0. Before opening a session it checks `agentInfo.version` and refuses missing, malformed, prerelease or incompatible versions. A version check alone does not confirm the release is available. The Python package version is independent of the CLI version.
 
 ```python
 from amc_sdk import AmcAgent
