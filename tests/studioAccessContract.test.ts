@@ -288,8 +288,19 @@ it("checks permissions, exact models and routes in the published text grant requ
       expect(check(broken), JSON.stringify(fields)).toBe(false);
       expect((await request(path, broken)).status).toBe(400);
     }
-
-
+    const scoped = { ...exact, ...(path === "/leases/issue" ? { agentId: "default" } : {}) };
+    for (const scopes of ["gateway:inference", "bridge:report", "gateway:inference,bridge:report", "bridge:report, gateway:inference"]) {
+      expect(check({ ...scoped, scopes }), scopes).toBe(true);
+    }
+    for (const scopes of ["gateway:inference,toolhub:execute", "gateway:llm,bridge:report", "gateway:inference, gateway:inference",
+      "workflow:trigger", "not-a-permission", "gateway:inference,"]) {
+      const broken = { ...scoped, scopes };
+      expect(check(broken), scopes).toBe(false);
+      expect((await request(path, broken)).status).toBe(400);
+    }
+    const gemini = { ...scoped, routes: "/gemini/v1beta/models/other:generateContent" };
+    expect((await request(path, gemini)).status).toBe(400);
+    expect(JSON.stringify(schema)).toContain("same model ID");
     for (const absent of ["routes", "models", "destinationSha256"]) {
       const broken = Object.fromEntries(Object.entries(input).filter(([key]) => key !== absent));
       expect(check(broken), absent).toBe(false);
@@ -341,6 +352,29 @@ it("exposes free packs for all seven stations and distinguishes answers from pra
   expect((await request("/industry-packs/activate", { licenseKey: "fixture", expiresAt: "tomorrow" })).status).toBe(400);
   expect((await request("/industry-packs/license/verify", { licenseKey: "fixture" })).status).toBe(422);
 }, 60_000);
+
+it("checks each protected Bridge operation before accepting a model call or self-report", async () => {
+  const { lease, leaseId } = await fromContract("/agents/default/lease", {
+    ttl: "5m", scopes: "toolhub:intent", routes: "/", models: "*"
+  });
+  const paths = Object.keys(spec.paths).filter(k => k.startsWith("/bridge/") && !["/bridge/health", "/bridge/lease/verify"].includes(k));
+  expect(paths.length).toBeGreaterThanOrEqual(19);
+  try {
+    for (const path of paths) {
+      expect(spec.paths[path]?.post, path).toMatchObject({ security: [{ leaseToken: [] }] });
+      for (const value of [null, lease]) {
+        const response = await fetch(server.url + path.replace("{model}", exact.models), {
+          method: "POST", headers: {
+            "content-type": "application/json", "x-amc-hook-provider": "claude-code", ...(value ? { "x-amc-lease": value } : {})
+          }, body: JSON.stringify({ model: exact.models, messages: [] })
+        });
+        await response.arrayBuffer();
+        if (value === null) expect(response.status, path).toBe(401);
+        else expect([401, 403], path).toContain(response.status);
+      }
+    }
+  } finally { await fromContract("/leases/revoke", { leaseId }); }
+}, 30_000);
 
 it.each(["*", exact.models])("verifies only the lease in the Bridge request and protects private inputs for %s", async (models) => {
   const { lease, leaseId } = await fromContract("/agents/default/lease", { ...exact, scopes: "gateway:llm", models });

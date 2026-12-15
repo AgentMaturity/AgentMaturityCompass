@@ -12,7 +12,8 @@
  * - OpenAPI spec generation for Bridge endpoints
  */
 
-import { bridgeOperations } from "../bridge/bridgeOpenapi.js";
+import { bridgeOperations, reportingPermission } from "../bridge/bridgeOpenapi.js";
+import { providerSchema } from "../bridge/hookProviders.js";
 import { amcVersion } from "../version.js";
 import { bridgeTemplate } from "./bridgeTemplates.js";
 import { randomUUID } from "node:crypto";
@@ -526,7 +527,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
       "/bridge/telemetry": {
         post: {
           summary: "Record an application self-report",
-          description: "Use a bridge:report lease. Applications report their own activity. This record cannot establish that AMC launched the process.",
+          description: reportingPermission + " Applications report their own activity. This record cannot establish that AMC launched the process.",
           security: [{ leaseToken: [] }],
           tags: ["telemetry"],
           requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/TelemetryEvent" } } } },
@@ -601,6 +602,8 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
           summary: "Return a provider-native signed pre-tool control response",
           description: "Loopback-only AMC control route. Raw provider input is evaluated in memory and not retained. The exact provider response is bound to a signed guard_check receipt.",
           tags: ["hooks", "control"],
+          parameters: [{ in: "header", name: "x-amc-hook-provider", required: true,
+            schema: { type: "string", enum: providerSchema.options.filter(value => value !== "acs") } }],
           security: [{ leaseToken: [] }],
           requestBody: {
             required: true,

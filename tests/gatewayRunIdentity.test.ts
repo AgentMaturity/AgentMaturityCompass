@@ -111,8 +111,24 @@ test("model receipts bind the verified principal on both sides of a request with
   expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
 }, 60_000);
 
-test.each([["session", handleSessionHookHttp], ["codex", handleCodexObserveHttp]] as const)(
-  "the %s hook records the lease holder and keeps the account self-reported", async (endpoint, handle) => {
+test("a supplied but unrecognized session provider cannot be recorded as Claude Code", async () => {
+  const { workspace, token } = fixture();
+  const server = createServer((req, res) => {
+    void handleSessionHookHttp({ workspace, req, res, url: new URL(req.url!, "http://localhost") });
+  });
+  const base = await listen(server);
+  try {
+    const reply = await fetch(base + "/bridge/hooks/session/v1", {
+      method: "POST", headers: { "x-amc-lease": token, "x-amc-hook-provider": "unknown-provider" },
+      body: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s1" })
+    });
+    expect(reply.status).toBe(400);
+    expect(read(workspace).filter(row => row.meta.auditType === "HOOK_SESSION_EVENT")).toHaveLength(0);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test.each([["session", handleSessionHookHttp, undefined], ["session", handleSessionHookHttp, "codex"], ["codex", handleCodexObserveHttp, undefined]] as const)(
+  "the %s hook records the lease holder and keeps the account self-reported [#%#]", async (endpoint, handle, provider) => {
   const { workspace, token, identity } = fixture();
   const server = createServer((req, res) => {
     void handle({ workspace, req, res, url: new URL(req.url!, "http://localhost") });
@@ -120,12 +136,13 @@ test.each([["session", handleSessionHookHttp], ["codex", handleCodexObserveHttp]
   const base = await listen(server);
   try {
     const response = await fetch(base + "/hooks/" + endpoint + "/v1", { method: "POST",
-      headers: { "x-amc-lease": token, "content-type": "application/json" },
+      headers: { "x-amc-lease": token, "content-type": "application/json", ...(provider ? { "x-amc-hook-provider": provider } : {}) },
       body: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "one word", agentId: "other",
         runIdentity: { triggering: "other-user" } }) });
     expect(response.status, await response.text()).toBe(201);
     const record = read(workspace).find(row => row.meta.auditType === "HOOK_SESSION_EVENT")!;
     expect(record.meta).toMatchObject({ claim: "self-reported", trustTier: "SELF_REPORTED", agentId: "default" });
+    expect(record.meta.provider).toBe(provider ?? (endpoint === "codex" ? "codex" : "claude-code"));
     expect(record.meta.runIdentity).toEqual(identity);
   } finally { server.closeAllConnections(); server.close(); }
 });

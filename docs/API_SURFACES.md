@@ -593,10 +593,10 @@ Implemented non-provider endpoints:
 - `GET /bridge/health`
 - `POST /bridge/lease/verify` checks only the `gateway:llm` credential in `{ "token": "<lease>" }`. Success describes the lease. Every model call still needs its own authorization.
 - `POST /bridge/evidence` (body: `{ "event_type": "...", "session_id": "...", "payload": {...} }`)
-- `POST /bridge/telemetry` (body: telemetry event object validated by bridge schema)
+- `POST /bridge/telemetry` (body: telemetry event object validated by bridge schema). For evidence and telemetry, use `bridge:report`. Existing `gateway:llm` leases with a wildcard model can also submit both reports.
 - `POST /bridge/hooks/aep/0.1/events` (AMC-owned observed subset of four AEP `0.1` action events)
-- `POST /bridge/hooks/aep/0.1/correlation` links a reported action to other evidence.
-- `POST /bridge/hooks/codex/v1` and `POST /bridge/hooks/session/v1` accept local observations with `hook:observe`.
+- `POST /bridge/hooks/aep/0.1/correlation` looks up one matching open request. Submit the terminal event separately.
+- `POST /bridge/hooks/codex/v1` and `POST /bridge/hooks/session/v1` accept local observations with `hook:observe`. On the session endpoint, send `x-amc-hook-provider: codex` for Codex. The default is `claude-code`.
 - `POST /bridge/hooks/control/v1` and `POST /bridge/hooks/acs/v0.1` return local decisions with `hook:control`.
 
 Provider-neutral hook boundary:
@@ -615,6 +615,7 @@ Provider-neutral hook boundary:
 Implemented provider endpoints:
 - `POST /bridge/openai/v1/chat/completions`
 - `POST /bridge/openai/v1/responses`
+- `POST /bridge/openai/v1/batches`
 - `POST /bridge/openai/v1/embeddings`
 - `POST /bridge/openai/v1/images/generations`
 - `POST /bridge/openai/v1/audio/speech`

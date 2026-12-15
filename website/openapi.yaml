@@ -8041,7 +8041,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [claude-code, gemini-cli]
+            enum: [claude-code, gemini-cli, pi, dsh]
       requestBody:
         required: true
         content:

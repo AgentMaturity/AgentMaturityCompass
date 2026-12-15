@@ -6,7 +6,7 @@ import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRout
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
-import { requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
+import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
 
 const routeList = "tests/fixtures/undocumentedRoutes.txt";
 const entries = (text: string) => text.split(/\r?\n/).filter(Boolean);
@@ -126,6 +126,21 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     ]));
     expect(routes).not.toContain("* /bridge/*");
     expect(routes).not.toContain("GET /api/v1/a4/projects/{}/releases/{}/rollback");
+  });
+
+  test("refuses new Bridge dispatch forms and fixed routes without a checked lease", () => {
+    const source = readFileSync("src/bridge/bridgeServer.ts", "utf8");
+    const existing = 'if (options.pathname === "/bridge/evidence") {';
+    const insert = (branch: string) => source.replace(existing, branch + "\n  " + existing);
+    expect(bridgeNames(source)).toContain("POST /bridge/evidence");
+    expect(() => bridgeNames(insert('if (options.pathname.startsWith("/bridge/new/")) return true;')))
+      .toThrow(/Bridge dispatch/);
+    expect(() => bridgeNames(insert(`if (options.pathname === "/bridge/new") {
+      if ((options.req.method ?? "POST").toUpperCase() !== "POST") return true;
+      return true;
+    }`))).toThrow(/Bridge permission/);
+    expect(() => bridgeNames(source.replace('requiredScope: "hook:control"', 'requiredScope: "hook:observe"')))
+      .toThrow(/Bridge permission/);
   });
 
   test("accounts separately for redirects to the default workspace", () => {

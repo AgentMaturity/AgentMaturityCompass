@@ -117,7 +117,8 @@ export async function handleSessionHookHttp(options: { workspace: string; req: I
   if (!isLoopback(req.socket.remoteAddress)) return refuse(res, 403, "the session observation route accepts loopback requests only");
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: SESSION_HOOK_ROUTE, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(res, 401, "unauthorized");
-  const provider = req.headers["x-amc-hook-provider"] === "codex" ? "codex" : "claude-code";
+  const provider = req.headers["x-amc-hook-provider"] ?? "claude-code";
+  if (provider !== "codex" && provider !== "claude-code") return refuse(res, 400, "unsupported session provider");
   try {
     const limit = consumeObservedHookRateLimit({ workspace, leaseId: auth.payload.leaseId, authenticatedAgentId: auth.payload.agentId,
       maxRequestsPerMinute: auth.payload.maxRequestsPerMinute, routePath: SESSION_HOOK_ROUTE });

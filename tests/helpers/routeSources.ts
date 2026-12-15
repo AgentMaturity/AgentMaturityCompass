@@ -114,23 +114,43 @@ export function requestInventory(): Inventory {
   return result;
 }
 
+const fixedBridgeScopes = new Map([
+  ["/bridge/hooks/aep/0.1/correlation", "hook:observe"], ["/bridge/hooks/aep/0.1/events", "hook:observe"],
+  ["/bridge/hooks/control/v1", "hook:control"], ["/bridge/evidence", "bridge:report"], ["/bridge/telemetry", "bridge:report"]
+]);
+
+// In addition to the live refusal tests, require an explicit decision for new
+// fixed branches. Paths in the model and leased hook tables use their own handlers.
+function checkBridgePermission(path: string, branch: string): void {
+  if (path === "/bridge/health") return;
+  if (path === "/bridge/lease/verify") {
+    if (!branch.includes("verifyBridgeLease(") || !branch.includes("!verification.ok")) throw new Error("Check Bridge permission for " + path);
+    return;
+  }
+  const expected = fixedBridgeScopes.get(path);
+  const call = /const auth = verifyBridgeLease\(\{([^}]+)\}\);\s+if \(!auth\.ok \|\| !auth\.payload\)/.exec(branch);
+  if (!expected || !call || !call[1]!.includes('requiredScope: "' + expected + '"')) throw new Error("Check Bridge permission for " + path);
+}
+
 /** Expand the Studio prefix against the actual handlers, including fixed verbs.
  * A provider path parameter must keep its literal action suffix. */
-function bridgeNames(): string[] {
-  const source = read("src/bridge/bridgeServer.ts");
+export function bridgeNames(server = read("src/bridge/bridgeServer.ts")): string[] {
+  const source = server.slice(server.indexOf("export async function handleBridgeRequest("), server.indexOf("export async function startBridgeServer("));
   const constants = new Map(["hookControl", "hookIngress"].flatMap(file =>
     [...read("src/bridge/" + file + ".ts").matchAll(/export const ([A-Z_]+_PATH) = "(\/bridge\/[^"]+)";/g)]
       .map(m => [m[1]!, m[2]!] as const)));
   const fixed = [...source.matchAll(/if \(options\.pathname === ("[^"]+"|[A-Z_]+)\) \{\s+if \(\(options\.req\.method \?\? "[A-Z]+"\)\.toUpperCase\(\) !== "([A-Z]+)"\)/g)];
-  if (!fixed.length || fixed.length !== source.match(/options\.pathname ===/g)?.length ||
-      !source.includes("isLeasedHookPath(options.pathname)") ||
+  // Only the admission prefix, hook dispatch and model dispatch also read the path.
+  if (!fixed.length || fixed.length + 3 !== source.match(/\bpathname\b/g)?.length || /req\.url\b/.test(source) ||
+      !source.includes('!options.pathname.startsWith("/bridge/")') || !source.includes("isLeasedHookPath(options.pathname)") ||
       !/resolveBridgeRoute\(options\.pathname\);[^]*?req\.method [^\n]* !== "POST"/.test(source)) {
     throw new Error("Check Bridge dispatch");
   }
   return [
-    ...fixed.map(m => {
+    ...fixed.map((m, i) => {
       const path = m[1]!.startsWith('"') ? JSON.parse(m[1]!) : constants.get(m[1]!);
       if (!path) throw new Error("Unrecognized Bridge path " + m[1]);
+      checkBridgePermission(path, source.slice(m.index, fixed[i + 1]?.index ?? source.indexOf("const route = resolveBridgeRoute(")));
       return m[2] + " " + path;
     }),
     ...leasedHookPaths().map(path => "POST " + path),

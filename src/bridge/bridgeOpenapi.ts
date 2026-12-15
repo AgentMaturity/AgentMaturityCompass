@@ -10,6 +10,7 @@ const object = { type: "object" };
 const field = { type: "string", minLength: 1 };
 const json = (schema: object) => ({ required: true, content: { "application/json": { schema } } });
 const security = [{ leaseToken: [] }];
+export const reportingPermission = "Use a dedicated bridge:report lease. For compatibility a gateway:llm lease with a wildcard model (*) can also submit reports.";
 const refusal = {
   "400": { description: "Check the request body." },
   "401": { description: "Supply a valid AMC lease." },
@@ -17,10 +18,10 @@ const refusal = {
   "429": { description: "Request limit reached." }
 };
 
-function hook(summary: string, access: string, responses: Record<string, { description: string }>) {
+function hook(summary: string, access: string, responses: Record<string, { description: string }>, parameters?: object[]) {
   return { post: {
     summary, description: "Loopback only. " + access, tags: ["hooks"], security,
-    requestBody: json(object), responses: { ...responses, ...refusal }
+    ...(parameters ? { parameters } : {}), requestBody: json(object), responses: { ...responses, ...refusal }
   } };
 }
 
@@ -51,7 +52,7 @@ export function bridgeOperations() {
     } },
     "/bridge/evidence": { post: {
       summary: "Report an application event", tags: ["telemetry"], security,
-      description: "Requires bridge:report. The application supplied this event. It does not establish a supervised process start.",
+      description: reportingPermission + " The application supplied this event. It does not establish a supervised process start.",
       requestBody: json({ type: "object", required: ["session_id", "event_type", "payload"],
         properties: { session_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$" }, event_type: field, payload: {} } }),
       responses: { "200": { description: "Self-report stored." }, ...refusal }
@@ -61,6 +62,8 @@ export function bridgeOperations() {
     [CODEX_OBSERVE_PATH]: hook("Receive an observation from the Codex hook", "Requires hook:observe. Session reports remain self-reported. This hook cannot approve or block an action.",
       { "200": { description: "A previous receipt was returned." }, "201": { description: "Observation recorded." } }),
     [SESSION_HOOK_PATH]: hook("Record a session self-report", "Requires hook:observe. A session report carries no independent verification.",
-      { "201": { description: "Session self-report recorded." } })
+      { "201": { description: "Session self-report recorded." } },
+      [{ in: "header", name: "x-amc-hook-provider", required: false, description: "Send codex for Codex. Omitting this header attributes the report to Claude Code. Any other value is refused.",
+        schema: { type: "string", enum: ["claude-code", "codex"], default: "claude-code" } }])
   };
 }

@@ -34,8 +34,8 @@ See [API_SURFACES.md](./API_SURFACES.md) for the boundary and deprecation mappin
 ## Trust and Anti-Cheat
 
 - `GET /bridge/health` reports liveness without calling a model. `POST /bridge/lease/verify` inspects the `gateway:llm` token in the JSON body, for example `{"token":"<lease>"}`. A header cannot substitute for it. Keep this token private and use a trusted local listener or an encrypted connection. Success confirms the credential at that instant. Each model request still needs its own route, model and policy checks.
-- For model calls, send an AMC lease as `x-amc-lease` or `Authorization: Bearer <lease>`. Use a separate `bridge:report` lease for evidence and telemetry. Reports describe what the application said happened. They provide no independent proof that a process ran.
-- Observation hooks need `hook:observe`. Control and ACS hooks need `hook:control`. Match the allowed hook route and use a local connection. The Codex, session, control and ACS endpoints require loopback.
+- For model calls, send an AMC lease as `x-amc-lease` or `Authorization: Bearer <lease>`. Use a separate `bridge:report` lease for evidence and telemetry. A legacy `gateway:llm` lease with the wildcard model `*` can also submit reports. Reports describe what the application said happened. They provide no independent proof that a process ran.
+- Observation hooks need `hook:observe`. Control and ACS hooks need `hook:control`. Match the allowed hook route and use a local connection. The Codex, session, control and ACS endpoints require loopback. Use `x-amc-hook-provider: codex` for a Codex report on the session endpoint. The default is `claude-code`. AMC refuses unknown session providers. The control endpoint requires a provider header naming `claude-code`, `gemini-cli`, `pi` or `dsh`.
 - Workspace is taken from lease claim. In host mode, a request under `/w/:workspaceId/` carrying a lease that verifies
   under another workspace is refused and audited in the requested workspace; a lease naming another workspace that does
   not verify there is refused without a ledger row. A provider call that reaches the bridge itself with a missing or

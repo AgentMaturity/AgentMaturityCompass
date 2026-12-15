@@ -41,6 +41,18 @@ describe("Bridge model routes", () => {
       }
       expect(paths["/bridge/gemini/v1beta/models/{model}:generateContent"]?.post).toMatchObject({
         parameters: [{ name: "model", in: "path", required: true }] });
+      expect(paths["/bridge/hooks/control/v1"]?.post).toMatchObject({
+        parameters: [{ in: "header", name: "x-amc-hook-provider", required: true,
+          schema: { enum: ["claude-code", "gemini-cli", "pi", "dsh"] } }]
+      });
+      expect(paths["/bridge/hooks/session/v1"]?.post).toMatchObject({
+        parameters: [{ in: "header", name: "x-amc-hook-provider", required: false,
+          schema: { enum: ["claude-code", "codex"], default: "claude-code" } }]
+      });
+      for (const report of ["/bridge/evidence", "/bridge/telemetry"]) {
+        const description = (paths[report]!.post as { description: string }).description;
+        for (const detail of ["bridge:report", "gateway:llm", "wildcard"]) expect(description, report).toContain(detail);
+      }
       expect(paths["/bridge/health"]?.get).toMatchObject({ security: [] });
       expect(paths["/bridge/lease/verify"]?.post).toMatchObject({ requestBody: { required: true } });
       for (const path of ["/bridge/evidence", "/bridge/hooks/acs/v0.1", "/bridge/hooks/codex/v1", "/bridge/hooks/session/v1"]) {
