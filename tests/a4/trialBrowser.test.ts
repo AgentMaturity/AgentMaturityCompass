@@ -140,6 +140,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator(".try-job")).toContainText(userJob);
     await page.getByText("Find a pack", { exact: true }).click();
 
+    await search.fill("Digital  Health Record");
+    await packResults.getByRole("button", { name: /Digital Health Record/ }).click();
+    await check(page.getByRole("button", { name: "Write my own task" })).toBeVisible();
+    await check(page.locator(".try-job")).toHaveCount(0);
+    await page.getByText("Find a pack", { exact: true }).click();
     await search.fill("digital-health-record");
     await check(packResults.getByRole("button")).toHaveCount(1);
     await see("find-by-name");

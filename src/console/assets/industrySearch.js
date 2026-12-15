@@ -60,7 +60,7 @@ export function matchIndustryPacks(catalog, query) {
   if (!query.trim()) return packs.map(item => ({ item, matched: [] }));
   if (!phrase) return [];
   const exact = packs.filter(item => [item.id, item.name].some(name => words(name).join(" ") === phrase));
-  if (exact.length) return exact.map(item => ({ item, matched: [item.name] }));
+  if (exact.length) return exact.map(item => ({ item, matched: [item.name], exact: true }));
   const station = packs.filter(item => item.stationId === phrase);
   if (station.length) return station.map(item => ({ item, matched: [item.stationId] }));
 

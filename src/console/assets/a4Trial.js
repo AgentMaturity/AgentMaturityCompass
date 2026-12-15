@@ -484,7 +484,7 @@ export async function mountTrial() {
       const match = starters.find(item => item.id === button.dataset.trialPack);
       if (match) {
         const text = el("trialSearch").value.trim();
-        const reuse = text.split(/\s+/).length >= 3 && text.toLowerCase() !== match.name.toLowerCase();
+        const reuse = text.split(/\s+/).length >= 3 && !button.hasAttribute("data-exact");
         choose(match, "#trialPack", reuse ? text : "");
         root.scrollIntoView({ block: "start" });
       }

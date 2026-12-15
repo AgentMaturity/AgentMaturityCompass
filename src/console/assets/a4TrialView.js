@@ -56,7 +56,7 @@ export function findPacks(starters, query) {
   const count = matches.length;
   return {
     note: count ? `${count} ${count === 1 ? "pack" : "packs"} found. Select one to see the example.` : "No matches. Try a subject like consent or college, or close this list to choose a field.",
-    html: matches.map(({ item, matched }) => `<button type="button" data-trial-pack="${esc(item.id)}" class="secondary">
+    html: matches.map(({ item, matched, exact }) => `<button type="button" data-trial-pack="${esc(item.id)}"${exact ? " data-exact" : ""} class="secondary">
       <strong>${esc(item.name)} · ${esc(title(item.stationId))}</strong><span>${esc(item.task)}</span>
       ${matched.length ? `<small>Matched ${esc(matched.slice(0, 5).join(" · "))}</small>` : ""}</button>`).join("")
   };
