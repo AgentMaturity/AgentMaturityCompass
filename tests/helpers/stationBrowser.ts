@@ -44,6 +44,13 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   const result = await verifyPilot(JSON.parse(await readFile(await file.path(), "utf8")), key!);
   expect(result).toMatchObject({ station: "health", variant: 1, source: "native", tier: "OBSERVED" });
   await check(page.locator("#stationResult")).toContainText(`${result.matched} of 2 rounds matched`);
+  const latest = result.reviewRounds[1]!;
+  await check(page.locator("#stationResult [role=status]")).toContainText(latest.forReview.length
+    ? `Only ${latest.forReview[0]} is on the final review list.` : "The final review list is empty.");
+  const list = page.locator("#stationCurrent");
+  await check(list).toContainText(`For review after checks · ${latest.forReview.join(", ") || "None"}`);
+  for (const { id, note } of latest.held) await check(list).toContainText(`${id} · ${note}`);
+  await check(page.locator("#stationResult")).toContainText("Nothing was sent for review.");
   await check(page.locator("#trialCode")).toBeVisible();
   if (retry) {
     const { checkOfflinePilot } = await import("./offlinePilot.js");

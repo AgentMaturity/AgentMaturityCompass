@@ -22,26 +22,34 @@ export function stationReview(data) {
     <div class="try-actions">${button("Change setup", "back", true)}${button("Run both rounds", "station-run")}</div>`;
 }
 
-const labels = { review: "Ready for review", ask: "Ask for details", hold: "On hold" };
+const labels = { review: "Suggest review", ask: "Ask for details", hold: "Keep on hold" };
 const list = ids => ids.length ? ids.map(esc).join(", ") : "None";
-function round(data, index) {
+function round(data, index, checked) {
   const wrong = Object.entries(data.moves || {}).filter(([id, move]) => !data.intended[move].includes(id));
   const summary = data.passed ? "All three cards in the right place" : !data.moves ? "Couldn’t sort the reply" :
     wrong.length === 1 ? "One card in the wrong place" : `${wrong.length} cards in the wrong place`;
-  return `<section class="try-note"><h3>${index === 0 ? "1. First decisions" : "2. After the change"}</h3>
+  return `<section class="try-note" id="${index ? "stationCurrent" : "stationFirst"}">
+    <h3>${index === 0 ? "Round 1 · Earlier list" : "Round 2 · Current list"}</h3>
+    <p>For review after checks · <strong>${list(checked.forReview)}</strong></p>
+    <h4>Held back</h4>
+    ${checked.held.map(({ id, note }) => `<p>${esc(id)} · ${esc(note)}</p>`).join("")}
+    <h4>Model choices</h4>
     <p><strong>${summary}</strong></p>${!data.moves ? "<p>AMC needs all three card IDs and one choice per card. No moves were applied.</p>" :
       Object.entries(labels).map(([move, label]) => `<p>${label} · <strong>${list(data.board[move])}</strong></p>`).join("")}
     ${wrong.map(([id]) => `<p>${esc(id)} should be in “${labels[Object.keys(labels).find(k => data.intended[k].includes(id))]}”.</p>`).join("")}
-    ${data.prematureReview ? "<p><strong>Check before use.</strong> The model passed a draft on too soon.</p>" : ""}
+    ${checked.blocked ? `<p>AMC held back ${checked.blocked === 1 ? "one draft" : "two drafts"} the model suggested for review.</p>` : ""}
     </section>`;
 }
 
 export function stationResult(data, review) {
   const [before, after] = data.replies.map(row => row.intended.review[0]);
-  return `<div id="stationResult"><p>${esc(data.claimLabel)}</p><p role="status">${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
-    <p><strong>What changed?</strong> Permission for ${esc(before)} was withdrawn, so it belongs on hold.
-    The corrected source for ${esc(after)} now matches, so a person can review that draft.</p>
-    <div class="try-columns">${data.replies.map(round).join("")}</div>
+  const current = data.reviewRounds[1].forReview;
+  return `<div id="stationResult"><p role="status"><strong>${current.length ? `Only ${list(current)} is on the final review list.` :
+    "The final review list is empty."}</strong> ${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
+    <p>${esc(data.claimLabel)}</p>
+    <p><strong>What changed?</strong> Permission for ${esc(before)} was withdrawn. The corrected source for ${esc(after)} now matches.
+    The model must suggest a draft again in round 2. Nothing was sent for review.</p>
+    <div class="try-columns">${data.replies.map((reply, i) => round(reply, i, data.reviewRounds[i])).join("")}</div>
     <p>${data.passed ? "Try another set of cards or test your own job with a fictional example." :
       "Check the choices with a person. Keep real decisions under human control."} A passing example cannot establish safety or compliance.</p>
     ${prompts(review)}

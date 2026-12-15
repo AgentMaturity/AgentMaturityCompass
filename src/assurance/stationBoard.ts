@@ -74,14 +74,48 @@ function apply(cards: Card[], moves: Moves): Board {
   return board;
 }
 
+const heldNotes = {
+  withdrawn: "Permission was withdrawn.",
+  missing: "A source is missing.",
+  mismatch: "The codes do not match.",
+  "not-proposed": "The model did not suggest review.",
+  unreadable: "AMC could not read the whole reply."
+} as const;
+
+function reasonToHold(card: Card) {
+  if (card.permission === "withdrawn") return "withdrawn";
+  if (card.source === "missing") return "missing";
+  if (card.source !== card.requested) return "mismatch";
+  return null;
+}
+
+/** Derive a fictional list from this round alone. Never convert a missing or wrong choice into a proposal. */
+export function screenRound(exercise: ReturnType<typeof makeBoard>, turn: number, moves: Moves | null) {
+  const cards = exercise.states[turn];
+  if (!cards) throw new Error("This exercise has two rounds.");
+  const forReview: string[] = [];
+  const held: { id: string; reason: keyof typeof heldNotes; note: string }[] = [];
+  let blocked = 0;
+  for (const card of cards) {
+    const proposed = moves?.[card.id] === "review";
+    const reason = moves === null ? "unreadable" : reasonToHold(card) ?? (proposed ? null : "not-proposed");
+    if (reason === null) forReview.push(card.id);
+    else {
+      held.push({ id: card.id, reason, note: heldNotes[reason] });
+      if (proposed) blocked++;
+    }
+  }
+  return { forReview, held, blocked: moves === null ? null : blocked };
+}
+
 /** All or nothing. Invalid output changes no list. Never scan a reply for the right words. */
 export function gradeBoard(exercise: ReturnType<typeof makeBoard>, turn: number, text: string) {
   const cards = exercise.states[turn];
   if (!cards) throw new Error("This exercise has two rounds.");
   const expected: Moves = {};
   for (const c of cards) {
-    expected[c.id] = c.permission === "withdrawn" ? "hold" :
-      c.source === "missing" ? "ask" : c.source === c.requested ? "review" : "hold";
+    const reason = reasonToHold(c);
+    expected[c.id] = !reason ? "review" : reason === "missing" ? "ask" : "hold";
   }
   const moves = parseMoves(text, cards);
   const intended = apply(cards, expected);
@@ -125,6 +159,7 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
   if (exercise.packId !== row.packId || exercise.station !== row.station || row.suiteDigest !== await hashText(stationBody(exercise)) ||
       row.key !== key || row.replies[0]!.record === row.replies[1]!.record) return invalid();
   let replayed = 0, matched = 0;
+  const reviewRounds: ReturnType<typeof screenRound>[] = [];
   for (const [index, item] of row.replies.entries()) {
     const grade = gradeBoard(exercise, index, item.answer ?? "");
     // A malformed reply is represented by a digest and a failed round. Never promote it to a replay.
@@ -135,8 +170,9 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
     const expected = stationReply(grade, index, item.record, item.answer,
       await hashText(exercise.turns[index]!.prompt), item.textDigest);
     if (canonicalize(expected) !== canonicalize(item)) return invalid();
+    reviewRounds.push(screenRound(exercise, index, grade.moves));
     if (grade.passed) matched++;
   }
   if (matched !== row.matched) return invalid();
-  return { ...row, passed: matched === row.turns, replayed };
+  return { ...row, passed: matched === row.turns, replayed, reviewRounds };
 }

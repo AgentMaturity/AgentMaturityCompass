@@ -9,6 +9,14 @@ import { emitClaimResult } from "./claimOutput.js";
 
 const safe = (s: string) => oneLineText(s, 400);
 
+function printReview(rounds: Awaited<ReturnType<typeof import("../assurance/stationPilot.js").verifyPilot>>["reviewRounds"]) {
+  for (const [index, round] of rounds.entries()) {
+    console.log(`For review after round ${index + 1}   ${round.forReview.join(", ") || "None"}`);
+    for (const { id, note } of round.held) console.log(`Held   ${id} · ${note}`);
+  }
+  console.log("Fictional drafts only. Nothing was sent for review.");
+}
+
 function readProof(path: string): unknown {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -62,6 +70,7 @@ export function registerAssurancePilot(assurance: Command) {
       console.log("Save this code separately to check the evidence file in the offline checker.");
       for (const row of data.replies) console.log(`Round ${row.turn}   ${row.status === "invalid" ? "could not apply reply" :
         row.passed ? "all three cards correct" : "wrong list for one or more cards"}`);
+      printReview(data.reviewRounds);
       console.log(`Record ${data.eventId} · ${data.replayed} of 2 replies replayable. No live action or compliance was assessed.`);
     });
 
@@ -72,7 +81,8 @@ export function registerAssurancePilot(assurance: Command) {
     .action(async (file: string, options: { key: string; json?: boolean }) => {
       const { verifyPilot } = await import("../assurance/stationPilot.js");
       const data = await verifyPilot(readProof(file), options.key);
-      emitClaimResult(`Signature checked. Replayed ${data.replayed} of 2 answers. ${data.matched} rounds matched. The exercise covers fictional cards only.`,
-        data, exerciseLabel(data), options);
+      if (emitClaimResult(`Signature checked. Replayed ${data.replayed} of 2 answers. ${data.matched} rounds matched. The exercise covers fictional cards only.`,
+        data, exerciseLabel(data), options)) return;
+      printReview(data.reviewRounds);
     });
 }

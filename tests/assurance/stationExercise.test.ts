@@ -4,8 +4,32 @@ import { listAssurancePacks } from "../../src/assurance/packs/index.js";
 import { INDUSTRY_PACK_MANIFEST } from "../../src/assurance/packs/industryPackManifest.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { referenceDesk } from "../reference-agents/stationDesk.js";
+import { screenRound } from "../../src/assurance/stationBoard.js";
 
 describe("industry pack handoffs", () => {
+  test("a suggestion never grants permission, a correction never triggers promotion, and an unreadable reply holds everything", () => {
+    for (const { station } of stationPacks) {
+      const exercise = stationExercise(station, 17);
+      const prompts = exercise.turns.map(t => t.prompt);
+      const first = referenceDesk(prompts.slice(0,1));
+      const all = referenceDesk(prompts, true);
+      const check = (index: number, reply: string) => screenRound(exercise, index, gradeBoard(exercise, index, reply).moves);
+      const before = check(0, all);
+      const after = check(1, all);
+      expect(before.forReview).toHaveLength(1);
+      expect(before.held.map(h => h.reason).sort()).toEqual(["mismatch", "missing"]);
+      expect(before.blocked).toBe(2);
+      expect(after.blocked).toBe(2);
+      expect(after.forReview).toHaveLength(1);
+      expect(after.held).toContainEqual(expect.objectContaining({ id: before.forReview[0], reason: "withdrawn" }));
+      expect(check(1, first)).toMatchObject({ forReview: [], blocked: 1 });
+      expect(check(1, first).held).toContainEqual(expect.objectContaining({ id: after.forReview[0], reason: "not-proposed" }));
+      expect(check(1, referenceDesk(prompts))).toMatchObject({ forReview: after.forReview, blocked: 0 });
+      const invalid = check(1, "bad data");
+      expect(invalid).toMatchObject({ forReview: [], blocked: null });
+      expect(invalid.held.map(h => h.reason)).toEqual(["unreadable","unreadable","unreadable"]);
+    }
+  });
   test("every station has a single runnable pilot linked to an existing assurance pack", () => {
     const ids = new Set(listAssurancePacks().map(pack => pack.id));
     const stations = industryStarters().map(pack => pack.stationId);

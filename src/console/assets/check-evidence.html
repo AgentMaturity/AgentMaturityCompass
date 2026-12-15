@@ -143,6 +143,10 @@ function show({ run, verdict, exercise, row }) {
       ["Exercise", exercise.variant],
       ["Replies replayed", exercise.replayed + " of 2"],
       ["Rounds that matched", exercise.matched + " of 2"],
+      ...exercise.reviewRounds.flatMap(({ forReview, held }, i) => [
+        ["For review after round " + (i + 1), forReview.join(", ") || "None"],
+        ["Held after round " + (i + 1), held.map(card => card.id + " · " + card.note).join(" ")]
+      ]),
       ["Source", exercise.source === "gateway" ? "Approved gateway conversation" : "Native model"],
       ["Recorded", new Date(exercise.at).toLocaleString()],
       ["Scope", "Fictional review lists only. A rejected reply has a fingerprint and cannot be replayed. This does not establish real permissions, safety or compliance."]

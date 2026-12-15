@@ -34,7 +34,7 @@ Before trying an agent on a real task, see whether the model notices a change. T
 1. Save a draft from an Industry Pack. Choose the model on this Mac or a local model server, then **Check a change in permission**.
 2. Select **Review the exercise**. Read both prompts and check which model will receive them. A local server may forward requests elsewhere or charge for them.
 3. Select **Run both rounds**. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
-4. Compare the expected choices with the model’s choices in each round. Look for a request that moved to review too soon, even if the model got the other round right.
+4. Read **For review after checks** in the second round. The model must suggest a draft again, permission must still be active and the source must match. See **Held back** for the reason each other draft stayed off the list. Compare these results with **Model choices**. Catching a mistake leaves the model’s score unchanged.
 5. Choose **Save exercise evidence**. Keep the **Run check code** in a separate trusted place. Choose **Download offline checker**, open it in a browser, and check the file with your code.
 
 The checker verifies the signature and replays the assignments. It cannot reconstruct a reply the recorder rejected as unreadable. This example measures how the model sorted these requests. You still need to test your own job and enforce its permissions. See [Station exercises](ASSURANCE_LAB.md#station-exercises) for more cases and the command line.

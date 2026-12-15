@@ -24,7 +24,7 @@ export async function runStationPilot(workspace: string, trust: TrustContext, se
     (response, index) => evaluate(exercise, index, response.text, response.record), { station, packId, variant }, options);
   if (output.phase === "review") return { ...output, prompts: turns.map(turn => turn.prompt) };
   const checked = await verifyPilot(output.proof, output.key);
-  return { ...output, passed: checked.passed, replayed: checked.replayed,
+  return { ...output, passed: checked.passed, replayed: checked.replayed, reviewRounds: checked.reviewRounds,
     runCode: runCheckCode(output.key, output.proof.envelope.payload) };
 }
 

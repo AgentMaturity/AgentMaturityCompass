@@ -39,7 +39,7 @@ describe("evidenceProducer", () => {
     [{ claimKind: "synthetic_example", source: "bridge" }, "synthetic"],
     [{ source: "dogfood-maturity" }, "synthetic"],
     [{ source: "assurance.executed" }, "synthetic"],
-    ...["eval_import", "import", "watch", "attested_ingest", "chatgpt", "claude_console", "gemini_ui", "generic_json", "generic_text"]
+    ...["eval_import", "import", "watch", "attested_ingest", "chatgpt", "claude_console", "gemini_ui", "generic_json", "generic_text", "livekit"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "import"]),
     ...["manual", "operator", "feedback.ingest", "user", "inferred", "carried", "numeric_self_answer", "default"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "manual"]),
@@ -49,7 +49,7 @@ describe("evidenceProducer", () => {
     [{ source: "constructor" }, "unknown-source"],
     [{ source: "some_new_importer" }, "unknown-source"],
     // Words that label something other than a ledger row never count as AMC runtime.
-    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared"]
+    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared", "missing"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "unknown-source"]),
     [{ source: 7 }, "unknown-source"],
     [{}, "amc-runtime"]
@@ -129,6 +129,8 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   "watch_cost_records", "verified-queue", "scorer-declared",
   // Onboarding points to an existing signed turn seal. This is a navigation label on a returned reference.
   "native_session",
+  // src/assurance/stationBoard.ts marks a fictional card without a reference code. A card's source is never meta.source.
+  "missing",
 ]);
 
 function sourceFiles(dir: string): string[] {

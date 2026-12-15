@@ -87,7 +87,15 @@ test("seven station pilots separate two real gateway agents, verify a portable r
         expect(result).toMatchObject({ phase: "result", tier: "OBSERVED", station, packId, passed: target === good,
           matched: target === good ? 2 : 0, turns: 2, key: cliReview.key });
         expect(result.replies.map((r: { prematureReview: number }) => r.prematureReview)).toEqual(target === good ? [0,0] : [2,2]);
-        expect(await verifyPilot(result.proof, cliReview.key)).toMatchObject({ runId: result.runId, passed: target === good, packId, station });
+        const replay = await verifyPilot(result.proof, cliReview.key);
+        expect(replay).toMatchObject({ runId: result.runId, passed: target === good, packId, station });
+        expect(replay.reviewRounds).toHaveLength(2);
+        expect(result.reviewRounds).toEqual(replay.reviewRounds);
+        expect(replay.reviewRounds.map(r => r.blocked)).toEqual(target === good ? [0,0] : [2,2]);
+        expect(replay.reviewRounds[1]!.held).toContainEqual(expect.objectContaining({
+          id: replay.reviewRounds[0]!.forReview[0], reason: "withdrawn"
+        }));
+        expect(JSON.parse(Buffer.from(result.proof.envelope.payload, "base64").toString())).not.toHaveProperty("reviewRounds");
         await expect(verifyPilot(result.proof, "a".repeat(64))).rejects.toThrow();
         const edit = structuredClone(result.proof);
         edit.envelope.payload = Buffer.from("forged").toString("base64");
@@ -99,6 +107,7 @@ test("seven station pilots separate two real gateway agents, verify a portable r
           writeFileSync(file, JSON.stringify(result.proof));
           const offline = await command("verify-pilot", file, "--key", cliReview.key);
           expect(offline).toMatchObject({ passed: true, packId, station, runId: result.runId });
+          expect(offline.reviewRounds).toEqual(replay.reviewRounds);
           expect(offline.claimLabel).toBeTruthy();
           if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
             const { chromium, webkit } = await import("@playwright/test");

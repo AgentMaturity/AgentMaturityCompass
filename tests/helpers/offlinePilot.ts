@@ -24,6 +24,8 @@ export async function checkOfflinePilot(browser: Browser, checker: string, file:
     await verify(code);
     await check(status).toContainText("Signature and exercise match");
     await check(page.locator("#facts")).toContainText(`${matched} of 2`);
+    await check(page.locator("#facts")).toContainText("For review after round 2");
+    await check(page.locator("#facts")).toContainText("Held after round 2");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await verify(code.slice(0,70) + "0".repeat(64));
     await check(status).toContainText("record and code do not match");
