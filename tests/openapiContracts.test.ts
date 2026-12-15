@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
+import { Ajv } from "ajv";
 
 import {
   generateFullOpenApiSpec,
@@ -32,6 +33,37 @@ describe("full OpenAPI contract", () => {
     const run = spawnSync(process.execPath, ["scripts/update-native-task-openapi.mjs", "--check"], { encoding: "utf8" });
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
+  });
+
+  test("practice registration and attaching a plan describe the exact owner requests", () => {
+    const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const id = "a0fbbf1b-d153-41da-bfcc-769222cc278e";
+    const ajv = new Ajv({ strict: true, formats: { uuid: /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i } });
+    for (const [spec, root, session] of [[site, "/v1/a4", "amcSessionCookie"], [generateFullOpenApiSpec(), "/api/v1/a4", "sessionCookie"]] as const) {
+      const practice = spec.paths[root + "/connections/practice"]?.post;
+      const attach = spec.paths[root + "/projects/{projectId}/mechanic/attach"]?.post;
+      for (const [op, schema] of [[practice, "A4PracticeConnection"], [attach, "A4MechanicAttach"]]) {
+        expect(op?.security).toEqual([{ [session]: [] }]);
+        expect(op.requestBody.content["application/json"].schema.$ref).toBe("#/components/schemas/" + schema);
+        expect(op.parameters.some((p: { name: string; required: boolean }) => p.name === "x-amc-native-intent" && p.required)).toBe(true);
+      }
+      const accepts = ajv.compile(spec.components.schemas.A4PracticeConnection);
+      const selection = { agentId: "example", model: "model-id" };
+      for (const request of [{ action: "choices" }, { action: "inspect", targetId: id },
+        { action: "review", ...selection }, { action: "register", ...selection, digest: "a".repeat(64) },
+        { action: "run", targetId: id, clientRequestId: id }, { action: "revoke", targetId: id }]) {
+        expect(accepts(request)).toBe(true);
+        expect(accepts({ ...request, password: "never-accepted" })).toBe(false);
+      }
+      expect(accepts({ action: "register", ...selection })).toBe(false);
+      expect(accepts({ action: "run", targetId: id })).toBe(false);
+      expect(accepts({ action: "revoke", targetId: "bad" })).toBe(false);
+      const validPlan = ajv.compile(spec.components.schemas.A4MechanicAttach);
+      expect(validPlan({ planId: "mplan_1", expectedHeadSeq: 5, clientRequestId: id })).toBe(true);
+      expect(validPlan({ planId: "mplan_1", clientRequestId: id })).toBe(false);
+      expect(attach.responses["201"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4MechanicAttached");
+      expect(attach.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4MutationResponse");
+    }
   });
 
   test("the guided run summary documents only session access and its actual signed response", () => {

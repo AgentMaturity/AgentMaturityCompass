@@ -4248,6 +4248,172 @@ components:
               type: string
             agentId:
               type: string
+    A4PracticeConnection:
+      description: Use choices to select an agent and model. Review the selection before registration. Register the
+        same selection with the digest returned by review. Use the registered target ID to inspect, run or revoke
+        it.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              type: string
+              enum:
+                - choices
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - targetId
+          properties:
+            action:
+              type: string
+              enum:
+                - inspect
+            targetId:
+              type: string
+              format: uuid
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - agentId
+            - model
+          properties:
+            action:
+              type: string
+              enum:
+                - review
+            agentId:
+              type: string
+              minLength: 1
+              maxLength: 128
+            model:
+              type: string
+              minLength: 1
+              maxLength: 128
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - agentId
+            - model
+            - digest
+          properties:
+            action:
+              type: string
+              enum:
+                - register
+            agentId:
+              type: string
+              minLength: 1
+              maxLength: 128
+            model:
+              type: string
+              minLength: 1
+              maxLength: 128
+            digest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - targetId
+            - clientRequestId
+          properties:
+            action:
+              type: string
+              enum:
+                - run
+            targetId:
+              type: string
+              format: uuid
+            clientRequestId:
+              type: string
+              format: uuid
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - targetId
+          properties:
+            action:
+              type: string
+              enum:
+                - revoke
+            targetId:
+              type: string
+              format: uuid
+    A4MechanicAttach:
+      type: object
+      additionalProperties: false
+      required:
+        - planId
+        - expectedHeadSeq
+        - clientRequestId
+      properties:
+        planId:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expectedHeadSeq:
+          type: integer
+          minimum: 0
+        clientRequestId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{8,128}$
+          description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
+    A4MechanicAttached:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - projectId
+            - seq
+            - kind
+            - bodyDigest
+            - replay
+            - mechanic
+          properties:
+            projectId:
+              type: string
+            seq:
+              type: integer
+              minimum: 0
+            kind:
+              type: string
+            bodyDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            replay:
+              type: boolean
+              enum:
+                - false
+            mechanic:
+              type: object
+              additionalProperties: false
+              required:
+                - record
+                - phases
+              properties:
+                record:
+                  type: string
+                phases:
+                  type: integer
+                  minimum: 0
     A4ChatGPTConnection:
       type: object
       additionalProperties: false
@@ -14934,6 +15100,195 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   # END GENERATED NATIVE TASK PATHS
   # BEGIN GENERATED A4 PATHS
+  /v1/a4/projects/{projectId}/mechanic/attach:
+    post:
+      summary: Attach results of the project's executed improvement plan as signed, self-reported evidence (owner)
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^a4p_[0-9a-f]{32}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4MechanicAttach"
+      responses:
+        "200":
+          description: A retry returned the recorded transition for this request ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4MutationResponse"
+        "201":
+          description: Attached the result of the signed plan named in the latest tuning step.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4MechanicAttached"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/practice:
+    post:
+      summary: Review a model connection, approve it, run a practice check or withdraw approval
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4PracticeConnection"
+      responses:
+        "200":
+          description: Local owner only. Returns the requested selection, review, registration, run receipt or
+            revocation. A run sends the practice prompt to the approved model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
   /v1/a4/options:
     get:
       summary: A4 vocabularies, limits, question banks and this workspace's signing route

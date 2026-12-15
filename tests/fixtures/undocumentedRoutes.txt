@@ -265,8 +265,6 @@ POST /agents/{}/targets/whatif
 POST /agents/{}/transform/attest
 POST /agents/{}/transform/plan
 POST /agents/{}/transform/track
-POST /api/v1/a4/connections/practice
-POST /api/v1/a4/projects/{}/mechanic/attach
 POST /api/v1/adapters/init-project
 POST /api/v1/adapters/run
 POST /api/v1/agents/proposals
