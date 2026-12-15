@@ -43,6 +43,17 @@
 #try-result:not(:empty) {margin-top:.8rem;background:var(--pale);padding:.88rem;border-radius:4px;font-size:.95rem}
 #try-result[data-outcome="attention"] {background:#f8eac8;color:#4b3107}
 #try-result p {margin-top:.5rem}
+#try-finder summary {display:flex;align-items:center;min-height:44px;gap:.5rem;cursor:pointer;font-weight:600}
+#try-finder summary::before {content:"+";font-size:1.2rem}
+#try-finder[open] summary::before {content:"−"}
+#try-finder[open] ~ * {display:none}
+#try-query {color:var(--ink);font:inherit;background:white;border:1px solid #748b83;border-radius:4px;padding:.6rem;width:100%;min-height:46px}
+#try-help,#try-found {font-size:.9rem;margin:.5rem 0}
+#try-options {display:grid;gap:.55rem;max-height:min(46vh,390px);overflow:auto;padding:6px}
+#try-options button {display:grid;gap:.2rem;background:#fff;color:var(--ink);padding:.72rem;border:1px solid #748b83;border-radius:4px;text-align:start;font:inherit;cursor:pointer}
+#try-options button:is(:hover,:focus-visible) {background:var(--pale)}
+#try-options small {font-weight:600;color:var(--pine)}
+
 #try-handoff {margin-top:.32rem;font-size:.9rem}
 #try-handoff summary {padding:.85rem 0 .3rem;min-height:44px;cursor:pointer;font-weight:600}
 #try-handoff p {margin-top:.55rem}

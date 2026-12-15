@@ -15,7 +15,9 @@ const riskTierOf = (path: string): Record<string, string> => {
 
 describe("the home page's industry packs", () => {
   test("the interactive example uses the same fictional tasks, boundaries and checks as Studio", () => {
-    const js = renderWebsiteFiles().get("starter-data.js");
+    const files = renderWebsiteFiles();
+    expect(read("website/starter-search.js")).toBe(files.get("starter-search.js"));
+    const js = files.get("starter-data.js");
     expect(js).toBeDefined();
     expect(read("website/starter-data.js")).toBe(js);
     const rows = JSON.parse(js!.replace(/^window\.amcStarterExamples = /, "").replace(/;\s*$/, ""));

@@ -1,5 +1,6 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
+import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
@@ -65,6 +66,7 @@ export async function mountTrial() {
     root.innerHTML = html;
     mountSources(el("trialSources"), pack?.id, catalog.guidance);
     if (step === 0) {
+      connectPackKeys(el("trialSearch"), el("trialMatches"));
       mountExistingAgent(root.querySelector("#existingAgent"), post);
       if (el("trialDrafts")) mountDrafts(el("trialDrafts"), "LOCAL_USER:" + me.userId, () => apiNativeRequest(API + "/projects"));
     }
@@ -94,12 +96,14 @@ export async function mountTrial() {
       root.removeAttribute("aria-busy");
     }
   }
-  function choose(item, focus) {
+  let proposedJob = "";
+  function choose(item, focus, wording = "") {
     pack = item;
+    proposedJob = wording;
     draft = view.draftFor(pack);
     selection.example = pack.example;
     pairInput = exercise = undefined;
-    draw(0, view.choose(starters, pack), false);
+    draw(0, view.choose(starters, pack, proposedJob), false);
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function connect(mode = "edit") {
@@ -479,7 +483,9 @@ export async function mountTrial() {
     if (button.dataset.trialPack) {
       const match = starters.find(item => item.id === button.dataset.trialPack);
       if (match) {
-        choose(match, "#trialPack");
+        const text = el("trialSearch").value.trim();
+        const reuse = text.split(/\s+/).length >= 3 && text.toLowerCase() !== match.name.toLowerCase();
+        choose(match, "#trialPack", reuse ? text : "");
         root.scrollIntoView({ block: "start" });
       }
       return;
@@ -488,12 +494,13 @@ export async function mountTrial() {
     const action = button.dataset.trial;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));
     if (action?.startsWith("pair-")) return void perform(() => draftAction(action));
-    if (action === "custom") {
-      draft = { ...view.draftFor(pack), name: "", job: "", check: "" };
+    if (action === "custom" || action === "from-search") {
+      const useWords = action === "from-search" && proposedJob;
+      draft = { ...view.draftFor(pack), name: useWords ? pack.name + " helper" : "", job: useWords || "", check: "" };
       selection.example = "";
       draw(1, view.define(pack, draft, project));
     } else if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
-    else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
+    else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack", proposedJob);
     else if (action === "save-setup" || action === "remove-setup") void perform(async () => {
       const save = action === "save-setup";
       if (save && (!el("trialSaveTask") || (task.trial?.checksDigest && review?.digest !== task.trial.reviewDigest)))

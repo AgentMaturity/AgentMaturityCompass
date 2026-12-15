@@ -54,6 +54,15 @@
 #trialMatchCount { font-size: .88rem; margin-block: 8px; color: var(--muted); }
 #trialMatches { display: grid; gap: 6px; max-height: min(42vh, 380px); overflow: auto; }
 #trialMatches button { display: grid; text-align: start; white-space: normal; padding: 12px; gap: 4px; justify-content: stretch; }
+.try-find-hint { font-weight: 450; color: var(--muted); margin-inline-start: 10px; }
+#trialFindHelp { font-size: .9rem; margin-top: 6px; }
+#trialMatches small { font-weight: 500; color: var(--muted); }
+.try-job { border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.try-job p { font-size: .92rem; margin-top: 10px; }
+.try-job h3 { unicode-bidi: plaintext; }
+@media (max-width: 590px) {
+  .try-find-hint { display: block; margin: 4px 0 12px; font-size: .82rem; }
+}
 #trialMatches span { font-weight: 430; line-height: 1.4; }
 .try-forge details li { margin-bottom: 8px; }
 .try-forge dd { margin: 0 0 10px; color: var(--muted); font-family: var(--mono); font-size: .83rem; }

@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="anatomy.css?v=2">
   <link rel="stylesheet" href="starter-demo.css">
   <script defer src="starter-data.js"></script>
+  <script defer src="starter-search.js"></script>
   <script defer src="starter-demo.js"></script>
   <noscript><style>.gs{opacity:1!important;transform:none!important}</style></noscript>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" integrity="sha384-HOvlOYPIs/zjoIkWUGXkVmXsjr8GuZLV+Q+rcPwmJOVZVpvTSXQChiN4t9Euv9Vc" crossorigin="anonymous" defer></script>
@@ -80,6 +81,14 @@
           </div>
           <p class="try-caption">Fictional example. No AI call and no signed record.</p>
           <div id="try-controls" hidden>
+            <details id="try-finder" hidden>
+              <summary>Find an example by task</summary>
+              <label for="try-query">Describe a task</label>
+              <input id="try-query" type="search" maxlength="240" autocomplete="off" spellcheck="false" placeholder="Try “Draft a school reminder”" aria-describedby="try-help" aria-controls="try-options">
+              <p id="try-help">Use made-up details. Use the arrow keys to move between suggestions.</p>
+              <p id="try-found" aria-live="polite"></p>
+              <div id="try-options"></div>
+            </details>
             <div class="try-fields">
               <div><label for="try-field">Field</label><select id="try-field"></select></div>
               <div><label for="try-pack">Industry Pack</label><select id="try-pack"></select></div>

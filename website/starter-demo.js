@@ -44,6 +44,38 @@
     chooseExample();
   }
 
+  if (window.amcPackFinder?.matchIndustryPacks) {
+    const finder = el("finder");
+    const query = el("query");
+    const options = el("options");
+    window.amcPackFinder.connectPackKeys(query, options);
+    finder.hidden = false;
+    query.addEventListener("input", () => {
+      const matches = query.value.trim() ? window.amcPackFinder.matchIndustryPacks(rows, query.value) : [];
+      el("found").textContent = !query.value.trim() ? "" : matches.length
+        ? "Choose a suggested example to try." : "No matches. Try a subject like college or payments.";
+      options.replaceChildren(...matches.map(({ item, matched }) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        const name = document.createElement("strong");
+        name.textContent = item.name + " · " + item.field;
+        const why = document.createElement("small");
+        why.textContent = "Matched " + matched.slice(0, 5).join(" · ");
+        button.append(name, item.task, why);
+        button.addEventListener("click", () => {
+          field.value = item.stationId;
+          showPacks(item.id);
+          finder.open = false;
+          query.value = "";
+          el("found").textContent = "";
+          options.replaceChildren();
+          pack.focus();
+        });
+        return button;
+      }));
+    });
+  }
+
   function run() {
     const found = fold(el("answer").textContent).includes(fold(row.examplePhrase));
     const title = document.createElement("strong");

@@ -6,7 +6,74 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
-import { inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
+import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
+
+test("a short description can suggest every field and every pack without an account or model", () => {
+  const starters = industryStarters();
+  const tasks = `farm-to-fork|Track food deliveries from farms
+weave-to-wear|Look up the source of fabric for clothing
+material-to-machines|Help me track factory equipment warranties
+source-to-sustenance|Check my wildlife survey dates
+ubiquity-to-utility|Show how much power my office used
+sip-to-sanitation|Review drinking water samples
+digital-health-record|Help me check missing patient consent forms
+wellness-management|Make a wellbeing notice for staff
+patient-lifecycle|I need a reminder for clinic appointments
+clinical-lifecycle|List surgery paperwork missing a signature
+professional-practice|Review billing at a doctor's office
+life-technology|Summarise the update for a health app
+drug-discovery|Find filing records for pharmaceutical research
+clinical-trials|List trial participant training dates
+specialized-medicine|Which pharmacy invoices need receipts
+future-of-work|Help me onboard new employees
+digital-payments|Check for bank transfers that appear twice
+no-poverty|Rewrite a microfinance assistance notice
+circular-economy|Track my team's expenses against a budget
+blockchain|Look for duplicate cryptocurrency entries
+k12-pm3|Write a school homework reminder for parents
+higher-education|Spot college timetable conflicts
+skills-training|Prepare apprentices for a trade course
+specialized-education|Help a music teacher gather feedback
+differently-abled|Which classroom videos need captions
+sustainable-communities|Organise reviews of self-driving car simulations
+sustainable-ports|Summarize the customs queue at the port
+sustainable-real-estate|Group building repair tickets
+virtual-infrastructure|Check our cloud server inventory
+privacy-security-mobility|Check privacy for connected vehicle data
+freight-3pl-warehouse|Update customers about late shipments
+cognition-to-intelligence|Check definitions across analytics dashboards
+networked-ecosystems|Find missing API integration details
+os-sustainable-outcomes|Summarize our operations team's meeting
+infotainment|Help our newsletter editor
+partnerships-prosperity|List permissions for shared intellectual property
+digital-citizens-rights|Review gaps in a passport application
+dance-of-democracy|Help the town council announce a public meeting
+petition-to-law|Summarize how a bill becomes law
+citizen-services|Write a notice about city office hours
+public-private-collaboration|Check the review dates on government contracts`.split("\n").map(line => line.split("|") as [string, string]);
+  expect(tasks.map(([id]) => id).sort()).toEqual(starters.map(pack => pack.id).sort());
+  for (const [id, task] of tasks) {
+    const result = findPacks(starters, task);
+    expect.soft(result.html.match(/data-trial-pack="([^"]+)"/)?.[1], task).toBe(id);
+    expect.soft(result.html, task).toContain("Matched");
+  }
+});
+
+test("the pack finder keeps exact picks and broad browsing, and avoids guesses from generic words", () => {
+  const rows = industryStarters();
+  const ids = (q: string) => [...findPacks(rows, q).html.matchAll(/data-trial-pack="([^"]+)"/g)].map(m => m[1]);
+  for (const pack of rows) {
+    expect(ids(pack.id)).toEqual([pack.id]);
+    expect(ids(pack.name)).toEqual([pack.id]);
+  }
+  expect(ids(" ＨＥＡＬＴＨ ")).toEqual(rows.filter(p => p.stationId === "health").map(p => p.id));
+  expect(ids("  survey   date ")).toContain("source-to-sustenance");
+  expect(ids("I need help doing something for my team")).toEqual([]);
+  expect(ids("Write an AI agent to check missing details")).toEqual([]);
+  expect(ids("Know my exact horoscope")).toEqual([]);
+  expect(ids("請問")).toEqual([]);
+  expect(findPacks(rows, "consent <img src=x>").html).not.toContain("<img");
+});
 
 test("an owner sees dates, times, amounts and links introduced by an answer, with no claim of general accuracy", () => {
   const source = "Workshop A is Tuesday. Budget $12. No time or room is listed.";

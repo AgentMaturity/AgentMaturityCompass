@@ -17,6 +17,42 @@ test.describe('Homepage', () => {
     await expect(page.locator('.footer-tagline')).toContainText('Evidence over claims.');
   });
 
+  test('a visitor can find a pack by describing a job without sending the text', async ({ page }) => {
+    const demo = page.locator('#check-example');
+    const network: string[] = [];
+    page.on('request', request => {
+      const message = request.url() + (request.postData() || '');
+      if (message.includes('CLASSROOM782') || request.resourceType() === 'websocket') network.push(request.method());
+    });
+    await page.setViewportSize({ width: 360, height: 740 });
+    const open = demo.getByText('Find an example by task', { exact: true });
+    await open.click({ timeout: 5000 });
+    const query = demo.getByRole('searchbox', { name: 'Describe a task' });
+    await query.fill('Build me an AI agent');
+    await expect(demo.locator('#try-options button')).toHaveCount(0);
+    await expect(demo.locator('#try-found')).toContainText('No matches');
+    await query.fill('School homework for parents CLASSROOM782 <img src=x>');
+    await expect(demo.locator('#try-options img')).toHaveCount(0);
+    const choice = demo.locator('#try-options button').first();
+    await expect(choice).toContainText('Education');
+    await expect(choice).toContainText('Matched');
+    await query.press('ArrowDown');
+    await expect(choice).toBeFocused();
+    await choice.press('ArrowUp');
+    await expect(query).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(choice).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(demo.locator('#try-field')).toHaveValue('education');
+    await expect(demo.locator('#try-pack')).toHaveValue('k12-pm3');
+    await expect(demo.locator('#try-pack')).toBeFocused();
+    await expect(demo.locator('#try-task')).toContainText('classroom reminder');
+    await expect(demo.locator('#try-query')).toHaveValue('');
+    await expect(demo.getByRole('status')).toHaveText('');
+    expect(new URL(page.url()).search).not.toContain('CLASSROOM782');
+    expect(network).toEqual([]);
+  });
+
   test('the example distinguishes a phrase match from doing the job, without calling a model', async ({ page }) => {
     const requests: string[] = [];
     page.on('request', request => {

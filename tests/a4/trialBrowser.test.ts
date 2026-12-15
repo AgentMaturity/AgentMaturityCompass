@@ -111,6 +111,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(packResults.locator("img,button")).toHaveCount(0);
     await search.fill("  survey   date ");
     await check(packResults).toContainText("Source to Sustenance");
+    const userJob = 'Check the consent forms for "a fictional patient" <img src=unknown>';
+    const requestsWithSearch: string[] = [];
+    const noticeSearch = (request: import("@playwright/test").Request) => {
+      if ((decodeURIComponent(request.url()) + (request.postData() || "")).includes("a fictional patient")) requestsWithSearch.push(request.method());
+    };
+    page.on("request", noticeSearch);
+    await search.fill(userJob);
+    const suggestion = packResults.getByRole("button", { name: /Digital Health Record/ });
+    await check(suggestion).toContainText("Matched");
+    await search.press("ArrowDown");
+    await check(suggestion).toBeFocused();
+    await suggestion.press("ArrowUp");
+    await check(search).toBeFocused();
+    await suggestion.click({ timeout: 5000 });
+    await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
+    await check(page.locator(".try-job")).toContainText(userJob);
+    await check(page.locator(".try-job img")).toHaveCount(0);
+    await see("from-my-description");
+    await click("Start with my task");
+    await check(page.locator("#trialJob")).toHaveValue(userJob);
+    await check(page.locator("#trialNever")).not.toHaveValue("");
+    await check(page.locator("#trialCheck")).toHaveValue("");
+    await check(page.locator("#trialBrief")).toContainText("separate approval");
+    expect(requestsWithSearch).toEqual([]);
+    page.off("request", noticeSearch);
+    await click("Change example");
+    await check(page.locator(".try-job")).toContainText(userJob);
+    await page.getByText("Find a pack", { exact: true }).click();
+
     await search.fill("digital-health-record");
     await check(packResults.getByRole("button")).toHaveCount(1);
     await see("find-by-name");

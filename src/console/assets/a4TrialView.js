@@ -1,4 +1,5 @@
 import { projectControls, secondExample } from "./a4Drafts.js";
+import { matchIndustryPacks } from "./industrySearch.js";
 import { esc } from "./a4View.js";
 import { assessmentNote, comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
@@ -50,30 +51,28 @@ function references(pack, warning = true) {
     <ul>${pack.references.map(ref => `<li>${esc(ref.citation || ref.text)}<br><small>${esc(ref.jurisdiction)} · ${esc(ref.status)} · Last reviewed ${esc(ref.lastReviewed || "date unknown")}</small></li>`).join("")}</ul></details>`;
 }
 export function findPacks(starters, query) {
-  const tokens = query.normalize("NFKC").trim().toLowerCase().split(/\s+/);
-  const matches = starters.filter(item => {
-    if (!item.id) return false;
-    const text = [item.id, item.name, item.stationId, item.task, item.example, item.description].join(" ").normalize("NFKC").toLowerCase();
-    return tokens.every(word => text.includes(word));
-  });
+  const matches = matchIndustryPacks(starters, query);
+
   const count = matches.length;
   return {
-    note: count ? `${count} ${count === 1 ? "pack" : "packs"} found. Select one to see the example.` : "No matches. Try a shorter word or a field like Health.",
-    html: matches.map(item => `<button type="button" data-trial-pack="${esc(item.id)}" class="secondary">
-      <strong>${esc(item.name)} · ${esc(title(item.stationId))}</strong><span>${esc(item.task)}</span></button>`).join("")
+    note: count ? `${count} ${count === 1 ? "pack" : "packs"} found. Select one to see the example.` : "No matches. Try a subject like consent or college, or close this list to choose a field.",
+    html: matches.map(({ item, matched }) => `<button type="button" data-trial-pack="${esc(item.id)}" class="secondary">
+      <strong>${esc(item.name)} · ${esc(title(item.stationId))}</strong><span>${esc(item.task)}</span>
+      ${matched.length ? `<small>Matched ${esc(matched.slice(0, 5).join(" · "))}</small>` : ""}</button>`).join("")
   };
 }
 
-export function choose(starters, pack) {
+export function choose(starters, pack, job = "") {
   const matches = starters.filter(item => item.stationId === pack.stationId);
   return frame(0, "What would you like help with?", `<div class="try-shortcuts">
-    <details id="trialDrafts" name="trial-shortcut"><summary>Saved tasks</summary><div aria-live="polite"></div></details>
-    <details id="trialFinder" name="trial-shortcut"><summary>Find a pack</summary>
+    <details id="trialFinder" name="trial-shortcut"><summary><span>Find a pack</span><span class="try-find-hint">Describe a job in your own words</span></summary>
       <label for="trialSearch">Pack name or task</label>
-      <input type="search" id="trialSearch" autocomplete="off" maxlength="150" placeholder="Try consent or timetable" aria-controls="trialMatches">
+      <input type="search" id="trialSearch" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Try “Check missing consent forms”" aria-controls="trialMatches" aria-describedby="trialFindHelp">
+      <p id="trialFindHelp" class="try-tip">Use made-up details. Search stays in this tab. Use the arrow keys to move between suggestions.</p>
       <p id="trialMatchCount" role="status">Search all ${starters.filter(item => item.id).length} Industry Packs. Close this list to browse by field.</p>
       <div id="trialMatches"></div>
-    </details></div>
+    </details>
+    <details id="trialDrafts" name="trial-shortcut"><summary>Saved tasks</summary><div aria-live="polite"></div></details></div>
     <p class="try-intro">Pick a field, then edit an example or write your own task.</p>
     <div class="try-columns try-start"><div>
       <div class="try-compact-field"><label for="trialStation">Field</label>
@@ -84,8 +83,11 @@ export function choose(starters, pack) {
       <label for="trialPack">${pack.id ? "Industry Pack" : "Starting point"}</label>
       <select id="trialPack">${matches.map(item => option(item.id, item.name, pack.id)).join("")}</select>
       ${pack.id ? packWarning(pack) : ""}</div>
-      <div class="try-note"><p class="try-kicker">${esc(pack.name)}</p><h3>${esc(pack.task)}</h3>
-        <div class="try-choices">${btn("Use this example", "choose")}${btn("Write my own task", "custom", true)}</div>
+      <div class="try-note"><p class="try-kicker">${esc(pack.name)}</p>
+        ${job ? `<div class="try-job"><h3 dir="auto">${esc(job)}</h3>${btn("Start with my task", "from-search")}
+          <p>Keep your wording and edit the limits. You’ll add a check for the answer.</p></div><strong>Pack example</strong>` : ""}
+        <h3>${esc(pack.task)}</h3>
+        <div class="try-choices">${btn("Use this example", "choose", !!job)}${job ? "" : btn("Write my own task", "custom", true)}</div>
         <strong>Example input</strong><p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p></div>
       ${pack.id ? `<div class="try-refs">${references(pack, false)}</div>` : ""}</div>
 

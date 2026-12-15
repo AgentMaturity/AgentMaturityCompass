@@ -27,6 +27,14 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Find a pack in your own words
+
+Choose **Build an agent → Find a pack**. Describe a fictional task in English, such as “Help me check missing patient consent forms.” Leave out real records and identifiers. This search compares your words with the pack names, topics, descriptions and examples in the browser. It does not call a model or decide which rules apply.
+
+Use the arrow keys to move through suggestions and Enter to select one, or tap a result. Read the matching words and the pack's example. When you type a task of three or more words, **Start with my task** carries the description into the editable draft. A pack name opens its example. Change the description, audience and limits as needed. Add your own answer check. AMC saves the project when you choose **Save and choose a model**. Review **Find official sources** and the pack's questions with a qualified person before using it for real work.
+
+For example, ask for a list of fictional records missing a consent reference. A useful check is “List record B only and ask the reviewer for the reference.” Keep the decision about consent with a person. A keyword match can suggest a poor fit, especially if you mix several different tasks. Try a specific subject or browse the fields when that happens.
+
 ### Check a change in permission
 
 Before trying an agent on a real task, see whether the model notices a change. The exercise uses three made-up requests for your field. It leaves your own job instructions and examples out. All seven fields have an exercise.
