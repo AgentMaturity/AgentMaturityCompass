@@ -44,6 +44,8 @@ const operator = "session:LOCAL_USER:";
 const no = (message: string): never => { throw new NativeTaskServiceError("DETACHED_REFUSED", 403, message); };
 const actorOf = (d: NativeTaskDescriptor): NativeTaskActor => ({ agentId: d.agentId, principalId: d.principalId, demo: d.demo });
 const summary = "The previous worker stopped. Use the work already recorded to summarize what finished and what remains unknown. Do not retry any action. No tools are available.";
+class ClosingBeforeFirstSend extends Error {}
+
 function sessionStatus(workspace: string, d: NativeTaskDescriptor) {
   if (!d.sessionId) return null;
   const { events, sealed } = authenticatedHistory(workspace, d.sessionId, d.agentId);
@@ -67,8 +69,17 @@ function sessionStatus(workspace: string, d: NativeTaskDescriptor) {
     }
   }
   if (waiting.size) refusal = "APPROVAL_UNAVAILABLE";
-  return { writer, last, sealed, requests: events.filter(e => e.event_type === "request/header").length,
+  const setupOnly = events.every(row => ["session/open", "system/prompt", "audit", "session/release", "session/resume"].includes(row.event_type));
+  return { writer, last, sealed, setupOnly, requests: events.filter(e => e.event_type === "request/header").length,
     started: turn >= 0, ended: end >= 0 && end > turn, ...(refusal ? { refusal } : {}) };
+}
+
+/** One owner request, no tools or checks, no schedule, and no prior turn of any kind. */
+function unsentText(d: NativeTaskDescriptor, head: QueueHead, status: ReturnType<typeof sessionStatus>): boolean {
+  return !!status && status.setupOnly && !status.sealed && !status.refusal && !d.lastFailure && !d.closed &&
+    d.revision === 1 && d.pendingTurn && d.tools === "none" && !d.validation &&
+    !head.admission.scheduleId && !head.admission.parentTaskId && !head.admission.workflow && !head.admission.draft &&
+    head.admission.input.tools === "none" && !head.admission.input.validation;
 }
 
 /** A quiet process is not a dead writer. Even a known local death waits through the entire signed lease. */
@@ -134,6 +145,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const status = sessionStatus(workspace, d);
     if (!status || status.refusal || status.sealed || status.writer.state !== "active" || status.writer.epoch <= (head.epoch ?? 0) ||
       status.last.ts + status.writer.leaseMs <= Date.now() || unresolved(workspace, d)) return no("Check session ownership and prior effects.");
+    // No prompt has left Studio. Only this exact point, before the signed RUNNING transition, may defer a start.
+    if (closing && head.attempt === 1 && head.seq === 1 && unsentText(d, head, status)) throw new ClosingBeforeFirstSend();
+    if (head.reason === "START_CONTINUING" && !unsentText(d, head, status)) return no("Review the changed task before continuing.");
     admitDispatch(d, head);
     const verifier = checkers.get(d.taskId)?.setup;
     store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch, ...(verifier ? { verifier } : {}) });
@@ -204,11 +218,18 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const actor = actorOf(d);
     try { hooks.capacity(); } catch { return; }
     if (head.attempt >= 3) return finish(head, d, "DEAD_LETTER", "ATTEMPTS_EXHAUSTED");
-    const claimed = store.advance(head, "CLAIMED");
+    const deferred = head.state === "INTERRUPTED" && head.reason === "START_DEFERRED";
+    if (deferred) {
+      const status = sessionStatus(workspace, d);
+      if (!status || head.seq !== 2 || head.attempt !== 1 || !head.sessionId || head.sessionId !== d.sessionId ||
+          head.epoch !== status.writer.epoch || status.writer.state !== "released" ||
+          !unsentText(d, head, status) || unresolved(workspace, d)) return finish(head, d, "FAILED", "START_REFUSED");
+    }
+    const claimed = store.advance(head, "CLAIMED", deferred ? { reason: "START_CONTINUING" } : {});
     held.set(d.taskId, claimed.claimId!);
     try {
       admitDispatch(d, claimed);
-      if (!d.sessionId) {
+      if (!d.sessionId || deferred) {
         if (d.validation) {
           const checker = await reserveFiles(workspace, hooks.operatorTrust(), hooks.validationConfig, claimed);
           if (checker) {
@@ -240,12 +261,17 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
         // No prompt is replayed. A planned second turn must come from the signed timer. Recovery gets a fixed summary only.
         await service.turn(actor, d.taskId, { clientRequestId: randomUUID(), expectedRevision: d.revision, prompt: followUp?.prompt ?? summary });
       }
-    } catch {
+    } catch (error) {
       const current = descriptors.read(d.taskId)!;
       const owned = hooks.active(d.taskId);
       if (owned?.client) await hooks.stop(owned);
       const after = checked(current);
       if (after.claimId !== claimed.claimId || after.state === "CANCELLING") return;
+      if (error instanceof ClosingBeforeFirstSend && after.state === "CLAIMED" && owned?.processCleanupConfirmed) {
+        const status = sessionStatus(workspace, current);
+        if (status?.writer.state === "released" && unsentText(current, after, status) && !unresolved(workspace, current))
+          return interrupt(after, current, "START_DEFERRED");
+      }
       if (after.state === "RUNNING") interrupt(after, current, "WORKER_INTERRUPTED");
       else finish(after, current, "FAILED", "START_REFUSED");
     }

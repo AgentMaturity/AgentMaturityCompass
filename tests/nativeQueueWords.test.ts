@@ -20,6 +20,10 @@ test("the opt-in is explicit, and the queue status never invites a manual resume
   expect(taskStateLabel(task)).toBe("Interrupted");
   expect(renderTaskRecovery({ ...task, queue: { ...task.queue, state: "QUEUED", reason: "FOLLOW_UP_AT" } }))
     .toContain("review permissions again");
+  expect(renderTaskRecovery({ ...task, queue: { ...task.queue, reason: "START_DEFERRED" } }))
+    .toContain("stopped before sending your text");
+  expect(renderTaskRecovery({ ...task, queue: { ...task.queue, state: "CLAIMED", reason: "START_CONTINUING" } }))
+    .toContain("check your access again");
   expect(renderTaskRecovery(task)).toContain("will not repeat");
   expect(renderTaskRecovery(task)).not.toContain("ready to resume");
   const check = { ...task, queue: { ...task.queue, state: "VERIFIED", teardown: "sealed" } };

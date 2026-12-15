@@ -232,6 +232,8 @@ export function queueWords(q) {
   if (q.reason === "FOLLOW_UP_AT") return "The first answer is recorded. Studio will review permissions again before the scheduled follow-up.";
   if (q.reason === "FOLLOW_UP_INCOMPLETE") return "Studio could not confirm both answers. Check the signed history before trying again.";
   if (q.teardown === "unconfirmed") return "AMC could not confirm that the worker stopped. Inspect the signed session and any changes before starting again.";
+  if (q.reason === "START_DEFERRED") return "Studio stopped before sending your text. It will check access before it tries to start. You can cancel now.";
+  if (q.reason === "START_CONTINUING") return "Studio will check your access again before it sends the text for the first time.";
   if (q.reason === "AUTHORITY_REVOKED") return "Permissions or workspace settings changed. Ask an owner to review access before you start another task.";
   if (q.reason === "APPROVAL_EXPIRED") return "The approval window closed. Inspect earlier actions before starting a new task.";
   if (q.reason === "APPROVAL_DENIED") return "A reviewer said no. AMC stopped before running the requested action.";

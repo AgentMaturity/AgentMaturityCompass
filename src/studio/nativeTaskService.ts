@@ -788,7 +788,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertQueuedInputWithinCap(prompt, queuedInputCap());
       entry.state = "starting";
       try {
-        entry.preparation = prepare(actor, entry, "new", prompt);
+        entry.preparation = prepare(actor, entry, d.sessionId ? "resume" : "new", prompt);
         await entry.preparation;
         await dispatch(entry, prompt);
       } catch (error) {

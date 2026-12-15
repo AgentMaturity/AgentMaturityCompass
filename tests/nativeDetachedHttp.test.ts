@@ -6,7 +6,8 @@ import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../src/ledger/ledger.js";
 
 const API = "/api/v1/native-tasks";
-test.each([false, true])("a local owner can leave a task, restart Studio and see one sealed outcome with teardown (protected %s)", async protectedLedger => {
+test.each([[false, false], [true, false], [false, true], [true, true]])(
+  "a local owner can leave a task, restart Studio and see one sealed outcome with teardown (protected %s, after claim %s)", async (protectedLedger, afterClaim) => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true, protectedLedger });
   try {
     const body = { ...f.input("List the two fictional items, grapes and lemons."), detached: true };
@@ -14,7 +15,19 @@ test.each([false, true])("a local owner can leave a task, restart Studio and see
     expect(start.status, JSON.stringify(start.body)).toBe(202);
     const task = start.body.data;
     expect(task.queue).toMatchObject({ state: "QUEUED", attempt: 0, teardown: null });
+    // Stop while the worker is acquiring a writer, before there can be any provider request.
+    if (afterClaim) await expect.poll(async () => (await f.poll(task.taskId)).task.queue?.state, { timeout: 15_000, interval: 30 }).toBe("CLAIMED");
     await f.restart();
+    const paused = (await f.poll(task.taskId)).task;
+    // An immediate restart can fall on either side of a claim. Only a signed deferral permits a second claim.
+    const deferred = paused.queue?.reason === "START_DEFERRED";
+    if (afterClaim) expect(deferred).toBe(true);
+    if (deferred) {
+      expect(paused.queue).toMatchObject({ state: "INTERRUPTED", attempt: 1 });
+      expect(paused.sessionId).toBeTruthy();
+      expect(f.history(paused.sessionId!).events.some(row => ["request/header", "turn/start", "tool/call"].includes(row.event_type))).toBe(false);
+    } else expect(paused.queue).toMatchObject({ state: "QUEUED", attempt: 0 });
+    const attempt = deferred ? 2 : 1;
     const retry = await f.request(API, { body });
     expect(retry.body.data.taskId).toBe(task.taskId);
     expect((await f.request(API, { body: { ...body, prompt: "Something else" } })).status).toBe(409);
@@ -22,7 +35,8 @@ test.each([false, true])("a local owner can leave a task, restart Studio and see
     expect((await f.request(f.taskPath(task.taskId), { identity: "other" })).status).toBe(404);
     await expect.poll(async () => (await f.poll(task.taskId)).task.queue?.state, { timeout: 55_000, interval: 500 }).toBe("NOT_CHECKABLE");
     const result = (await f.poll(task.taskId)).task;
-    expect(result.queue).toMatchObject({ attempt: 1, teardown: "sealed" });
+    expect(result.queue).toMatchObject({ attempt, teardown: "sealed" });
+    if (deferred) expect(result.sessionId).toBe(paused.sessionId);
     expect(result.state).toBe("closed");
     expect(result.turnEndReason).toBe("complete");
     expect(result.completion).toMatchObject({ status: "not-checkable", reason: "no-checks" });
@@ -35,17 +49,18 @@ test.each([false, true])("a local owner can leave a task, restart Studio and see
     expect(verified.body.data.verification, verified.body.data.error).toBe("externally-anchored");
     const history = f.history(result.sessionId!);
     expect(history.sealed).toBe(true);
+    expect(history.events.filter(row => row.event_type === "request/header")).toHaveLength(1);
     expect(history.events.filter(row => row.event_type === "turn/end")).toHaveLength(1);
     const ledger = openLedger(f.workspace);
     try {
       const hint = ledger.db.prepare("SELECT * FROM task_queue WHERE task_id=?").get(task.taskId);
       expect(JSON.stringify(hint)).not.toContain("grapes");
       if (protectedLedger) expect(JSON.stringify(ledger.getAllEvents())).not.toContain("grapes");
-      expect(hint).toMatchObject({ state: "NOT_CHECKABLE", attempt_round: 1, session_id: result.sessionId });
+      expect(hint).toMatchObject({ state: "NOT_CHECKABLE", attempt_round: attempt, session_id: result.sessionId });
       ledger.db.prepare("UPDATE task_queue SET state='QUEUED', attempt_round=0 WHERE task_id=?").run(task.taskId);
     } finally { ledger.close(); }
     await f.restart();
-    expect((await f.poll(task.taskId)).task.queue).toMatchObject({ state: "NOT_CHECKABLE", attempt: 1, teardown: "sealed" });
+    expect((await f.poll(task.taskId)).task.queue).toMatchObject({ state: "NOT_CHECKABLE", attempt, teardown: "sealed" });
     expect((await f.control(task.taskId, "resume", 1)).status).toBe(409);
     expect((await f.request(API, { body })).body.data.sessionId).toBe(result.sessionId);
     expect(f.history(result.sessionId!).events.filter(row => row.event_type === "turn/end")).toHaveLength(1);
@@ -110,3 +125,24 @@ test("a different file gets a signed negative verdict even after approval on a p
     expect(f.operator.effect()).toBeNull();
   } finally { await f.close(); }
 }, 120_000);
+
+test("cancelling a paused first dispatch prevents any model request, even after another restart", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true });
+  try {
+    const body = { ...f.input("Describe the fictional orchard."), detached: true };
+    const { taskId } = (await f.request(API, { body })).body.data;
+    const queue = async () => (await f.poll(taskId)).task.queue;
+    await expect.poll(async () => (await queue())?.state, { timeout: 15_000, interval: 30 }).toBe("CLAIMED");
+    await f.restart();
+    const paused = (await f.poll(taskId)).task;
+    expect(paused.queue).toMatchObject({ state: "INTERRUPTED", reason: "START_DEFERRED" });
+    expect((await f.control(taskId, "cancel", 1)).status).toBe(202);
+    await expect.poll(queue, { timeout: 15_000, interval: 250 }).toMatchObject({
+      state: "CANCELLED", reason: "OWNER_CANCELLED", teardown: "released", attempt: 1
+    });
+    await f.restart();
+    expect((await f.request(API, { body })).body.data.taskId).toBe(taskId);
+    expect((await queue())?.state).toBe("CANCELLED");
+    expect(f.history(paused.sessionId!).events.some(row => ["turn/start", "request/header", "tool/call"].includes(row.event_type))).toBe(false);
+  } finally { await f.close(); }
+}, 90_000);
