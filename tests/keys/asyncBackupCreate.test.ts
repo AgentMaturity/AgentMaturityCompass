@@ -1,12 +1,13 @@
 // Proposed destination: tests/keys/asyncBackupCreate.test.ts. Root alone applies/builds/runs.
 import { sign, verify } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import YAML from "yaml";
 import { afterEach, expect, test, vi } from "vitest";
+import { withControlFileLockAsync } from "../../src/lifecycle/controlFileLock.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { createBackup, createBackupAsync, verifyBackup } from "../../src/ops/backup/backupEngine.js";
 import { backupCreateCliAsync } from "../../src/ops/backup/backupCli.js";
@@ -241,6 +242,36 @@ test.each(["settles", "output changes", "control changes", "keeps changing"] as 
     expect(boundary.calls).toHaveLength(scenario === "keeps changing" ? 4 : 1);
     expect(readFileSync(transparencyLogPath(f.workspace))).toEqual(originalLog);
   }
+});
+
+test("a Studio backup keeps durable records and leaves both process locks with the live writer", async () => {
+  const f = fixture();
+  const root = join(f.workspace, ".amc");
+  const native = join(root, "studio-native-tasks");
+  mkdirSync(native, { recursive: true });
+  const policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = [".amc"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  const descriptor = "b".repeat(64) + ".json";
+  writeFileAtomic(join(native, descriptor), "task", 0o600);
+  writeFileAtomic(join(root, "unrelated", ".admission.lock"), "keep", 0o600);
+  writeFileAtomic(join(root, ".blob-index-locks", "notes.txt"), "keep", 0o600);
+  await withControlFileLockAsync({ root, name: "blob-index", operation: () =>
+    withControlFileLockAsync({ root: native, name: "admission", operation: async () => {
+      await backupCreateCliAsync(f.workspace, f.params.outFile);
+      expect(existsSync(join(root, ".blob-index.lock"))).toBe(true);
+      expect(existsSync(join(native, ".admission.lock"))).toBe(true);
+      const { extracted } = inspect(f, join(f.workspace, f.params.outFile));
+      const copy = join(extracted, ".amc");
+      expect(readFileSync(join(copy, "studio-native-tasks", descriptor), "utf8")).toBe("task");
+      expect(readFileSync(join(copy, "unrelated", ".admission.lock"), "utf8")).toBe("keep");
+      expect(readdirSync(join(copy, ".blob-index-locks"))).toEqual(["notes.txt"]);
+      expect(existsSync(join(copy, ".blob-index.lock"))).toBe(false);
+      expect(existsSync(join(copy, "studio-native-tasks", ".admission.lock"))).toBe(false);
+      expect(existsSync(join(copy, "studio-native-tasks", ".admission-locks"))).toBe(false);
+    } })
+  });
 });
 
 test("identifies an additional file without including its name or contents", async () => {

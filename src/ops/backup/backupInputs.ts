@@ -22,6 +22,16 @@ export function packageVersion(workspace: string): string {
   }
 }
 
+// These are process ownership tokens. Restoring them would claim locks on behalf of a different host.
+// Restrict both the directory and the queue entry shape so a similarly named business file is still selected.
+const studioLocks = /^\.amc\/(?:\.(?:blob-index|human-action-log|users-config|org-auditor-pairs)|studio-native-tasks\/\.admission|transparency\/\.workspace-transparency|residency\/legal-holds\/\.holds)(.*)$/;
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+const contender = new RegExp(`^-locks/${uuid}(?:\\.reap-[0-9]+-${uuid})?\\.json$`);
+function isWriterLock(path: string): boolean {
+  const suffix = studioLocks.exec(path)?.[1];
+  return suffix === ".lock" || (suffix !== undefined && contender.test(suffix));
+}
+
 export function collectFiles(root: string, include: string[], exclude: string[]): string[] {
   const out: string[] = [];
   const isExcluded = (rel: string): boolean => {
@@ -45,7 +55,7 @@ export function collectFiles(root: string, include: string[], exclude: string[])
       }
       if (entry.isDirectory()) {
         walk(rel);
-      } else if (entry.isFile()) {
+      } else if (entry.isFile() && !isWriterLock(relNorm)) {
         out.push(relNorm);
       }
     }
