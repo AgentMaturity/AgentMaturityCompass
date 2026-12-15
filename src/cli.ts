@@ -15398,14 +15398,14 @@ program
     const events = db.prepare("SELECT * FROM evidence_events WHERE runtime != 'mock' ORDER BY ts DESC LIMIT 500").all() as import("./types.js").EvidenceEvent[];
     const result = checkConfidenceGate(db, agentId, questionIds, events);
     ledger.close();
-    if (result.pass) {
-      console.log(chalk.green("PASS: All relevant claims meet confidence thresholds."));
-    } else {
-      console.log(chalk.red("FAIL: Some claims are below confidence thresholds:"));
-      for (const reason of result.reasons) {
-        console.log(chalk.yellow(`  - ${reason}`));
-      }
+    console.log("Legacy estimate from up to 500 recent non-mock events. Verify the ledger separately with amc evidence verify.");
+    if (result.pass && result.outcome === "measured") {
+      console.log(chalk.green("PASS. All requested questions meet the local confidence thresholds."));
+      return;
     }
+    process.exitCode = 1;
+    console.log(chalk.red(result.outcome === "measured" ? "FAIL. Confidence is below threshold." : "Not evaluated. Evidence is incomplete."));
+    for (const reason of result.reasons) console.log(chalk.yellow(`  - ${oneLineText(reason, 512)}`));
   });
 
 // ── Overhead Accounting CLI ───────────────────────────────────────────

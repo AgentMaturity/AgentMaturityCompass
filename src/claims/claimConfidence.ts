@@ -6,7 +6,7 @@
  *  - A confidence score (0.0-1.0) backed by citation quality
  *  - A citation quality score measuring evidence strength
  *  - Domain-specific confidence bins (facts, policy, risk, execution)
- *  - Governor integration: block actions below confidence threshold
+ *  - Legacy diagnostic. Runtime authorization and evidence verification are separate.
  *
  * Key concepts from prior art:
  *  - "Confidence without citation" → hard penalty for high-risk claims
@@ -14,6 +14,8 @@
  *  - "Unsupported confidence penalty" → when confidence and evidence diverge
  */
 
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { TRUST_WEIGHTS } from "../score/trustWeights.js";
 import { mean as statsMean, median as statsMedian } from "../experiments/stats.js";
 import Database from "better-sqlite3";
@@ -350,17 +352,28 @@ export function assessAgentClaimConfidence(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): ClaimConfidenceAssessment[] {
   const claims = getClaimsByAgent(db, agentId);
-  return claims.map((claim) => assessClaimConfidence(claim, evidenceEvents, policy));
+  const events = agentCitations(evidenceEvents, agentId);
+  return claims.map((claim) => assessClaimConfidence(claim, events, policy));
 }
 
 // ---------------------------------------------------------------------------
-// Governor confidence gate
+// Legacy confidence check
 // ---------------------------------------------------------------------------
 
-/**
- * Check if all claims relevant to a set of question IDs pass confidence thresholds.
- * Used by the governor to block actions when governing claims are below threshold.
- */
+function agentCitations(events: EvidenceEvent[], agentId: string): EvidenceEvent[] {
+  const unique = new Map<string, EvidenceEvent>();
+  for (const event of events) {
+    if (event.runtime === "mock" || !event.id?.trim()) continue;
+    try {
+      const meta = JSON.parse(event.meta_json);
+      if (meta?.agentId === agentId && !excludeFromLiveTraffic(event, meta)) unique.set(event.id, event);
+    } catch { /* Unreadable metadata cannot link this event to an agent. */ }
+  }
+  return [...unique.values()];
+}
+
+/** All requested questions need current promoted claims and the full set of referenced events.
+ * This local heuristic cannot establish the authenticity or correctness of the stored data. */
 export function checkConfidenceGate(
   db: Database.Database,
   agentId: string,
@@ -369,36 +382,50 @@ export function checkConfidenceGate(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): {
   pass: boolean;
+  outcome: "measured" | "not_evaluated" | "disabled";
   failingClaims: ClaimConfidenceAssessment[];
   reasons: string[];
 } {
-  const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
-  const claims = getClaimsByAgent(db, agentId);
-  const relevantClaims = claims.filter((c) => questionIds.includes(c.questionId));
-
-  if (!cfg.blockBelowThreshold || relevantClaims.length === 0) {
-    return { pass: true, failingClaims: [], reasons: [] };
+  if (policy?.blockBelowThreshold === false) {
+    return { pass: true, outcome: "disabled", failingClaims: [], reasons: [] };
   }
-
-  const assessments = relevantClaims.map((c) =>
-    assessClaimConfidence(c, evidenceEvents, policy),
-  );
-
-  const failing = assessments.filter((a) => !a.passesThreshold);
-
-  if (failing.length === 0) {
-    return { pass: true, failingClaims: [], reasons: [] };
+  const questions = new Set(questionIds.map(id => id.trim()));
+  if (!agentId.trim() || !questions.size || questions.has("")) {
+    return { pass: false, outcome: "not_evaluated", failingClaims: [], reasons: ["Specify an agent and non-empty question IDs."] };
   }
-
-  const reasons = failing.map(
-    (f) =>
-      `Claim ${f.claimId} (${f.questionId}, domain ${f.domain}): adjusted confidence ${f.adjustedConfidence.toFixed(2)} < threshold ${f.threshold.toFixed(2)}`,
-  );
-
-  return { pass: false, failingClaims: failing, reasons };
+  const events = agentCitations(evidenceEvents, agentId);
+  const available = new Set(events.map(event => event.id));
+  const missing = new Set(questions);
+  const failingClaims: ClaimConfidenceAssessment[] = [];
+  const reasons: string[] = [];
+  const now = Date.now();
+  let incomplete = false;
+  for (const claim of getClaimsByAgent(db, agentId)) {
+    if (!questions.has(claim.questionId) || claim.supersededByClaimId || claim.lifecycleState === "DEPRECATED") continue;
+    missing.delete(claim.questionId);
+    const assessment = assessClaimConfidence(claim, events, policy);
+    const label = `Claim ${claim.claimId} (${claim.questionId})`;
+    if (claim.lifecycleState !== "PROMOTED" ||
+        (claim.expiryTs !== null && !(claim.expiryTs > now)) ||
+        !(claim.confidence >= 0 && claim.confidence <= 1) ||
+        !claim.evidenceRefs.length || !claim.evidenceRefs.every(ref => available.has(ref))) {
+      incomplete = true;
+      reasons.push(`${label} needs a current promoted claim with valid confidence and all citations for this agent.`);
+    } else if (!assessment.passesThreshold) {
+      reasons.push(`${label} scored ${assessment.adjustedConfidence} below the ${assessment.threshold} threshold.`);
+    } else continue;
+    failingClaims.push(assessment);
+  }
+  for (const id of missing) reasons.push(`No current claim for ${id}.`);
+  return {
+    pass: reasons.length === 0,
+    outcome: incomplete || missing.size > 0 ? "not_evaluated" : "measured",
+    failingClaims, reasons,
+  };
 }
 
 // ---------------------------------------------------------------------------
+
 // Confidence histograms
 // ---------------------------------------------------------------------------
 
@@ -540,17 +567,22 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
   const lines: string[] = [
     "# Claim Confidence Report",
     "",
+    "Legacy diagnostic. These estimates do not verify the ledger or authorize actions.",
+    "",
     `- Report ID: ${report.reportId}`,
-    `- Agent: ${report.agentId}`,
+    `- Agent: ${oneLineText(report.agentId)}`,
     `- Timestamp: ${new Date(report.ts).toISOString()}`,
     "",
     "## Summary",
     `- Total claims: ${report.totalClaims}`,
+  ];
+  if (!report.totalClaims) return [...lines, "- Not evaluated. No stored claims were found.", ""].join("\n");
+  lines.push(
     `- Avg adjusted confidence: ${report.overallAvgConfidence.toFixed(3)}`,
     `- Avg citation quality: ${report.overallAvgCitationQuality.toFixed(3)}`,
     `- Below threshold: ${report.belowThresholdCount}`,
     "",
-  ];
+  );
 
   // Penalty breakdown
   if (Object.keys(report.penaltyBreakdown).length > 0) {
@@ -594,7 +626,7 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
     for (const f of failing) {
       const penaltyTypes = f.penalties.map((p) => p.type).join(", ");
       lines.push(
-        `| ${f.claimId.slice(0, 12)}... | ${f.questionId} | ${f.domain} | ${f.rawConfidence.toFixed(2)} | ${f.adjustedConfidence.toFixed(2)} | ${f.threshold.toFixed(2)} | ${penaltyTypes} |`,
+        `| ${oneLineText(f.claimId, 12)}... | ${oneLineText(f.questionId)} | ${f.domain} | ${f.rawConfidence.toFixed(2)} | ${f.adjustedConfidence.toFixed(2)} | ${f.threshold.toFixed(2)} | ${penaltyTypes} |`,
       );
     }
     lines.push("");

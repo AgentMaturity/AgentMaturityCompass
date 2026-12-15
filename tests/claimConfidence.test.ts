@@ -279,11 +279,59 @@ describe("assessAgentClaimConfidence", () => {
 // Confidence gate
 // ---------------------------------------------------------------------------
 describe("checkConfidenceGate", () => {
-  test("passes when no relevant claims", () => {
+  const events = ["a", "b", "c", "d", "e"].map(id =>
+    makeEvidenceEvent({ id, session_id: id, meta_json: JSON.stringify({ agentId: "agent-1" }) }));
+  const current = () => makeClaim({ lifecycleState: "PROMOTED", evidenceRefs: events.map(e => e.id), confidence: 0.99 });
+
+  test("requires current evidence for every requested question", () => {
     const { db } = freshDb();
-    const result = checkConfidenceGate(db, "agent-1", ["Q999"], []);
-    expect(result.pass).toBe(true);
-    db.close();
+    try {
+      for (const ids of [[], [""], ["AMC-1.1"]]) {
+        expect(checkConfidenceGate(db, "agent-1", ids, events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+      insertClaim(db, current());
+      for (const ids of [["AMC-1.1", ""], ["AMC-1.1", "AMC-1.2"]]) {
+        expect(checkConfidenceGate(db, "agent-1", ids, events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+      expect(checkConfidenceGate(db, "agent-1", [" AMC-1.1 ", "AMC-1.1"], events)).toMatchObject({
+        pass: true, outcome: "measured", reasons: [], failingClaims: [],
+      });
+    } finally { db.close(); }
+  });
+
+  test("an unresolved, mock, rehearsal, unscoped or other agent's citation cannot support a result", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, current());
+      for (const replacement of [[], [{ ...events[0]!, runtime: "mock" as const }],
+        ...["{}", "{", "null", '{"agentId":"other"}', '{"agentId":"agent-1","reviewedExample":true}']
+          .map(meta_json => [{ ...events[0]!, meta_json }])]) {
+        const result = checkConfidenceGate(db, "agent-1", ["AMC-1.1"], [...events.slice(1), ...replacement]);
+        expect(result).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+    } finally { db.close(); }
+  });
+
+  test.each<Partial<Claim>>([
+    { lifecycleState: "PROVISIONAL" }, { lifecycleState: "EXPIRED" }, { lifecycleState: "QUARANTINE" },
+    { lifecycleState: "REVOKED" }, { lifecycleState: "DEPRECATED" }, { expiryTs: 0 }, { expiryTs: Date.now() - 1 },
+    { supersededByClaimId: "newer" }, { evidenceRefs: [] }, { confidence: 2 },
+  ])("does not promote an ineligible or unsupported claim %j", override => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), ...override });
+      expect(checkConfidenceGate(db, "agent-1", ["AMC-1.1"], events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+    } finally { db.close(); }
+  });
+
+  test("distinguishes a measured failure from missing evidence", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), confidence: 0.1 });
+      expect(checkConfidenceGate(db, "agent-1", ["AMC-1.1"], events)).toMatchObject({
+        pass: false, outcome: "measured", failingClaims: [{ questionId: "AMC-1.1" }],
+      });
+    } finally { db.close(); }
   });
 
   test("fails when relevant claims are below threshold", () => {
@@ -318,7 +366,7 @@ describe("checkConfidenceGate", () => {
     const result = checkConfidenceGate(db, "agent-1", ["AMC-3.1"], [], {
       blockBelowThreshold: false,
     });
-    expect(result.pass).toBe(true);
+    expect(result).toMatchObject({ pass: true, outcome: "disabled" });
     db.close();
   });
 });
@@ -443,6 +491,8 @@ describe("renderClaimConfidenceMarkdown", () => {
     const md = renderClaimConfidenceMarkdown(report);
     expect(md).toContain("# Claim Confidence Report");
     expect(md).toContain("Total claims: 0");
+    expect(md).toContain("Not evaluated");
+    expect(md).not.toContain("0.000");
     db.close();
   });
 });

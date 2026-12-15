@@ -4,6 +4,8 @@ Use the claim label attached to a result. The authoritative implementation for p
 
 The local SQLite claim store has no supported command that populates it. Its confidence, expiry, drift and claim lineage readers are hidden from help. The scoring library's in-memory provenance helpers and agent identity claims do not populate that store.
 
+For older workspaces, `amc claim-confidence-gate --questions AMC-1.1,AMC-1.2` checks the latest 500 non-mock records. Each requested question needs a current promoted claim. Each citation must resolve in that window and identify the same agent. A missing question, expired claim or unavailable citation returns “Not evaluated” and exit code 1. A measured failure also exits 1. A pass describes only the stored confidence estimates. This diagnostic does not validate signatures, grant permission or establish that an answer was correct.
+
 Use `amc evidence verify --json` to inspect the workspace verification result. The older `amc lifecycle advance` records a self-reported declaration. Use `amc lifecycle transition --help` for governed changes.
 
 ## Design notes

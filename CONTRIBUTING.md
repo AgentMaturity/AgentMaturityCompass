@@ -91,6 +91,16 @@ Never rebaseline to turn a red check green. Each run writes `{ scan, baseline, c
 
 ---
 
+### Recording a support decision
+
+Use `src/surface.json` for CLI paths, console pages and the reviewed module list. A tier describes the support commitment. A decision describes where a module runs.
+
+- Choose `wire` when a command or installed integration calls the module. Record the entry point and its exercise in the change.
+- Choose `library-only` for a helper, export or design with no supported runtime path. Re-exporting a score cannot make it a maturity gate.
+- Choose `archive` to retain the decision for a retired path. This tag gives no permission to delete files.
+
+After building, run `pnpm exec vitest run tests/supportInventory.test.ts tests/unwiredContractsLabelled.test.ts`. The path fixture preserves the original 32 scoring modules and 131 other paths so that replacing a missing entry cannot hide it. Keep all tier and decision values in the inventory.
+
 ## Public Site and Docs
 
 The source website remains under `website/`, and public guide sources remain under `docs/`. Build the exact GitHub Pages artifact with:

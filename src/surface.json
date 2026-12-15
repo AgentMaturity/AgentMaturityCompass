@@ -1678,7 +1678,7 @@
     },
     "src/adapters/pi/amcPiExtension.ts": {
       "tier": "experimental",
-      "decision": "library-only"
+      "decision": "wire"
     },
     "src/agent/index.ts": {
       "tier": "experimental",
@@ -2298,7 +2298,7 @@
     },
     "src/vault/secretsBroker.ts": {
       "tier": "experimental",
-      "decision": "library-only"
+      "decision": "wire"
     },
     "src/vault/undoLayer.ts": {
       "tier": "experimental",
