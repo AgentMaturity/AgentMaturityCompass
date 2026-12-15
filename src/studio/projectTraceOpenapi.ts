@@ -1,3 +1,4 @@
+import { sourceSessionPolicy } from "../watch/traceSessionLink.js";
 import { traceErrorCategories, traceErrorPolicy } from "../watch/traceErrorCategory.js";
 import { decisionReadComponents, decisionReadEndpoints } from "./decisionReadOpenapi.js";
 import { retrievalRankPolicy, structuredRetrievalRankPolicy } from "../watch/retrievalRanks.js";
@@ -84,6 +85,7 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
     ...object(required),
     properties: {
       ...required,
+      sourceSession: object({ digest, policySha256: { type: "string", const: sourceSessionPolicy } }),
       errorCause: object({category:{type:"string", enum:traceErrorCategories}, policySha256:{type:"string", const:traceErrorPolicy}}),
       retrieval: object({
         policySha256: {type: "string", enum: [retrievalRankPolicy, structuredRetrievalRankPolicy]},
@@ -214,6 +216,7 @@ const pageParams = [
   ...scopeParams,
   parameter("lease", string, "Restrict the result to this lease."),
   parameter("trace", traceId, "Nonzero lowercase hexadecimal trace ID."),
+  parameter("conversation", digest, "Project-scoped digest from a reported conversation. Only explicitly linked spans can match."),
   parameter("kind", kind, "Semantic span kind."),
   parameter("status", status, "Reported execution status."),
   parameter("from", integer, "Inclusive reported start in UTC epoch milliseconds."),

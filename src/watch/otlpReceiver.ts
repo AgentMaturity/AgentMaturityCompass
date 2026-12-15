@@ -34,6 +34,7 @@ import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { decodeOtlpTraceRequest, encodeRpcStatus, OtlpProtobufError } from "./otlpProtobuf.js";
 import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrievalRanks.js";
+import { sessionAttributes, sourceSessionLinker } from "./traceSessionLink.js";
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { directLocalOtlp, type OtlpIngress } from "../studio/otlpIngress.js";
 import { readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
@@ -66,7 +67,6 @@ const CLEAR_KEYS = new Set([
 ]);
 /** Counts and durations some runtimes send as text: kept when the text is a plain number. */
 const NUMERIC_KEY = /(tokens|_count|_ms|_usd|_length|\.sequence)$/;
-const SESSION_KEYS = ["session.id", "gen_ai.conversation.id", "conversation.id"];
 /** A value kept as sent: a plain token (no spaces, at most 64 characters). Anything else is stored as its SHA-256 and length. */
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,63}$/;
 const UNIT = /^\{?[A-Za-z0-9._/%-]{1,32}\}?$/;
@@ -133,8 +133,8 @@ function row(signal: OtlpSignal, names: unknown[], attributeLists: unknown[], ex
     return name ? [{ name, reportedBy: runtime }] : [];
   })[0] ?? { name: candidates[0] ?? (sent[0] === undefined ? "unreadable" : `sha256:${sha256Hex(sent[0])}`), reportedBy: "unknown" };
   const stringOf = (key: string): string | null => text(object(attrs.get(key)).stringValue);
-  const session = SESSION_KEYS.map((key) => object(attrs.get(key)).stringValue).find((value): value is string => typeof value === "string" && value.length > 0);
-  const attributes = Object.fromEntries([...attrs].filter(([key]) => !SESSION_KEYS.includes(key)).map(([key, value]) => [key, reported(key, value)]));
+  const session = sessionAttributes.map((key) => object(attrs.get(key)).stringValue).find((value): value is string => typeof value === "string" && value.length > 0);
+  const attributes = Object.fromEntries([...attrs].filter(([key]) => !sessionAttributes.includes(key)).map(([key, value]) => [key, reported(key, value)]));
   const joins = { sessionSha256: session ? sha256Hex(`${known.reportedBy}\0${session}`) : null, promptId: stringOf("prompt.id") ?? stringOf("prompt_id"),
     toolUseId: stringOf("tool_use_id") ?? stringOf("gen_ai.tool.call.id") };
   return { signal, ...known, ...joins, body: { type: "OTLP_RECEIVED", claim: "self-reported", signal, name: known.name, reportedBy: known.reportedBy,
@@ -265,6 +265,7 @@ function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId:
     meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver,
       rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
       projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
+      ...(body.sourceSession ? { sourceSessionPolicy: body.sourceSession.policySha256 } : {}),
       ...(body.errorCause ? { errorCategoryPolicy: body.errorCause.policySha256 } : {}),
       ...(body.retrieval ? { retrievalRankPolicy: body.retrieval.policySha256 } : {}),
       ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
@@ -361,7 +362,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
       const rawText = raw.toString("utf8");
       try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
-      if (structuredRanks || enrollment?.errorCategories) {
+      if (structuredRanks || enrollment?.errorCategories || enrollment?.sessionKeyId) {
         try { assertNoDuplicateJsonKeys(rawText); }
         catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
       }
@@ -371,9 +372,15 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     if (breach) return refuse(413, limitRefusal(breach));
     if (enrollment) {
       const {projectId, region} = enrollment;
-      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, enrollment));
-      if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
-      const admitted = spans.filter((span): span is ProjectionBody => span !== null);
+      const link = sourceSessionLinker(workspace, lease, enrollment);
+      const admitted: ProjectionBody[] = [];
+      for (const { record, resource } of records("traces", parsed)) {
+        const span = minimizeTraceSpan(record, lease, enrollment);
+        if (!span) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
+        const sourceSession = link?.(object(resource.resource).attributes, record.attributes);
+        if (sourceSession === null) return refuse(400, "Conflicting or invalid conversation identifiers. No spans were recorded.");
+        admitted.push(sourceSession ? { ...span, sourceSession } : span);
+      }
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
         "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted, receiver, region));
       res.setHeader("x-amc-otlp-submitted", admitted.length);

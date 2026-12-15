@@ -72,7 +72,7 @@ Workspace `default`, project `multilang`, agent `sdk-qualification`. All rows us
 
 ## Direct Python exports
 
-On 15 December 2026, a local development build on macOS arm64 accepted three HTTP Protobuf POST requests using Python 3.12.14 and OpenTelemetry’s Python HTTP exporter 1.46.1. Each process used a separate ten-minute synthetic project lease. Each got HTTP 200. The eight SDK span IDs, trace IDs and parent relationships matched the stored projections. The reader verified each receipt against the monitor fingerprint captured before sending. All eight records remained self-reported.
+On 15 December 2026, AMC revision `37bf59991` on macOS arm64 accepted three HTTP Protobuf POST requests using Python 3.12.14 and OpenTelemetry’s Python HTTP exporter 1.46.1. Each process used a separate ten-minute synthetic project lease. Each got HTTP 200. The eight SDK span IDs, trace IDs and parent relationships matched the stored projections. The reader verified each receipt against the monitor fingerprint captured before sending. All eight records remained self-reported.
 
 | Client | Local exercise | Labels stored in AMC |
 | --- | --- | --- |
@@ -84,9 +84,25 @@ All three used the stock OpenTelemetry exporter. Only the Strands exercise used 
 
 ### Private network check
 
-On 15 December 2026 the same three fixtures sent eight spans through an HTTPS proxy on loopback. The proxy used a fixed test client address. Every export negotiated TLS 1.3 and returned 200. A separate Linux arm64 exercise used three containers on an internal network for a sender, an HTTPS proxy and a single-workspace Studio API. The receiver used an earlier image with the updated compiled files mounted read-only. The client sent a synthetic JSON tool span. Direct HTTP received 403. A lease-bearing request through the proxy received 403 with the option off. With the option on, a request missing its lease received 401. Two copies of the leased request each received 200 and left one signed self-reported span. The receipt was checked against the monitor key captured before delivery.
+On 15 December 2026 the same three fixtures sent eight spans through an HTTPS proxy on loopback. The proxy used a fixed test client address. The receiver ran the compiled code from `62d04e41b`. Every export negotiated TLS 1.3 and returned 200. A separate Linux arm64 exercise used three containers on an internal network for a sender, an HTTPS proxy and a single-workspace Studio API. The receiver used local image `43e124914` (image ID `sha256:b4a34f43b79db0f2a7aa85718d02bc700be284faa25af520813b1026610a033a`). Fourteen changed compiled files from `62d04e41b` were mounted read-only. The client sent a synthetic JSON tool span. Direct HTTP received 403. A lease-bearing request through the proxy received 403 with the option off. With the option on, a request missing its lease received 401. Two copies of the leased request each received 200 and left one signed self-reported span. The receipt was checked against the monitor key captured before delivery.
 
 See [remote trace setup](OTLP_REMOTE_TRACES.md) for the boundary conditions. Production proxy configuration, real provider calls and the published image remain unverified by these fixtures.
+
+### Repeat the conversation check
+
+Use Node 22 and Python 3.12 in a disposable test account. Install the pinned clients before isolating the network. The runner uses the macOS sandbox for the Python process. On Linux, launch it inside a network namespace with only loopback. No model credential is required.
+
+```sh
+pnpm run build
+work="$(mktemp -d)"
+python3.12 -m venv "$work/client"
+"$work/client/bin/python" -m pip install -r qualification/otel-agent-sdks/requirements.txt
+node scripts/qualify-otel-agent-sdks.mjs "$work/client/bin/python"
+```
+
+The script prints the path to a private report. It starts a disposable local Studio, issues a synthetic lease for each project and compares the SDK records with receipts using a monitor key captured before delivery. Expect two Strands spans, three LangGraph spans and three OpenAI Agents spans. Each project should have one group and the three groups should differ, even with the same fictional ID. Keep the report private.
+
+The [fixture](../qualification/otel-agent-sdks/record.py) supplies a single test session in each short-lived process. Strands receives `session.id` via the OpenTelemetry resource. LangGraph names a `thread_id` and OpenAI Agents names a `group_id`. In the tested versions LangSmith emits both in `langsmith.metadata.thread_id`. Setting `OTEL_RESOURCE_ATTRIBUTES` alone left both LangSmith paths unlinked. In a multi-user application give each conversation its own span metadata. A process-wide session value could group unrelated users together.
 
 ### Repeat the direct check
 

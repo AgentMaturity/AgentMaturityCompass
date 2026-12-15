@@ -1,4 +1,5 @@
 import { collectTraceError, traceErrorSchema } from "./traceErrorCategory.js";
+import { sourceSessionSchema } from "./traceSessionLink.js";
 import { declaredOperationKind } from "./traceOperation.js";
 /** The signed observe lease may explicitly select one strict project profile. Reads are for the local workspace operator. */
 import { collectRetrievalRanks, collectStructuredRetrievalRanks, isStructuredRetriever, retrievalRankSchema, type RetrievalRankMode } from "./retrievalRanks.js";
@@ -47,7 +48,9 @@ export const TRACE_PROJECTION_POLICY_SHA256 = sha256Hex(canonicalize({
   admission: "direct-signed-lease-route-marker", trustTier: "SELF_REPORTED",
 }));
 
-const storedBody = bodySchema.extend({ retrieval: retrievalRankSchema.optional(), errorCause: traceErrorSchema.optional() });
+const storedBody = bodySchema.extend({
+  retrieval: retrievalRankSchema.optional(), errorCause: traceErrorSchema.optional(), sourceSession: sourceSessionSchema.optional()
+});
 export type ProjectionBody = z.infer<typeof storedBody>;
 export type ProjectionScope = z.infer<typeof scopeSchema>;
 export type ProjectedSpan = ProjectionBody & {
@@ -59,19 +62,24 @@ export type ProjectionListItem = ProjectedSpan & {
   displayParentSpanId: string | null; displayParentEventId: string | null; parentState: "root" | "present" | "unavailable" | "ambiguous" | "cycle";
 };
 
-type Enrollment = { projectId: string; region?: string; retrievalRanks?: RetrievalRankMode; errorCategories?: boolean; operationKinds: boolean };
+type Enrollment = { projectId: string; region?: string; retrievalRanks?: RetrievalRankMode; errorCategories?: boolean; operationKinds: boolean; sessionKeyId?: string };
+const rankProfile = "projection-v1-with-retrieval-ranks";
+const structuredRankProfile = "projection-v2-structured-retrieval-ranks";
+const sessionSuffix = "-sessions-v1-";
 const OPERATION_SUFFIX = "-operations";
 
 /** Keep the interpretation on the signed lease. Earlier leases must replay to the same event ID. */
-export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false): string {
-  return enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds: true });
+export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false, sessionKeyId?: string): string {
+  return enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, sessionKeyId, operationKinds: true });
 }
-function enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds }: Enrollment): string {
+function enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds, sessionKeyId }: Enrollment): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");
   if (region !== undefined && !validProjectionRegion(region)) throw new Error("Invalid OTLP routing region.");
-  const base = retrievalRanks === "structured" ? "/projection-v2-structured-retrieval-ranks" : retrievalRanks ? "/projection-v1-with-retrieval-ranks" : "/projection-v1";
-  return MARKER + projectId + base + (errorCategories ? "-error-categories" : "") +
-    (operationKinds ? OPERATION_SUFFIX : "") + (region === undefined ? "" : "/regions/" + region);
+  if (sessionKeyId !== undefined && (!operationKinds || !/^[a-f0-9]{64}$/.test(sessionKeyId))) throw new Error("Invalid conversation key ID.");
+  const base = retrievalRanks === "structured" ? structuredRankProfile : retrievalRanks ? rankProfile : "projection-v1";
+  return MARKER + projectId + "/" + base + (errorCategories ? "-error-categories" : "") +
+    (operationKinds ? OPERATION_SUFFIX : "") + (sessionKeyId ? sessionSuffix + sessionKeyId : "") +
+    (region === undefined ? "" : "/regions/" + region);
 }
 export function validProjectionRegion(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
@@ -81,14 +89,14 @@ export function projectionEnrollment(lease: LeasePayload): Enrollment | null {
   if (!markers.length) return null;
   const pieces = markers[0]!.slice(MARKER.length).split("/");
   const projectId = pieces[0]!;
-  const profile = pieces[1] ?? "";
+  const [profile = "", sessionKeyId] = (pieces[1] ?? "").split(sessionSuffix);
   const operationKinds = profile.endsWith(OPERATION_SUFFIX);
   const marker = operationKinds ? profile.slice(0, -OPERATION_SUFFIX.length) : profile;
   const errorCategories = marker.endsWith("-error-categories");
   const base = errorCategories ? marker.slice(0, -"-error-categories".length) : marker;
-  const retrievalRanks = base === "projection-v2-structured-retrieval-ranks" ? "structured" : base === "projection-v1-with-retrieval-ranks";
+  const retrievalRanks = base === structuredRankProfile ? "structured" : base === rankProfile;
   const region = pieces.length === 4 ? pieces[3] : undefined;
-  const enrollment: Enrollment = { projectId, region, retrievalRanks, errorCategories, operationKinds };
+  const enrollment: Enrollment = { projectId, region, retrievalRanks, errorCategories, operationKinds, sessionKeyId };
   if (lease.v !== 1 || markers.length !== 1 || markers[0] !== enrollmentMarker(enrollment)) {
     throw new Error("Invalid projection lease binding.");
   }
@@ -204,6 +212,7 @@ function verifiedProjectionFields(ledger: Ledger, scope: ProjectionScope, row: R
   if (body.workspaceId !== workspaceIdFromDirectory(ledger.workspace) || body.policySha256 !== TRACE_PROJECTION_POLICY_SHA256
       || body.agentId !== scope.agentId || body.projectId !== scope.projectId || projectionEventId(body) !== row.id
       || (meta.retrievalRankPolicy !== body.retrieval?.policySha256)
+      || meta.sourceSessionPolicy !== body.sourceSession?.policySha256
       || meta.errorCategoryPolicy !== body.errorCause?.policySha256 || (body.errorCause !== undefined && body.status !== "error")
       || meta.projectionPolicySha256 !== body.policySha256 || meta.leaseId !== body.leaseId || meta.agentId !== body.agentId
       || meta.workspaceId !== body.workspaceId || meta.projectId !== body.projectId || meta.auditType !== "OTLP_RECEIVED"
@@ -284,6 +293,7 @@ export function projectedSpanAvailability(workspace: string, source: ProjectionS
 
 export const projectionFilters = scopeSchema.extend({
   leaseId: z.string().min(1).optional(), traceId: id(TRACE_ID).optional(),
+  conversationDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   fromMs: z.number().int().nonnegative().safe().optional(), untilMs: z.number().int().nonnegative().safe().optional(),
   status: status.optional(), kind: kind.optional(), limit: z.number().int().min(1).max(100).default(25),
   cursor: z.string().max(8192).optional(),
@@ -346,6 +356,7 @@ function parentDisplay(ledger: Ledger, span: ProjectedSpan, watermark: number): 
     if (matches.length > 1) return hidden("ambiguous");
     const parent = matches[0] ? readProjectedSpanRow(ledger, span, matches[0]) : null;
     if (!parent) return seen.size === 2 ? hidden("unavailable") : { parentState: "present", displayParentSpanId: span.parentSpanId, displayParentEventId };
+    if (parent.sourceSession?.digest !== span.sourceSession?.digest) return hidden("unavailable");
     displayParentEventId ??= parent.eventId;
     next = parent.parentSpanId;
   }
@@ -366,6 +377,7 @@ export function listProjectedSpans(workspace: string, input: ProjectionQuery): P
   const matches = (s: Readonly<ProjectionBody>) => (!query.leaseId || s.leaseId === query.leaseId)
     && (!query.traceId || s.traceId === query.traceId) && (!query.status || s.status === query.status)
     && (!query.kind || s.kind === query.kind)
+    && (!query.conversationDigest || s.sourceSession?.digest === query.conversationDigest)
     && (query.fromMs === undefined || (s.observedMs !== null && s.observedMs >= query.fromMs))
     && (query.untilMs === undefined || (s.observedMs !== null && s.observedMs < query.untilMs));
   const ledger = openLedger(workspace, { readonly: true });

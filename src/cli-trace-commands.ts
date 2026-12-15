@@ -24,10 +24,11 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
 
   const scopeOptions = (cmd: Command) => cmd.requiredOption("--agent <id>").requiredOption("--project <id>");
   const queryOptions = (cmd: Command) => scopeOptions(cmd).option("--lease <id>").option("--trace <id>")
+    .option("--conversation <digest>", "the 64-character reported conversation digest from a linked trace")
     .option("--kind <kind>").option("--status <status>").option("--from <ms>").option("--until <ms>")
     .option("--limit <count>", "page size, 1–100", "25");
   const readOptions = (opts: Record<string, string | undefined>) => ({
-    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, kind: opts.kind, status: opts.status,
+    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, conversationDigest: opts.conversation, kind: opts.kind, status: opts.status,
     limit: Number(opts.limit), fromMs: opts.from === undefined ? undefined : Number(opts.from),
     untilMs: opts.until === undefined ? undefined : Number(opts.until),
   });

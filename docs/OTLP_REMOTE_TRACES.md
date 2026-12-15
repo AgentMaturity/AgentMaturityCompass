@@ -22,7 +22,7 @@ AMC_TRUSTED_PROXY_CIDRS=127.0.0.1/32 \
 amc studio start --bind 127.0.0.1
 ```
 
-The switch is read at startup. It opens no port on its own. The existing `--bind` setting selects the listener. Prefer the same-host setup above. A separate network proxy requires a private, protected link to Studio and a firewall that restricts access to that listener. The Studio HTTP listener does not terminate TLS. Every request arriving from the named proxy requires forwarding metadata, including local tools using its address. Use a separate receiver if the local workflow needs that address.
+The switch is read at startup. It opens no port on its own. The existing `--bind` setting selects the listener. Prefer the same-host setup above. A separate network proxy requires a private, protected link to Studio and a firewall that restricts access to that listener. The Studio HTTP listener does not terminate TLS. Every OTLP export arriving from the named proxy requires forwarding metadata, including local tools using its address. Use a separate receiver if the local workflow needs that address.
 
 In the same workspace issue a short credential for a fictional check. Choose a new owner-only file outside the repository.
 

@@ -6993,6 +6993,20 @@ components:
           type: string
           enum:
             - SELF_REPORTED
+        sourceSession:
+          type: object
+          required:
+            - digest
+            - policySha256
+          additionalProperties: false
+          properties:
+            digest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            policySha256:
+              type: string
+              enum:
+                - f6cd4070fb7b8898d9193302d710e147b65ee914d302b92484aaa5128341db52
         errorCause:
           type: object
           required:
@@ -7204,6 +7218,20 @@ components:
             - unavailable
             - ambiguous
             - cycle
+        sourceSession:
+          type: object
+          required:
+            - digest
+            - policySha256
+          additionalProperties: false
+          properties:
+            digest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            policySha256:
+              type: string
+              enum:
+                - f6cd4070fb7b8898d9193302d710e147b65ee914d302b92484aaa5128341db52
         errorCause:
           type: object
           required:
@@ -23801,6 +23829,13 @@ paths:
             type: string
             pattern: ^(?!0{32}$)[a-f0-9]{32}$
           description: Nonzero lowercase hexadecimal trace ID.
+        - name: conversation
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+          description: Project-scoped digest from a reported conversation. Only explicitly linked spans can match.
         - name: kind
           in: query
           required: false
@@ -24033,6 +24068,13 @@ paths:
             type: string
             pattern: ^(?!0{32}$)[a-f0-9]{32}$
           description: Nonzero lowercase hexadecimal trace ID.
+        - name: conversation
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+          description: Project-scoped digest from a reported conversation. Only explicitly linked spans can match.
         - name: kind
           in: query
           required: false

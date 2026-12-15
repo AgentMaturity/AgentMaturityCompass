@@ -47,7 +47,7 @@ export function createProjectTraceReader(opts: ProjectTraceReaderOptions) {
     return await result.json() as T;
   }
   function page(route: "spans" | "export", q: ProjectionQuery): Promise<ProjectionPage> {
-    return get(route, { agent:q.agentId, project:q.projectId, trace:q.traceId, lease:q.leaseId, status:q.status, kind:q.kind,
+    return get(route, { agent:q.agentId, project:q.projectId, trace:q.traceId, conversation:q.conversationDigest, lease:q.leaseId, status:q.status, kind:q.kind,
       from:q.fromMs, until:q.untilMs, limit:q.limit, cursor:q.cursor });
   }
   return {

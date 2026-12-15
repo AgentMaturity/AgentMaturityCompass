@@ -191,6 +191,11 @@
       "id": "studio",
       "name": "Studio API and UI",
       "enforcementPoints": [
+        { "path": "src/studio/otlpIngress.ts", "symbol": "otlpIngress" },
+        { "path": "src/workspaces/workspaceRouter.ts", "symbol": "directLocalOtlp" },
+        { "path": "src/watch/otlpReceiver.ts", "symbol": "handleOtlpHttp" },
+        { "path": "src/bridge/bridgeAuth.ts", "symbol": "verifyBridgeLease" },
+        { "path": "src/watch/traceSessionLink.ts", "symbol": "sourceSessionLinker" },
         { "path": "src/studio/adminToken.ts", "symbol": "studioAdminAuthority" },
         { "path": "src/studio/agentTokenIndex.ts", "symbol": "matchAgent" },
         { "path": "src/studio/studioServer.ts", "symbol": "authenticate" },
@@ -203,9 +208,10 @@
         { "path": "src/a4/a4Router.ts", "symbol": "a4PreviewEnabled" },
         { "path": "src/a4/a4Router.ts", "symbol": "handleA4Route" }
       ],
-      "evidence": "Native task events",
+      "evidence": "Native task events and self-reported project trace receipts",
       "status": "enforced",
       "bypasses": [
+        "Remote OTLP relies on a named proxy to report TLS and the actual client. A signed report cannot establish the truth of a producer-supplied conversation ID.",
         "Claim kinds are not yet labelled on Studio and API output"
       ],
       "owners": ["P0-23", "D-06"],

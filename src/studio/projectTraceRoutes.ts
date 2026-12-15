@@ -30,7 +30,7 @@ const GRANTS = "/api/v1/trace-projections/grants";
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + traceHead + '<title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + traceBody + '<h1>Project trace investigation</h1>' + content + traceEnd;
 const researchingWorkspaces = new Set<string>();
-const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
+const allowed = new Set(["agent", "project", "lease", "trace", "conversation", "kind", "status", "from", "until", "limit", "cursor", "event"]);
 const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
 function query(url: URL, accepted = allowed) {
   const value: Record<string, string> = {};
@@ -50,6 +50,8 @@ function form(q: Record<string,string>) {
     + '<label>Project <input required name="project" maxlength="63" value="' + esc(q.project ?? "") + '"></label> '
     + '<label>Execution status <select name="status">' + ["", "ok", "error", "unset"].map(v => '<option value="' + v + '"' + (q.status === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("")
     + '</select></label> <label>Trace ID <input name="trace" maxlength="32" value="' + esc(q.trace ?? "") + '"></label> '
+    + (q.conversation ? '<input type="hidden" name="conversation" value="' + esc(q.conversation)
+      + '"><strong>One reported conversation</strong> · <a href="' + pageLink(q, {conversation:null, cursor:null}) + '">Remove filter</a> ' : '')
     + '<label>Semantic kind <select name="kind">' + ["", "AGENT","CHAIN","LLM","TOOL","RETRIEVER","RERANKER","EMBEDDING","GUARDRAIL","EVALUATOR","PROMPT","DECISION","UNKNOWN"]
       .map(v => '<option value="' + v + '"' + (q.kind === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("") + '</select></label> '
     + '</p><p><label>Lease ID <input name="lease" value="' + esc(q.lease ?? "") + '"></label> '
@@ -249,15 +251,24 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const editor = html && !actor.hostAuthority && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"))
         ? '<p><a href="trace-playground' + pageLink({ agent:span.agentId, project:span.projectId, lease:span.leaseId, event:span.eventId }, {}) + '">Open prompt playground</a></p>' : "";
       const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
-      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
-        + Object.entries(span).filter(([key]) => key !== "retrieval").map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (span.retrieval ? retrievalRankTable(span.retrieval) : ''), offerDraft) : span;
+      const conversation = span.sourceSession ? ' · <a href="' +
+        pageLink({ agent:span.agentId, project:span.projectId }, { conversation:span.sourceSession.digest }) +
+        '">Show this conversation</a>' : "";
+      const { retrieval, sourceSession, sessionId, errorCause, ...fields } = span;
+      const details = {
+        ...fields, "Receiver session": sessionId,
+        ...(sourceSession ? { "Reported conversation digest": sourceSession.digest, "Conversation policy": sourceSession.policySha256 } : {}),
+        ...(errorCause ? { "Error category": errorCause.category, "Error policy": errorCause.policySha256 } : {})
+      };
+      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a>' + conversation + '</p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
+        + Object.entries(details).map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (retrieval ? retrievalRankTable(retrieval) : ''), offerDraft) : span;
     } else {
       if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");
       // A native GET form submits empty strings for unfilled optional inputs.
       const optional = (value: string | undefined) => html && value === "" ? undefined : value;
       const from = optional(q.from), until = optional(q.until);
       const p: ProjectionQuery = saved ? { ...saved.filters, cursor: q.cursor } : projectionFilters.parse({
-        ...common, traceId: q.trace || undefined, leaseId: optional(q.lease), status: q.status || undefined,
+        ...common, traceId: q.trace || undefined, conversationDigest: q.conversation || undefined, leaseId: optional(q.lease), status: q.status || undefined,
         kind: q.kind || undefined, fromMs: from === undefined ? undefined : Number(from),
         untilMs: until === undefined ? undefined : Number(until), limit: q.limit === undefined ? 25 : Number(q.limit), cursor: q.cursor,
       });
@@ -265,7 +276,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const page = listProjectedSpans(workspace, p);
       if (html) {
         const fields = {
-          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId,
+          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId, conversation: p.conversationDigest,
           from: p.fromMs, until: p.untilMs, kind: p.kind, status: p.status, limit: p.limit, cursor: p.cursor,
         };
         const effective = Object.fromEntries(Object.entries(fields).filter(([,value]) => value !== undefined)
