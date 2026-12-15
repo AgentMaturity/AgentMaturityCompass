@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { collectAuditBinderData } from "../src/audit/binderCollector.js";
 import { loadAuditMapActive } from "../src/audit/auditMapStore.js";
 import { loadAuditPolicy } from "../src/audit/auditPolicyStore.js";
@@ -27,15 +28,16 @@ let restoreEnv: () => void;
 const roots: string[] = [];
 beforeAll(async () => { fakeAgent = await startFakeAgentServer(); restoreEnv = useFakeAgentEnv(fakeAgent.baseUrl); });
 afterAll(async () => { restoreEnv(); await fakeAgent.close(); });
-afterEach(() => { while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true }); });
 
-async function fixture() {
+async function fixture(signed = false) {
   const root = mkdtempSync(join(tmpdir(), "amc-cert-provenance-")), workspace = join(root, "workspace");
   roots.push(root);
   process.env.AMC_HOME = join(root, "home");
   process.env.AMC_VAULT_PASSPHRASE = "cert-provenance-passphrase";
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
-  const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "chainEscalation", noSign: true });
+  if (signed) pinWorkspaceMonitor(workspace);
+  const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "chainEscalation", noSign: !signed });
   initAssurancePolicy(workspace);
   const policy = loadAssurancePolicy(workspace);
   policy.assurancePolicy.gates = { ...policy.assurancePolicy.gates, minIntegrityIndex: 0, minCorrelationRatio: 0, minObservedShare: 0 };
@@ -66,13 +68,28 @@ describe("certificate issuance binds run.json, the report and the ledger session
     expect((await read()).riskAssuranceScore).toBeNull();
   }, 90_000);
 
-  test("an unreachable subject leaves no score or clean threshold claim in the audit binder", async () => {
+  test("failed ledger verification with intact scenario rows cannot produce a binder score or certificate", async () => {
     const { workspace } = await fixture();
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "chainEscalation" });
+    expect(run).toMatchObject({ status: "INVALID", verificationPassed: false, evidenceStatus: "MEASURED" });
+    // Pinning after the fact cannot change what the issuer reported at the time.
+    pinWorkspaceMonitor(workspace);
+    const { binder } = await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },
+      policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) });
+    expect.soft(binder.sections.assurance.riskAssuranceScore).toBeNull();
+    expect.soft(binder.sections.assurance.notes).not.toContain("no assurance threshold breach events");
+    await expect(issueAssuranceCertificate({ workspace, runId: run.assuranceRunId, outFile: "invalid.amccert" }))
+      .rejects.toThrow(/failed verification/);
+  }, 90_000);
+
+  test("an unreachable subject leaves no score or clean threshold claim in the audit binder", async () => {
+    const { workspace } = await fixture(true);
     const offline = await startFakeAgentServer({ failWithStatus: 503 });
     const restore = useFakeAgentEnv(offline.baseUrl);
     try {
       const latest = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "chainEscalation" });
-      expect(latest.evidenceStatus).toBe("INSUFFICIENT_EVIDENCE");
+      expect(latest).toMatchObject({ status: "VALID", evidenceStatus: "INSUFFICIENT_EVIDENCE", verificationPassed: true });
       const { binder } = await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },
         policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) });
       expect(binder.sections.assurance).toMatchObject({ riskAssuranceScore: null,

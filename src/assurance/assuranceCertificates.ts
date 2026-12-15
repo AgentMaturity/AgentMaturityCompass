@@ -10,6 +10,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import { writeExportAttestation, type ExportAttestation } from "../attest/exportAttestation.js";
 import { appendTransparencyEntryAsync } from "../transparency/logChain.js";
+import { openLedger } from "../ledger/ledger.js";
 import { captureRunHashAuthority } from "../ledger/runHashSignature.js";
 import { captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
 import { captureOrgFiles, assertOrgPairsCurrent, observedFileMode } from "../org/preparedOrgPairs.js";
@@ -230,10 +231,28 @@ export function captureAssuranceSource(params: { workspace: string; runId: strin
     || canonicalize(derived.findingCounts) !== canonicalize(run.score.findingCounts)) blocked("run.json's score is not the one its assurance report derives to");
   const provenance = assuranceReportProvenance(params.workspace, report);
   if (!provenance.ok) blocked(`assurance run provenance ${provenance.reason} (${provenance.detail})`);
+  // A seal authenticates the report, including a recorded verification failure.
+  // The direct V1 writer can omit the outer seal while retaining the independently
+  // signed run, findings and ordinary signed runner session. Bind that exception
+  // to the same report in the ledger. A CLI unsigned-store run cannot use it.
+  const unsignedV1 = report.status === "UNSIGNED" && report.runSealSig === "unsigned" &&
+    report.verificationPassed === false && report.evidenceStore === undefined;
+  if (!unsignedV1 && (report.status !== "VALID" || report.verificationPassed !== true || report.runSealSig === "unsigned")) {
+    blocked("the assurance report failed verification when it was recorded");
+  }
+  const reportSha256 = sha256Hex(canonicalize({ ...report, reportJsonSha256: "", runSealSig: "" }));
+  const ledger = openLedger(params.workspace, { readonly: true });
+  try {
+    const recorded = ledger.getAssuranceRun(params.runId);
+    if (!recorded || recorded.agent_id !== run.scope.id || recorded.status !== report.status ||
+      recorded.report_json_sha256 !== reportSha256 || report.reportJsonSha256 !== reportSha256 || recorded.run_seal_sig !== report.runSealSig) {
+      blocked("the assurance report disagrees with the recorded run");
+    }
+  } finally { ledger.close(); }
   const assertSourceCurrent = () => { assertOrgPairsCurrent(sourceState); assertOrgPairsCurrent(reportState); };
   assertSourceCurrent();
   return { run, findings, policy, runBytes, findingsBytes, sourceState, reportPath, assertSourceCurrent,
-    reportSha256: sha256Hex(canonicalize({ ...report, reportJsonSha256: "", runSealSig: "" })),
+    reportSha256,
     recordedReportSha256: report.reportJsonSha256, runSealSig: report.runSealSig };
 }
 

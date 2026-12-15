@@ -62,6 +62,10 @@ An inconclusive run has no score. Some signed reports contain a numeric placehol
 
 ## Provenance Gate (SH-TRUST-02)
 
+Before using a score, the audit binder and certificate issuer compare the report’s verification result, agent, digest and seal with the recorded run. If the original verification failed, a later key pin cannot turn that run into valid evidence. Fix the cause and run the check again.
+
+One older library path omits the outer report signature. It still needs the matching recorded run, auditor signatures on both run and findings, and evidence from the signed runner session. The CLI’s unsigned store cannot supply that evidence.
+
 A sealed report shows who wrote it; the provenance gate checks that its graded rows exist in that writer's own sealed ledger session. Every reader that feeds a pack score forward (`verifiedAssuranceByPack` for compliance, `scanVerifiedAssuranceByPack` for the governor, drift, indices, dashboards and the bench collector, `latestAssuranceReports` for the readiness gate and the passport companion, `loadAssuranceSummary` for the maturity caps, the read-only bench reader and the signed benchmark export, and `amc assurance cert-issue`) calls one predicate, `src/assurance/reportProvenance.ts`, right after the seal check:
 
 - the report names its runner session (`sessionId`), that session is sealed and its seal verifies against the monitor key;
