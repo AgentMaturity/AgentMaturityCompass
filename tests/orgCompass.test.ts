@@ -76,9 +76,10 @@ function writeRunFixture(params: {
   selfReported: number;
   correlation: number;
   invalidReceipts?: number;
+  ts?: number;
 }): void {
   const paths = getAgentPaths(params.workspace, params.agentId);
-  const now = Date.now();
+  const now = params.ts ?? Date.now();
   const run: DiagnosticReport = {
     agentId: params.agentId,
     runId: params.runId,
@@ -461,12 +462,12 @@ describe("org compass", () => {
 
 
 describe("AXE-27 ecosystem peer denominator", () => {
-  function measuredEnterprise(): string {
+  function measuredEnterprise(ts?: number): string {
     const workspace = newWorkspace();
     ensureAgent(workspace, "default");
     orgInitCli({ workspace, enterpriseName: "Peer Test" });
     orgAssignCli({ workspace, agentId: "default", nodeId: "enterprise", weight: 1 });
-    writeRunFixture({ workspace, agentId: "default", runId: "run_peer_local", overall: 4,
+    writeRunFixture({ workspace, agentId: "default", runId: "run_peer_local", overall: 4, ts,
       integrity: 0.95, observed: 0.95, attested: 0.04, selfReported: 0.01, correlation: 0.98 });
     const reportsDir = join(getAgentPaths(workspace, "default").rootDir, "outcomes", "reports");
     mkdirSync(reportsDir, { recursive: true });
@@ -475,8 +476,21 @@ describe("AXE-27 ecosystem peer denominator", () => {
     return workspace;
   }
 
+  test("a fresh group calculation cannot renew stale measurements in an audit", async () => {
+    const workspace = measuredEnterprise(Date.now() - 60 * 86400000);
+    pinWorkspaceMonitor(workspace);
+    const { scorecard } = recomputeAndPersistOrgScorecard({ workspace, window: "90d" });
+    expect(scorecard.nodes.find(node => node.nodeId === "enterprise")?.runRefs).toContain("run_peer_local");
+    const { binder } = await collectAuditBinderData({ workspace, scope: { type: "NODE", id: "enterprise" },
+      nowTs: Date.now(), map: loadAuditMapActive(workspace), policy: loadAuditPolicy(workspace) });
+    expect(binder.trust.integrityIndex).toBeNull();
+    expect(binder.sections.maturity.evidenceRefs).toEqual([]);
+    expect(binder.sections.recurrence.diagnosticCadence.lastRunTs).toBeNull();
+  });
+
   test("audit uses a group's signed scorecard only for its current members and reporting window", async () => {
-    const workspace = measuredEnterprise();
+    const runTs = Date.now() - 86400000;
+    const workspace = measuredEnterprise(runTs);
     pinWorkspaceMonitor(workspace);
     const saved = recomputeAndPersistOrgScorecard({ workspace, window: "14d" });
     const read = async (nowTs = Date.now()) => (await collectAuditBinderData({ workspace,
@@ -489,7 +503,7 @@ describe("AXE-27 ecosystem peer denominator", () => {
     };
     const report = await read();
     expect(report.trust.integrityIndex).toBeCloseTo(0.95);
-    expect(report.sections.recurrence.diagnosticCadence.lastRunTs).toBe(saved.scorecard.computedAt);
+    expect(report.sections.recurrence.diagnosticCadence.lastRunTs).toBe(runTs);
     await held(Date.now() + 31 * 86400000);
     for (const path of [saved.latestSigPath, orgConfigPath(workspace) + ".sig"]) {
       const before = readFileSync(path);

@@ -13,7 +13,7 @@ import type { TransparencyEntry } from "../transparency/logSchema.js";
 import { nodeAgentIds, verifiedOrgMembership } from "../org/orgStore.js";
 import { verifiedTransparencyLog } from "../transparency/logChain.js";
 import type { EvidenceEvent } from "../types.js";
-import type { AuditBinderCollectionInput } from "./binderCollector.js";
+import type { AuditWindow } from "./binderCollector.js";
 
 /** Membership comes from the verified organization file. Unresolved groups
  * admit no agent events. Configuration checks remain workspace-level facts. */
@@ -47,8 +47,7 @@ function promptScanRefs(workspace: string, entries: readonly TransparencyEntry[]
   return refs;
 }
 
-export function scopedAuditActivity(workspace: string, scope: AuditBinderCollectionInput["scope"],
-  start: number, end: number, readOnly: boolean, ledgerValid: boolean) {
+export function scopedAuditActivity({ workspace, scope, start, through: end }: AuditWindow, readOnly: boolean, ledgerValid: boolean) {
   const organization = scope.type === "AGENT" ? null : organizationForActivity(workspace);
   const allowed = scope.type === "WORKSPACE" ? null : scope.type === "AGENT" ? new Set([scope.id])
     : new Set(organization ? nodeAgentIds(organization, scope.id) : []);

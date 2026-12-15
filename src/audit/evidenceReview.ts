@@ -1,3 +1,4 @@
+import { SELECTED_REPORT_EXPORT } from "./disclosureTools.js";
 import { countedApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { evaluateApprovalQuorum, isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
@@ -99,7 +100,7 @@ export function reviewEvidence(workspace: string, request: EvidenceRequest, pend
     const grant = item.request;
     if (pending.requestId !== request.requestId || grant.approvalRequestId !== pending.approvalRequestId
       || grant.intentId !== pending.intentId || grant.agentId !== pending.agentId || grant.actionClass !== "SECURITY"
-      || grant.toolName !== "audit.request.fulfill" || grant.boundHashes.intentHash !== evidenceIntentHash(request)
+      || grant.toolName !== SELECTED_REPORT_EXPORT || grant.boundHashes.intentHash !== evidenceIntentHash(request)
       || grant.initiator !== "sha256-16:" + request.requesterUserIdHash
       || !item.chainIntegrity.valid || !item.contextIntegrity.valid) return held;
     if (!enforcesDisclosureFloor(grant)) return held;

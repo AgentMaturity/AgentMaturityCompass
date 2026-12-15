@@ -1,3 +1,4 @@
+import { SELECTED_REPORT_EXPORT } from "./disclosureTools.js";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "../org/preparedOrgPairs.js";
@@ -153,7 +154,7 @@ export function requestAuditEvidenceApproval(params: {
     quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true },
     agentId,
     intentId,
-    toolName: "audit.request.fulfill",
+    toolName: SELECTED_REPORT_EXPORT,
     actionClass: "SECURITY",
     requestedMode: "EXECUTE",
     effectiveMode: "EXECUTE",

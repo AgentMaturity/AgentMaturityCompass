@@ -3,12 +3,12 @@ import type { OrgConfig } from "../org/orgSchema.js";
 import { nodeAgentIds, nodeMembershipDigest } from "../org/orgStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { TransparencyEntry } from "../transparency/logSchema.js";
-import type { AuditBinderCollectionInput } from "./binderCollector.js";
+import type { AuditWindow } from "./binderCollector.js";
 
 /** A group score belongs to the signed membership used when it was calculated.
  * The signed history also distinguishes the latest recorded scorecard from an older copy. */
-export function groupMeasurement(workspace: string, scope: AuditBinderCollectionInput["scope"], config: OrgConfig | null,
-  entries: readonly TransparencyEntry[], start: number, through: number) {
+export function groupMeasurement({ workspace, scope, start, through }: AuditWindow, config: OrgConfig | null,
+  entries: readonly TransparencyEntry[]) {
   if (!config || scope.type === "AGENT") return null;
   const id = scope.type === "WORKSPACE" ? config.nodes.find(node => node.type === "ENTERPRISE")?.id : scope.id;
   if (!id) return null;
@@ -23,5 +23,8 @@ export function groupMeasurement(workspace: string, scope: AuditBinderCollection
   const node = findNodeScorecard(scorecard, id);
   if (!node || node.membershipSha256 !== nodeMembershipDigest(config, id) || !node.runRefs.length ||
       members.length !== node.agentIds.length || members.some((agent, index) => agent !== node.agentIds[index])) return null;
-  return { node, computedAt: scorecard.computedAt, digest: recorded.artifact.sha256 };
+  const times = node.diagnosticTimes;
+  if (!times || !Number.isSafeInteger(times.earliest) || !Number.isSafeInteger(times.latest) ||
+      times.earliest < start || times.latest < times.earliest || times.latest > scorecard.computedAt) return null;
+  return { node, latestRunTs: times.latest, digest: recorded.artifact.sha256 };
 }

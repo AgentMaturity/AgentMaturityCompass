@@ -1,3 +1,5 @@
+import { FULL_REPORT_EXPORT } from "./disclosureTools.js";
+import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
@@ -58,7 +60,8 @@ export function capturePendingExport(workspace: string, approvalRequestId: strin
  * carries no destination. Show it on a reviewer's detail and recheck at decision. */
 export function reviewedExport(workspace: string, request: ApprovalRequestRecord) {
   const { pending, intent, before, expectedIntentHash } = capturePendingExport(workspace, request.approvalRequestId);
-  if (request.toolName !== "audit.binder.export" || request.actionClass !== "SECURITY" || intent.evidenceRequestId !== null ||
+  if (!visibleApprovalName(intent.outFile) || !visibleApprovalName(intent.scopeId) ||
+      request.toolName !== FULL_REPORT_EXPORT || request.actionClass !== "SECURITY" || intent.evidenceRequestId !== null ||
       request.agentId !== pending.agentId || request.intentId !== pending.intentId || request.boundHashes.intentHash !== expectedIntentHash)
     throw new Error("The report scope or destination does not match the signed request.");
   assertOrgPairsCurrent(before);

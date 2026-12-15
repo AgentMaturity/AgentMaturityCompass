@@ -141,6 +141,8 @@ export interface OrgNodeScorecard {
   topSystemicRisks: NodeRiskItem[];
   whyCapped: string[];
   runRefs: string[];
+  /** Bounds of the actual member diagnostics. Older signed scorecards predate this field. */
+  diagnosticTimes?: { earliest: number; latest: number };
   transparencyRefs: string[];
 }
 

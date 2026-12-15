@@ -71,7 +71,7 @@ An exception or review is a recorded human decision, never a certification or a 
 ```bash
 amc approvals list --agent <agentId> --status pending
 amc approvals list --agent <agentId> --query <requestId-fragment> --action-class DEPLOY --risk-tier high --effective-mode execute --created-after 2026-07-01T00:00:00Z --created-before 2026-08-01T00:00:00Z --order newest --limit 50 --json
-amc approvals show --agent <agentId> <requestId>
+amc approvals show --agent <agentId> <requestId> --session-token-file <private-session-file>
 amc approvals login --username <reviewer> --token-file <private-session-file> --json
 amc approvals approve --agent <agentId> <requestId> --mode execute --reason "approved by owner" --user-id <userId> --username <reviewer> --roles OWNER \
   --session-token-file <private-session-file> --expect-request-digest <requestDigestSha256-from-show>

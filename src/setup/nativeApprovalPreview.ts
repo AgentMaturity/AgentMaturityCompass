@@ -1,3 +1,4 @@
+import { HIDDEN_APPROVAL_CHARACTERS } from "../utils/terminalEscape.js";
 /**
  * What a gated tool call would do, in words a person can check before allowing it: an edit as a unified diff, a shell call
  * as its command and folder, a network call as its host. The chat parent builds it from the arguments the agent run
@@ -86,15 +87,9 @@ const text = (value: unknown): string | null => (typeof value === "string" ? val
 /** Whether every argument was shown in full. Any cut line, cut block, escaped character, unreadable change or redacted span clears it. */
 interface Shown { complete: boolean }
 
-/**
- * Terminal controls (C0 but tab and newline, DEL, C1), Unicode format characters (bidi overrides and isolates, zero-width
- * characters), line and paragraph separators, spaces other than U+0020, and characters drawn as nothing.
- */
-const HIDDEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Zl}\p{Zp}\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
-
 /** The text with each hidden character written as a visible `\uXXXX`; any such character marks the preview incomplete. */
 function visible(value: string, shown: Shown): string {
-  return value.replace(HIDDEN, (c) => {
+  return value.replace(HIDDEN_APPROVAL_CHARACTERS, (c) => {
     if (c === " ") return c;
     shown.complete = false;
     return `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`;

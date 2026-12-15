@@ -16,3 +16,14 @@ export function escapeTerminalControls(text: string): string {
 export function oneLineText(text: string, max = 256): string {
   return escapeTerminalControls(JSON.stringify(text.slice(0, max)).slice(1, -1));
 }
+
+/**
+ * Terminal controls (C0 but tab and newline, DEL, C1), Unicode format characters (bidi overrides and isolates, zero-width
+ * characters), line and paragraph separators, spaces other than U+0020, and characters drawn as nothing.
+ */
+export const HIDDEN_APPROVAL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Zl}\p{Zp}\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+
+/** Reject hidden characters before binding an export name. */
+export function visibleApprovalName(value: string): boolean {
+  return !/[\n\t]/.test(value) && value.replace(HIDDEN_APPROVAL_CHARACTERS, char => char === " " ? char : "") === value;
+}

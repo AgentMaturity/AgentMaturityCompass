@@ -1,3 +1,5 @@
+import { visibleApprovalName } from "../utils/terminalEscape.js";
+import { FULL_REPORT_EXPORT } from "./disclosureTools.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { fulfillAuditEvidenceRequestAsync } from "./evidenceRequestFulfillment.js";
 import { captureAuditPolicyMapPublication, AuditPolicyMapPublicationError, verifyAuditMapSelection } from "./auditPolicyMapPublication.js";
@@ -268,6 +270,8 @@ export function auditBinderExportRequestForApi(params: {
     scopeId: scope.scopeId
   });
   const target = resolve(params.workspace, outFile);
+  if (!visibleApprovalName(target) || !visibleApprovalName(scope.scopeId))
+    throw new AuditSelectionError("Choose a report location and scope with visible characters on one line.");
   if (options.studioExport) captureStudioDestination(params.workspace, scope.scopeType, scope.scopeId, target)();
   const files = captureOrgFiles([target, target + ".sha256"], options.studioExport ? params.workspace : undefined);
   if (files.members.some(item => item.bytes !== null))
@@ -279,7 +283,7 @@ export function auditBinderExportRequestForApi(params: {
     initiator: params.initiator,
     agentId: params.agentId,
     intentId,
-    toolName: "audit.binder.export",
+    toolName: FULL_REPORT_EXPORT,
     quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true },
     actionClass: "SECURITY",
     requestedMode: "EXECUTE",
@@ -329,7 +333,7 @@ export async function auditBinderExportExecuteForApi(params: {
   parseScope(pending);
 
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
-    expectedIntentHash, expectedToolName: "audit.binder.export", expectedActionClass: "SECURITY" as const };
+    expectedIntentHash, expectedToolName: FULL_REPORT_EXPORT, expectedActionClass: "SECURITY" as const };
   let assertPrepared: (() => void) | undefined;
   const originalInputs = () => { original(); assertOrgPairsCurrent(before); };
   const grant = captureApprovedExecutionConsumptionEntry(workspace).selectGrant({ ...approval, executionId: pending.requestId }, {

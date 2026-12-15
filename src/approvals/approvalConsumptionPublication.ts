@@ -1,3 +1,4 @@
+import { isReportDisclosure } from "../audit/disclosureTools.js";
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -282,8 +283,7 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
             try {
               phase = "prepare-consumed"; stable();
               const consumed = approvalConsumedSchema.parse({ v: 1, approvalRequestId: approvalId, agentId: paths.agentId,
-                consumedTs: Date.now(), executionId: selection.executionId ?? null, reason: request.toolName === "audit.request.fulfill"
-                  || request.toolName === "audit.binder.export" ? "approval used for audit export" : "approved execution completed" });
+                consumedTs: Date.now(), executionId: selection.executionId ?? null, reason: isReportDisclosure(request.toolName) ? "approval used for audit export" : "approved execution completed" });
               const writes = [{ path: paths.consumption, bytes: Buffer.from(JSON.stringify(consumed, null, 2)) },
                 { path: paths.request, bytes: Buffer.from(JSON.stringify(approvalRequestSchema.parse({ ...request, status: "CONSUMED" }), null, 2)) }];
               for (const item of writes) {

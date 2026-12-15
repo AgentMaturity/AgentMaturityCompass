@@ -232,7 +232,9 @@ export function captureAssuranceSource(params: { workspace: string; runId: strin
   if (!provenance.ok) blocked(`assurance run provenance ${provenance.reason} (${provenance.detail})`);
   const assertSourceCurrent = () => { assertOrgPairsCurrent(sourceState); assertOrgPairsCurrent(reportState); };
   assertSourceCurrent();
-  return { run, findings, policy, runBytes, findingsBytes, sourceState, reportPath, assertSourceCurrent };
+  return { run, findings, policy, runBytes, findingsBytes, sourceState, reportPath, assertSourceCurrent,
+    reportSha256: sha256Hex(canonicalize({ ...report, reportJsonSha256: "", runSealSig: "" })),
+    recordedReportSha256: report.reportJsonSha256, runSealSig: report.runSealSig };
 }
 
 export async function issueAssuranceCertificate(input: {

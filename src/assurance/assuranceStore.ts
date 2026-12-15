@@ -1,3 +1,5 @@
+import type { AuditWindow } from "../audit/binderCollector.js";
+import { openLedger } from "../ledger/ledger.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { assuranceCertSchema, assuranceRunSchema, type AssuranceRun, type AssuranceWaiver } from "./assuranceSchema.js";
 import {
@@ -39,7 +41,7 @@ export function latestAssuranceRun(workspace: string): AssuranceRun | null {
  * matching run, withholding the score is safer than silently reusing an older pass.
  * Only that run needs the more expensive report and ledger checks.
  */
-export function auditAssuranceSource(workspace: string, scope: AssuranceRun["scope"], start: number, through: number) {
+export function auditAssuranceSource({ workspace, scope, start, through }: AuditWindow) {
   try {
     let latest: { run: AssuranceRun; sha256: string } | null = null;
     for (const runId of listAssuranceRunIds(workspace)) {
@@ -53,7 +55,17 @@ export function auditAssuranceSource(workspace: string, scope: AssuranceRun["sco
     }
     if (!latest) return null;
     const source = captureAssuranceSource({ workspace, runId: latest.run.runId });
-    if (sha256Hex(source.runBytes) !== latest.sha256) return null;
+    if (sha256Hex(source.runBytes) !== latest.sha256 || source.reportSha256 !== source.recordedReportSha256) return null;
+    // The runner records the result before publishing its signed run directory.
+    // A missing or interrupted latest publication must never reveal a previous pass.
+    if (scope.type !== "AGENT" || !scope.id) return null;
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      const [current, previous] = ledger.listAssuranceRuns(scope.id).filter(row => row.ts <= through && row.ts >= start);
+      if (!current || previous?.ts === current.ts || current.assurance_run_id !== source.run.runId ||
+          current.report_json_sha256 !== source.reportSha256 || current.run_seal_sig !== source.runSealSig) return null;
+    } finally { ledger.close(); }
+    source.assertSourceCurrent();
     return { run: source.run, findings: source.findings.findings, threshold: source.policy.assurancePolicy.thresholds.minRiskAssuranceScore,
       runDigest: latest.sha256, findingsDigest: sha256Hex(source.findingsBytes) };
   } catch { return null; }
@@ -111,8 +123,8 @@ export function latestAssuranceCertificateSummary(workspace: string): ReturnType
  * copy must match the signed log, and a missing newest copy cannot revive an
  * earlier pass. The receipt is a lookup hint, never the trust decision.
  */
-export function auditAssuranceCertificate(workspace: string, scope: AssuranceRun["scope"],
-  start: number, through: number, entries: readonly TransparencyEntry[]): ReturnType<typeof inspectLatestAssuranceCertificate> {
+export function auditAssuranceCertificate({ workspace, scope, start, through }: AuditWindow,
+  entries: readonly TransparencyEntry[]): ReturnType<typeof inspectLatestAssuranceCertificate> {
   const subject = scope.type === "AGENT" ? scope.id : "workspace";
   const event = entries.filter(row => row.type === "ASSURANCE_CERT_ISSUED" && row.agentId === subject && row.artifact.kind === "amccert").at(-1);
   if (!event?.artifact.id) return null;

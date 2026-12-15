@@ -1,3 +1,4 @@
+import { SELECTED_REPORT_EXPORT } from "./disclosureTools.js";
 import { join, resolve } from "node:path";
 import { rmSync } from "node:fs";
 import { captureApprovedExecutionConsumptionEntry, consumeApprovedExecution } from "../approvals/approvalEngine.js";
@@ -58,7 +59,7 @@ export async function fulfillAuditEvidenceRequestAsync(input: { workspace: strin
   const policies = captureOrgPairs(["approval-policy.yaml", "action-policy.yaml", "tools.yaml", "budgets.yaml"].map(path => join(workspace, ".amc", path)));
   const expectedIntentHash = evidenceIntentHash(request);
   const execution = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
-    expectedIntentHash, expectedToolName: "audit.request.fulfill", expectedActionClass: "SECURITY" as const };
+    expectedIntentHash, expectedToolName: SELECTED_REPORT_EXPORT, expectedActionClass: "SECURITY" as const };
   let phase = "binder", binder: AuditBinderArtifactAttempt | null = null;
   let requestAttempt: Awaited<ReturnType<ReturnType<typeof captureEvidenceRequestFulfillmentPublication>["publishFulfilled"]>> | null = null;
   let consumeAttempted = false, consumeReturned = false, consumeAcknowledged = false, consumption: ReturnType<typeof consumeApprovedExecution> | null = null;

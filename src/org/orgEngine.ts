@@ -444,6 +444,9 @@ function buildNodeScorecard(params: {
     topSystemicRisks,
     whyCapped,
     runRefs,
+    ...(params.snapshots.length ? { diagnosticTimes: params.snapshots.reduce((range, { run }) => ({
+      earliest: Math.min(range.earliest, run.ts), latest: Math.max(range.latest, run.ts)
+    }), { earliest: Infinity, latest: -Infinity }) } : {}),
     transparencyRefs: []
   };
 }

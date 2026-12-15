@@ -1,3 +1,4 @@
+import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
 import { readFileSync } from "node:fs";
@@ -185,7 +186,7 @@ function approvalRequestContextError(workspace: string, request: ApprovalRequest
     return `budgets signature invalid: ${budgetsSig.reason ?? "unknown"}`;
   }
 
-  if (request.toolName === "audit.binder.export" && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
+  if (request.toolName === FULL_REPORT_EXPORT && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
     try { reviewedExport(workspace, request); }
     catch { return "The report scope or destination cannot be verified. Open a new request."; }
   }

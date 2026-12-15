@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { collectAuditBinderData } from "../src/audit/binderCollector.js";
 import { loadAuditMapActive } from "../src/audit/auditMapStore.js";
@@ -64,6 +64,21 @@ describe("certificate issuance binds run.json, the report and the ledger session
     }
     writeFileSync(f.runPath, JSON.stringify({ ...run, score: { ...run.score, riskAssuranceScore: 99 } }));
     expect((await read()).riskAssuranceScore).toBeNull();
+  }, 90_000);
+
+  test("an interrupted latest assurance publication cannot restore an older passing score", async () => {
+    const { workspace } = await fixture();
+    const read = async () => (await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },
+      policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) })).binder.sections.assurance;
+    expect((await read()).riskAssuranceScore).toEqual(expect.any(Number));
+    const next = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d",
+      packId: "chainEscalation", noSign: true });
+    const folder = dirname(assuranceRunJsonPath(workspace, next.assuranceRunId));
+    expect((await read()).riskAssuranceScore).toEqual(expect.any(Number));
+    renameSync(folder, join(workspace, "interrupted"));
+    expect(await read()).toMatchObject({ riskAssuranceScore: null, topFindings: [] });
+    renameSync(join(workspace, "interrupted"), folder);
+    expect((await read()).riskAssuranceScore).toEqual(expect.any(Number));
   }, 90_000);
 
   test("another agent's newest certificate cannot displace this agent's verified history", async () => {

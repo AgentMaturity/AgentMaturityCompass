@@ -2398,6 +2398,7 @@ Authenticate an existing local user and write a new private tracked session-toke
 | Option | Description |
 |--------|-------------|
 | `--agent <agentId>` | - |
+| `--session-token-file <file>` | - |
 
 #### `amc archetype apply`
 

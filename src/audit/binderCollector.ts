@@ -367,6 +367,9 @@ function scopeFromInput(workspace: string, scope: ScopeInput): ScopeInput {
   };
 }
 
+/** Resolve the subject and clock once for every source in one report. */
+export type AuditWindow = Readonly<{ workspace: string; scope: ScopeInput; start: number; through: number }>;
+
 export type AuditBinderCollectionInput = {
   workspace: string;
   scope: ScopeInput;
@@ -382,9 +385,10 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const nowTs = Number.isFinite(Number(params.nowTs)) ? Number(params.nowTs) : Date.now();
   const scope = scopeFromInput(params.workspace, params.scope);
   const windowStartTs = nowTs - parseWindowToMs("30d");
+  const window: AuditWindow = { workspace: params.workspace, scope, start: windowStartTs, through: nowTs };
   const ledgerVerify = verifyLedgerForIssuance(params.workspace);
   const { tlogVerify, transparencyEntries, selectedWindowEvents, auditTypeRefs, truthguardCount, toolDeniedCount,
-    providerAllowlistEvents, membershipKnown, promptScans, organization } = scopedAuditActivity(params.workspace, scope, windowStartTs, nowTs, readOnly, ledgerVerify.ok);
+    providerAllowlistEvents, membershipKnown, promptScans, organization } = scopedAuditActivity(window, readOnly, ledgerVerify.ok);
   const eventsByType = eventRefsByType(transparencyEntries);
 
   const hostDir = inferHostDir(params.workspace);
@@ -414,11 +418,11 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const merkleVerify = verifyTransparencyMerkle(params.workspace);
 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
-  const assurance = membershipKnown ? auditAssuranceSource(params.workspace, scope, windowStartTs, nowTs) : null;
+  const assurance = membershipKnown ? auditAssuranceSource(window) : null;
   const assuranceRun = assurance?.run;
 
   const assuranceCert = membershipKnown
-    ? auditAssuranceCertificate(params.workspace, scope, windowStartTs, nowTs, transparencyEntries) : null;
+    ? auditAssuranceCertificate(window, transparencyEntries) : null;
 
   const assurancePolicy = readOnly ? readAuditAssurancePolicy(params.workspace) : loadAssurancePolicy(params.workspace);
 
@@ -652,10 +656,10 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
     }
   } else {
     const measurement = tlogVerify.ok
-      ? groupMeasurement(params.workspace, scope, organization, tlogVerify.entries, windowStartTs, nowTs) : null;
+      ? groupMeasurement(window, organization, tlogVerify.entries) : null;
     if (measurement) {
       const { node } = measurement;
-      measurementTs = measurement.computedAt;
+      measurementTs = measurement.latestRunTs;
 
       maturityOverall = Number(node.headline.median.toFixed(6));
       maturityByDim = byDimensionFromOrgNode(node);

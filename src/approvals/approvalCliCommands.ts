@@ -1,3 +1,4 @@
+import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import chalk from "chalk";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import type { Command } from "commander";
@@ -171,16 +172,19 @@ export function registerApprovalCliCommands(program: Command): void {
   approvals
     .command("show")
     .requiredOption("--agent <agentId>", "agent ID")
+    .option("--session-token-file <file>", "private reviewer session to see the report scope and destination")
     .argument("<approvalId>")
-    .action(async (approvalId: string, opts: { agent: string }) => {
+    .action(async (approvalId: string, opts: { agent: string; sessionTokenFile?: string }) => {
       const approval = getApprovalInboxItem({
         workspace: process.cwd(),
         agentId: opts.agent,
         approvalRequestId: approvalId
       });
       const signatures = approvalSignatureLines(process.cwd(), approval.decisions); // HP-40: empty unless a decision was signed
-      const call = approval.request.toolName === "audit.binder.export"
-        ? (await import("../evidence/sessionAudit.js")).approvalCallFor(process.cwd(), approval.request, approval.status) : undefined;
+      const actor = approval.request.toolName === FULL_REPORT_EXPORT && opts.sessionTokenFile
+        ? readNativeApprovalActor(process.cwd(), opts.sessionTokenFile) : undefined;
+      const call = actor ? (await import("../evidence/sessionAudit.js")).approvalCallField(
+        process.cwd(), approval.request, approval.status, { ...actor, isAdmin: false }).call : undefined;
       console.log(JSON.stringify({ ...approval, call, ...(signatures.length > 0 ? { signatures } : {}) }, null, 2));
       for (const line of signatures) console.error(line);
       // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).

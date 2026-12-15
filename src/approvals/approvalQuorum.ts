@@ -1,3 +1,4 @@
+import { isReportDisclosure } from "../audit/disclosureTools.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
@@ -109,7 +110,7 @@ export function evaluateApprovalQuorum(params: {
   const duplicateApproverRejected: string[] = [];
   const deniedBy: string[] = [];
   let received = 0;
-  const disclosure = request.toolName === "audit.binder.export" || request.toolName === "audit.request.fulfill";
+  const disclosure = isReportDisclosure(request.toolName);
   let ownerCounted = false;
   const reviewerNames = new Set<string>();
 

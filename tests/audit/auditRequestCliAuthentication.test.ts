@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { approvalPolicyPath } from "../../src/approvals/approvalPolicyEngine.js";
 import { approvalCallField } from "../../src/evidence/sessionAudit.js";
 
 import { initWorkspace } from "../../src/workspace.js";
@@ -99,6 +100,8 @@ describe("audit request create binds the requester to the session", () => {
     expect(JSON.stringify(detail)).toContain("external.amcaudit");
     expect(JSON.stringify(detail)).not.toContain(f.workspace);
     await approvalsCli("show", "--agent", "default", share.approvalRequestId);
+    expect(String(vi.mocked(console.log).mock.calls.at(-1)?.[0])).not.toContain("external.amcaudit");
+    await approvalsCli("show", "--agent", "default", "--session-token-file", auditor.tokenFile, share.approvalRequestId);
     const shown = JSON.parse(String(vi.mocked(console.log).mock.calls.at(-1)?.[0]));
     expect(shown.call).toEqual(detail);
     const path = join(f.workspace, ".amc", "audit", "binders", "pending", share.approvalRequestId + ".json");
@@ -108,6 +111,24 @@ describe("audit request create binds the requester to the session", () => {
     expect(grant().contextIntegrity.valid).toBe(false);
     await expect(reviewerApprove(f, share.approvalRequestId, auditor)).rejects.toThrow(/changed or is no longer trusted|untrusted|export|report/i);
     expect(allDecisions(f)).toHaveLength(0);
+  });
+
+  it("distinguishes a sibling directory and withholds external paths outside the signed review audience", async () => {
+    const f = fixture(), requester = f.login("asha", ["OWNER"]), auditor = f.login("ada", ["AUDITOR"]);
+    expect(() => auditBinderExportRequestCli({ workspace: f.workspace, scope: "agent", id: "default",
+      agentId: "default", outFile: join(f.workspace, "hidden\u202E.amcaudit"), sessionTokenFile: requester.tokenFile })).toThrow(/visible/);
+    const share = auditBinderExportRequestCli({ workspace: f.workspace, scope: "agent", id: "default",
+      agentId: "default", outFile: join(f.workspace + "-reports", "send.amcaudit"), sessionTokenFile: requester.tokenFile });
+    const { request } = getApprovalInboxItem({ workspace: f.workspace, agentId: "default", approvalRequestId: share.approvalRequestId });
+    const viewer = { isAdmin: false, userId: auditor.user.userId, roles: auditor.user.roles };
+    const detail = approvalCallField(f.workspace, request, "PENDING", viewer).call;
+    expect(detail).toMatchObject({ folder: "Outside this workspace", approveHere: true });
+    expect(JSON.stringify(detail)).toContain("ws-reports");
+    expect(JSON.stringify(detail)).not.toContain(f.root);
+    expect(approvalCallField(f.workspace, request, "PENDING", { isAdmin: true, userId: null, roles: ["OWNER"] })).toEqual({});
+    expect(approvalCallField(f.workspace, { ...request, rolesAllowed: ["OWNER"] }, "PENDING", viewer)).toEqual({});
+    writeFileSync(approvalPolicyPath(f.workspace) + ".sig", "{}");
+    expect(approvalCallField(f.workspace, request, "PENDING", viewer)).toEqual({});
   });
 
   it("keeps one place for an owner when two auditors review a full export first", async () => {

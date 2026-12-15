@@ -1,3 +1,4 @@
+import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
  * What the console shows an auditor and an approver about native agent sessions (UX-04, UX-05): the sessions a CLI chat
  * or run wrote, each with the actions it took, an export of one session for an auditor, and, for an approval still
@@ -9,9 +10,9 @@
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { listApprovalDecisions, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
-import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalRuleForAction, loadApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { projectHookRuns, type HookRunView } from "../extensions/nativeCommandHookEvidence.js";
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
@@ -263,16 +264,19 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   ShownCall | { readonly unavailable: string; readonly approveHere?: false } | { readonly withheld: readonly string[]; readonly digest: string; readonly approveHere: false } {
   if (status !== "PENDING") return { unavailable: "this request is no longer pending; see the session record (Records, Agent sessions) for any recorded outcome" };
   try {
-    if (request.toolName === "audit.binder.export") {
+    if (request.toolName === FULL_REPORT_EXPORT) {
       const intent = reviewedExport(workspace, request), digest = request.boundHashes.intentHash;
       const kinds = secretKinds(JSON.stringify(intent), request.toolName);
       if (kinds.length) return { withheld: kinds, digest, approveHere: false };
       const scope = intent.scopeType === "WORKSPACE" ? "the whole workspace" :
         (intent.scopeType === "AGENT" ? "agent " : "group ") + intent.scopeId;
-      const shown = shareable(workspace, { title: "Save a full report for external sharing", complete: true,
-        lines: ["Include " + scope + ".", "Save to " + JSON.stringify(intent.outFile),
-          "An owner and a different reviewer must approve. The requester cannot count.", "Saving the file does not send it."] });
-      return { ...shown, digest, approveHere: true };
+      // Shorten by whole path components only. A CLI request can name a sibling or another volume.
+      const file = relative(workspace, intent.outFile);
+      const outside = isAbsolute(file) || file === ".." || file.startsWith(".." + sep);
+      return { title: "Save a full report for external sharing", complete: true, digest, approveHere: true,
+        folder: outside ? "Outside this workspace" : ".",
+        lines: ["Include " + scope + ".", (outside ? "Save outside this workspace at " : "Save to ") + JSON.stringify(file),
+          "An owner and a different reviewer must approve. The requester cannot count.", "Saving the file does not send it."] };
     }
     const call = recordedCall(workspace, request);
     if ("unavailable" in call) return call;
@@ -324,6 +328,15 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string> }): { readonly call?: ReturnType<typeof approvalCallFor> } {
   const roles = [...viewer.roles];
+  if (request.toolName === FULL_REPORT_EXPORT) {
+    if (viewer.isAdmin || !viewer.userId) return {};
+    const { policy } = loadVerifiedApprovalPolicy(workspace);
+    if (!policy) return {};
+    const rule = approvalRuleForAction(policy, request.actionClass);
+    const eligible = request.rolesAllowed.some(role => DECIDING_ROLES.includes(role) &&
+      roles.includes(role) && rule.rolesAllowed.includes(role));
+    return eligible ? { call: approvalCallFor(workspace, request, status) } : {};
+  }
   // The decide route's rule (approvalStudioService.ts, inline there): the CURRENT signed policy's rolesAllowed for this
   // class, default APPROVER and OWNER, among the roles Studio's decide route admits; the admin token decides too.
   let allowed: readonly string[];
