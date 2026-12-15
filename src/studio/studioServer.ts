@@ -3713,10 +3713,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, {
-          agentId: resolveAgentId(options.workspace),
-          runs: assuranceRunsForApi(options.workspace)
-        });
+        const agentId = resolveAgentId(options.workspace);
+        json(res, 200, { agentId, runs: assuranceRunsForApi(options.workspace, agentId) });
         return;
       }
 

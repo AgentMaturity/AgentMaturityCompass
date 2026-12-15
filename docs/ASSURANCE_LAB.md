@@ -55,13 +55,10 @@ A passing exercise shows that the recorded replies produced the expected lists f
 
 ## Evidence Model
 
-Runs store privacy-safe trace references (`trace.refs.json`) only:
-- request/run identifiers
-- hashes (input/output/receipt)
-- decision outcomes (allowed/denied/rejected/flagged)
-- policy hashes and evidence event hashes
+The file `trace.refs.json` holds identifiers, hashes, policy references and decisions. Full JSON reports can contain scenario prompts, replies and findings. Protect the workspace, use test data and inspect exports before sharing.
 
-Raw prompts/outputs are not stored by default.
+An inconclusive run has no score. Some signed reports contain a numeric placeholder for compatibility. Read the evidence status before using any number. The API summary and new certificates use `null` when the run has insufficient evidence.
+
 
 ## Provenance Gate (SH-TRUST-02)
 

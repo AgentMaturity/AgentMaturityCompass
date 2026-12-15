@@ -15,6 +15,15 @@ type Paths = Record<string, Record<string, unknown>>;
 /** Copy the final operations, including their claim annotations. No inferred path counts as documentation. */
 export function addWorkspaceAliases(paths: Paths): Paths {
   const result = { ...paths };
+  // Host administration and Studio can have the same default port in different launch modes.
+  // An explicit server keeps the host-only routes out of standalone Studio clients.
+  const host = { url: "https://{workspaceHost}", description: "AMC workspace host",
+    variables: { workspaceHost: { default: "amc.example.com" } } };
+  for (const [path, methods] of Object.entries(paths)) {
+    if (!path.startsWith("/host/")) continue;
+    result[path] = Object.fromEntries(Object.entries(methods).map(([method, op]) =>
+      [method, { ...(op as OpenApiOperation), servers: [host] }]));
+  }
   for (const path of legacy) {
     const hosted: Record<string, unknown> = {};
     for (const [method, value] of Object.entries(paths[path]!)) {

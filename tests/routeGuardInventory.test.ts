@@ -85,6 +85,22 @@ describe("request inventory", () => {
     expect(local.routes[0]?.guardedRoles).toEqual(["VIEWER", "OWNER"]);
   });
 
+  test("a local declaration cannot replace the imported CLI roles", () => {
+    for (const declaration of ["const CLI_BRIDGE_ROLES = [];", "const { CLI_BRIDGE_ROLES } = request;"]) {
+      const data = scanDispatch("studio", "src/studio/studioServer.ts", `
+        import { CLI_BRIDGE_ROLES } from "./cliBridge.js";
+        function dispatch(pathname: string, method: string) {
+          const auth = authenticate(req); if (!auth) return;
+          if (pathname === "/cli/exec" && method === "POST") {
+            ${declaration}
+            if (!requireRoles({ auth, roles: [...CLI_BRIDGE_ROLES] })) return;
+            run();
+          }
+        }`);
+      expect(compareAccess(data, {}), declaration).not.toEqual([]);
+    }
+  });
+
   test("pairing has a named-agent grant and a separate owner-only sign-in grant", () => {
     const branch = 'if (wantsAgentPair) { if (!requireRoles({roles:["OPERATOR","OWNER"]})) return; create(); return; }';
     const fallback = 'if (!requireRoles({roles:["OWNER"]})) return;';
@@ -134,6 +150,9 @@ describe("request inventory", () => {
 describe("Studio, hosted workspaces and the versioned API", () => {
   const inventory = requestInventory();
   const routes = dispatchNames(inventory);
+  const host = new Set(concreteOperations(new Set(inventory.routes.filter(row =>
+    row.where.startsWith("src/workspaces/workspaceRouter.ts:") && row.path.startsWith("/host/")).map(routeName))));
+  const standalone = new Set(routes.filter(name => !host.has(name)));
   const expected = { paths: publicPaths, prefixes: publicPrefixes };
 
   test("agrees with the Studio roles checked at every documented literal guard", () => {
@@ -291,7 +310,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     const gatewayRoute = prefix + "/v1/chat/completions";
     const studio = generateFullOpenApiSpec();
     const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
-    const handlers = { studio: new Set(routes), gateway: new Set(["POST " + gatewayRoute]) };
+    const handlers = { studio: standalone, host, gateway: new Set(["POST " + gatewayRoute]) };
     expect([...undispatchedDescriptions(published, handlers), ...undispatchedDescriptions(studio, handlers)]).toEqual([]);
     expect(studio.paths[gatewayRoute]?.post).toMatchObject({
       servers: [{ url: "http://" + gateway.listen.host + ":" + gateway.listen.port }]
@@ -301,7 +320,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
   test("keeps identical paths on different listeners distinct in both directions", () => {
     const { host, port } = defaultGatewayConfig().listen;
     const gateway = { url: "http://" + host + ":" + port };
-    const dispatch = { studio: new Set(["GET /check"]), gateway: new Set(["POST /check"]) };
+    const dispatch = { studio: new Set(["GET /check"]), host: new Set<string>(), gateway: new Set(["POST /check"]) };
     const wrong = { paths: { "/check": {
       get: { servers: [gateway] }, post: { servers: [{ url: "http://localhost:3212" }] }
     } } };
@@ -314,8 +333,17 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(() => describedRoutes({ ...both, servers: [{ url: "http://localhost:8999" }] })).toThrow(/listener/);
   });
 
+  test("a standalone URL cannot stand in for the workspace host", () => {
+    const dispatch = { studio: new Set<string>(), host: new Set(["GET /host/events"]), gateway: new Set<string>() };
+    const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+    const entry = published.paths["/host/events"];
+    expect(undispatchedDescriptions({ paths: { "/host/events": entry } }, dispatch)).toEqual([]);
+    entry.get.servers = [{ url: "http://localhost:3212" }];
+    expect(undispatchedDescriptions({ paths: { "/host/events": entry } }, dispatch)).toEqual(["studio GET /host/events"]);
+  });
+
   test("rejects an invented literal, server prefix or enum variant in the reference", () => {
-    const dispatch = { studio: new Set(["GET /reports/{}", "POST /check/on", "POST /check/off"]), gateway: new Set<string>() };
+    const dispatch = { studio: new Set(["GET /reports/{}", "POST /check/on", "POST /check/off"]), host: new Set<string>(), gateway: new Set<string>() };
     const doc = { paths: {
       "/reports/absent": { get: {} },
       "/reports/{id}": { get: { servers: [{ url: "/api" }] } },
@@ -325,10 +353,11 @@ describe("Studio, hosted workspaces and the versioned API", () => {
   });
 
   test("requires an OpenAPI description for every dispatched operation", () => {
-    const documented = [
-      ...describedRoutes(YAML.parse(readFileSync("website/openapi.yaml", "utf8"))),
-      ...describedRoutes(generateFullOpenApiSpec())
-    ];
-    expect(missingDescriptions(routes, documented), "Document all dispatched operations. * means only the path is known.").toEqual([]);
+    const docs = [YAML.parse(readFileSync("website/openapi.yaml", "utf8")), generateFullOpenApiSpec()];
+    expect(host.has("GET /host/events")).toBe(true);
+    for (const [listener, endpoints] of [["studio", standalone], ["host", host]] as const) {
+      const documented = docs.flatMap(doc => describedRoutes(doc, listener));
+      expect(missingDescriptions([...endpoints], documented), "Document all " + listener + " operations.").toEqual([]);
+    }
   });
 });

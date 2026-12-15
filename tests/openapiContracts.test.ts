@@ -48,7 +48,7 @@ describe("full OpenAPI contract", () => {
     const paths = spec.paths;
     for (const name of ["healthz", "readyz", "events"]) {
       const op = paths["/host/" + name]?.get;
-      expect(op?.servers[0].url).toBe("https://{host}");
+      expect(op?.servers[0].url).toBe("https://{workspaceHost}");
       expect(op.security.some((rule: object) => !Object.keys(rule).length) || !op.security.length).toBe(name !== "events");
     }
     expect(paths["/host/readyz"].get.responses["503"].description).toContain("workspace");
@@ -210,6 +210,10 @@ describe("full OpenAPI contract", () => {
     const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
     const expected = spec.components.schemas.AssuranceRunRequest;
     expect(expected).toMatchObject({ properties: { scope: { enum: ["agent"], default: "agent" }, windowDays: { type: "integer", minimum: 1 } } });
+    const valid = new Ajv({ strict: false }).compile(expected!);
+    expect(valid({ scopeType: "NODE" })).toBe(false);
+    expect(valid({ scopeId: "missing/agent" })).toBe(false);
+    expect(valid({ scopeType: "AGENT", scopeId: "pilot" })).toBe(true);
     for (const path of ["/assurance/run", "/v1/assurance"]) {
       expect(site.paths[path].post.requestBody.content["application/json"].schema, path).toEqual(expected);
     }

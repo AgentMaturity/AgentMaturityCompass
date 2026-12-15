@@ -7669,9 +7669,9 @@ paths:
       tags: [Host]
       summary: Check whether the multi-workspace host is running
       servers:
-        - url: https://{host}
+        - url: https://{workspaceHost}
           variables:
-            host: { default: amc.example.com }
+            workspaceHost: { default: amc.example.com }
       security: []
       responses:
         "200":
@@ -7685,9 +7685,9 @@ paths:
       tags: [Host]
       summary: Check whether every workspace is ready
       servers:
-        - url: https://{host}
+        - url: https://{workspaceHost}
           variables:
-            host: { default: amc.example.com }
+            workspaceHost: { default: amc.example.com }
       security:
         - {}
         - hostIdentity: []
@@ -7712,9 +7712,9 @@ paths:
       tags: [Host]
       summary: Receive updates to the host workspace list
       servers:
-        - url: https://{host}
+        - url: https://{workspaceHost}
           variables:
-            host: { default: amc.example.com }
+            workspaceHost: { default: amc.example.com }
       security:
         - hostIdentity: []
         - legacyHostSession: []
@@ -11621,12 +11621,21 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               properties:
                 scope:
                   type: string
                   enum: [agent]
                   default: agent
+                scopeType:
+                  type: string
+                  pattern: "^[aA][gG][eE][nN][tT]$"
                 id:
+                  type: string
+                  maxLength: 128
+                  pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+                  description: The current agent is used when omitted. Run a separate check per agent.
+                scopeId:
                   type: string
                   maxLength: 128
                   pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
@@ -24237,7 +24246,15 @@ paths:
                   enum:
                     - agent
                   default: agent
+                scopeType:
+                  type: string
+                  pattern: ^[aA][gG][eE][nN][tT]$
                 id:
+                  type: string
+                  maxLength: 128
+                  pattern: ^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$
+                  description: The current agent is used when omitted. Run a separate check per agent.
+                scopeId:
                   type: string
                   maxLength: 128
                   pattern: ^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$
@@ -24249,6 +24266,7 @@ paths:
                   type: integer
                   minimum: 1
                   default: 30
+              additionalProperties: false
       responses:
         "200":
           description: Check one agent with one or all assurance packs

@@ -9,13 +9,15 @@ const invalid = { "400": { description: "Check the required fields and their val
 const adapter = { agentId: text, adapterId: text };
 const mode = { ...text, enum: ["SUPERVISE", "SANDBOX"] };
 
-export const assuranceRequest = object({
+const assuranceId = { ...text, maxLength: 128, pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$",
+  description: "The current agent is used when omitted. Run a separate check per agent." };
+export const assuranceRequest = { ...object({
   scope: { ...text, enum: ["agent"], default: "agent" },
-  id: { ...text, maxLength: 128, pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$",
-    description: "The current agent is used when omitted. Run a separate check per agent." },
+  scopeType: { ...text, pattern: "^[aA][gG][eE][nN][tT]$" },
+  id: assuranceId, scopeId: assuranceId,
   pack: { ...text, default: "all" },
   windowDays: { ...integer, minimum: 1, default: 30 }
-});
+}), additionalProperties: false };
 
 export function assuranceRunOperations(): Paths {
   const scope = object({ type: { ...text, enum: ["AGENT"] }, id: text }, ["type", "id"]);

@@ -55,6 +55,21 @@ afterEach(() => {
 });
 
 describe("assurance run --all --no-sign", () => {
+  test("refuses group requests and invalid global targets before starting a check", () => {
+    const dir = workspace();
+    for (const [args, reason] of [
+      [["assurance", "run", "--scope", "workspace"], /Choose one agent/],
+      [["assurance", "run", "--scope", "node", "--id", "one"], /Choose one agent/],
+      [["assurance", "run", "--id", "one", "--agent", "two"], /Choose one agent ID/],
+      [["--agent", "invalid/subject", "assurance", "run"], /valid agent ID/]
+    ] as const) {
+      const result = runCli(dir, [...args, "--pack", "notaryAttestation", "--no-sign"]);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toMatch(reason);
+      expect(result.stdout).not.toContain("Assurance run complete");
+    }
+  }, CLI_TIMEOUT_MS);
+
   test("runs all assurance packs without a vault passphrase and marks the run unsigned", () => {
     const dir = workspace();
 

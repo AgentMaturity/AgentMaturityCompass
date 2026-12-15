@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { roleGateNoteText } from "../../src/console/assets/api.js";
 import { renderScoreGauge } from "../../src/console/assets/components/scoreGauge.js";
 import { loginCardHtml } from "../../src/console/assets/loginView.js";
@@ -120,6 +120,43 @@ describe("Outcomes with nothing tracked", () => {
 });
 
 describe("Assurance", () => {
+  test("missing evidence cannot appear as a zero or enable a certificate for another report", async () => {
+    const { renderAssurancePage } = await import("../../src/console/assets/assurance.js");
+    const root = { innerHTML: "" };
+    const run = { runId: "latest", scope: { type: "AGENT", id: "demo" }, status: "INSUFFICIENT_EVIDENCE", score: 0 };
+    const detail = { run: { scope: run.scope, runId: run.runId, score: { status: run.status, riskAssuranceScore: 0 } },
+      report: { agentId: "demo", assuranceRunId: run.runId } };
+    const cert = { runId: run.runId, certId: "checked-certificate", status: "PASS" };
+    const fixtures: Record<string, unknown> = {
+      "/assurance/runs": { agentId: "demo", runs: [run] },
+      "/assurance/runs/latest": detail, "/assurance/cert/latest": { latest: { cert, verify: { ok: true } } }
+    };
+    vi.stubGlobal("document", { getElementById: () => null });
+    const render = () => renderAssurancePage({ root, card: (title: string, html: string) => title + html,
+      apiGet: async (path: string) => fixtures[path] ?? {} });
+    try {
+      await render();
+      expect(root.innerHTML).toContain("Not evaluated");
+      expect(root.innerHTML).not.toContain("0.0/100");
+      expect(root.innerHTML).not.toContain("No findings for this run");
+      expect(root.innerHTML).toMatch(/id="assuranceIssueCert"[^>]*disabled/);
+      expect(root.innerHTML).not.toContain(cert.certId);
+      run.status = detail.run.score.status = "FAIL";
+      cert.status = "FAIL";
+      await render();
+      expect(root.innerHTML).toContain("0.0/100");
+      expect(root.innerHTML).toContain(cert.certId);
+      cert.runId = "another";
+      await render();
+      expect(root.innerHTML).not.toContain(cert.certId);
+      detail.report.agentId = "another";
+      await render();
+      expect(root.innerHTML).toContain("could not verify");
+      expect(root.innerHTML).not.toContain("0.0/100");
+      expect(root.innerHTML).toMatch(/id="assuranceIssueCert"[^>]*disabled/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test("an ERROR run is shown as an error, never as a score", () => {
     const html = renderScoreGauge({ label: "Risk Assurance Score", score: 67.6, status: "ERROR" });
     expect(html).toContain("status-bad");

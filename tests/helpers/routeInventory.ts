@@ -227,6 +227,26 @@ function stops(statement: ts.Statement): boolean {
   return ts.isReturnStatement(statement) || ts.isThrowStatement(statement);
 }
 
+/** Match the imported value only. A local declaration, assignment or parameter with this
+ * name makes the binding ambiguous, even if the expected import still appears. */
+function usesCliRoleImport(source: ts.SourceFile): boolean {
+  if (source.fileName !== "src/studio/studioServer.ts") return false;
+  let imported = false, ambiguous = false;
+  function visit(node: ts.Node) {
+    if (ts.isIdentifier(node) && node.text === "CLI_BRIDGE_ROLES") {
+      const parent = node.parent;
+      if (ts.isImportSpecifier(parent) && !parent.propertyName && !parent.isTypeOnly) {
+        const declaration = parent.parent.parent.parent;
+        imported = !parent.parent.parent.isTypeOnly && ts.isImportDeclaration(declaration) &&
+          ts.isStringLiteral(declaration.moduleSpecifier) && declaration.moduleSpecifier.text === "./cliBridge.js";
+      } else if (!ts.isSpreadElement(parent)) ambiguous = true;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return imported && !ambiguous;
+}
+
 /** Resolve only a literal, the route's fresh const, or Studio's reviewed CLI import. */
 function guardRoleList(call: ts.CallExpression, previous?: ts.Statement): string[] {
   let list: ts.Expression | undefined = call.arguments[0];
@@ -251,11 +271,7 @@ function guardRoleList(call: ts.CallExpression, previous?: ts.Statement): string
   for (const value of list.elements) {
     if (ts.isStringLiteral(value)) values.push(value.text);
     else if (ts.isSpreadElement(value) && value.expression.getText() === "CLI_BRIDGE_ROLES" &&
-      call.getSourceFile().fileName === "src/studio/studioServer.ts" &&
-      call.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) &&
-        node.moduleSpecifier.text === "./cliBridge.js" && node.importClause?.namedBindings &&
-        ts.isNamedImports(node.importClause.namedBindings) &&
-        node.importClause.namedBindings.elements.some(spec => !spec.propertyName && spec.name.text === "CLI_BRIDGE_ROLES"))) {
+      usesCliRoleImport(call.getSourceFile())) {
       values.push(...CLI_BRIDGE_ROLES);
     } else throw invalid();
   }
@@ -479,7 +495,7 @@ type Paths = Record<string, Record<string, unknown>>;
 
 type Reference = { paths: Paths; servers?: Servers };
 
-type Listener = "studio" | "gateway";
+type Listener = "studio" | "host" | "gateway";
 type Handlers = Record<Listener, ReadonlySet<string>>;
 const studioPort = resolveListenPolicy({ env: {}, hostMode: false }).apiPort;
 const gatewayPort = defaultGatewayConfig().listen.port;
@@ -489,6 +505,7 @@ function referenceServer(url: string): { listener: Listener; base: string } {
   const parsed = new URL(url, "https://studio.invalid");
   const base = parsed.pathname.replace(/\/$/, "");
   if (!parsed.username && !parsed.password && !parsed.search && !parsed.hash) {
+    if (parsed.origin === "https://{workspacehost}") return { listener: "host", base };
     if ((url.startsWith("/") && parsed.origin === "https://studio.invalid") || parsed.origin === "https://{host}") {
       return { listener: "studio", base };
     }

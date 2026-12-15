@@ -114,7 +114,7 @@ function legacyProjectionForReport(params: {
     score: {
       status,
       pass: status === "PASS",
-      riskAssuranceScore: report.overallScore0to100,
+      riskAssuranceScore: status === "PASS" || status === "FAIL" ? report.overallScore0to100 : null,
       findingCounts: record.score.findingCounts
     },
     selectedPacks: report.packResults.map((pack) => pack.packId),
@@ -204,15 +204,14 @@ export async function assuranceRunForApi(params: {
 function readAssuranceRun(workspace: string, agentId: string, runId: string, provenance: ProvenanceChecker) {
   const report = { ...loadAssuranceReport({ workspace, agentId, assuranceRunId: runId }) };
   if (report.agentId !== agentId || report.assuranceRunId !== runId ||
-      !sealedRunReportVerifies(workspace, report) || !provenance.check(report).ok) {
+      !sealedRunReportVerifies(workspace, report) || !provenance.checkStoredSession(report).ok) {
     throw new Error("Could not verify this agent's stored assurance report.");
   }
   return report;
 }
 
-export function assuranceRunsForApi(workspace: string) {
+export function assuranceRunsForApi(workspace: string, agentId = resolveAgentId(workspace)) {
   const policy = loadAssurancePolicy(workspace);
-  const agentId = resolveAgentId(workspace);
   const provenance = new ProvenanceChecker(workspace);
   try {
     return listAssuranceHistory({ workspace, agentId }).map(row => {

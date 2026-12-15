@@ -75,21 +75,24 @@ export async function renderAssurancePage(params) {
     warnings.push("<div class='card status-bad'><strong>Assurance breach blocks readiness</strong></div>");
   }
 
+  const checked = latestRunDetail?.run;
   const sameReport = Boolean(agentId && latestRun && latestRun.scope?.id === agentId &&
-    latestRunDetail?.run?.runId === latestRun.runId && latestRunDetail?.report?.agentId === agentId &&
-    latestRunDetail.run.score?.riskAssuranceScore === latestRun.score);
-  const score = sameReport ? latestRun.score : null;
+    checked?.scope?.id === agentId && checked?.runId === latestRun.runId &&
+    latestRunDetail?.report?.agentId === agentId && latestRunDetail.report.assuranceRunId === latestRun.runId &&
+    checked.score?.status === latestRun.status && checked.score?.riskAssuranceScore === latestRun.score);
+  const measured = sameReport && ["FAIL", "PASS"].includes(latestRun.status) && Number.isFinite(latestRun.score);
+  const score = measured ? latestRun.score : null;
   const scoreStatus = sameReport ? latestRun.status : latestRun ? "ERROR" : "UNKNOWN";
   if (latestRun && !sameReport) {
     warnings.push("<p role='alert' class='card status-bad'>AMC could not verify the latest report for this agent. Check the saved evidence before using a score.</p>");
   }
 
-  const certSummary = sameReport && certLatest?.latest?.verify?.ok === true && certLatest.latest.cert?.runId === latestRun.runId
+  const certSummary = measured && certLatest?.latest?.verify?.ok === true && certLatest.latest.cert?.runId === latestRun.runId
     ? certLatest.latest.cert : null;
 
-  const findingsHtml = sameReport && topFindings.length > 0
+  const findingsHtml = measured && topFindings.length > 0
     ? topFindings.map((row) => renderFindingCard(row)).join("")
-    : `<div class="card muted">${sameReport ? "No findings for this run." : "No verified findings to display."}</div>`;
+    : `<div class="card muted">${measured ? "No findings for this run." : "No verified findings to display."}</div>`;
 
   params.root.innerHTML = [
     ...warnings,
@@ -108,7 +111,7 @@ export async function renderAssurancePage(params) {
       </div>
       <div class="row wrap">
         <button id="assuranceRunNow" data-roles="OWNER,OPERATOR" ${agentId ? "" : "disabled"}>Check this agent</button>
-        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${sameReport ? "" : "disabled"}>Issue certificate</button>
+        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${measured ? "" : "disabled"}>Issue certificate</button>
         <button id="assuranceRequestWaiver" class="secondary" data-roles="OWNER">Request waiver</button>
       </div>
       <div class="row wrap">
@@ -161,7 +164,7 @@ export async function renderAssurancePage(params) {
   });
 
   document.getElementById("assuranceIssueCert")?.addEventListener("click", async (event) => {
-    if (!sameReport || !latestRun?.runId) {
+    if (!measured || !latestRun?.runId) {
       event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">There is no assurance run to base a certificate on yet. Run assurance first.</p>`);
       return;
     }

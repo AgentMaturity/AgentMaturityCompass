@@ -297,8 +297,8 @@ export async function issueAssuranceCertificate(input: {
     },
     runId: run.runId,
     status: run.score.status,
-    riskAssuranceScore: run.score.riskAssuranceScore,
-    categoryScores: run.score.riskAssuranceScore === null ? null : run.score.categoryScores,
+    riskAssuranceScore: run.score.status === "INSUFFICIENT_EVIDENCE" ? null : run.score.riskAssuranceScore,
+    categoryScores: run.score.status === "INSUFFICIENT_EVIDENCE" || run.score.riskAssuranceScore === null ? null : run.score.categoryScores,
     findingCounts: run.score.findingCounts,
     gates: run.evidenceGates,
     bindings: {

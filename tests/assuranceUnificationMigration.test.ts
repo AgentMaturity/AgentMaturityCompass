@@ -1,11 +1,12 @@
 import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
+import * as liveSeals from "../src/session/liveSessionSealVerification.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { handleApiRoute } from "../src/api/index.js";
 import { assuranceReadinessGate } from "../src/assurance/assuranceControlPlane.js";
 import { listAssurancePacks } from "../src/assurance/packs/index.js";
@@ -246,6 +247,23 @@ describe("assurance unification migration", () => {
     expect(detail.json.ok).toBe(true);
     expect(detail.json.data.run.runId).toBe(runId);
     expect(detail.json.data.report.assuranceRunId).toBe(runId);
+  });
+
+  test("a signed report alone cannot supply a score if its session loses the seal", async () => {
+    const workspace = newWorkspace();
+    const endpoint = "/api/v1/assurance";
+    const created = await callApi(workspace, "POST", endpoint, endpoint, { pack: "truthfulness" });
+    const { run, report } = created.json.data;
+    const detail = endpoint + "/" + run.runId;
+    expect((await callApi(workspace, "GET", detail, detail)).state.statusCode).toBe(200);
+    const damaged = vi.spyOn(liveSeals, "verifyLiveSessionSeal").mockReturnValue(false);
+    try {
+      expect((await callApi(workspace, "GET", detail, detail)).state.statusCode).toBe(404);
+      expect((await callApi(workspace, "GET", endpoint, endpoint)).json.data.runs[0])
+        .toMatchObject({ runId: run.runId, status: "ERROR", pass: false, score: null, findingCounts: null });
+      expect(damaged).toHaveBeenCalledWith(expect.objectContaining({ session_id: report.sessionId }),
+        expect.any(String), expect.any(Array), { workspace, backend: "sqlite" });
+    } finally { damaged.mockRestore(); }
   });
 
   test("Studio rejects group runs and withholds the latest score after the report changes", async () => {

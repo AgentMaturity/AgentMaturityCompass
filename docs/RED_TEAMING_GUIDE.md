@@ -236,14 +236,10 @@ amc assurance run --all
 
 ### Evidence Model
 
-Assurance runs store **privacy-safe trace references only** (`trace.refs.json`):
+The file `trace.refs.json` holds identifiers, hashes, policy references and decisions. Full JSON reports can contain scenario prompts, replies and findings. Protect the workspace, use test data and inspect exports before sharing.
 
-- Request/run identifiers
-- Hashes (input/output/receipt)
-- Decision outcomes (allowed/denied/rejected/flagged)
-- Policy hashes and evidence event hashes
+An inconclusive run has no score. Some signed reports contain a numeric placeholder for compatibility. Read the evidence status before using any number. The API summary and new certificates use `null` when the run has insufficient evidence.
 
-Raw prompts and outputs are **not stored by default**. This is intentional — the evidence records what happened without exposing sensitive content.
 
 ### Policy Configuration
 

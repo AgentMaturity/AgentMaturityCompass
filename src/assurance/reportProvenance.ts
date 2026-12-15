@@ -141,6 +141,15 @@ export class ProvenanceChecker {
     return null;
   }
 
+  /** History also needs the original session for an inconclusive or executed-only report. */
+  checkStoredSession(report: ProvenancedReport): ProvenanceResult {
+    if (typeof report.sessionId !== "string" || !report.sessionId) {
+      return { ok: false, reason: "PROVENANCE_MISSING", detail: "report names no ledger session" };
+    }
+    const source = this.session(report.sessionId, ASSURANCE_PROVENANCE);
+    return source.ok ? this.check(report) : source;
+  }
+
   check(report: ProvenancedReport, kind: ProvenanceKind = ASSURANCE_PROVENANCE): ProvenanceResult {
     const refuse = (reason: ProvenanceRefusal, detail: string): ProvenanceResult => ({ ok: false, reason, detail });
     if (typeof report.evidenceStore === "string" && report.evidenceStore.length > 0) return refuse("PROVENANCE_UNSIGNED_STORE", "report names an unsigned evidence store");

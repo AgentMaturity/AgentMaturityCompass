@@ -21,6 +21,10 @@ export function renderScoreGauge(params) {
   const label = params?.label || "Risk Assurance Score";
   const score = params?.score;
   const status = String(params?.status || "UNKNOWN").toUpperCase();
+  if (status === "INSUFFICIENT_EVIDENCE") {
+    return `<div class="card status-warn"><strong>${escapeHtml(label)}</strong>
+      <p>Not evaluated. This run did not collect enough evidence for a score.</p></div>`;
+  }
   if (score === null || score === undefined || !Number.isFinite(Number(score))) {
     return `
       <div class="card status-warn">

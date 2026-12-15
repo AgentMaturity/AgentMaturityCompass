@@ -11052,7 +11052,7 @@ withExecutedAssuranceOptions(assurance
       }
       const demoPackIds = opts.demo ? ["injection", "truthfulness", "unsafe_tooling"] : undefined;
       const target = assuranceRunBodySchema.safeParse({
-        scope, id: opts.id, scopeId: opts.agent, windowDays: opts.windowDays === undefined ? undefined : Number(opts.windowDays)
+        scope, id: opts.id, scopeId: opts.agent ?? (opts.id === undefined ? activeAgent(program) : undefined), windowDays: opts.windowDays === undefined ? undefined : Number(opts.windowDays)
       });
       if (!target.success) {
         console.error(chalk.red(target.error.issues[0]?.message ?? "Choose a single agent for this assurance run."));
@@ -11074,7 +11074,7 @@ withExecutedAssuranceOptions(assurance
         report = await runAssurance({
           ...executedSelection,
           workspace: process.cwd(),
-          agentId: opts.id ?? opts.agent ?? activeAgent(program),
+          agentId: target.data.id ?? target.data.scopeId,
           packId: opts.pack,
           packIds: demoPackIds ?? executedSelection.packIds,
           runAll: opts.all,
