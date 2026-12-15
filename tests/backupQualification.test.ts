@@ -143,6 +143,25 @@ test("Activate respects a signed narrower backup policy including exclusions ins
   expect(backupCoverage(workspace)).toMatchObject({ includePaths: null, reason: "BACKUP_POLICY_UNVERIFIED" });
 });
 
+test("the archived files agree with Activate for leading and trailing slashes in signed exclusions", () => {
+  const inputs = ["a4-projects/example/private", "a4-releases/example/private", "a4-releases/example/private-neighbor"];
+  for (const input of inputs) {
+    mkdirSync(join(workspace, input), { recursive: true });
+    writeFileSync(join(workspace, input, "sample"), "example");
+  }
+  const policy = loadOpsPolicy(workspace);
+  policy.opsPolicy.backups.includePaths.push("./a4-projects/", "./a4-releases/");
+  policy.opsPolicy.backups.excludePaths.push("/a4-projects", "./a4-releases/example/private/");
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+  signOpsPolicy(workspace);
+  const { outFile: backupFile } = createBackup({ workspace, outFile: join(root, "selected.amcbackup") });
+  const checked = verifyBackup({ backupFile, passphrase, trust: workspaceKeyTrust(workspace), checkpointWorkspace: workspace });
+  expect.soft(checked.ok).toBe(true);
+  expect.soft(checked.manifest?.files.map(row => row.path).filter(path => path.startsWith("a4-")))
+    .toEqual(["a4-releases/example/private-neighbor/sample"]);
+  expect.soft(backupCoverage(workspace)).toMatchObject({ missing: ["a4-releases/", "a4-projects/"], reason: "BACKUP_PATH_EXCLUDED" });
+});
+
 test("initial setup leaves folders with pre-existing files outside the new default scope", () => {
   const next = join(root, "target");
   mkdirSync(join(next, "a4-projects"), { recursive: true });

@@ -9,10 +9,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join, win32 } from "node:path";
+import { join } from "node:path";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { signingRoute } from "../../crypto/signing/signer.js";
 import { activeFreezeStatus } from "../../drift/freezeEngine.js";
+import { backupSelection } from "../../ops/backup/backupSelection.js";
 import { a4BackupDirectories, readVerifiedOpsPolicy } from "../../ops/policy.js";
 import { requiredControlsForStage } from "../../lifecycle/lifecycle.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -65,19 +66,14 @@ export function backupCoverage(workspace: string) {
   const folders = a4BackupDirectories.map(dir => dir + "/").reverse();
   const insufficient = (reason: string) => ({ includePaths: settings?.includePaths ?? null, missing: folders, reason });
   if (!settings) return insufficient("BACKUP_POLICY_UNVERIFIED");
-  const clean = (path: string) => path.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
-  if (settings.includePaths.some(path => win32.isAbsolute(path) || path.split(/[\\/]/).includes("..") || path.includes("\0"))) {
-    return insufficient("BACKUP_PATH_INVALID");
-  }
-  const includes = settings.includePaths.map(clean);
-  const excludes = settings.excludePaths.map(clean);
-  const selected = (dir: string) => includes.some(p => p === "." || p === "" || p === dir);
-  const excluded = (dir: string) => excludes.some(p => p === "." || p === "" || p === dir || p.startsWith(dir + "/"));
-  if (!selected(".amc") || excludes.includes(".amc") ||
+  const paths = orNull(() => backupSelection(settings.includePaths, settings.excludePaths));
+  if (!paths) return insufficient("BACKUP_PATH_INVALID");
+  if (!paths.selects(".amc") ||
       ["keys", "vault.amcvault", "vault.amcvault.meta.json", "evidence.sqlite", "ops-policy.yaml", "ops-policy.yaml.sig"]
-        .some(file => excluded(".amc/" + file))) return insufficient("BACKUP_CORE_EXCLUDED");
-  const missing = folders.filter(folder => !selected(clean(folder)) || excluded(clean(folder)));
-  const reason = a4BackupDirectories.some(excluded) ? "BACKUP_PATH_EXCLUDED" : null;
+        .some(file => paths.touchesExclusion(".amc/" + file))) return insufficient("BACKUP_CORE_EXCLUDED");
+  const missing = a4BackupDirectories.filter(dir => !paths.selects(dir) || paths.touchesExclusion(dir)).map(dir => dir + "/").reverse();
+  const reason = a4BackupDirectories.some(paths.touchesExclusion) ? "BACKUP_PATH_EXCLUDED" : null;
+
   return { includePaths: settings.includePaths, missing, reason, checkedExclusions: true };
 }
 
@@ -121,7 +117,7 @@ function understand(ctx: A4ProducerContext): A4ProducerResult {
       output("lifecycle stage and the controls staging and production require", facts.lifecycle, "implementation"),
       output("deploy base files, image identity, topology and where this Studio runs", { deployBase: facts.deployBase, image: facts.image, topology: facts.topology,
         hosting: facts.hosting }, "implementation"),
-      output("freeze, signing routes, the DEPLOY approval rule, earlier releases and backup coverage", { freeze: facts.freeze, signing: facts.signing, deployRule: facts.deployRule,
+      output("freeze, signing routes, the DEPLOY approval rule, earlier releases and signed backup settings", { freeze: facts.freeze, signing: facts.signing, deployRule: facts.deployRule,
         previousReleases: facts.previousReleases, backup: facts.backup, notEvaluated: facts.notEvaluated }, "implementation")
     ],
     spec: { ...spec, answers: merged, understanding },

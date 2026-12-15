@@ -375,8 +375,8 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
   const authority = captureBackupAuthority(workspace), policySigner = authority.descriptor;
   const logAuthority = captureWorkspaceLogAuthority(workspace, assertPolicyCurrent);
   const name = `backup-create-${sha256Hex(outFile).slice(0, 24)}`, lockRoot = dirname(outFile);
-  const exclude = [...policy.opsPolicy.backups.excludePaths, relative(workspace, join(lockRoot, `.${name}.lock`)),
-    relative(workspace, join(lockRoot, `.${name}-locks`))];
+  const exclude = [...policy.opsPolicy.backups.excludePaths];
+  if (isWithin(workspace, lockRoot)) exclude.push(relative(workspace, join(lockRoot, `.${name}.lock`)), relative(workspace, join(lockRoot, `.${name}-locks`)));
   const output = captureBackupOutput(workspace, outFile);
   let assertRetryInputs: (() => void) | undefined;
   const attempt = async () => {

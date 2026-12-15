@@ -42,6 +42,12 @@ describe("one table of words", () => {
 });
 
 describe("words first, record second", () => {
+  test("a ready backup selection describes settings and does not claim a backup", () => {
+    const status = itemWithRecord({ id: "backup.include_paths", status: "READY", reasonCodes: [] }).split("Show the record")[0];
+    expect(status).toContain("Signed backup settings");
+    expect(status).toContain("backup or restore");
+    expect(status).not.toContain("Backups include the project");
+  });
   test("an item says what it checks and its state; its id and codes stay in the record", () => {
     const html = itemWithRecord({ id: "resources.current", status: "BLOCKED", reasonCodes: ["RESOURCE_DRIFTED", "context.promptPackSha256"], nextAction: null });
     expect(html).toContain("The agent&#39;s files are as recorded");

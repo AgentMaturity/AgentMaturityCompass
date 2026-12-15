@@ -319,7 +319,11 @@ test("a nested workspace leaves its live writer with the source and keeps neighb
   try {
     writeFileAtomic(join(team, "customer.amc", ".blob-index.lock"), "keep", 0o600);
     writeFileAtomic(join(root, ".blob-index-locks", "notes.txt"), "keep", 0o600);
-    await withControlFileLockAsync({ root, name: "blob-index", operation: async () => {
+    const projectRoot = join(team, "a4-projects");
+    writeFileAtomic(join(projectRoot, ".a4-vault-locks", "receipt.json"), "keep", 0o600);
+    writeFileAtomic(join(f.workspace, "backup-source", "other", "a4-projects", ".a4-vault.lock"), "business", 0o600);
+    await withControlFileLockAsync({ root, name: "blob-index", operation: async () =>
+      withControlFileLockAsync({ root: projectRoot, name: "a4-vault", operation: async () => {
       await backupCreateCliAsync(f.workspace, f.params.outFile);
       const { extracted, manifest } = inspect(f, join(f.workspace, f.params.outFile));
       expect(manifest.sourceWorkspaces).toContainEqual(expect.objectContaining({ path: realpathSync(team) }));
@@ -328,7 +332,11 @@ test("a nested workspace leaves its live writer with the source and keeps neighb
       expect(existsSync(join(root, ".blob-index.lock"))).toBe(true);
       expect(existsSync(join(copy, ".amc", ".blob-index.lock"))).toBe(false);
       expect(readdirSync(join(copy, ".amc", ".blob-index-locks"))).toEqual(["notes.txt"]);
-    } });
+      expect(existsSync(join(projectRoot, ".a4-vault.lock"))).toBe(true);
+      expect(existsSync(join(copy, "a4-projects", ".a4-vault.lock"))).toBe(false);
+      expect(readdirSync(join(copy, "a4-projects", ".a4-vault-locks"))).toEqual(["receipt.json"]);
+      expect(readFileSync(join(extracted, "backup-source", "other", "a4-projects", ".a4-vault.lock"), "utf8")).toBe("business");
+    } }) });
   } finally { lockVault(team); }
 });
 

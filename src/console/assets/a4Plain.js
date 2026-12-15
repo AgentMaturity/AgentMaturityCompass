@@ -105,7 +105,7 @@ const ITEM_TITLES = {
   "package.transparency": "The release is in the public log", "deployment.same_host": "This AMC can release the agent", "deployment.topology": "The way it is deployed",
   "deployment.image_pinned": "The exact software version is pinned", "lease.scope": "The permission to deploy", "lease.principal": "Who holds the permission to deploy",
   "deployment.receipt": "The operator's deployment receipt", "deployment.amc_check": "AMC's check of the deployment", "monitoring.source": "Where monitoring comes from",
-  "backup.include_paths": "Backups include the project", "lifecycle.production_controls": "Controls for live use", release_effect: "The second approval that releases it",
+  "backup.include_paths": "Signed backup settings for this project. This check does not verify a backup or restore.", "lifecycle.production_controls": "Controls for live use", release_effect: "The second approval that releases it",
   rollback_effect: "The second approval that rolls it back"
 };
 const PREFIX_TITLES = [["hypothesis.", "Something that should improve"], ["aspire.", "A signature check"], ["adapt.plan.", "A rule setting"],
