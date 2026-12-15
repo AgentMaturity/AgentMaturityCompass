@@ -1,5 +1,5 @@
 import type { SignedDigest } from "../crypto/signing/signerTypes.js";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
@@ -74,6 +74,8 @@ export function opsPolicySigPath(workspace: string): string {
   return `${opsPolicyPath(workspace)}.sig`;
 }
 
+export const a4BackupDirectories = Object.freeze(["a4-projects", "a4-releases"] as const);
+
 export function defaultOpsPolicy(): OpsPolicy {
   return opsPolicySchema.parse({
     opsPolicy: {
@@ -98,7 +100,7 @@ export function defaultOpsPolicy(): OpsPolicy {
         defaultBackupEncryption: "PASSPHRASE_AES_256_GCM",
         maxBackupAgeDaysWarning: 7,
         excludePaths: [".amc/studio/sessions", ".amc/studio/tmp", ".amc/cache"],
-        includePaths: [".amc"]
+        includePaths: [".amc", ...a4BackupDirectories]
       },
       maintenance: {
         autoVacuumOnRetention: true,
@@ -159,12 +161,27 @@ interface MissingOpsPublication {
 }
 const missingOpsPublications = new WeakMap<ReturnType<typeof prepare>, MissingOpsPublication>();
 interface OpsPolicyOptions { onlyIfMissing?: boolean; beforePublish?: () => void }
+function initialPolicyBytes(workspace: string, previous: ReturnType<typeof pair>): Buffer {
+  const policy = defaultOpsPolicy();
+  // Repeating setup must not silently widen an owner's signed selection or copy paths from an unsigned file.
+  if (previous.body && verifyOpsPolicyBytes(workspace, previous.body, previous.signature).valid) {
+    const prior = opsPolicySchema.parse(YAML.parse(previous.body.toString("utf8"))).opsPolicy.backups;
+    policy.opsPolicy.backups.includePaths = prior.includePaths;
+    policy.opsPolicy.backups.excludePaths = prior.excludePaths;
+  } else if (previous.body || previous.signature ||
+      a4BackupDirectories.some(dir => lstatSync(join(workspace, dir), { throwIfNoEntry: false }))) {
+    // A pre-existing folder (including a link) need not belong to this installation.
+    policy.opsPolicy.backups.includePaths = [".amc"];
+  }
+  return Buffer.from(YAML.stringify(policy));
+}
+
 function prepare(workspace: string, initialize: boolean, options: OpsPolicyOptions = {}, validate = false) {
   const beforePublish = options.beforePublish, onlyIfMissing = options.onlyIfMissing === true;
   beforePublish?.();
   const previous = pair(workspace);
   if (onlyIfMissing && (previous.body !== null || previous.signature !== null)) throw new Error("ops policy pair is no longer absent; retry");
-  const bytes = initialize ? Buffer.from(YAML.stringify(defaultOpsPolicy())) : previous.body;
+  const bytes = initialize ? initialPolicyBytes(workspace, previous) : previous.body;
   if (bytes === null) throw new Error("ops policy missing");
   if (validate || !initialize) {
     const parsed = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
@@ -375,6 +392,14 @@ export function verifyOpsPolicyBytes(workspace: string, body: Buffer | null, sid
       sigPath
     };
   }
+}
+
+/** Parse the exact bytes whose signature we checked. */
+export function readVerifiedOpsPolicy(workspace: string) {
+  const { body, signature } = pair(workspace);
+  const check = verifyOpsPolicyBytes(workspace, body, signature);
+  if (!check.valid || !body) throw new Error(`ops policy invalid: ${check.reason ?? "unknown reason"}`);
+  return { policy: opsPolicySchema.parse(YAML.parse(body.toString("utf8"))), sha256: sha256Hex(body) };
 }
 
 /** Current-file facade; consumers already holding a verified input pair use verifyOpsPolicyBytes without reopening it. */

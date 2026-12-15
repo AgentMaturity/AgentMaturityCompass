@@ -9,11 +9,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { signingRoute } from "../../crypto/signing/signer.js";
 import { activeFreezeStatus } from "../../drift/freezeEngine.js";
-import { loadOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
+import { a4BackupDirectories, readVerifiedOpsPolicy } from "../../ops/policy.js";
 import { requiredControlsForStage } from "../../lifecycle/lifecycle.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { A4ExplainFact, A4ExplainLevel } from "../a4Explain.js";
@@ -58,16 +58,27 @@ const orNull = <T>(read: () => T): T | null => {
 };
 const fileSha = (path: string): string | null => orNull(() => sha256Hex(readFileSync(path)));
 
-/**
- * Whether backups cover the A4 artefacts (design §14.5): only the ops policy's `includePaths` are backed up, and a restore
- * without `a4-projects/` orphans every blob ref. Read from a policy whose signature verifies; anything else is unverified.
- */
-function backupCoverage(workspace: string): { includePaths: string[] | null; missing: string[]; reason: string | null } {
-  const signed = orNull(() => verifyOpsPolicySignature(workspace).valid) === true;
-  const paths = signed ? orNull(() => loadOpsPolicy(workspace).opsPolicy.backups.includePaths) : null;
-  if (paths === null) return { includePaths: null, missing: ["a4-releases/", "a4-projects/"], reason: "BACKUP_POLICY_UNVERIFIED" };
-  const covered = (dir: string): boolean => paths.some((path) => [".", "./", "", dir, `${dir}/`].includes(path));
-  return { includePaths: paths, missing: ["a4-releases", "a4-projects"].filter((dir) => !covered(dir)).map((dir) => `${dir}/`), reason: null };
+/** Verify the signed selection, including exclusions below the named folders. No backup is performed here. */
+export function backupCoverage(workspace: string) {
+  const settings = orNull(() => readVerifiedOpsPolicy(workspace).policy.opsPolicy.backups);
+  // Preserve the established order in signed Activate answers.
+  const folders = a4BackupDirectories.map(dir => dir + "/").reverse();
+  const insufficient = (reason: string) => ({ includePaths: settings?.includePaths ?? null, missing: folders, reason });
+  if (!settings) return insufficient("BACKUP_POLICY_UNVERIFIED");
+  const clean = (path: string) => path.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  if (settings.includePaths.some(path => win32.isAbsolute(path) || path.split(/[\\/]/).includes("..") || path.includes("\0"))) {
+    return insufficient("BACKUP_PATH_INVALID");
+  }
+  const includes = settings.includePaths.map(clean);
+  const excludes = settings.excludePaths.map(clean);
+  const selected = (dir: string) => includes.some(p => p === "." || p === "" || p === dir);
+  const excluded = (dir: string) => excludes.some(p => p === "." || p === "" || p === dir || p.startsWith(dir + "/"));
+  if (!selected(".amc") || excludes.includes(".amc") ||
+      ["keys", "vault.amcvault", "vault.amcvault.meta.json", "evidence.sqlite", "ops-policy.yaml", "ops-policy.yaml.sig"]
+        .some(file => excluded(".amc/" + file))) return insufficient("BACKUP_CORE_EXCLUDED");
+  const missing = folders.filter(folder => !selected(clean(folder)) || excluded(clean(folder)));
+  const reason = a4BackupDirectories.some(excluded) ? "BACKUP_PATH_EXCLUDED" : null;
+  return { includePaths: settings.includePaths, missing, reason, checkedExclusions: true };
 }
 
 /** What Understand reads (design §10.4 Understand); each unreadable source is null, never "all clear". */

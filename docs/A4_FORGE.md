@@ -1236,10 +1236,13 @@ ledger keeps a salted hash and the ciphertext's hash. Pasted text is retained un
 destruction is effective only after every backup, WORM segment or mirror older than it has been rotated out. Back up
 `a4-projects/` and `a4-releases/` with the workspace: a restore without them orphans every blob reference in the chain.
 
-**What carries `a4-projects/`.** `amc backup create` (src/ops/backup/backupEngine.ts) archives the paths the signed ops
-policy's `backups.includePaths` lists, and the default list is `.amc` only: add `a4-projects` and `a4-releases` and
-re-sign the policy (Activate's readiness item `backup.include_paths` reads WAITING with `BACKUP_PATH_MISSING:<dir>/`
-until both are listed). A WORM export (src/ops/retention/wormSideTables.ts) and the Postgres mirror carry ledger rows
+**Before you rely on a backup**, restore a copy in a separate test workspace. Check that you can open a private draft and the matching release. Keep the vault passphrase separate from the backup password. You need both.
+
+Fresh installs include `.amc`, `a4-projects` and `a4-releases` in the encrypted backup policy. If either A4 folder was already on disk at the first setup, AMC leaves both out until the owner reviews them. When you repeat `amc ops init`, AMC keeps the inclusion and exclusion lists from a valid signed policy and resets the other settings to their defaults. Review that policy before you run the command. A backup captures only the paths in the signed selection.
+
+For an older workspace, the owner can check the two directories, add them alongside `.amc` in `opsPolicy.backups.includePaths` in `.amc/ops-policy.yaml` and review `excludePaths`. Keep any exclusions the organization requires. Check the vault, keys, ledger, project files and releases. Run `amc ops sign` and `amc ops verify` from the workspace. Rerun **Understand** in Activate before proposing a release. A4 checks the signed folder selection at that step. It cannot tell you if a backup was taken or whether it will restore. Follow the [recovery guide](deploy/reference/BACKUP_RESTORE.md) to rehearse a restore with the corresponding checkpoints.
+
+A WORM export (src/ops/retention/wormSideTables.ts) and the Postgres mirror carry ledger rows
 only, never `a4-projects/`. Since P2-42 that directory also holds Adapt's derived parts (`derived/<sha256>.json`), so a
 restore of the ledger alone (a database backup, a WORM restore, a Postgres failover to a host without the workspace
 files) leaves every Adapt revision of a project unreadable: each route that loads it answers `409 A4_INTEGRITY_FAILED`.

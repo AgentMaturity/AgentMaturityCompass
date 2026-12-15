@@ -9,7 +9,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs
 import { sha256Hex } from "../../utils/hash.js";
 import { verifyDecryptedFiles, verifyControlCheckpoints } from "./verifyBackupPayload.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
-import { loadOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
+import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
 import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
@@ -132,11 +132,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   assertStorageAdmission(params.workspace);
   params = { ...params, workspace: resolve(params.workspace) };
   const operator = operatorWorkspace(params.operatorWorkspace ?? params.workspace);
-  const verifyOps = verifyOpsPolicySignature(params.workspace);
-  if (!verifyOps.valid) {
-    throw new Error(`ops policy invalid: ${verifyOps.reason ?? "unknown reason"}`);
-  }
-  const policy = loadOpsPolicy(params.workspace);
+  const { policy, sha256: policySha } = readVerifiedOpsPolicy(params.workspace);
   const protectedLedger = pinProtectedLedger(params.workspace);
   if (policy.opsPolicy.backups.requireEncryptedBackups && policy.opsPolicy.backups.defaultBackupEncryption !== "PASSPHRASE_AES_256_GCM") {
     throw new Error("unsupported backup encryption policy");
@@ -177,7 +173,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   writeFileAtomic(join(bundleRoot, "payload.sha256"), `${payloadSha}\n`, 0o644);
 
   const backupId = `bkp_${randomUUID()}`;
-  const policySha = sha256Hex(readFileSync(opsPolicyPath(params.workspace)));
+  if (readVerifiedOpsPolicy(params.workspace).sha256 !== policySha) throw new Error("ops policy changed during backup");
   const root = currentTransparencyMerkleRoot(params.workspace);
   const sealSigPath = transparencySealSigPath(params.workspace);
   const manifest = backupManifestSchema.parse({

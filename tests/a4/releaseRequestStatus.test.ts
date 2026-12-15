@@ -5,6 +5,8 @@
  * (APPROVAL_STATUS, as Assemble's and Adapt's second requests do); who may approve, and how many, are unchanged.
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { writeFileSync } from "node:fs";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
 import { addUser } from "../../src/auth/authApi.js";
 import { userRoleSetCli } from "../../src/auth/authCli.js";
 import { approvalAssuranceIssue } from "../../src/approvals/approvalAssurance.js";
@@ -18,6 +20,20 @@ vi.setConfig({ testTimeout: 300_000 });
 afterEach(() => { vi.unstubAllEnvs(); cleanupGovernanceFixtures(); });
 
 describe("Activate's release request, as readiness reads it", () => {
+  test("the signed readiness response warns the team about excluded A4 projects", async () => {
+    const j = await Journey.start();
+    await j.toActivate();
+    const { workspace } = j.t;
+    const policy = loadOpsPolicy(workspace);
+    policy.opsPolicy.backups.excludePaths.push("a4-projects/example/private");
+    writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+    signOpsPolicy(workspace);
+    await j.propose("activate", ACTIVATE_ANSWERS);
+    const item = await j.item("backup.include_paths", "activate");
+    expect(item).toMatchObject({ status: "WAITING", mandatory: false,
+      reasonCodes: expect.arrayContaining(["BACKUP_PATH_EXCLUDED", "BACKUP_PATH_MISSING:a4-projects/"]) });
+    expect(item).toMatchObject({ nextAction: { label: expect.stringContaining("test a restore") } });
+  });
   test("losing a plan approver blocks a release even when separate effect approvers retain access", async () => {
     const j = await Journey.start();
     const { workspace, alice, owner } = j.t;
@@ -39,6 +55,7 @@ describe("Activate's release request, as readiness reads it", () => {
     const j = await Journey.start();
     await j.toActivate();
     await j.propose("activate", ACTIVATE_ANSWERS);
+    expect(await j.item("backup.include_paths", "activate")).toMatchObject({ status: "READY" });
     const gate = await j.approve("activate", "direction");
     const release = () => j.item("release_effect", "activate");
     const readinessOf = async (who: Who) => (await j.p.get(who, "/readiness?stage=activate")).body.data as Record<string, unknown>;

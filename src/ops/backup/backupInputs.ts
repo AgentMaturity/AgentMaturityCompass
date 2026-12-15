@@ -38,6 +38,7 @@ const lockSuffix = new RegExp(`(?:\\.lock|-locks/${uuid}(?:\\.reap-[0-9]+-${uuid
 function isWriterLock(path: string): boolean {
   const suffix = lockSuffix.exec(path);
   if (!suffix) return false;
+  if (/^a4-projects\/\.(?:a4-vault|a4-requests|project-a4p_[0-9a-f]{32})$/.test(path.slice(0, suffix.index))) return true;
   // Each selected .amc tree is a distinct workspace, as in manifestSources below.
   const name = "/" + path.slice(0, suffix.index);
   const directory = name.lastIndexOf("/.amc/");

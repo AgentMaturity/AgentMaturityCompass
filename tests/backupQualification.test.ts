@@ -11,6 +11,10 @@ import { runKillSwitchDrill, signDrillReceipt, verifyDrillReceipt } from "../src
 import { lockVault, unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { pinWorkspaceMonitor, workspaceKeyPem, workspaceKeyTrust } from "./helpers/trustContext.js";
+import { createProjectKey, getPrivate, putPrivate } from "../src/a4/a4Blobs.js";
+import { backupCoverage } from "../src/a4/stages/activate.js";
+import { initOpsPolicy, initOpsPolicyAsync, loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
+import { withControlFileLockAsync } from "../src/lifecycle/controlFileLock.js";
 
 let root: string, workspace: string;
 const passphrase = "throwaway-recovery-exercise";
@@ -18,6 +22,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "amc-qualification-"));
   workspace = join(root, "source");
   mkdirSync(workspace);
+  vi.stubEnv("AMC_HOME", join(root, "machine"));
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "throwaway-source-vault");
   vi.stubEnv("AMC_BACKUP_PASSPHRASE", passphrase);
@@ -60,13 +66,104 @@ test("a separate operator restores a signed firewall at the original workspace p
   lockVault(workspace);
   renameSync(workspace, join(root, "preserved-original"));
   mkdirSync(operator);
+  // This is a new operator identity. Reattach the separately saved source pin before any restore work.
+  const sourcePin = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT!;
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: operator, trustBoundaryMode: "isolated" });
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sourcePin);
   try {
     const restored = await restoreBackup({ workspace: operator, backupFile, toDir: workspace, trust, passphrase });
     expect(restored.warnings.filter(warning => !warning.startsWith("INFO"))).toEqual([]);
     expect(verifyBackup({ backupFile, passphrase, trust, checkpointWorkspace: workspace }).ok).toBe(true);
     expect(runtimeFirewallStatus(workspace)).toMatchObject({ integrity: "trusted", mode: "block", policyRevision: 1 });
   } finally { lockVault(operator); }
+});
+
+test("a new workspace restores an encrypted project and its release without restoring a live project lock", async () => {
+  const project = "a4p_" + "d".repeat(32);
+  const draft = Buffer.from("Only draft a notice for the fictional operator.");
+  const key = createProjectKey(workspace, project);
+  const stored = putPrivate(workspace, project, draft, key);
+  const releases = join(workspace, "a4-releases", project);
+  mkdirSync(releases, { recursive: true });
+  const release = JSON.stringify({ project, body: stored.bodySha256 });
+  writeFileSync(join(releases, "test-release.json"), release);
+  const input = { workspace, outFile: join(root, "a4.amcbackup") };
+  const { outFile: backupFile } = await withControlFileLockAsync({
+    root: join(workspace, "a4-projects"), name: `project-${project}`, operation: async () => createBackup(input)
+  });
+  const trust = workspaceKeyTrust(workspace);
+  const checked = verifyBackup({ backupFile, passphrase, trust, checkpointWorkspace: workspace });
+  expect(checked.ok).toBe(true);
+  const paths = checked.manifest!.files.map(row => row.path);
+  expect(paths).toContain(`a4-releases/${project}/test-release.json`);
+  expect(paths.some(p => p.includes(`.project-${project}`))).toBe(false);
+  const target = join(root, "target");
+  const restored = await restoreBackup({ workspace, backupFile, toDir: target, trust, passphrase });
+  expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
+  expect(readFileSync(join(target, "a4-releases", project, "test-release.json"), "utf8")).toBe(release);
+  unlockVault(target, "throwaway-source-vault");
+  expect(getPrivate(target, project, stored.blobRef, stored.bodySha256)).toEqual(draft);
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "verify", "--json"],
+    { cwd: target, encoding: "utf8", timeout: 60_000 });
+  expect(result.status, result.stderr + result.stdout.slice(0, 1200)).toBe(0);
+  expect(JSON.parse(result.stdout).ok).toBe(true);
+  expect(backupCoverage(target)).toMatchObject({ missing: [], reason: null });
+});
+
+test("Activate respects a signed narrower backup policy including exclusions inside a project", () => {
+  const policy = loadOpsPolicy(workspace);
+  const save = () => {
+    writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+    signOpsPolicy(workspace);
+    return backupCoverage(workspace);
+  };
+  policy.opsPolicy.backups.includePaths = [".amc"];
+  expect(save().missing).toEqual(["a4-releases/", "a4-projects/"]);
+  policy.opsPolicy.backups.includePaths.push("a4-releases", "a4-projects");
+  policy.opsPolicy.backups.excludePaths.push("a4-projects-old", "a4-releases-old");
+  expect(save()).toMatchObject({ missing: [], reason: null });
+  policy.opsPolicy.backups.excludePaths.push("./a4-projects/private");
+  expect(save()).toMatchObject({ missing: ["a4-projects/"], reason: "BACKUP_PATH_EXCLUDED" });
+  policy.opsPolicy.backups.excludePaths.push("a4-releases");
+  expect(save().missing).toEqual(["a4-releases/", "a4-projects/"]);
+  policy.opsPolicy.backups.includePaths = [".amc", "./a4-releases/", "a4-projects"];
+  policy.opsPolicy.backups.excludePaths = [];
+  expect(save()).toMatchObject({ missing: [], reason: null });
+  policy.opsPolicy.backups.includePaths = ["./"];
+  expect(save()).toMatchObject({ missing: [], reason: null });
+  for (const path of ["/", "../", "/a4-releases", "C:/private"]) {
+    policy.opsPolicy.backups.includePaths = [".", path];
+    expect(save()).toMatchObject({ missing: ["a4-releases/", "a4-projects/"], reason: "BACKUP_PATH_INVALID" });
+  }
+  policy.opsPolicy.backups.includePaths = [".amc", "./a4-releases/", "a4-projects"];
+  policy.opsPolicy.backups.excludePaths = [".amc/vault.amcvault"];
+  expect(save().reason).toBe("BACKUP_CORE_EXCLUDED");
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify({ ...policy, changed: true }));
+  expect(backupCoverage(workspace)).toMatchObject({ includePaths: null, reason: "BACKUP_POLICY_UNVERIFIED" });
+});
+
+test("initial setup leaves folders with pre-existing files outside the new default scope", () => {
+  const next = join(root, "target");
+  mkdirSync(join(next, "a4-projects"), { recursive: true });
+  writeFileSync(join(next, "a4-projects", "notes.txt"), "unrelated notes");
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+  initWorkspace({ workspacePath: next, trustBoundaryMode: "isolated" });
+  expect(loadOpsPolicy(next).opsPolicy.backups.includePaths).toEqual([".amc"]);
+  initOpsPolicy(next);
+  expect(loadOpsPolicy(next).opsPolicy.backups.includePaths).toEqual([".amc"]);
+  expect(backupCoverage(next).missing).toEqual(["a4-releases/", "a4-projects/"]);
+});
+
+test("repeating ops setup retains a signed selection even when the folders do not exist yet", async () => {
+  const policy = loadOpsPolicy(workspace);
+  policy.opsPolicy.backups.includePaths = [".amc", "a4-projects"];
+  policy.opsPolicy.backups.excludePaths.push("a4-projects/held");
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+  signOpsPolicy(workspace);
+  await initOpsPolicyAsync(workspace);
+  expect(loadOpsPolicy(workspace).opsPolicy.backups).toEqual(policy.opsPolicy.backups);
+  expect(backupCoverage(workspace).missing).toEqual(["a4-releases/", "a4-projects/"]);
 });
 
 test("possession of the vault file and backup password cannot unlock the vault", () => {

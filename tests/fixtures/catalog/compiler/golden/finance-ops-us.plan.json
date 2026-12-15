@@ -900,7 +900,9 @@
               ".amc/cache"
             ],
             "includePaths": [
-              ".amc"
+              ".amc",
+              "a4-projects",
+              "a4-releases"
             ]
           },
           "maintenance": {
@@ -914,7 +916,7 @@
         }
       }
     },
-    "policyDigest": "sha256:f9b495fc2b21606676443067a0e0ebe46d0589dbdf3131ff8128ef3dca158373"
+    "policyDigest": "sha256:79e834e4bfe4642ca289fd110916be1951f359c2d1df443f1875fb846c714d49"
   },
   "evidencePlan": {
     "tests": [
@@ -1057,5 +1059,5 @@
       }
     ]
   },
-  "digest": "sha256:9627a682238f4b0c838899f6b212ad44f309f5af0706993a680ad186fb13c44e"
+  "digest": "sha256:cf9ed274f933de90292d1fa145f725b0d2efb19a1f709a9b99ff98d981bc1f2a"
 }

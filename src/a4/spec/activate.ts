@@ -421,13 +421,19 @@ function amcCheckItem(state: A4ReadinessState, releaseId: string | null): A4Read
 
 /** Backups cover a4-releases/ and a4-projects/ only when the signed ops policy's includePaths list them (Understand reads it). */
 function backupItem(facts: Record<string, unknown> | null): A4ReadinessItem {
-  const backup = (facts?.backup ?? null) as { missing?: unknown; reason?: unknown } | null;
+  const backup = (facts?.backup ?? null) as { missing?: unknown; reason?: unknown; checkedExclusions?: unknown; includePaths?: unknown } | null;
   if (backup === null) return waiting("backup.include_paths", ["PRODUCED_AT_UNDERSTAND"], { mandatory: false, section: "governance" });
   const missing = Array.isArray(backup.missing) ? backup.missing.map(String) : [];
+  if (!missing.length && (backup.checkedExclusions !== true || !Array.isArray(backup.missing) ||
+      !Array.isArray(backup.includePaths) || backup.includePaths.length === 0 || backup.reason !== null)) {
+    return waiting("backup.include_paths", ["BACKUP_SELECTION_UNCHECKED"], { mandatory: false, section: "governance",
+      nextAction: { label: "Repeat Understand so AMC can check the signed backup settings and exclusions." } });
+  }
   return missing.length === 0 ? item("backup.include_paths", "READY", { mandatory: false, section: "governance" })
     : waiting("backup.include_paths", [...(typeof backup.reason === "string" ? [backup.reason] : []), ...missing.map((path) => `BACKUP_PATH_MISSING:${path}`)],
-      { mandatory: false, section: "governance", nextAction: { label: "Add a4-releases/ and a4-projects/ to the ops policy's backups.includePaths and re-sign it: "
-        + "a restore without a4-projects/ orphans every blob ref. Do it before proposing, since the release binds the signed ops policy." } });
+      { mandatory: false, section: "governance", nextAction: { label: "Ask the owner to check the signed backup settings before release. "
+        + "Include .amc, a4-projects and a4-releases. Check exclusions for the vault, keys, project files and releases. "
+        + "Sign any changes, repeat Understand and test a restore into a separate folder." } });
 }
 
 /** The lifecycle bridge to production as it stands (src/a4/a4Lifecycle.ts): the controls not evaluated keep the agent at staging. */
