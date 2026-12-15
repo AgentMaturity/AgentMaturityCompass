@@ -1,6 +1,14 @@
 # Local project trace projections
 
-An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
+An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1-operations`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
+
+### How a span gets its label
+
+New leases issued by `amc observe otel-setup lease-file` include `-operations` on the profile, before the optional region. A declared OpenInference kind takes precedence. If that field is absent, AMC reads one `gen_ai.operation.name`. It recognizes `invoke_agent`, `execute_tool`, `chat`, `generate_content`, `text_completion`, `embeddings` and the `chain` value seen from LangSmith. A duplicate or unknown field at the chosen level leaves the kind unknown. The structured retrieval option keeps its own document check. See [OpenTelemetry’s operation values](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/registry/attributes/gen-ai.md) and the [local SDK check](OTEL_SDK_QUALIFICATION.md#direct-python-exports).
+
+The receipt keeps the resulting kind within the existing field policy. Neither a span name nor a prompt is used to fill this field. An agent action reported as a chain remains a chain. A signed receipt proves what AMC recorded. The operation itself remains self-reported.
+
+Upgrade the receiver before issuing new leases. An older receiver refuses the new marker. Existing leases without the suffix keep their earlier meaning and can retry without changing the receipt ID. Stored events keep their original labels.
 
 ### Region-bound trace enrollment
 

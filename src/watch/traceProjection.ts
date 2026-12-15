@@ -1,4 +1,5 @@
 import { collectTraceError, traceErrorSchema } from "./traceErrorCategory.js";
+import { declaredOperationKind } from "./traceOperation.js";
 /** The signed observe lease may explicitly select one strict project profile. Reads are for the local workspace operator. */
 import { collectRetrievalRanks, collectStructuredRetrievalRanks, isStructuredRetriever, retrievalRankSchema, type RetrievalRankMode } from "./retrievalRanks.js";
 import { z } from "zod";
@@ -58,29 +59,40 @@ export type ProjectionListItem = ProjectedSpan & {
   displayParentSpanId: string | null; displayParentEventId: string | null; parentState: "root" | "present" | "unavailable" | "ambiguous" | "cycle";
 };
 
-/** Keep the region inside the strict marker: an older receiver refuses the unknown suffix. */
+type Enrollment = { projectId: string; region?: string; retrievalRanks?: RetrievalRankMode; errorCategories?: boolean; operationKinds: boolean };
+const OPERATION_SUFFIX = "-operations";
+
+/** Keep the interpretation on the signed lease. Earlier leases must replay to the same event ID. */
 export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false): string {
+  return enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds: true });
+}
+function enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds }: Enrollment): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");
   if (region !== undefined && !validProjectionRegion(region)) throw new Error("Invalid OTLP routing region.");
-  return MARKER + projectId + (retrievalRanks === "structured" ? "/projection-v2-structured-retrieval-ranks" : retrievalRanks ? "/projection-v1-with-retrieval-ranks" : "/projection-v1") + (errorCategories ? "-error-categories" : "") + (region === undefined ? "" : "/regions/" + region);
+  const base = retrievalRanks === "structured" ? "/projection-v2-structured-retrieval-ranks" : retrievalRanks ? "/projection-v1-with-retrieval-ranks" : "/projection-v1";
+  return MARKER + projectId + base + (errorCategories ? "-error-categories" : "") +
+    (operationKinds ? OPERATION_SUFFIX : "") + (region === undefined ? "" : "/regions/" + region);
 }
 export function validProjectionRegion(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
 }
-export function projectionEnrollment(lease: LeasePayload): { projectId: string; region?: string; retrievalRanks?: true | "structured"; errorCategories?: true } | null {
+export function projectionEnrollment(lease: LeasePayload): Enrollment | null {
   const markers = lease.routeAllowlist.filter(route => route.startsWith(MARKER));
   if (!markers.length) return null;
   const pieces = markers[0]!.slice(MARKER.length).split("/");
   const projectId = pieces[0]!;
-  const marker = pieces[1] ?? "";
+  const profile = pieces[1] ?? "";
+  const operationKinds = profile.endsWith(OPERATION_SUFFIX);
+  const marker = operationKinds ? profile.slice(0, -OPERATION_SUFFIX.length) : profile;
   const errorCategories = marker.endsWith("-error-categories");
   const base = errorCategories ? marker.slice(0, -"-error-categories".length) : marker;
   const retrievalRanks = base === "projection-v2-structured-retrieval-ranks" ? "structured" : base === "projection-v1-with-retrieval-ranks";
   const region = pieces.length === 4 ? pieces[3] : undefined;
-  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== projectionLeaseRoute(projectId, region, retrievalRanks, errorCategories)) {
+  const enrollment: Enrollment = { projectId, region, retrievalRanks, errorCategories, operationKinds };
+  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== enrollmentMarker(enrollment)) {
     throw new Error("Invalid projection lease binding.");
   }
-  return { projectId, region, ...(errorCategories ? { errorCategories } : {}), ...(retrievalRanks ? { retrievalRanks } : {}) };
+  return enrollment;
 }
 
 function wireId(value: unknown, re: RegExp): string | null {
@@ -95,13 +107,15 @@ function millis(value: unknown): number | null {
   return n <= 18_446_744_073_709_551_615n ? Number(n / 1_000_000n) : null;
 }
 
-export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, projectId: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false): ProjectionBody | null {
+export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, enrollment: Enrollment): ProjectionBody | null {
+  const { projectId, retrievalRanks, errorCategories, operationKinds } = enrollment;
   const traceId = wireId(span.traceId, TRACE_ID);
   const spanId = wireId(span.spanId, SPAN_ID);
   const parentSpanId = wireId(span.parentSpanId, SPAN_ID);
   if (!traceId || !spanId || (span.parentSpanId != null && span.parentSpanId !== "" && !parentSpanId)) return null;
   const attributes = Array.isArray(span.attributes) ? span.attributes : [];
-  const field = attributes.find(a => a?.key === "openinference.span.kind");
+  const fields = attributes.filter(a => a?.key === "openinference.span.kind");
+  const operations = operationKinds && !fields.length ? attributes.filter(a => a?.key === "gen_ai.operation.name") : [];
   const count = (...keys: string[]): number | null => {
     for (const key of keys) {
       const raw = attributes.find(a => a?.key === key)?.value?.intValue;
@@ -111,7 +125,8 @@ export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePay
     }
     return null;
   };
-  const semantic = kind.safeParse(field?.value?.stringValue);
+  const semantic = kind.safeParse(operationKinds && fields.length > 1 ? undefined : fields[0]?.value?.stringValue);
+  const reported = operations.length === 1 ? declaredOperationKind(operations[0]?.value?.stringValue) : undefined;
   const structuredRetriever = retrievalRanks === "structured" && isStructuredRetriever(attributes);
   const retrieval = structuredRetriever ? collectStructuredRetrievalRanks(attributes)
     : retrievalRanks === true && semantic.success && semantic.data === "RETRIEVER" ? collectRetrievalRanks(attributes) : undefined;
@@ -120,7 +135,7 @@ export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePay
   return { schema: SCHEMA, policySha256: TRACE_PROJECTION_POLICY_SHA256, workspaceId: lease.workspaceId,
     projectId, agentId: lease.agentId, leaseId: lease.leaseId, traceId, spanId, parentSpanId,
     ...(retrieval ? {retrieval} : {}), ...(errorCause ? {errorCause} : {}),
-    kind: structuredRetriever ? "RETRIEVER" : semantic.success ? semantic.data : "UNKNOWN", status: code === 1 ? "ok" : code === 2 ? "error" : "unset",
+    kind: structuredRetriever ? "RETRIEVER" : semantic.success ? semantic.data : reported ?? "UNKNOWN", status: code === 1 ? "ok" : code === 2 ? "error" : "unset",
     inputTokens: count("gen_ai.usage.input_tokens", "llm.token_count.prompt"),
     outputTokens: count("gen_ai.usage.output_tokens", "llm.token_count.completion"),
     reportedTotalTokens: count("gen_ai.usage.total_tokens", "llm.token_count.total"),

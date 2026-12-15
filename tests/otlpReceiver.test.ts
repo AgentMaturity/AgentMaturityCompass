@@ -20,7 +20,7 @@ import { handleOtlpHttp, isOtlpPath, OTLP_LIMITS } from "../src/watch/otlpReceiv
 let workspace = "";
 let server: Server;
 let base = "";
-const lease = (scopes: string, routes: string, rpm = 1000) => issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "agent-otlp",
+const lease = (scopes: string, routes: string, rpm = 1000, agentId = "agent-otlp") => issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId,
   ttl: "10m", scopes, routes, models: "*", rpm, tpm: 1 }).token;
 
 beforeAll(async () => {
@@ -238,6 +238,48 @@ describe("strict, opt-in project trace projections", () => {
     resourceSpans: [{resource: {attributes: [attr("service.name", {stringValue: sentinel})]}, scopeSpans: [{spans}]}]
   }), {"x-amc-lease": token, "content-type": "application/json"});
 
+  test("projects declared GenAI operations on new leases and keeps the original lease interpretation on retries", async () => {
+    const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const sdkAgent = "agent-operations";
+    const enroll = (path: string) => lease("hook:observe", "/hooks/otlp," + path, 1000, sdkAgent);
+    const values = [
+      ["invoke_agent", "AGENT"], ["execute_tool", "TOOL"], ["chat", "LLM"], ["generate_content", "LLM"],
+      ["text_completion", "LLM"], ["embeddings", "EMBEDDING"], ["chain", "CHAIN"], ["tool canary", "UNKNOWN"]
+    ] as const;
+    const batch = values.map(([op], index) => ({ ...span((index + 1).toString(16).padStart(16, "0"), index ? parent : undefined),
+      attributes: [attr("gen_ai.operation.name", { stringValue: op })] }));
+    const prior = enroll("/hooks/otlp/projects/previous/projection-v1");
+    expect((await send(prior, batch)).status).toBe(200);
+    expect((await send(prior, batch)).headers.get("x-amc-otlp-duplicates")).toBe(String(batch.length));
+    const read = (projectId: string) => listProjectedSpans(workspace, { agentId: sdkAgent, projectId }).spans;
+    expect(read("previous").map(row => row.kind)).toEqual(values.map(() => "UNKNOWN"));
+    const token = enroll(projectionLeaseRoute("sdk"));
+    expect((await send(token, batch)).status).toBe(200);
+    const rows = read("sdk");
+    expect(rows).toHaveLength(values.length);
+    for (const [index, [,kind]] of values.entries()) {
+      const row = rows.find(entry => entry.spanId === batch[index]!.spanId);
+      expect(row).toMatchObject({ traceId, kind, trustTier: "SELF_REPORTED", parentState: index ? "present" : "root" });
+      expect(row!.sessionId).toMatch(/^otlp-receiver-/);
+    }
+    expect(JSON.stringify(rows)).not.toContain("tool canary");
+    expect((await send(token, batch)).headers.get("x-amc-otlp-duplicates")).toBe(String(batch.length));
+  });
+
+  test("does not guess from names, ambiguous operations or invalid OpenInference fields", async () => {
+    const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const token = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute("priority"), 1000, "agent-operations");
+    const op = (value: string) => attr("gen_ai.operation.name", { stringValue: value });
+    const explicit = (value: string) => attr("openinference.span.kind", { stringValue: value });
+    const attrs = [[op("execute_tool"), explicit("CHAIN")], [explicit("NEW"), op("chat")],
+      [op("invoke_agent"), op("chat")], [op("toString")], [], [op("chat"), explicit("TOOL"), explicit("LLM")]];
+    const batch = attrs.map((attributes, i) => ({ ...span((i + 1).toString().padStart(16, "0")), name: "invoke_agent secret", attributes }));
+    expect((await send(token, batch)).status).toBe(200);
+    const rows = listProjectedSpans(workspace, { agentId: "agent-operations", projectId: "priority" }).spans;
+    expect(batch.map(b => rows.find(row => row.spanId === b.spanId)?.kind)).toEqual(
+      ["CHAIN", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN"]);
+  });
+
   test("isolates equal IDs across projects and leases, freezes cursors and preserves source parentage and privacy", async () => {
     const { listProjectedSpans, resolveProjectedSpan, projectionLeaseRoute, TRACE_PROJECTION_POLICY_SHA256 } = await import("../src/watch/traceProjection.js");
     const enroll = (project: string) => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(project));
@@ -283,7 +325,8 @@ describe("strict, opt-in project trace projections", () => {
     const ledger = openLedger(workspace, {readonly: true});
     try {
       const strictRows = ledger.db.prepare("SELECT * FROM evidence_events WHERE id GLOB 'otlp_proj_*'").all();
-      expect(strictRows).toHaveLength(5);
+      // Count this agent independently of other SDK fixtures. Scan every row for accidental content.
+      expect(strictRows.filter(row => JSON.parse((row as { meta_json: string }).meta_json).agentId === agentId)).toHaveLength(5);
       expect(JSON.stringify(strictRows)).not.toContain(sentinel);
       expect(JSON.stringify(listProjectedSpans(workspace, scope))).not.toContain(sentinel);
     } finally { ledger.close(); }

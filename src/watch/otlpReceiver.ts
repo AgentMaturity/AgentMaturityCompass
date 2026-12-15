@@ -362,7 +362,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     if (breach) return refuse(413, limitRefusal(breach));
     if (enrollment) {
       const {projectId, region} = enrollment;
-      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId, enrollment.retrievalRanks, enrollment.errorCategories));
+      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, enrollment));
       if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
       const admitted = spans.filter((span): span is ProjectionBody => span !== null);
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
