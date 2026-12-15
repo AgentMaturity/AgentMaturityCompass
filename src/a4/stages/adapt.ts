@@ -102,7 +102,7 @@ const ACTIVATE_PLAN_EFFECT: A4EffectDef = {
     const { plan } = boundPlanOf(state, gate);
     return planReviewIntent(plan, activationStorage(workspace, plan)).intentPayload;
   },
-  openRequest: ({ workspace, state, gate, quorumFloor }) => openPlanReview({ workspace, state, gate, quorumFloor }),
+  openRequest: ({ workspace, state, gate, quorumFloor, intentPayload }) => openPlanReview({ workspace, state, gate, quorumFloor, intentPayload }),
   run: async ({ workspace, state, gate, approvalRequestId }) => activateBoundPlan({ workspace, state, gate, approvalRequestId })
 };
 

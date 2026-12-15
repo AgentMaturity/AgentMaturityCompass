@@ -262,7 +262,7 @@ function gateMove(ctx, kind) {
     const cardName = adapt ? "Plan activation card" : "Completion effect card";
     const cardSel = adapt ? '[data-card="activation"]' : '[data-card="effect"]';
     const needed = !adapt || list(ctx.allowed?.progress?.reasonCodes).includes("plan_activated") || codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION");
-    if (adapt && needed && effect.includes("EFFECT_GATE_NOT_OPEN") && ctx.project.destinationRegistry && ctx.project.destinationRegistry !== "verified") {
+    if (adapt && needed && effect.includes("EFFECT_GATE_NOT_OPEN") && ctx.project.destinationRegistry && (ctx.project.destinationRegistry !== "verified" || ctx.project.planStorage?.status === "PROFILE_REQUIRED")) {
       if (!me?.roles?.includes("OWNER")) return { now: "A workspace owner needs to confirm where evidence may be stored before the plan review.", waits: true };
       return { now: "Before opening the plan review, confirm where this workspace can keep evidence.",
         act: { label: "Check storage settings", focus: cardSel } };

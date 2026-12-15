@@ -98,6 +98,12 @@ function think(ms: number, signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
+// Identity is local to this module. A provider name, URL or request property cannot claim this transport.
+const offlineTransports = new WeakSet<HttpTransport>();
+export function isBuiltInRehearsal(transport?: HttpTransport): boolean {
+  return transport !== undefined && offlineTransports.has(transport);
+}
+
 /**
  * The transport that answers the stub route in-process.
  *
@@ -110,7 +116,7 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
   let dispatches = 0;
   const failFirst = options.failFirst ?? 0;
   const retryAfterSeconds = options.retryAfterSeconds ?? 1;
-  return async (request): Promise<HttpResponse> => {
+  const transport: HttpTransport = async (request): Promise<HttpResponse> => {
     dispatches += 1;
     await think(options.thinkMs ?? 0, request.signal);
     if (request.signal?.aborted === true) {
@@ -133,6 +139,8 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
       body: bodyFromChunks([request.body.toString("utf8")])
     };
   };
+  offlineTransports.add(transport);
+  return transport;
 }
 
 /** The shape the anthropic encoder produces, read back defensively. */

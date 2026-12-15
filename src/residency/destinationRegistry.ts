@@ -12,6 +12,8 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { prepareProfileVersion, readPreparedProfile } from "./profileVersions.js";
+import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { EGRESS_CHANNELS, type DestinationRegistrySnapshot, type DestinationRegistryV1 } from "./types.js";
 
 const MAX_REGISTRY_BYTES = 1_048_576;
@@ -67,18 +69,38 @@ function freeze<T>(value: T): T {
 function parse(bytes: Buffer): DestinationRegistryV1 {
   return freeze(destinationRegistrySchema.parse(YAML.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes), { maxAliasCount: 0, uniqueKeys: true })));
 }
-/** Loads no duplicate facts: the strict, normalized profile must match the active plan's exact profile digest. */
-/** The deployment profile the signed registry names, only when its canonical digest is the one the active plan pins (P2-26 reads its facts). */
-export function loadPinnedDeploymentProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
-  if (!registry.profile || !/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("profile_unverifiable");
+function originalProfile(workspace: string, registry: DestinationRegistryV1) {
+  if (!registry.profile) throw new Error("profile_unverifiable");
   try {
     const root = realpathSync(resolve(workspace)), path = realpathSync(resolve(root, registry.profile.path)), within = relative(root, path);
     if (within === ".." || within.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute(within)) throw new Error();
     const bytes = readBounded(path, MAX_REGISTRY_BYTES);
     const profile = parseDeploymentProfile(YAML.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes), { maxAliasCount: 0, uniqueKeys: true }));
-    if (sha256Hex(canonicalize(profile)) !== expectedSha256) throw new Error();
-    return profile;
+    return { profile, digest: sha256Hex(canonicalize(profile)) };
   } catch { throw new Error("profile_unverifiable"); }
+}
+
+/** A staged revision is usable only for an exact plan pin and the unchanged signed settings and original profile. */
+export function loadPinnedDeploymentProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
+  if (!/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("profile_unverifiable");
+  const base = originalProfile(workspace, registry);
+  if (base.digest === expectedSha256) return base.profile;
+  try { return readPreparedProfile(workspace, registry, base.digest, expectedSha256); }
+  catch { throw new Error("profile_unverifiable"); }
+}
+
+export function prepareStorageProfile(workspace: string, snapshot: Extract<DestinationRegistrySnapshot, { state: "verified" }>,
+  profile: DeploymentProfile, assertCurrent: () => void) {
+  const { registry, digestSha256 } = snapshot;
+  const base = originalProfile(workspace, registry);
+  const check = () => {
+    assertCurrent();
+    const live = loadDestinationRegistrySnapshot(workspace);
+    if (live.state !== "verified" || live.digestSha256 !== digestSha256 || originalProfile(workspace, registry).digest !== base.digest) {
+      throw new Error("The original storage settings changed during review");
+    }
+  };
+  prepareProfileVersion(workspace, registry, base.digest, profile, check);
 }
 export function loadPinnedResidencyProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
   const profile = loadPinnedDeploymentProfile(workspace, registry, expectedSha256);

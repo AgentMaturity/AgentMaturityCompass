@@ -25,6 +25,8 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { sha256Hex } from "../utils/hash.js";
 import { getPrivate, putPrivate } from "./a4Blobs.js";
 import { assertEffectVoteAllowed, boundMemberApprovalKeys } from "./a4Effects.js";
+import { assertCurrentStorageVote } from "./a4StorageView.js";
+import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 import { assertAllowed, evaluateFor, gateRowOf, livePrincipal, loadA4State, signedA4Floor } from "./a4Gates.js";
 import { assertMember } from "./a4Identity.js";
 import { isRegulated, type A4ReadinessState } from "./a4Readiness.js";
@@ -245,6 +247,7 @@ async function decideEngineRequest(route: A4Route, projectId: string, approvalRe
       : "builder_not_approver: a principal who built at Assemble or owns its build session cannot approve this resolution.");
   }
   if (verb === "approve" && opened !== undefined) {
+    if (opened.body.effect === ACTIVATE_PLAN_EFFECT_ID) assertCurrentStorageVote(route.workspace, state, approvalRequestId);
     assertEffectVoteAllowed(route.workspace, state, gateRowOf(state, String(opened.body.gateId)), approvalRequestId,
       { userId: principal.userId, username: principal.username, roles: [...principal.roles] }, regulated);
   }

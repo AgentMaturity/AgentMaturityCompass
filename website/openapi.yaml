@@ -4451,6 +4451,9 @@ components:
               type: string
               minLength: 1
               maxLength: 128
+            allowOfflineProbe:
+              enum:
+                - true
             expectedHeadSeq:
               type: integer
               minimum: 0
@@ -4479,6 +4482,39 @@ components:
               type: string
               pattern: ^[a-f0-9]{64}$
             confirmLocalStorage:
+              enum:
+                - true
+            allowOfflineProbe:
+              enum:
+                - true
+            expectedHeadSeq:
+              type: integer
+              minimum: 0
+            clientRequestId:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{8,128}$
+              description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - jurisdiction
+            - reviewDigest
+            - confirmProfileUpdate
+            - expectedHeadSeq
+            - clientRequestId
+          properties:
+            action:
+              enum:
+                - stage
+            jurisdiction:
+              type: string
+              minLength: 1
+              maxLength: 128
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            confirmProfileUpdate:
               enum:
                 - true
             expectedHeadSeq:
@@ -15753,7 +15789,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/stages/adapt/storage:
     post:
-      summary: Compare or sign a first storage-only rule for the exact local plan after Build
+      summary: Review local storage, save a first rule or prepare the revised profile of the same project
       tags:
         - Studio
         - A4 Forge
@@ -15794,8 +15830,9 @@ paths:
               $ref: "#/components/schemas/A4PlanStorage"
       responses:
         "200":
-          description: Local owner only. Review fingerprint or the signed registry fingerprint. No provider permission
-            or plan activation. A second save requires checking the current settings.
+          description: Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule
+            can include the built-in offline rehearsal. A revised profile cannot change destinations or activate
+            a plan.
           content:
             application/json:
               schema:

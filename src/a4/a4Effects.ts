@@ -29,6 +29,7 @@ import type { A4ChainLink, A4Principal, A4RefKind, A4Stage } from "./a4Schema.js
 import { buildersOf, evaluateSod, type SodDecision } from "./a4SoD.js";
 import { assertEffectResumable, reconcileBeforeRetry } from "./a4EffectResume.js";
 import { ensureA4Stages } from "./a4Stages.js";
+import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 import { A4StoreError, refreshVolatileFacts, type A4Store, type A4TransitionResult } from "./a4Store.js";
 
 const HEARTBEAT_MS = 5_000;
@@ -209,6 +210,9 @@ function assertReopenable(store: A4Store, state: A4ReadinessState, gate: A4GateR
   }
   const opened = latestOpened(state, gate.gate_id, def.id);
   if (opened === undefined) return;
+  // A signed storage change makes the old plan review unusable, even while pending.
+  if (def.id === ACTIVATE_PLAN_EFFECT_ID && opened.body.intentHash !==
+    sha256Hex(canonicalize(effectIntent(def, state, gate, store.workspace)))) return;
   const approvalId = String(opened.body.approvalRequestId);
   const status = approvalStatusPayload({ workspace: store.workspace, agentId: state.project.agent_id, approvalId }).status;
   if (status === "EXPIRED" || status === "CANCELLED") return;
@@ -273,15 +277,18 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
       toolName: def.toolName, actionClass: def.actionClass, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: engineRiskTier(state0),
       intentPayload, quorumFloor }).approval.approvalRequestId;
   // The digest an approver binds a decision to from the A4 card (decideApprovalInStudio's bound path), read back verified.
-  const requestDigestSha256 = approvalRequestBindingDigest(loadApprovalRequestRecord({ workspace: store.workspace, agentId: state0.project.agent_id,
-    approvalRequestId, requireValidSignature: true }));
+  const openedRequest = loadApprovalRequestRecord({ workspace: store.workspace, agentId: state0.project.agent_id,
+    approvalRequestId, requireValidSignature: true });
+  const requestDigestSha256 = approvalRequestBindingDigest(openedRequest);
+  const intentHash = sha256Hex(canonicalize(intentPayload));
+  if (openedRequest.boundHashes.intentHash !== intentHash) throw fail(409, "A4_GATE_STALE", "The approval request differs from the settings reviewed.");
   return governed(store, projectId, principal, { ...input, expectedHeadSeq: input.expectedHeadSeq + swept }, (_ts, load) => {
     const state = load(now);
     const row = gateRowOf(state, input.gateId);
     const { readiness, query } = assertEffectOpenable(store, state, principal, input, row, def, now);
     assertReopenable(store, state, row, def, isRegulated(state, query.floor));
     return { readiness, specs: { kind: "EFFECT_GATE_OPENED", stage: row.stage, revisionNo: row.revision_no,
-      payload: { gateId: row.gate_id, effect: def.id, approvalRequestId, requestDigestSha256, intentHash: sha256Hex(canonicalize(intentPayload)) } } };
+      payload: { gateId: row.gate_id, effect: def.id, approvalRequestId, requestDigestSha256, intentHash } } };
   });
 }
 

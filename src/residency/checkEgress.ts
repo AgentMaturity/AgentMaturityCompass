@@ -5,9 +5,13 @@ import { emitGuardEvent, getWorkspaceScope } from "../enforce/evidenceEmitter.js
 import { assertEgressNotKilled, KillSwitchDenied } from "../runtime/killSwitch.js";
 import { managedResidencyRules } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadDestinationRegistrySnapshot, loadPinnedResidencyProfile } from "./destinationRegistry.js";
-import { EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
+import type { DeploymentProfile } from "../catalog/compiler/types.js";
+import { isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
+import type { HttpTransport } from "../llm/adapter/transport.js";
+import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
   type EgressDecision, type ResidencyControlResult, type ResidencyRuleV1 } from "./types.js";
 
 type Blocked = Extract<EgressDecision, { verdict: "blocked" }>;
@@ -70,7 +74,7 @@ function activePolicy(input: CheckEgressInput): ActiveCompiledPolicy | null {
   }
 }
 function context(input: CheckEgressInput, cwdFallback: boolean,
-  proposed?: { profileSha256: string; registry: ReturnType<typeof loadDestinationRegistrySnapshot> }): Context {
+  proposed?: { profileSha256: string; registry: ReturnType<typeof loadDestinationRegistrySnapshot>; draft?: DeploymentProfile }): Context {
   const snapshot = proposed?.registry ?? loadDestinationRegistrySnapshot(input.workspace);
   const active = proposed ?? activePolicy(input);
   if (cwdFallback && (active || snapshot.state !== "missing")) return block(input, "registry_unverifiable", "workspace_scope_required");
@@ -82,7 +86,9 @@ function context(input: CheckEgressInput, cwdFallback: boolean,
   const registry = snapshot.registry;
   if (active && !registry.rules.length) return block(input, "registry_unverifiable", "rules_missing");
   let facts: Context["facts"] = null;
-  if (active) {
+  if (proposed?.draft && registry.profile) {
+    facts = { dataClasses: proposed.draft.dataClasses.value, jurisdictions: proposed.draft.jurisdictions.value, storageUrl: registry.profile.storageUrl };
+  } else if (active) {
     try { facts = loadPinnedResidencyProfile(input.workspace, registry, active.profileSha256); }
     catch { return block(input, "registry_unverifiable", "profile_unverifiable", registry.rules); }
   }
@@ -121,7 +127,7 @@ function known(values: readonly string[] | null | undefined): readonly string[] 
   return Array.isArray(values) && values.length > 0 && values.length <= 128
     && values.every(value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)) ? values : null;
 }
-function evaluate(input: CheckEgressInput, state: Context): Accepted {
+function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTransport): Accepted {
   assertEgressNotKilled(input); // P2-26: every residency-gated egress meets the kill switch, before any route decision.
   const url = destinationUrl(input);
   if (!EGRESS_CHANNELS.includes(input.channel)) return block(input, "registry_unverifiable", "invalid_channel");
@@ -136,6 +142,10 @@ function evaluate(input: CheckEgressInput, state: Context): Accepted {
   const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
+  if (destination?.destinationId === OFFLINE_REHEARSAL && (input.channel !== "provider" || input.url !== STUB_DISPATCH_URL ||
+    input.providerId !== STUB_PROVIDER_ID || !isBuiltInRehearsal(transport))) {
+    return block(input, "destination_unregistered", "offline_transport_required", applicable, destination.destinationId);
+  }
   if (!applicable.length) return Object.freeze({ verdict: "no_rule", destinationId: destination?.destinationId ?? null });
   if (!destination) return block(input, "destination_unregistered", "destination_unregistered", applicable);
   if (!destination.region) return block(input, "region_unknown", "region_unknown", applicable, destination.destinationId);
@@ -147,10 +157,10 @@ function evaluate(input: CheckEgressInput, state: Context): Accepted {
     ruleIds: Object.freeze(applicable.map(rule => rule.ruleId)) });
 }
 /** Rules are conjunctive; unknown facts never select a permissive subset. Decisions are local routing facts, not legal approval. */
-export function checkEgress(input: CheckEgressInput): Accepted {
+export function checkEgress(input: CheckEgressInput, transport?: HttpTransport): Accepted {
   if (typeof input.workspace !== "string" || !input.workspace.trim()) return block(input, "registry_unverifiable", "workspace_scope_required");
   const call = { ...input, workspace: resolve(input.workspace) };
-  return evaluate(call, context(call, false));
+  return evaluate(call, context(call, false), transport);
 }
 /** Shared preflight for transports; only unregulated workspaces with no registry permit an unscoped cwd fallback. */
 export function checkScopedEgress(workspace: string | undefined, channel: EgressChannel, url: string,
@@ -182,14 +192,22 @@ export function assertStorageAdmission(workspace: string): Accepted {
  * a fingerprint for review only. Real sessions always call assertStorageAdmission
  * against the active signed journal, never a caller-supplied profile.
  */
-export function inspectPlanStorage(workspace: string, profileSha256: string) {
-  if (!workspace.trim() || !/^[a-f0-9]{64}$/.test(profileSha256)) throw new Error("A verified deployment profile is required");
+export function inspectPlanStorage(workspace: string, profileSha256: string, draft?: DeploymentProfile) {
+  if (!workspace.trim() || !/^[a-f0-9]{64}$/.test(profileSha256) || (draft && sha256Hex(canonicalize(draft)) !== profileSha256)) throw new Error("A verified deployment profile is required");
   const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "" };
   const registry = loadDestinationRegistrySnapshot(input.workspace);
-  const state = context(input, false, { profileSha256, registry });
+  const state = context(input, false, { profileSha256, registry, draft });
   const decision = storageDecision(input, state);
   if (registry.state !== "verified" || decision.verdict !== "allowed") return block(input, "registry_unverifiable", "rules_missing");
   return { registrySha256: registry.digestSha256, destinationId: decision.destinationId, region: decision.region };
+}
+
+/** Read only the declared destination for review. A declaration does not prove runtime admission or location. */
+export function declaredStorageDestination(registry: DestinationRegistryV1) {
+  if (!registry.profile) return null;
+  const url = new URL(registry.profile.storageUrl);
+  const found = registry.destinations.filter(row => matches(row, "storage", url));
+  return found.length === 1 ? found[0]! : null;
 }
 
 function storageDecision(input: CheckEgressInput, state: Context): Accepted {

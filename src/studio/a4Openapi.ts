@@ -79,9 +79,9 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       post: operation("Request a comparison review, approve or decline as a separate reviewer, or apply an unchanged policy as the requesting owner",
         "A4Response", { write: true, localOwnerResponse: "Local workspace only. Signed review status or the new control plan revision.", body: "A4CatalogRefresh" })
     },
-    [`${p}/stages/adapt/storage`]: { post: operation("Compare or sign a first storage-only rule for the exact local plan after Build",
+    [`${p}/stages/adapt/storage`]: { post: operation("Review local storage, save a first rule or prepare the revised profile of the same project",
       "A4Response", { write: true, parameters: [project], body: "A4PlanStorage",
-        localOwnerResponse: "Local owner only. Review fingerprint or the signed registry fingerprint. No provider permission or plan activation. A second save requires checking the current settings." }) },
+        localOwnerResponse: "Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule can include the built-in offline rehearsal. A revised profile cannot change destinations or activate a plan." }) },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
       "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
@@ -281,9 +281,13 @@ export function a4Schemas(): Record<string, unknown> {
       mechanic: object({ record: string, phases: integer })
     }) }),
     A4PlanStorage: { oneOf: [
-      control({ action: { const: "inspect" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 } }),
+      control({ action: { const: "inspect" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
+        allowOfflineProbe: { const: true } }, ["action", "jurisdiction"]),
       control({ action: { const: "prepare" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
-        reviewDigest: digest, confirmLocalStorage: { const: true } })
+        reviewDigest: digest, confirmLocalStorage: { const: true }, allowOfflineProbe: { const: true } },
+        ["action", "jurisdiction", "reviewDigest", "confirmLocalStorage"]),
+      control({ action: { const: "stage" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
+        reviewDigest: digest, confirmProfileUpdate: { const: true } })
     ] },
     A4CatalogRefresh: { oneOf: [
       practiceAction("request", { reviewDigest: digest }),

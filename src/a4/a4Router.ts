@@ -53,6 +53,7 @@ import {
 } from "./a4Schema.js";
 import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { openA4RouteStore, withA4StoreAccess } from "./a4RouteStore.js";
+import { planStorageView } from "./a4StorageView.js";
 import { verifyA4Chain } from "./a4Verify.js";
 import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
 export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
@@ -517,7 +518,8 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
-      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
+      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state),
+      buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
     return true;
   }
   if (rest === "/readiness") {

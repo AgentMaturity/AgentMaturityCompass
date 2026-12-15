@@ -1,3 +1,5 @@
+/** Reserved destination for the built-in, entirely in-process A4 rehearsal. */
+export const OFFLINE_REHEARSAL = "a4-offline-check";
 export const EGRESS_CHANNELS = ["provider", "mcp-http", "bridge", "network-tool", "callback", "storage"] as const;
 export type EgressChannel = typeof EGRESS_CHANNELS[number];
 

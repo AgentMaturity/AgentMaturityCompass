@@ -1,8 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { activeControlPlan } from "../../src/catalog/compiler/activate.js";
-import { assertStorageAdmission, checkScopedEgress, EgressBlocked } from "../../src/residency/checkEgress.js";
+import { assertStorageAdmission, checkEgress, checkScopedEgress, EgressBlocked } from "../../src/residency/checkEgress.js";
 import { initDestinationRegistry, loadDestinationRegistrySnapshot } from "../../src/residency/destinationRegistry.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
@@ -49,15 +49,25 @@ test("the owner can set up the first local destination and the normal completion
   expect((await j.p.post(alice, path, { ...confirm, reviewDigest: "0".repeat(64) })).status).toBe(409);
   expect((await j.p.post(bob, path, confirm)).status).toBe(409);
   expect(loadDestinationRegistrySnapshot(workspace).state).toBe("missing");
-  const result = await j.p.ok(alice, path, confirm);
+  const submission = { ...confirm, clientRequestId: "storage-funds-0001" };
+  const result = await j.p.ok(alice, path, submission);
   expect(result.body.data).toMatchObject({ status: "READY", jurisdiction: "US", providerAccess: false });
   const registered = loadDestinationRegistrySnapshot(workspace);
   expect(registered.state).toBe("verified");
+  const replay = await j.p.post(alice, path, submission);
+  expect(replay.status).toBe(200);
+  expect(replay.body.data).toEqual({ ...result.body.data, replay: true });
+  expect((await j.p.post(alice, path, { ...submission, jurisdiction: "DE" })).body.code).toBe("REQUEST_CONFLICT");
+  expect((await j.p.post(audrey, path, submission)).status).toBe(403);
+  expect((await j.p.post(bob, path, submission)).status).toBe(409);
   expect((await j.p.post(alice, path, confirm)).status).toBe(409);
   expect(loadDestinationRegistrySnapshot(workspace)).toEqual(registered);
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
   expect(activeControlPlan(workspace)).toBeNull();
   await j.openEffect("adapt", "completion", gate);
+  const view = (await j.p.get(audrey)).body.data!.planStorage;
+  expect(view).toMatchObject({ status: "REVIEWED_SETTINGS", destinationId: "a4-local", jurisdiction: "US",
+    registrySha256: result.body.data!.registrySha256, channels: ["storage"], providerAccess: false, matchesReview: true });
   const completed = await j.complete("adapt", gate);
   expect(completed.status).toBeLessThan(300);
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
@@ -84,6 +94,7 @@ test("changes to approved storage or to its profile are checked again before con
   writeFileSync(file, original);
   // Even a signed change that still admits this destination needs a new vote.
   initDestinationRegistry(workspace, { ...old.registry, rules: old.registry.rules.map(row => ({ ...row, ruleId: "updated" })) });
+  expect((await j.p.get(j.t.audrey)).body.data!.planStorage).toMatchObject({ status: "REVIEW_CHANGED", matchesReview: false });
   expect((await j.complete("adapt", gate)).status).toBe(409);
   expect(activeControlPlan(workspace)).toBeNull();
   expect((await j.transitions()).some(row => row.kind === "GATE_CONSUMED" && row.body.gateId === gate.gateId)).toBe(false);
@@ -109,17 +120,44 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       page.setDefaultTimeout(12_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const actions: string[] = [], errors: string[] = [];
+      const confirmationIds: string[] = [];
       page.on("pageerror", err => errors.push(err.message));
       page.on("request", req => { if (req.url().endsWith(path)) actions.push(String(req.postDataJSON().action)); });
-      await page.route("**/*", req => new URL(req.request().url()).origin === server.url ? req.continue() : req.abort("blockedbyclient"));
+      await page.route("**/*", async req => {
+        if (new URL(req.request().url()).origin !== server.url) return req.abort("blockedbyclient");
+        if (req.request().url().endsWith(path)) {
+          const input = req.request().postDataJSON();
+          if (input.action === "prepare") {
+            confirmationIds.push(String(input.clientRequestId));
+            // On Chromium, send the write to the real API but lose its acknowledgement once.
+            if (!web && confirmationIds.length === 1) {
+              const saved = await req.fetch();
+              expect(saved.status()).toBe(200);
+              return req.abort("failed");
+            }
+          }
+        }
+        return req.continue();
+      });
       await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(j.p.projectId) + "&card=activation");
       const card = page.locator('[data-card="activation"]');
       const choose = card.getByLabel("Where is this computer?");
       await check(card).toBeVisible({ timeout: 15_000 });
       await check(choose, (await card.innerText()).slice(0, 750)).toHaveValue("", { timeout: 6_000 });
       await check(card.locator('[data-a4-action="open-effect"]')).toBeDisabled();
+      const offline = card.locator("[data-allow-offline]");
+      await check(offline).not.toBeChecked();
       await choose.selectOption("US");
+      await offline.check();
       expect(actions).toEqual([]);
+      await card.getByRole("button", { name: "Review local storage" }).click();
+      await check(card).toContainText("Connections to real models still need a separate rule");
+      expect(actions).toEqual(["inspect"]);
+      expect(loadDestinationRegistrySnapshot(workspace).state).toBe("missing");
+      await card.getByRole("button", { name: "Change location" }).click();
+      await check(offline).not.toBeChecked();
+      await choose.selectOption("US");
+      actions.length = 0;
       await card.getByRole("button", { name: "Review local storage" }).click();
       await check(card).toContainText("No model provider");
       expect(actions).toEqual(["inspect"]);
@@ -130,15 +168,124 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await card.getByRole("checkbox", { name: /allowed/ }).check();
       await confirm.click();
+      if (!web) await page.locator("#a4Retry").click();
       await check(card.locator('[data-a4-action="open-effect"]')).toBeEnabled({ timeout: 12_000 });
-      expect(actions).toEqual(["inspect", "prepare"]);
+      const expected = web ? ["inspect", "prepare"] : ["inspect", "prepare", "prepare"];
+      expect(actions).toEqual(expected);
+      expect(new Set(confirmationIds).size).toBe(1);
       expect(loadDestinationRegistrySnapshot(workspace).state).toBe("verified");
       expect(activeControlPlan(workspace)).toBeNull();
       await page.reload();
       await check(card.locator('[data-a4-action="open-effect"]')).toBeEnabled();
       await check(choose).toHaveCount(0);
-      expect(actions).toEqual(["inspect", "prepare"]);
+      expect(actions).toEqual(expected);
+      const view = card.locator("[data-storage-declaration]");
+      await check(view).toContainText("a4-local");
+      await check(view).toContainText("US");
+      await check(view).toContainText("No model provider");
+      await card.locator('[data-a4-action="open-effect"]').click();
+      await check(view).toContainText("These settings match the review request");
+      const auditor = await fixtureSessionCookie(workspace, server.url, "audrey", "p235-audrey-password");
+      await page.context().addCookies([{ name: "amc_session", value: auditor.slice(auditor.indexOf("=") + 1), url: server.url }]);
+      await page.reload();
+      await check(view).toContainText("These settings match the review request");
+      await check(view).toContainText("a4-local");
+      await check(view).toContainText("US");
+      expect(await view.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(activeControlPlan(workspace)).toBeNull();
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.close(); }
 }, 180_000);
+
+test("a new revision keeps the active profile usable until a separate vote switches it", async () => {
+  const j = await financeProject();
+  const { workspace, alice, audrey } = j.t;
+  const first = await j.approve("adapt", "completion");
+  const here = { action: "inspect", jurisdiction: "US" };
+  const trial = { ...here, allowOfflineProbe: true };
+  const ready = (await j.p.ok(alice, path, trial)).body.data!;
+  expect(ready).toMatchObject({ allowOfflineProbe: true, providerAccess: true });
+  const confirm = { ...here, action: "prepare", reviewDigest: ready.reviewDigest, confirmLocalStorage: true };
+  expect((await j.p.post(alice, path, confirm)).status).toBe(409);
+  await j.p.ok(alice, path, { ...confirm, allowOfflineProbe: true });
+  const request = { workspace, channel: "provider" as const, providerId: "stub", url: "http://stub.invalid/v1/messages" };
+  // A forged provider label, arbitrary transport or URL alone can never claim the bounded rehearsal.
+  expect(() => checkEgress(request)).toThrow(EgressBlocked);
+  expect(() => checkScopedEgress(workspace, request.channel, request.url, request)).toThrow(EgressBlocked);
+  const { stubProviderTransport } = await import("../../src/agent/stubProvider.js");
+  const transport = stubProviderTransport();
+  expect(() => checkEgress(request, async req => transport(req))).toThrow(EgressBlocked);
+  expect(() => checkEgress({ ...request, providerId: "other" }, transport)).toThrow(EgressBlocked);
+  expect(() => checkEgress({ ...request, url: request.url + "/other" }, transport)).toThrow(EgressBlocked);
+  expect(checkEgress(request, transport)).toMatchObject({ verdict: "allowed", destinationId: "a4-offline-check" });
+
+  await j.openEffect("adapt", "completion", first);
+  expect((await j.complete("adapt", first)).status).toBeLessThan(300);
+  const original = activeControlPlan(workspace)!;
+  const registry = loadDestinationRegistrySnapshot(workspace);
+  await j.p.ok(alice, "/reopen", { toStage: "adapt", reason: "also operate as a provider" });
+  await j.propose("adapt", { ...ADAPT_ANSWERS, primaryStation: "wealth", domains: ["technology.platforms-data"],
+    jurisdictions: ["US"], roles: ["provider", "deployer"], entityTypes: ["non_bank_financial_institution"],
+    dataClasses: ["customer_financial"], useCases: ["reconciliation"] }, {}, []);
+  await j.p.ok(alice, "/acknowledge", { itemId: "sod.self_provisioned", stage: "adapt",
+    reason: "This local test uses different workspace accounts. They cannot show independent control." });
+  await j.complete("adapt", await j.approve("adapt", "direction"));
+  await j.build("adapt", []);
+  const probe = await j.item("context_reaches_runtime_frame", "adapt");
+  expect(probe, JSON.stringify(probe).slice(0, 530)).toMatchObject({ status: "READY" });
+  const next = await j.approve("adapt", "completion");
+  expect((await j.p.get(audrey)).body.data!.planStorage).toMatchObject({ status: "PROFILE_REQUIRED" });
+  expect((await j.p.post(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open", { gateId: next.gateId })).body.code).toBe("A4_PLAN_STORAGE_HELD");
+  expect((await j.p.post(alice, path, { ...here, action: "prepare", reviewDigest: ready.reviewDigest, confirmLocalStorage: true })).status).toBe(409);
+  const preview = (await j.p.ok(alice, path, here)).body.data!;
+  expect(preview).toMatchObject({ status: "REVIEW", previousPlan: original.digest, providerAccess: true, action: "stage" });
+  const staged = { ...here, action: "stage", reviewDigest: preview.reviewDigest, confirmProfileUpdate: true };
+  expect((await j.p.post(audrey, path, staged)).status).toBe(403);
+  expect((await j.p.post(alice, path, { ...staged, reviewDigest: ready.reviewDigest })).status).toBe(409);
+  if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+    const { studioProject } = await import("./studioProject.js");
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      await check(card).toContainText("Only the built-in offline rehearsal");
+      await check(card.locator('[data-a4-action="open-effect"]')).toBeDisabled();
+      await card.getByRole("button", { name: "Review this version" }).click();
+      await check(card).toContainText("The current plan stays active");
+      await check(card).toContainText("US");
+      expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await card.locator("[data-storage-confirm]").check();
+      const updated = page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === "POST");
+      await card.getByRole("button", { name: "Prepare signed copy" }).click();
+      expect((await (await updated).json()).data).toMatchObject({ status: "STAGED" });
+      await check(card.locator('[data-a4-action="open-effect"]')).toBeEnabled({ timeout: 12_000 });
+    });
+  } else {
+    const receipt = (await j.p.ok(alice, path, staged)).body.data!;
+    expect(receipt).toMatchObject({ status: "STAGED" });
+  }
+  expect(activeControlPlan(workspace)?.digest).toBe(original.digest);
+  expect(loadDestinationRegistrySnapshot(workspace)).toEqual(registry);
+  expect(assertStorageAdmission(workspace)).toMatchObject({ destinationId: "a4-local" });
+  expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
+  const versions = join(workspace, ".amc/residency/versions");
+  expect(readdirSync(versions)).toHaveLength(1);
+  const stagedFile = join(versions, readdirSync(versions)[0]!);
+  const copy = readFileSync(stagedFile);
+  const record = JSON.parse(copy.toString());
+  writeFileSync(stagedFile, JSON.stringify({ ...record, signature: "AAAA" }));
+  expect((await j.p.get(audrey)).body.data!.planStorage).toMatchObject({ status: "PROFILE_REQUIRED" });
+  expect(assertStorageAdmission(workspace)).toMatchObject({ destinationId: "a4-local" });
+  writeFileSync(stagedFile, copy);
+  await j.openEffect("adapt", "completion", next);
+  expect(activeControlPlan(workspace)?.digest).toBe(original.digest);
+  expect((await j.complete("adapt", next)).status).toBeLessThan(300);
+  const updated = activeControlPlan(workspace)!;
+  expect(updated.digest).not.toBe(original.digest);
+  expect(updated.profile.sha256).not.toBe(original.profile.sha256);
+  writeFileSync(stagedFile, JSON.stringify({ ...record, profile: { ...record.profile, profileId: "changed" } }));
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+  writeFileSync(stagedFile, copy);
+  expect(loadDestinationRegistrySnapshot(workspace)).toEqual(registry);
+  expect(assertStorageAdmission(workspace)).toMatchObject({ destinationId: "a4-local" });
+  expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
+}, 300_000);

@@ -8,7 +8,7 @@
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
-import { firstStorageHtml, registerFirstStorage } from "./a4LocalStorage.js";
+import { declaredStorageHtml, firstStorageHtml, registerFirstStorage } from "./a4LocalStorage.js";
 import { code as smallCode, itemLine, itemWithRecord, record, say, when } from "./a4Plain.js";
 
 const { esc } = view;
@@ -88,6 +88,7 @@ const decideButtons = (ctx, approvalRequestId, digest) => effectDecideButtons(ct
 /** An incomplete registry blocks new reviews. A later mismatch pauses sessions on the active plan. */
 export function registryHoldHtml(ctx) {
   const active = typeof ctx.project.residencyHeld === "string";
+  if (!active && ctx.project.planStorage?.status === "PROFILE_REQUIRED") return firstStorageHtml(ctx);
   if (!active && (!ctx.project.destinationRegistry || ctx.project.destinationRegistry === "verified")) return "";
   const why = active ? "The workspace's active plan is holding every new session in it, for every agent (Build included). The signed storage settings do not match the plan."
     : "Set up evidence storage before opening the plan review. The rule applies to every agent in this workspace.";
@@ -101,7 +102,10 @@ function renderActivation(ctx) {
   const item = itemOf(ctx, "plan_review_opened");
   const [request] = coded(item, "APPROVAL_REQUEST");
   const completion = ctx.readiness?.gates?.completion;
-  const storageHold = ctx.project.residencyHeld || (ctx.project.destinationRegistry && ctx.project.destinationRegistry !== "verified");
+  const storage = ctx.project.planStorage;
+  const storageHold = ctx.project.residencyHeld || (ctx.project.destinationRegistry && ctx.project.destinationRegistry !== "verified") ||
+    ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status);
+  const currentRequest = request && storage?.matchesReview && storage.approvalRequestId === request[0];
   const openable = storageHold ? view.held("Set up evidence storage first") : completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval does not have enough approvals yet");
   // The second request in one line; how activation and its lockout work, word for word as before, one click away.
   return `<p>An owner opens a separate review to apply these rules across the workspace. Project approvers check the plan and its storage settings.</p>
@@ -121,9 +125,10 @@ function renderActivation(ctx) {
       A non-regulated project therefore completes with the plan signed and not activated.</p></div></details>
     ${["plan_signed", "plan_activated", "plan_review_opened", "adapt.plan.nativeSessionsAllowed"].map((id) => status(ctx, id)).join("")}
     ${registryHoldHtml(ctx)}
+    ${declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(completion?.gateId ?? "")}"`)}</div>
-    ${request ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
+    ${currentRequest ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}
     <h4>Lifecycle bridge (testing → staging)</h4>${table(["Control", "Status"], coded(itemOf(ctx, "lifecycle_bridge"), "BRIDGE")

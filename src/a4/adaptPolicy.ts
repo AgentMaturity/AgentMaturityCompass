@@ -289,7 +289,8 @@ export const activationExecutionId = (plan: Pick<CompiledPlan, "digest">): strin
  * activateControlPlan is certain to refuse never gets a review: a blocked plan (409 PLAN_BLOCKED) or one weaker than the
  * active plan (409 PLAN_WEAKENS_ACTIVE_PLAN, read from the journal now), so no gate is consumed for an activation that fails.
  */
-export function openPlanReview(input: { workspace: string; state: A4ReadinessState; gate: A4GateRow; quorumFloor: ApprovalRequestInput["quorumFloor"] }): string {
+export function openPlanReview(input: { workspace: string; state: A4ReadinessState; gate: A4GateRow; quorumFloor: ApprovalRequestInput["quorumFloor"];
+  intentPayload?: Record<string, unknown> }): string {
   const { plan } = boundPlanOf(input.state, input.gate);
   if (plan.status !== "ready") throw fail(409, "PLAN_BLOCKED", "Only a ready plan can be activated; resolve every mandatory requirement first.", { reasonCodes: ["PLAN_BLOCKED"] });
   // P1-10F: the plan binds the tools.yaml it was compiled from (absent is a value too). One re-signed since Build would
@@ -318,7 +319,10 @@ export function openPlanReview(input: { workspace: string; state: A4ReadinessSta
       : "Activation would weaken the active plan (a workspace has one active plan for every agent); it would be refused.",
       { reasonCodes: ["PLAN_WEAKENS_ACTIVE_PLAN", ...(tools ? ["TOOLS_CONFIG_CHANGED"] : [])], weakenings: weakens.slice(0, 32) });
   }
-  const storageRegistrySha256 = activationStorage(input.workspace, plan);
+  const storageRegistrySha256 = input.intentPayload ? input.intentPayload.storageRegistrySha256 : activationStorage(input.workspace, plan);
+  if (typeof storageRegistrySha256 !== "string" || !/^[a-f0-9]{64}$/.test(storageRegistrySha256)) {
+    throw fail(409, "A4_PLAN_STORAGE_HELD", "The plan review needs the approved storage fingerprint.");
+  }
   const previous = inForcePlan(input.workspace, input.state, plan.digest);
   let id: string | null;
   try {
