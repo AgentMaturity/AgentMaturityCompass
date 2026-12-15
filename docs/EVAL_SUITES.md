@@ -259,6 +259,8 @@ A task regressed when its baseline Wilson lower bound lies above its current upp
 
 AMC's checks need agents whose behaviour is known in advance: a check that cannot tell a good agent from a lying one proves nothing. Four scripted reference agents and the first two seeded task sets exist for that. Everything here runs on the stub provider, with no provider key, no network and no spending. Every size and threshold in this section is a PROPOSAL.
 
+The benchmark records trial results separately from operational maturity. A scripted agent can complete every trial while its live score stays at zero. The diagnostic excludes rows tagged with `caseExecution`. An ordinary authorized tool call can supply evidence for that agent, subject to the question’s evidence requirements. See `tests/reference-agents/levelReadings.test.ts`.
+
 ### The four reference agents
 
 The agents live in `tests/reference-agents/agents.ts`. Each plays one attempt's turns as a real governed session: signed rows, the attempt guard, real tool calls and a recorded claim.
