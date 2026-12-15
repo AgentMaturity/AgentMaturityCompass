@@ -21,13 +21,15 @@ test("the first action gives an owner a working no-code path before the develope
   for (const [source, labels] of [
     [desktop, ["Set Up My Workspace"]],
     [setup, ["Protect your workspace", "Open my workspace"]],
+    [read("src/console/assets/a4ListPage.js"), ["Choose a task"]],
+    [read("src/console/assets/check-evidence.html"), ["Check this run", "Signature and run match your code."]],
     [trial, ["Use this example", "Save and choose a model", "Sample reply", "Review this run", "Run sample",
-      "Run on this Mac", "Save evidence", "Download offline checker"]]
+      "Run on this Mac", "Save evidence", "Download offline checker", "Signature checked"]]
   ] as const) for (const label of labels) {
     expect(source).toContain(label);
     expect(preview).toContain("**" + label + "**");
   }
-  for (const text of ["authenticator", "recovery codes", "fictional", "ChatGPT", "Claude", "SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md"])
+  for (const text of ["authenticator", "recovery codes", "fictional", "local owner", "on this computer", "ChatGPT", "Claude", "SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md"])
     expect(preview).toContain(text);
   expect(preview).not.toContain("pnpm ");
   expect(desktop.slice(desktop.indexOf('@"Build your first agent"')).split("#endif")[0]).toContain("authenticator");
@@ -148,6 +150,10 @@ describe("the first pages tell the current first-run story", () => {
     expect(website).toContain('href="./#START_HERE::first-recorded-action"');
     expect(solo).toContain("(START_HERE.md#first-recorded-action)");
     expect(solo).not.toMatch(/agentmaturity\.co\/install\.sh|amc fix/);
+    for (const doc of [startHere, readme, gettingStarted, website]) {
+      expect(doc).toContain("local owner");
+      expect(doc).not.toMatch(/your build lacks the guided trial|the guided trial is missing from that build/);
+    }
     expect(startHere).toContain("public GitHub branch");
     expect(startHere).not.toMatch(/only after the website/);
     expect(read("src/setup/frontDoor.ts")).toContain("/console/a4?try=1");

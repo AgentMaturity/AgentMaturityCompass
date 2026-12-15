@@ -40,7 +40,7 @@ const CHECK_STEPS = { "workspace-key-consistency": { label: "Checked", state: "d
  * server appended after it (a lease it could not revoke) changes the ending, so the task shows as failed.
  */
 const waitingForPin = task => task?.verification === "failed" && typeof task.error === "string" && task.error.startsWith("NOT PINNED:")
-  && task.error.endsWith("Then use Close and verify again. No verified result is claimed.");
+  && task.error.endsWith("Then choose Verify evidence on the same task. No verified result is claimed.");
 
 /**
  * The task as a route of four waypoints, from the task's own fields only. A read that is not confirmed (stale, or

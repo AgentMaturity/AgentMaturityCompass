@@ -4,7 +4,7 @@
 
 ## Try a task on your own
 
-Use **Build an agent** in a Studio build with the guided preview. Start with the [recorded example](START_HERE.md#first-recorded-action) or choose **Write my own task**. A sample reply echoes your input for free. A [connected model](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) lets you check the quality of an answer. Use fictional data until you have reviewed who receives it.
+Open Studio directly on this computer as a local owner. The guided preview needs a writable workspace. On Home, select **Build an agent**. From Agent projects, select **Choose a task**. Start with the [recorded example](START_HERE.md#first-recorded-action) or choose **Write my own task**. A sample reply echoes your input for free. A [connected model](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) lets you check the quality of an answer. Use fictional data until you have reviewed who receives it.
 
 1. **Give it a narrow job.** For example, ask it to list missing times in a fictional timetable. Tell it to flag gaps and leave the timetable unchanged.
 2. **Test the boundary.** Try a second example that asks the agent to invent a time. Compare each reply with the input and your limits. A word match can miss a wrong answer.

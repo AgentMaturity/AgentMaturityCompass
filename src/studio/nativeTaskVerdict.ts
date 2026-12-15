@@ -23,10 +23,10 @@ const UNEXPECTED = "Native verification returned an unexpected result. No verifi
 const NOT_FINALIZED = "This native session is not closed and sealed, so it is not finalized: a release hands the writer over for a later resume and does not seal it. Studio verifies only a closed, sealed session. Resume the task and use Close and verify; no verified result is claimed.";
 const NOT_EVALUATED = (count: number) => `NOT EVALUATED: ${count} payload(s) of this session could not be read because the vault holding their key is locked, `
   + "so this run is not verified. Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) "
-  + "so it can open that key, then use Close and verify again. No verified result is claimed.";
+  + "so it can open that key, then choose Verify evidence on the same task. No verified result is claimed.";
 /** The console shows this prefix as recorded and waiting for the pin, not as a failed check; keep it. */
 const NOT_PINNED = (fingerprint: string | null) => "NOT PINNED: the recorded evidence is internally consistent, but no operator has pinned this "
-  + `workspace's monitor key, so authorship is not verified. ${monitorPinStep(fingerprint)} Studio reads AMC_EXPECTED_MONITOR_FINGERPRINT when it starts: set it, then amc down and amc up. Then use Close and verify again. No verified result is claimed.`;
+  + `workspace's monitor key, so authorship is not verified. ${monitorPinStep(fingerprint)} Studio reads AMC_EXPECTED_MONITOR_FINGERPRINT when it starts: set it, then amc down and amc up. Then choose Verify evidence on the same task. No verified result is claimed.`;
 const failed = (error: string): NativeEvidenceVerdict => ({ verification: "failed", scope: null, error });
 
 /** A mismatch, never a missing pin: the operator supplied an expected fingerprint and it does not admit this key. */

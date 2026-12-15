@@ -42,6 +42,8 @@ describe("Studio native-task evidence verdict", () => {
     expect(verdict.error).toMatch(/^NOT PINNED: /);
     expect(verdict.error).toContain(monitorPinStep("f".repeat(64)));
     expect(verdict.error).toContain("amc trust pin-monitor");
+    expect(verdict.error).toContain("choose Verify evidence on the same task.");
+    expect(verdict.error).not.toContain("Close and verify");
     expect(verdict.error).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
     expect(verdict.error).toContain("f".repeat(64));
     // Studio copies its environment when it starts, so the unattended route there needs a restart.
@@ -71,7 +73,7 @@ describe("Studio native-task evidence verdict", () => {
     const verdict = nativeEvidenceVerdict(locked);
     expect(verdict.verification).toBe("failed");
     expect(verdict.error).toBe("NOT EVALUATED: 2 payload(s) of this session could not be read because the vault holding their key is locked, so this run is not verified. "
-      + "Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) so it can open that key, then use Close and verify again. No verified result is claimed.");
+      + "Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) so it can open that key, then choose Verify evidence on the same task. No verified result is claimed.");
   });
 
   it("the console shows not pinned and not evaluated in their own words with the next step, never as a pass or as tamper", () => {

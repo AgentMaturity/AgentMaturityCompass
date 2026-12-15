@@ -6,11 +6,13 @@
 
 Use a fictional example first. You can check what AMC records before connecting an AI account.
 
-1. **Open your workspace.** If you have a trusted local build of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open **AMC Preview.app** and choose **Set Up My Workspace**. This is a development build. If your team already runs Studio, sign in there and choose **Build an agent**.
+1. **Open your workspace.** If you have a trusted local build of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open **AMC Preview.app** and choose **Set Up My Workspace**. This is a development build. If you already have Studio, open it directly on this computer. The guided trial requires a local owner and a writable workspace. A shared website or a forwarded connection cannot run it.
 2. **Set up sign-in.** When **Protect your workspace** appears, scan the code with your authenticator app, enter the six digits and choose **Continue**. Save the recovery codes somewhere private. Confirm you saved them and choose **Open my workspace**.
-3. **Pick a job.** Choose **Health** and **Digital Health Record**. The fictional handover lists a consent reference for record A and leaves it out for record B. Choose **Use this example**. Read the job and limits, then select **Save and choose a model**.
+3. **Pick a job.** If you are on Home, choose **Build an agent**. On Agent projects, choose **Choose a task**. If the field picker is open, start there. Choose **Health** and **Digital Health Record**. The fictional handover lists a consent reference for record A and leaves it out for record B. Choose **Use this example**. Read the job and limits, then select **Save and choose a model**.
 4. **Try it.** Choose **Sample reply** and **Review this run**. Check the text and destination, then choose **Run sample**. The sample echoes your input so you can check the recording. For a real answer on a Mac with the bundled model, choose **Built into this Mac app**, review the text and select **Run on this Mac**.
-5. **Check the result.** A useful model reply flags the missing reference on B and leaves any decision about consent to a person. If the reply invents a reference or makes a decision, stop. Choose **Save evidence**, keep the **Run check code** separately and choose **Download offline checker**. A valid signature helps detect edits. You still need to check the answer.
+5. **Read the answer.** A useful model reply flags the missing reference on B and leaves any decision about consent to a person. If it invents a reference or makes a decision, stop. A signed record can contain a wrong answer.
+6. **Check the recording.** Look for ticks beside **Complete reply recorded**, **One turn with no tools** and **Signature checked**. If a check has a dash, open the record and read why. If AMC needs a trusted key, ask the workspace owner to [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace). Keep the result unverified until that succeeds.
+7. **Check the saved copy.** Once those checks pass, choose **Save evidence**. Keep the **Run check code** separately. Choose **Download offline checker**. Open the checker in a browser, choose the saved JSON file, paste the separate code and choose **Check this run**. Look for **Signature and run match your code.** If you see a mismatch, stop and check the file and code with the person who saved them. This checks the signed run summary. It excludes your prompt and the reply text.
 
 **Using your own AI**
 
@@ -22,7 +24,7 @@ A trial runs once without tools. It does not deploy an agent. Industry Packs are
 
 ### Keep going in Studio
 
-- **Try a second example.** Check a real model reply against the input. If the record verifies, any text checks pass and the answer meets your requirements, select **Meets my check**. Open **Save this task for another day**. Review who can see it, then choose **Save task for next time**. Find it under **Build an agent → Saved tasks**. [Use fresh input](A4_FORGE.md#run-the-same-task-with-another-example).
+- **Try a second example.** Check a real model reply against the input. If the record verifies, any text checks pass and the answer meets your requirements, select **Meets my check**. Open **Save this task for another day**. Review who can see it, then choose **Save task for next time**. From Home, open **Build an agent** and then **Saved tasks**. From Agent projects, select **Choose a task** first. [Use fresh input](A4_FORGE.md#run-the-same-task-with-another-example).
 - **Check the limits.** [Try changing a permission](A4_FORGE.md#check-a-change-in-permission), then check whether the model stopped when you expected it to. [Ask another person to review the reply](A4_FORGE.md#ask-someone-to-check-one-reply) before relying on it.
 - **Prepare a release.** Each Industry Pack requires separate reviewers for real work. If you work alone and Studio offers **Just me, as practice**, you can approve your own initial work for learning. AMC records that choice. You still need two other people to finish the second stage and continue. [See who can approve each step](A4_FORGE.md#approvals-and-separation-of-duties).
 
@@ -52,7 +54,7 @@ amc agent-loop verify "$session" --json --expect-monitor "$pin"
 
 ### Install options
 
-These steps describe a development build. The command below installs the **public GitHub branch** for macOS or Linux. It may open an earlier project form. If the pack has no **Use this example** button, the guided trial is missing from that build. Check the installed commit. The version number alone (1.2.0) cannot distinguish these builds. The published 1.1.1 release has no A4 Forge.
+These steps describe a development build. The command below installs the **public GitHub branch** for macOS or Linux. It may open an earlier project form. If you cannot find **Use this example**, check that you opened Studio directly as a local owner, that you can save changes, and that you entered through **Choose a task**. Then check the installed commit. The version number alone (1.2.0) cannot distinguish these builds. The published 1.1.1 release has no A4 Forge.
 
 Review the script and [installation options](INSTALL.md#option-b-from-github-development) first.
 

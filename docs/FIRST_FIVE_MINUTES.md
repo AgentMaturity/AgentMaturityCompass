@@ -15,7 +15,7 @@ See [Words you will meet](#words-you-will-meet) for a short glossary.
 - You need a terminal (Terminal on macOS). Everything happens in the terminal and, if you want, in your web browser.
 - Optional: Claude Code or Codex, if you want AMC to watch one of them. AMC uses their own sign-in. It never sees your password or your plan.
 
-If you are following the guided trial, check that your build offers **Use this example** after you choose a pack. The public installer can open an older project form. Check your [build options](INSTALL.md#by-hand-development).
+For a guided trial, open Studio directly on this computer as the local owner of a writable workspace. From Home choose **Build an agent**. From Agent projects select **Choose a task**. Choose a pack and look for **Use this example**. The public installer can open an older project form. Check your [build options](INSTALL.md#by-hand-development).
 
 ## Step 1: type `amc` in your project folder
 
@@ -148,7 +148,11 @@ Choose "Just show my score" in the menu (or type `amc --no-menu`). The first lin
   AMC has not seen your agent do anything yet, so this score is empty.
 ```
 
-**UNPINNED** on a new workspace means the record is intact but nobody has confirmed whose key signed it yet. Run `amc trust pin-monitor` once at a terminal to pin this workspace's monitor key; every score after that shows `Artifact seal: VALID`. `amc init` and `amc up` offer this pin at the end, and print the step when they cannot ask (no terminal, or a passphrase you did not type in that command). Without a terminal (CI, a script), set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the fingerprint you recorded outside the workspace when you created it; `amc trust pin-monitor --status` shows the fingerprint to compare. Studio reads that variable when it starts, so for the console set it, then run `amc down` and `amc up`. Until the key is pinned, a task's "Close and verify" in the console shows **Recorded, not yet verified** with this step, not a failed check; once the key is pinned, Close and verify again passes.
+**UNPINNED** means AMC still needs a trusted key to check the recording. In Studio, choose **Close and verify** to finish a task. If the only issue is a missing pin, you will see **Recorded, not yet verified**.
+
+1. Compare the fingerprint shown by `amc trust pin-monitor --status` with a copy you kept outside the workspace when you set it up. If it differs, stop. Ask the owner to investigate.
+2. In a terminal, run `amc trust pin-monitor` in the workspace. The `amc init` and `amc up` commands can offer this step. If they cannot ask, they print the instructions. Without a terminal, set `AMC_EXPECTED_MONITOR_FINGERPRINT` to your independently saved value before Studio starts. To apply a new value to a running Studio, run `amc down` and `amc up`.
+3. Open the same task and choose **Verify evidence**. This checks the existing recording without calling the model again. Read the verdict. A missing pin, a changed record and a rejected key need different responses. [How AMC checks evidence](EVIDENCE_TRUST.md).
 
 **Evidence.** A record of something your agent really did, saved by AMC as it happened. Watching your agent work is how evidence builds up.
 

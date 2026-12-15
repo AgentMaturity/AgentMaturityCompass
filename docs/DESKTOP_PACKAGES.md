@@ -9,7 +9,7 @@ Have an authenticator app ready. When **Protect your workspace** appears, scan t
 1. Pick a field, choose a fictional example and edit the task or limits.
 2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
 3. Review the text and destination before sending it. Review the result against your success check.
-4. Choose **Save evidence**. Save the check code separately. Use **Download offline checker** to check a file without uploading it.
+4. If **Signature checked**, **Complete reply recorded** and **One turn with no tools** have ticks, choose **Save evidence**. Save the check code separately. Use **Download offline checker** to check a file without uploading it.
 
 The first setup trusts the new workspace recorder. **Studio → Show Recorder Fingerprint** shows its identity. Keep a copy outside this Mac. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
 

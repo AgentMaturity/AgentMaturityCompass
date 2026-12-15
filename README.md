@@ -42,9 +42,9 @@ Try a task like checking whether two fictional records include a consent referen
 
 ## Three steps
 
-1. **Open AMC.** Use a local Mac preview, sign in to your team's Studio or [install the public source build](#install). The guided preview may be newer than public AMC.
-2. **Choose a task.** In Studio, open **Build an agent**. Pick an Industry Pack and choose **Use this example**, or write your own task and limits. Start with fictional data. [Follow the walkthrough](docs/START_HERE.md#first-recorded-action).
-3. **Review one run.** Check what will go to the model. Try the sample reply for free, or [connect a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Compare the output with your instructions, then save the evidence. A trial has no tools and cannot launch an agent.
+1. **Open AMC.** Use the local Mac preview or open Studio on this computer as the local owner of a writable workspace. The [public source build](#install) may have an earlier project form.
+2. **Choose a task.** On Home, open **Build an agent**. From Agent projects, select **Choose a task**. Pick an Industry Pack and choose **Use this example**, or write your own task and limits. Start with fictional data. [Follow the walkthrough](docs/START_HERE.md#first-recorded-action).
+3. **Review one run.** Check what will go to the model. Try the sample reply for free, or [connect a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Compare the output with your instructions. Save the evidence when the recording checks pass. A trial has no tools and cannot launch an agent.
 
 **Already use Claude Code or Codex?** You can [watch your existing agent](#start) directly. Only the actions AMC observes can contribute to its record.
 
@@ -57,7 +57,7 @@ Try a task like checking whether two fictional records include a consent referen
 
 ## Install
 
-The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can report version 1.2.0 and show different screens. If choosing a pack opens a project form without **Use this example**, your build lacks the guided trial. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can report version 1.2.0 and show different screens. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. On Agent projects, select **Choose a task**. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 

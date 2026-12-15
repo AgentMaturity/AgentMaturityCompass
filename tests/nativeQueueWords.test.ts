@@ -106,3 +106,48 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in owner can run
     expect(errors).toEqual([]);
   } finally { await browser.close(); await f.close(); }
 }, 140_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a local owner can verify the same closed recording after pinning the monitor", async () => {
+  const { chromium, expect: check } = await import("@playwright/test");
+  const { publicTaskHttpFixture } = await import("./helpers/publicTaskHttpFixture.js");
+  const { NativeTasksPage } = await import("./e2e/native-tasks-page.mjs");
+  const { workspaceMonitorKey } = await import("../src/trust/monitorPin.js");
+  const f = await publicTaskHttpFixture();
+  const browser = await chromium.launch({ headless: true,
+    ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  try {
+    const pin = workspaceMonitorKey(f.workspace).fingerprint;
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+    const writes: string[] = [];
+    page.on("request", r => {
+      const path = new URL(r.url()).pathname;
+      if (r.method() === "POST" && path.includes("/native-tasks")) writes.push(path);
+    });
+    const ui = new NativeTasksPage(page, check.configure({ timeout: 20_000 }), f.base, "default");
+    await ui.open(f.identities.owner);
+    await ui.create("Report a fictional timetable gap for a person to review.");
+    const task = await ui.ready();
+    const button = page.locator("#nativeTaskVerify");
+    await check(button).toHaveText("Close and verify");
+    const closed = await ui.control("verify");
+    const same = { state: "closed", sessionId: task.sessionId, taskId: task.taskId, revision: task.revision };
+    expect(closed).toMatchObject({ ...same, verification: "failed" });
+    await check(page.getByText("Recorded, not yet verified", { exact: true }).first()).toBeVisible();
+    await check(button).toHaveText("Verify evidence");
+    expect(closed.error).toContain(pin);
+    expect(closed.error).toContain("Verify evidence");
+    const url = page.url();
+    await page.goto("about:blank");
+    process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = pin;
+    await f.restart();
+    await page.goto(url);
+    await check(button).toHaveText("Verify evidence", { timeout: 20_000 });
+    const verified = await ui.control("verify");
+    expect(verified).toMatchObject({ ...same, verification: expect.stringMatching(/^(externally-anchored|anchored-prefix)$/) });
+    await check(page.getByText("Recorded, not yet verified", { exact: true })).toHaveCount(0);
+    expect(writes.map(p => p.split("/").at(-1))).toEqual(["native-tasks", "verify", "verify"]);
+  } finally {
+    await browser.close();
+    await f.close();
+  }
+}, 120_000);
