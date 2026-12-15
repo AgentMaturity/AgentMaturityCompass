@@ -54,17 +54,21 @@ describe("reference deployment operator", () => {
     expect(probeReport(1, probe).ok).toBe(false);
   });
 
-  it("shows every backup window, stops on an error and never counts time between backups", () => {
+  it("shows every backup window, stops on an error and never counts time between backups", async () => {
     const windows: unknown[] = [];
     const capture = (index: number) => ({ ok: true, backupId: `b${index}`, started: 10 * index, finished: 10 * index + 3 });
-    const sample = () => ({ turnWrites: [8, 26, 31].map(ts => ({ ts, sessionId: "probe" })) });
-    expect(recordBackupWindow(capture, sample, windows).backupId).toBe("b3");
-    expect(windows).toMatchObject([{ turnWrites: 0 }, { turnWrites: 0 }, { turnWrites: 1 }]);
-    expect(recordBackupWindow(() => ({ ok: false, error: "interrupted" }), sample, windows)).toMatchObject({ ok: false });
+    const sample = () => ({ turnWrites: [8, 11, 26, 31].map(ts => ({ ts, sessionId: ts === 11 ? "other" : "probe" })) });
+    const load = Promise.resolve({ ok: true, sessionId: "probe" });
+    expect((await recordBackupWindow(capture, sample, windows, load)).backupId).toBe("b3");
+    expect(windows).toMatchObject([{ observedWrites: 1, turnWrites: 0 }, { turnWrites: 0 }, { turnWrites: 1 }]);
+    expect(await recordBackupWindow(() => ({ ok: false, error: "interrupted" }), sample, windows, load)).toMatchObject({ ok: false });
     expect(windows).toHaveLength(4);
     const empty: unknown[] = [];
-    recordBackupWindow(capture, () => ({ turnWrites: [] }), empty);
+    await recordBackupWindow(capture, () => ({ turnWrites: [] }), empty, load);
     expect(empty).toHaveLength(4);
+    const late: unknown[] = [];
+    const confirmation = new Promise(resolve => setTimeout(() => resolve({ ok: true, sessionId: "probe" }), 15));
+    expect((await recordBackupWindow(capture, sample, late, confirmation)).backupId).toBe("b3");
   });
 
   it("requires independent confirmation of a revoked probe in the restored workspace", () => {

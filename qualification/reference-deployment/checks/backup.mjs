@@ -43,8 +43,20 @@ export function countTurnWrites(source, backup, sessionId) {
   return sessionId ? inWindow(source, backup).filter(row => row.sessionId === sessionId).length : 0;
 }
 
-/** The hook may spend several seconds signing in. Only restore one actual backup with concurrent writes. */
-export function recordBackupWindow(capture, readSource, windows) {
+/** Keep potential windows until Helm has identified the submitted session. A failed attempt is terminal. */
+export async function recordBackupWindow(capture, readSource, windows, load) {
+  let turn;
+  const confirmation = load.then(report => { turn = report; });
+  const candidates = [];
+  function choose() {
+    if (!turn?.ok || !turn.sessionId) return;
+    let selected;
+    for (const { result, rows, detail } of candidates) {
+      detail.turnWrites = countTurnWrites({ turnWrites: rows }, result, turn.sessionId);
+      if (detail.turnWrites && !selected) selected = result;
+    }
+    return selected;
+  }
   for (let index = 1; index <= 4; index++) {
     const result = capture(index);
     if (!result.ok) {
@@ -53,11 +65,17 @@ export function recordBackupWindow(capture, readSource, windows) {
     }
     const source = readSource();
     const { started, finished, backupId, sha256 } = result;
-    const turnWrites = inWindow(source, result).length;
-    windows.push({ ok: true, backupId, sha256, started, finished, turnWrites });
     if (!source || !Number.isSafeInteger(started) || !Number.isSafeInteger(finished) || finished < started)
       return { ok: false, error: "Missing ledger snapshot or invalid command timing." };
-    if (turnWrites || index === 4) return result;
+    const rows = inWindow(source, result);
+    const detail = { ok: true, backupId, sha256, started, finished, observedWrites: rows.length, turnWrites: rows.length ? null : 0 };
+    windows.push(detail);
+    if (rows.length) candidates.push({ result, rows, detail });
+    // Synchronous kubectl calls can defer the Helm completion callback until the next event-loop turn.
+    if (index === 4) await confirmation;
+    else await new Promise(resolve => setImmediate(resolve));
+    const selected = choose();
+    if (selected || index === 4) return selected ?? result;
   }
   throw new Error("No backup attempt was recorded.");
 }
@@ -83,8 +101,8 @@ async function br1(ctx) {
       const pod = `pod/${fullname(ctx)}-governed-turn`;
       const running = kubectl(ctx, ["wait", "--for=create", pod, "--timeout=60s"]).status === 0
         && kubectl(ctx, ["wait", "--for=condition=Ready", pod, "--timeout=60s"]).status === 0;
-      backup = running ? recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint),
-        () => ledgerSnapshot(ctx), windows)
+      backup = running ? await recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint),
+        () => ledgerSnapshot(ctx), windows, load)
         : { ok: false, error: "The governed workload did not start." };
     } finally {
       turn = await load;
