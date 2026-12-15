@@ -102,6 +102,34 @@ amc evidence-stores migrate --to postgres        # copy, check parity, write a s
 
 Backups capture each SQLite file with `VACUUM INTO`, a consistent snapshot taken from a read transaction, so appends during a backup cannot tear it. WAL and shared-memory sidecars are not copied. An encrypted ledger is backed up as ciphertext with only its wrapped keys, so restoring it needs the KeyProvider. See [BACKUPS.md](BACKUPS.md).
 
+### Retaining a hosted workspace
+
+A host administrator can archive a workspace with `POST /host/api/workspaces/delete` and the workspace ID. For the equivalent local command, stop the host and its workers first. Confirm the workspace ID and keep a separate verified backup before changing retention.
+
+```sh
+amc host workspace delete --dir /srv/amc --id example
+```
+
+AMC checks for applicable legal holds first. A hold or an unreadable registry blocks the move. AMC then records the planned move, suspends the workspace and moves its folder to a unique location under `workspaces/_deleted/` on the same filesystem. It checks the folder and its `.amc` directory before marking the workspace deleted. Inspect the printed path or the HTTP response's `tombstone` field. The same disk, keys and access controls still need protection. This operation leaves external copies and any Postgres data in place.
+
+If a request fails or times out, stop all host writers before investigating. Inspect the workspace status and the latest archive events in a read-only view of the host database. Replace `example` with your workspace ID in both queries.
+
+```sql
+SELECT workspace_id, status FROM workspaces WHERE workspace_id = 'example';
+SELECT ts, event_type, actor_username, json_extract(meta_json, '$.tombstone') AS retained_folder
+FROM host_audit WHERE json_extract(meta_json, '$.workspaceId') = 'example'
+AND event_type IN ('WORKSPACE_ARCHIVE_STARTED', 'WORKSPACE_DELETED', 'WORKSPACE_PURGED')
+ORDER BY rowid DESC LIMIT 3;
+```
+
+- **Active** means no archive has been committed. Check the original directory, permissions and filesystem before trying again.
+- **Suspended** can indicate an interrupted archive. Check the original and the recorded destination against your independent records. Once you have resolved the cause, use `amc host workspace delete --dir /srv/amc --id example --resume` offline to finish. Exactly one of the two folders must exist. Its device and inode numbers and those of its `.amc` directory must match the recorded originals. If the checks fail, preserve both locations and use your verified backup and recovery procedure.
+- **Deleted** means the host record is closed. Check for a later purge event. Verify the contents and any evidence signatures separately. The host database can be changed by a local administrator. See [host database limitations](SECURITY.md).
+
+Purge permanently removes the recorded directory. Check retention requirements, legal holds and backup recovery first. The command requires the exact archived directory, the completed host audit entry and a verified hold register at that location with no applicable holds. It refuses active or suspended workspaces, missing registers and older archives without recorded folder identities. A register bound to the original absolute path can remain unverifiable after a move. In that case, keep the archive and the original checkpoints. Do not reset the register to make a purge succeed.
+
+The host database records the start and completion of the purge separately. If removal stops partway through, preserve the remaining files and inspect the host audit and separate backup before attempting any recovery.
+
 ## Schema versions
 
 An AMC refuses a ledger migrated by a newer AMC: "ledger schema version N is newer than this AMC; restore the pre-upgrade backup or upgrade AMC". Migration 14 (P2-09) lets `canonical_payload_inline` change once, from plaintext to its `amcenc:v1:` ciphertext; every other write-once column stays protected.

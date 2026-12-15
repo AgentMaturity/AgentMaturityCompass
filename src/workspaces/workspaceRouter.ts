@@ -1,7 +1,7 @@
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { renameSync } from "node:fs";
+import { archiveHostWorkspace, WorkspaceArchiveError } from "./hostArchive.js";
 import { URL } from "node:url";
 import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
@@ -38,7 +38,6 @@ import {
   listAccessibleWorkspaces,
   listHostUsers,
   revokeMembershipRole,
-  setWorkspaceStatus
 } from "./hostDb.js";
 import { issueTrackedHostSession, legacyHostSessionLink, parentSessionCurrent } from "./hostSessionLink.js";
 import { verifyHostSessionToken } from "./hostAuth.js";
@@ -48,7 +47,7 @@ import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
 import { sha256Hex } from "../utils/hash.js";
 import { initWorkspace } from "../workspace.js";
-import { hostDeletedWorkspacesDir, hostWorkspaceDir } from "./workspacePaths.js";
+import { hostWorkspaceDir } from "./workspacePaths.js";
 import {
   loadIdentityConfig,
   verifyIdentityConfigSignature
@@ -892,7 +891,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 403, "membership required");
           return;
         }
-        if (!getWorkspaceRecord(options.hostDir, workspaceId)) {
+        if (getWorkspaceRecord(options.hostDir, workspaceId)?.status !== "ACTIVE") {
           writeControlError(res, 404, "workspace not found");
           return;
         }
@@ -1033,15 +1032,18 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         }
         const body = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576)) as { workspaceId?: unknown };
         const workspaceId = normalizeWorkspaceId(typeof body.workspaceId === "string" ? body.workspaceId : "");
-        const from = hostWorkspaceDir(options.hostDir, workspaceId);
-        const to = `${hostDeletedWorkspacesDir(options.hostDir)}/${workspaceId}_${Date.now()}`;
-        try {
-          renameSync(from, to);
-        } catch {
-          // if directory is already absent we still mark deleted in host metadata
-        }
-        setWorkspaceStatus(options.hostDir, workspaceId, "DELETED");
-        appendHostAudit(options.hostDir, "WORKSPACE_DELETED", auth.username, { workspaceId, tombstone: to });
+        const liveAdmin = () => {
+          const current = requireHostAccess(req, options.hostDir, true);
+          return current.ok && current.userId === auth.userId && current.username === auth.username;
+        };
+        if (!liveAdmin()) { writeControlError(res, 403, "host administrator access changed"); return; }
+        const to = await workspaceApis.withStoppedWorkspace(workspaceId, () => {
+          manager.closeWorkspace(workspaceId);
+          if (!liveAdmin()) return null;
+          return archiveHostWorkspace(options.hostDir, workspaceId, auth.username!);
+        });
+        if (!to) { writeControlError(res, 403, "host administrator access changed"); return; }
+
         hostEvents.emit({
           type: "WORKSPACE_DELETED",
           ts: Date.now(),
@@ -1226,6 +1228,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 403, "membership required");
           return;
         }
+        if (getWorkspaceRecord(options.hostDir, urlWorkspaceId)?.status !== "ACTIVE") {
+          writeControlError(res, 404, "workspace not found");
+          return;
+        }
         await ensureWorkspaceApi(urlWorkspaceId).catch(() => null);
         if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId, username }, roles, trustedHttps, proof)) return;
         appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", username, { route: `/w/${urlWorkspaceId}/login`, method: proof.authentication });
@@ -1294,6 +1300,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             writeControlError(res, 403, "membership required");
             return;
           }
+          if (getWorkspaceRecord(options.hostDir, urlWorkspaceId)?.status !== "ACTIVE") {
+            writeControlError(res, 404, "workspace not found");
+            return;
+          }
           const canMintWorkspaceSession = hostAccess.username && hostAccess.userId;
           if (!workspaceSessionValid && canMintWorkspaceSession && (workspacePath === "/" || workspacePath.startsWith("/console"))) {
             if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId: hostAccess.userId!, username: hostAccess.username! }, roles, trustedHttps, hostAccess.proof)) return;
@@ -1343,6 +1353,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       // (Policy Packs answered ACTION_RULE_MISSING, Compare ignored compareTo). No inner route authenticates by query.
       await proxyStudioWorkspaceRequest(req, res, runtime, `${workspacePath}${url.search}`, { clientIp, trustedHttps });
     } catch (error) {
+      if (error instanceof WorkspaceArchiveError) {
+        json(res, 409, { error: error.message, code: error.code });
+        return;
+      }
       if (error instanceof WorkspaceRuntimeClosingError) { writeControlError(res, 503, error.message); return; }
       if (error instanceof NativeAdmissionError) {
         json(res, error.statusCode, { error: error.message, code: error.code });

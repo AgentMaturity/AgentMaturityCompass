@@ -637,6 +637,22 @@ export function createWorkspaceRecord(params: {
   }
 }
 
+// Keep the state and its audit row in the same transaction. A suspended record
+// prevents re-provisioning an empty workspace after a crash during the move.
+export function recordWorkspaceArchive(params: {
+  hostDir: string; workspaceId: string; tombstone: string; folderIdentity: string; actor: string | null; stage: "start" | "complete";
+}): boolean {
+  const { hostDir, workspaceId, actor, tombstone, folderIdentity, stage } = params;
+  return hostWrite(hostDir, db => {
+    const starting = stage === "start";
+    const updated = db.prepare("UPDATE workspaces SET status = ?, updated_ts = ? WHERE workspace_id = ? AND status = ?")
+      .run(starting ? "SUSPENDED" : "DELETED", Date.now(), workspaceId, starting ? "ACTIVE" : "SUSPENDED");
+    if (updated.changes !== 1) return false;
+    storeHostAudit(db, starting ? "WORKSPACE_ARCHIVE_STARTED" : "WORKSPACE_DELETED", actor, { workspaceId, tombstone, folderIdentity });
+    return true;
+  });
+}
+
 export function setWorkspaceStatus(hostDir: string, workspaceId: string, status: "ACTIVE" | "SUSPENDED" | "DELETED"): void {
   const normalized = normalizeWorkspaceId(workspaceId);
   const handle = openHostDb(hostDir);

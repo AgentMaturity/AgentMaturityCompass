@@ -3837,10 +3837,13 @@ hostCmd
     new Command("delete")
       .requiredOption("--dir <path>", "host directory")
       .requiredOption("--id <workspaceId>", "workspace id")
-      .action((opts: { dir: string; id: string }) => {
-        const moved = hostWorkspaceDeleteCli(resolve(opts.dir), opts.id);
-        console.log(chalk.green(`Workspace deleted: ${opts.id}`));
-        console.log(`Tombstone: ${moved}`);
+      .description("Archive a workspace on the same disk while the host is stopped")
+      .option("--resume", "finish a verified interrupted archive of this workspace")
+      .action((opts: { dir: string; id: string; resume?: boolean }) => {
+        const moved = hostWorkspaceDeleteCli(resolve(opts.dir), opts.id, opts);
+        console.log(chalk.green(`Workspace archived: ${opts.id}`));
+
+        console.log(`Retained folder: ${moved}`);
       })
   )
   .addCommand(

@@ -696,7 +696,7 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 677 | `amc host user protect` | Pair an owner's first authenticator with a private setup code |
 | 678 | `amc host workspace` | Host workspace lifecycle |
 | 679 | `amc host workspace create` | - |
-| 680 | `amc host workspace delete` | - |
+| 680 | `amc host workspace delete` | Archive a workspace on the same disk while the host is stopped |
 | 681 | `amc host workspace purge` | - |
 | 682 | `amc identity` | Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0) |
 | 683 | `amc identity init` | Create and sign host-level identity.yaml |
@@ -7320,13 +7320,14 @@ Pair an owner's first authenticator with a private setup code
 
 #### `amc host workspace delete`
 
--
+Archive a workspace on the same disk while the host is stopped
 
 
 | Option | Description |
 |--------|-------------|
 | `--dir <path>` | - |
 | `--id <workspaceId>` | - |
+| `--resume` | - |
 
 #### `amc host workspace purge`
 

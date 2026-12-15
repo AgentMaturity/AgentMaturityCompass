@@ -683,7 +683,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc host user protect` | Pair an owner's first authenticator with a private setup code | `--json`<br>`--out <file>`<br>`--dir <path>`<br>`--username <name>` | - |
 | `amc host workspace` | Host workspace lifecycle | - | - |
 | `amc host workspace create` | - | `--dir <path>`<br>`--id <workspaceId>`<br>`--name <name>` | - |
-| `amc host workspace delete` | - | `--dir <path>`<br>`--id <workspaceId>` | - |
+| `amc host workspace delete` | Archive a workspace on the same disk while the host is stopped | `--dir <path>`<br>`--id <workspaceId>`<br>`--resume` | - |
 | `amc host workspace purge` | - | `--dir <path>`<br>`--id <workspaceId>`<br>`--confirm <workspaceId>` | - |
 | `amc identity` | Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0) | - | - |
 | `amc identity init` | Create and sign host-level identity.yaml | `--host-dir <path>` | - |

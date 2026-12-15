@@ -2840,11 +2840,11 @@
       "reason": "The workspaceMatureInitialization.ts entry uses its caller-selected path, store, or DB handle. The effect (operation(temporary, \"cleanup\", () => unlinkSync(temporary));) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/workspaces/hostCli.ts:rmSync:1c5d9af6494a317c:1",
+      "siteId": "src/workspaces/hostCli.ts:rmSync:d1f3d4260747981c:1",
       "path": "src/workspaces/hostCli.ts",
-      "line": 90,
+      "line": 83,
       "call": "rmSync",
-      "source": "rmSync(join(deletedBase, entry.name), { recursive: true, force: true });",
+      "source": "rmSync(retained, { recursive: true });",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
