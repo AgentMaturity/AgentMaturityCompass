@@ -3,6 +3,7 @@ export interface OpenApiOperation {
   summary?: string;
   deprecated?: boolean;
   "x-amc-roles"?: string[];
+  "x-amc-host-admin"?: boolean;
   description?: string;
   tags?: string[];
   security?: Array<Record<string, unknown[]>>;

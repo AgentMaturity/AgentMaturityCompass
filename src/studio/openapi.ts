@@ -27,6 +27,8 @@ import { profileOperations } from "./profileOpenapi.js";
 import { pluginOperations } from "./pluginOpenapi.js";
 import { reviewOperations } from "./shieldOpenapi.js";
 import { driftOperations } from "./driftOpenapi.js";
+import { signInOperations } from "./signInOpenapi.js";
+import { hostOperations } from "./hostOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
@@ -2093,6 +2095,8 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...pluginOperations(),
     ...reviewOperations(),
     ...driftOperations(),
+    ...signInOperations(),
+    ...hostOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
@@ -2132,6 +2136,18 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           in: "header",
           name: "x-amc-agent-token",
           description: "Agent-specific access token",
+        },
+        ownerChallenge: {
+          type: "apiKey", in: "cookie", name: "amc_owner_check",
+          description: "Temporary cookie for a pending password sign-in. It cannot authorize a session."
+        },
+        identityCookie: {
+          type: "apiKey", in: "cookie", name: "amc_session",
+          description: "Host identity session. Use the cookie name configured by the host."
+        },
+        legacyHostCookie: {
+          type: "apiKey", in: "cookie", name: "amc_host_session",
+          description: "Host session for a host without an identity configuration."
         },
         sessionCookie: {
           type: "apiKey",

@@ -32,7 +32,7 @@ export interface Endpoint {
   responses?: Record<string, { description: string }>;
 }
 
-function parametersFor({ path, parameters, query, requiredQuery, nativeIntent, sessionOnly }: Endpoint): Record<string, unknown>[] {
+export function parametersFor({ path, parameters, query, requiredQuery, nativeIntent, sessionOnly }: Endpoint): Record<string, unknown>[] {
   const result: Record<string, unknown>[] = [];
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1]!;
