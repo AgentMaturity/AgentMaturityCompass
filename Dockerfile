@@ -5,6 +5,7 @@
 # Operators may override NODE_IMAGE with another reviewed node:22-bookworm-slim@sha256:<digest>.
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
 FROM ${NODE_IMAGE} AS native-tools
+ENV npm_config_nodedir=/usr/local
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -51,7 +52,7 @@ FROM native-tools AS install
 WORKDIR /opt/amc
 # The pinned Node image ships its matching headers. Native fallback builds can use
 # those directly even when the binary mirror and Node download service are offline.
-ENV CI=1 npm_config_nodedir=/usr/local
+ENV CI=1
 # No source checkout, private workspace package, or build node_modules enters this stage.
 COPY --from=build /out/amc.tgz /tmp/amc.tgz
 RUN npm install --omit=dev --no-audit --no-fund /tmp/amc.tgz \

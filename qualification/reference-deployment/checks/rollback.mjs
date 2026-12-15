@@ -1,6 +1,6 @@
 // RB-1 and RB-2 (docs/deploy/reference/ROLLBACK.md).
 import { criterion, fullname, imageBase, upgradeCtx, governedTurn, helm, helmRevision, isPrefix, kubectl, ledgerSnapshot, notRun, restoreInPod, restoreWarnings,
-  startToolPod, summary, verdict, waitRollout } from "./lib.mjs";
+  startToolPod, summary, verdict, verifyRecoveryHead, waitRollout } from "./lib.mjs";
 
 /**
  * RB-1: --image-a and --image-b differ by a schema version (UPG-1 needs that), so "N-1 with no schema change" is the
@@ -56,7 +56,7 @@ async function rb2(ctx) {
     && isPrefix(ctx.state.preUpgradeSnapshot, candidate);
   criteria.push(criterion("staged ledger contains the pre-upgrade history and passes integrity checks", checked, summary(candidate)));
   // Check the candidate at its original absolute path against the original state claim before moving either copy.
-  const admitted = checked && checkRestoredHead(ctx, pod, backup.monitor);
+  const admitted = checked && checkRestoredHead(ctx, pod, backup.monitor, candidate.count);
   if (checked) criteria.push(admitted);
   const swapped = admitted && admitted.ok && kubectl(ctx, ["exec", pod, "--", "sh", "-c",
     "set -e; cd /data; test ! -e .p206-migrated; test ! -L .p206-migrated; test -d amc/.amc; " +
@@ -80,15 +80,10 @@ async function rb2(ctx) {
   return verdict(criteria);
 }
 
-function checkRestoredHead(ctx, pod, monitor) {
-  const run = kubectl(ctx, ["exec", pod, "--", "sh", "-c",
-    `cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=${monitor} amc verify --json`], { quiet: true });
-  let report;
-  try { report = JSON.parse(run.stdout); } catch { /* No machine-readable report means no restart. */ }
-  const anchor = report?.headAnchor;
-  const ok = run.status === 0 && report?.ok === true && anchor?.checked === true && anchor.status === "matched";
+function checkRestoredHead(ctx, pod, monitor, count) {
+  const { ok, ...detail } = verifyRecoveryHead(ctx, { pod, monitor, count });
   return criterion("restored ledger matches the original machine's recorded head before restart", ok, {
-    exit: run.status, head: anchor?.status ?? "unknown", position: anchor?.position ?? null,
+    ...detail,
     ...(ok ? {} : { next: "Leave Studio stopped. Review both copies and the original state volume with the owner. See ROLLBACK.md." })
   });
 }

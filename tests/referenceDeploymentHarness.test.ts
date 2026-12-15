@@ -71,15 +71,21 @@ describe("reference deployment operator", () => {
     expect((await recordBackupWindow(capture, sample, late, confirmation)).backupId).toBe("b3");
   });
 
-  it("requires amc verify with the original monitor pin on the restored directory", () => {
-    const replies = [ { status: 0, stdout: "not json" }, { status: 0, stdout: JSON.stringify({ ok: false }) },
-      { status: 1, stdout: JSON.stringify({ ok: true }) }, { status: 0, stdout: JSON.stringify({ ok: true }) } ];
+  it("requires a pinned, checked head covering the restored ledger before retiring the operator", () => {
     const pin = "a".repeat(64);
+    const head = { status: "matched", checked: true, position: 34 };
+    const replies = [ { status: 0, stdout: "not json" }, { status: 0, stdout: JSON.stringify({ ok: false, headAnchor: head }) },
+      { status: 1, stdout: JSON.stringify({ ok: true, headAnchor: head }) }, { status: 0, stdout: JSON.stringify({ ok: true }) },
+      ...[{ ...head, checked: false }, { ...head, status: "no-mark" }, { ...head, position: 33 }, head]
+        .map(headAnchor => ({ status: 0, stdout: JSON.stringify({ ok: true, headAnchor }) })) ];
     const ctx = { run: (_cmd: string, args: string[]) => {
-      expect(args.join(" ")).toContain("cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=" + pin + " amc verify --json");
+      expect(args.join(" ")).toContain("cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=" + pin + " amc verify --json --require-head-anchor");
       return replies.shift();
     } };
-    for (const ok of [false, false, false, true]) expect(verifyRestoredWorkspace(ctx, "recovery", pin).ok).toBe(ok);
+    for (const ok of [false, false, false, false, false, false, false, true]) {
+      expect(verifyRestoredWorkspace(ctx, "recovery", pin, 34).ok).toBe(ok);
+    }
+    for (const count of [0, -1, NaN, 0.5]) expect(verifyRestoredWorkspace(ctx, "recovery", pin, count).ok).toBe(false);
   });
 
   it("requires independent confirmation of a revoked probe in the restored workspace", () => {
@@ -265,17 +271,19 @@ describe("receipt verdict", () => {
  * A fake cluster: records every command and stdin, answers 0 with empty output, and fails `helm install` so a check
  * stops right after choosing its image. `kubectl get secret … -o json` returns a Secret with extra credentials.
  */
-function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "head" | "clean" = "refused") {
+const controlSample = JSON.stringify([[["checkpoint", "record"], "YW1j"]]);
+function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "head" | "clean" | "control" | "control-change" = "refused") {
   const calls: { args: string[]; input: string }[] = [];
   const run = (cmd: string, args: string[], opts: { input?: string | Buffer } = {}) => {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
     if (cmd === "kubectl" && args.at(-1) === "capture")
-      return { status: 0, stdout: "[]", stderr: "", durationMs: 0 };
+      return { status: 0, stdout: (stage === "control" || (stage === "control-change" && !calls.some(call => call.args.some(word => word.includes("--force")))))
+        ? controlSample : "[]", stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("foreign") && args.at(-1) === "/data/amc/.amc")
       return { status: 0, stdout: "d".repeat(64), stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.some(arg => arg.includes("amc verify --json")))
       return { status: stage === "head" ? 1 : 0, stdout: JSON.stringify({ ok: stage !== "head", headAnchor: {
-        checked: true, status: stage === "head" ? "store-shorter" : "matched", position: 125 } }), stderr: "", durationMs: 0 };
+        checked: true, status: stage === "head" ? "store-shorter" : "matched", position: stage === "head" ? 125 : 1 } }), stderr: "", durationMs: 0 };
     if ((stage === "warning-failed" && args.some(arg => arg.includes("RESTORE_WARNING.txt"))) ||
         (stage === "transfer-failed" && args.some(arg => arg.includes("cat > /tmp/restore.amcbackup"))))
       return { status: 1, stdout: "", stderr: "unavailable", durationMs: 0 };
@@ -290,7 +298,7 @@ function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warnin
     if (cmd === "kubectl" && stage === "busy" && args.includes("--for=delete"))
       return { status: 1, stdout: "", stderr: "still writing", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("node") && args.some(arg => arg.includes("PRAGMA integrity_check")))
-      return { status: 0, stdout: JSON.stringify({ linked: true, integrity: "ok", hashes: [stage === "different" ? "elsewhere" : "seed"] }),
+      return { status: 0, stdout: JSON.stringify({ count: 1, linked: true, integrity: "ok", hashes: [stage === "different" ? "elsewhere" : "seed"] }),
         stderr: "", durationMs: 0 };
     if (cmd === "helm" && args.includes("install")) return { status: 1, stdout: "", stderr: "fake install refused", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("jsonpath={.data.vaultPassphrase}")) return { status: 0, stdout: "cA==", stderr: "", durationMs: 0 };
@@ -354,6 +362,13 @@ describe("which image each check qualifies (H1, H2)", () => {
     ]) });
   });
 
+  it("an empty archive cannot qualify a signed control transfer", async () => {
+    const cluster = fakeCluster();
+    const result = await silenced(() => backupChecks["BR-1"](cluster.ctx));
+    expect(result.status).toBe("not_run");
+    expect(cluster.calls.some(call => call.args.join(" ").includes("amc backup create"))).toBe(false);
+  });
+
   it("BR restore pods run N", async () => {
     const cluster = fakeCluster();
     cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "-----BEGIN PUBLIC KEY-----\n" };
@@ -366,11 +381,14 @@ describe("which image each check qualifies (H1, H2)", () => {
     expect(pod.spec.volumes).toContainEqual({ name: "state", persistentVolumeClaim: { claimName: "restore-state" } });
   });
 
-  it("checks the other tenant at the same checkpoint path on a distinct volume", async () => {
-    const cluster = fakeCluster();
+  it.each(["control", "control-change"] as const)("checks the other tenant and its separate controls (%s)", async stage => {
+    const cluster = fakeCluster(stage);
     cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "k", monitor: "a".repeat(64),
-      controls: { bytes: Buffer.from("[]"), digest: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" } };
-    await silenced(() => backupChecks["BR-3"](cluster.ctx));
+      controls: { bytes: Buffer.from(controlSample), digest: createHash("sha256").update(controlSample).digest("hex"), count: 1 } };
+    const result = await silenced(() => backupChecks["BR-3"](cluster.ctx));
+    expect(result).toMatchObject({ criteria: expect.arrayContaining([
+      expect.objectContaining({ detail: expect.objectContaining({ controlsChanged: stage === "control-change" }) })
+    ]) });
     const pods = cluster.calls.filter(call => call.input.includes('"kind":"Pod"')).map(call => JSON.parse(call.input));
     expect(pods[1]?.metadata.name).toBe("foreign");
     expect(pods[1].spec.volumes[0]).toEqual({ name: "data", emptyDir: {} });

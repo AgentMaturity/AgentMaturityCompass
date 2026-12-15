@@ -148,6 +148,19 @@ export function ledgerSnapshot(ctx, { db = "/data/amc/.amc/evidence.sqlite", ...
 
 export const summary = (snapshot) => snapshot && { count: snapshot.count, head: snapshot.head, linked: snapshot.linked, migrations: snapshot.migrations, integrity: snapshot.integrity };
 
+/** Verify before any other audited operation can advance a missing or older restore head. */
+export function verifyRecoveryHead(ctx, { namespace = ctx.namespace, pod, monitor, count }) {
+  const invalid = { ok: false, exit: null, head: "unknown", position: null };
+  if (!/^[a-f0-9]{64}$/.test(monitor ?? "") || !Number.isSafeInteger(count) || count < 1) return invalid;
+  const run = kubectl(ctx, ["exec", pod, "--", "sh", "-c",
+    `cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=${monitor} amc verify --json --require-head-anchor`], { namespace, quiet: true });
+  let report;
+  try { report = JSON.parse(run.stdout); } catch { return { ...invalid, exit: run.status }; }
+  const anchor = report?.headAnchor;
+  const ok = run.status === 0 && report?.ok === true && anchor?.checked === true && anchor.status === "matched" && anchor.position === count;
+  return { ok, exit: run.status, head: anchor?.status ?? "unknown", position: anchor?.position ?? null };
+}
+
 /** True when `before` is a byte-identical prefix of `after` (same event hashes, in order). */
 export function isPrefix(before, after) {
   if (!before || !after || after.hashes.length < before.hashes.length) return false;

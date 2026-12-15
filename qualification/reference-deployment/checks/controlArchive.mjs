@@ -71,6 +71,7 @@ export function captureControls(ctx, namespace = ctx.namespace, pod = null) {
 }
 
 export function restoreControls(ctx, namespace, pod, archive) {
+  if (!archive || !(archive.count > 0)) return false;
   const copied = kubectl(ctx, ["exec", "-i", pod, "-c", "tool", "--", "node", "-e", checkpointProgram, "restore"],
     { namespace, quiet: true, input: archive.bytes });
   return copied.status === 0 && captureControls(ctx, namespace, pod)?.digest === archive.digest;

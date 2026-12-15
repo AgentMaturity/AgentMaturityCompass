@@ -2,7 +2,7 @@
 import { captureControls, restoreControls } from "./controlArchive.mjs";
 import { spawn } from "node:child_process";
 import { createBackup, criterion, fullname, imageUnderTest, inPod, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, probeReport, restoreInPod, restoreNamespace, restoreWarnings,
-  startToolPod, summary, verdict, withDeploymentOperator } from "./lib.mjs";
+  startToolPod, summary, verdict, verifyRecoveryHead, withDeploymentOperator } from "./lib.mjs";
 
 /** The restore namespace with its own volume and the one out-of-band passphrase it needs. */
 function prepareRestoreNamespace(ctx) {
@@ -93,14 +93,9 @@ export function retireRestoredOperator(ctx, namespace, username) {
   return list.status === 0 && list.stdout.split("\n").some(line => line.startsWith(username + " | ") && line.includes(" | status=REVOKED | "));
 }
 
-export function verifyRestoredWorkspace(ctx, namespace, monitor) {
-  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return criterion("amc verify on the restored ledger", false);
-  const result = kubectl(ctx, ["exec", "restore", "--", "sh", "-c",
-    `cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=${monitor} amc verify --json`], { namespace, quiet: true });
-  let report;
-  try { report = JSON.parse(result.stdout); } catch { /* Missing evidence fails the check. */ }
-  return criterion("amc verify on the restored ledger", result.status === 0 && report?.ok === true,
-    { exit: result.status, head: report?.headAnchor?.status ?? "unknown" });
+export function verifyRestoredWorkspace(ctx, namespace, monitor, count) {
+  const { ok, ...detail } = verifyRecoveryHead(ctx, { namespace, pod: "restore", monitor, count });
+  return criterion("amc verify on the restored ledger", ok, detail);
 }
 
 async function br1(ctx) {
@@ -108,6 +103,7 @@ async function br1(ctx) {
   ctx.state.loadBackup = null;
   const controls = captureControls(ctx);
   if (!controls) return verdict([criterion("read the separate checkpoint store", false)]);
+  if (controls.count === 0) return notRun("Create a signed control in the rehearsal workspace before testing its recovery.");
   const windows = [];
   const { backup, turn, username } = await withDeploymentOperator(ctx, async (username) => {
     const clock = inPod(ctx, "date +%s%3N", { quiet: true });
@@ -156,17 +152,16 @@ async function br1(ctx) {
     warnings = restoreWarnings(ctx, { namespace, pod: "restore", target: "/data/amc" });
     criteria.push(criterion("restore into the new namespace and volume", restored.status === 0, { exit: restored.status, warnings: warnings.all }));
     copy = ledgerSnapshot(ctx, { namespace, pod: "restore", container: "tool", db: "/data/amc/.amc/evidence.sqlite" });
+    criteria.push(verifyRestoredWorkspace(ctx, namespace, backup.monitor, copy?.count));
   } finally {
-    if (username) criteria.push(criterion("operator revoked on restored copy", retireRestoredOperator(ctx, namespace, username)));
+    const retired = Boolean(username) && retireRestoredOperator(ctx, namespace, username);
+    criteria.push(criterion("operator revoked on restored copy", retired));
   }
-  const retired = criteria.at(-1).ok;
-  const verified = verifyRestoredWorkspace(ctx, namespace, backup.monitor);
-  criteria.push(verified);
-  if (restored.status === 0 && warnings.unexpected.length === 0 && retired && verified.ok) ctx.state.loadBackup = { ...backup, controls };
 
   criteria.push(criterion("restored ledger verifies (chain links, integrity_check, no restore warning beyond open-session seals)",
     copy?.linked === true && copy.integrity === "ok" && warnings.unexpected.length === 0, { ...summary(copy), unexpected: warnings.unexpected }));
   criteria.push(criterion("restored head is a prefix of the source chain (beyond the restore's own audit rows)", isRestoredPrefix(copy, source), { restored: copy?.count ?? null, source: source?.count ?? null }));
+  if (criteria.every(row => row.ok)) ctx.state.loadBackup = { ...backup, controls };
   return verdict(criteria);
 }
 
@@ -242,8 +237,10 @@ async function br3(ctx) {
   const crossTenant = restoreInPod(ctx, { namespace, pod, backup, target, force: true });
   const after = snapshot(ctx, namespace, target + "/.amc", pod);
 
-  criteria.push(criterion("restore into another tenant's workspace: refused with an error, tenant unchanged", refusalReason(crossTenant) === "different-workspace" && before === after,
-    { exit: crossTenant.status, reason: refusalReason(crossTenant), tenantChanged: before !== after }));
+  const controlsChanged = captureControls(ctx, namespace, pod)?.digest !== backup.controls.digest;
+  criteria.push(criterion("restore into another tenant's workspace: refused with an error, tenant and controls unchanged",
+    refusalReason(crossTenant) === "different-workspace" && before === after && !controlsChanged,
+    { exit: crossTenant.status, reason: refusalReason(crossTenant), tenantChanged: before !== after, controlsChanged }));
   return verdict(criteria);
 }
 
