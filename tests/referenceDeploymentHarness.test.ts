@@ -41,7 +41,7 @@ describe("reference deployment operator", () => {
     expect(refusalReason(failed("backup verify failed: backup bundle extract failed: Error: failed to list backup bundle:\n./manifest.json\ngzip: stdin: invalid compressed data--crc error"))).toBe("corrupt-archive");
     expect(refusalReason(failed("backup verify failed: payload sha mismatch"))).toBe("corrupt-archive");
     expect(refusalReason({ ...failed("backup verify failed: payload sha mismatch"), unavailable: true })).toBeNull();
-    expect(refusalReason(failed("restore target /data/tenant-b holds another workspace: its key set is not the backup's"))).toBe("different-workspace");
+    expect(refusalReason(failed("restore target /data/amc holds another workspace: its key set is not the backup's"))).toBe("different-workspace");
   });
 
   it("takes both identifiers from a single verified hook report", () => {
@@ -258,6 +258,10 @@ function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warnin
   const calls: { args: string[]; input: string }[] = [];
   const run = (cmd: string, args: string[], opts: { input?: string | Buffer } = {}) => {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
+    if (cmd === "kubectl" && args.at(-1) === "capture")
+      return { status: 0, stdout: "[]", stderr: "", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("foreign") && args.at(-1) === "/data/amc/.amc")
+      return { status: 0, stdout: "d".repeat(64), stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.some(arg => arg.includes("amc verify --json")))
       return { status: stage === "head" ? 1 : 0, stdout: JSON.stringify({ ok: stage !== "head", headAnchor: {
         checked: true, status: stage === "head" ? "store-shorter" : "matched", position: 125 } }), stderr: "", durationMs: 0 };
@@ -346,6 +350,22 @@ describe("which image each check qualifies (H1, H2)", () => {
     expect(cluster.podImages()).toEqual([B]);
     const secret = JSON.parse(cluster.calls.find(call => call.input.includes('"kind":"Secret"'))!.input);
     expect(secret.data).toEqual({ vaultPassphrase: "cA==" });
+    expect(cluster.podClaims()).toEqual(["restore"]);
+    const pod = JSON.parse(cluster.calls.find(call => call.input.includes('"kind":"Pod"'))!.input);
+    expect(pod.spec.volumes).toContainEqual({ name: "state", persistentVolumeClaim: { claimName: "restore-state" } });
+  });
+
+  it("checks the other tenant at the same checkpoint path on a distinct volume", async () => {
+    const cluster = fakeCluster();
+    cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "k", monitor: "a".repeat(64),
+      controls: { bytes: Buffer.from("[]"), digest: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" } };
+    await silenced(() => backupChecks["BR-3"](cluster.ctx));
+    const pods = cluster.calls.filter(call => call.input.includes('"kind":"Pod"')).map(call => JSON.parse(call.input));
+    expect(pods[1]?.metadata.name).toBe("foreign");
+    expect(pods[1].spec.volumes[0]).toEqual({ name: "data", emptyDir: {} });
+    const forced = cluster.calls.find(call => call.args.some(a => a.includes("--force")))!;
+    expect(forced.args).toContain("foreign");
+    expect(forced.args.join(" ")).toContain("--to /data/amc --pubkey");
   });
 
   it("does not count a failed tenant setup or transport failure as a restore refusal", async () => {

@@ -1,4 +1,5 @@
 // BR-1, BR-2 and BR-3 (docs/deploy/reference/BACKUP_RESTORE.md).
+import { captureControls, restoreControls } from "./controlArchive.mjs";
 import { spawn } from "node:child_process";
 import { createBackup, criterion, fullname, imageUnderTest, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, probeReport, restoreInPod, restoreNamespace, restoreWarnings,
   startToolPod, summary, verdict, withDeploymentOperator } from "./lib.mjs";
@@ -17,7 +18,9 @@ function prepareRestoreNamespace(ctx) {
   const claim = { apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: { name: "restore", namespace },
     spec: { accessModes: ["ReadWriteOnce"], resources: { requests: { storage: "2Gi" } } } };
   if (kubectl(ctx, ["apply", "-f", "-"], { namespace, input: JSON.stringify(claim) }).status !== 0) return null;
-  if (!startToolPod(ctx, { namespace, name: "restore", claim: "restore", image: imageUnderTest(ctx) })) return null;
+  const state = { ...claim, metadata: { name: "restore-state", namespace } };
+  if (kubectl(ctx, ["apply", "-f", "-"], { namespace, input: JSON.stringify(state) }).status !== 0) return null;
+  if (!startToolPod(ctx, { namespace, name: "restore", claim: "restore", stateClaim: "restore-state", image: imageUnderTest(ctx) })) return null;
   ctx.state.restoreNamespaceReady = true;
   return namespace;
 }
@@ -92,6 +95,9 @@ export function retireRestoredOperator(ctx, namespace, username) {
 
 async function br1(ctx) {
   const criteria = [];
+  ctx.state.loadBackup = null;
+  const controls = captureControls(ctx);
+  if (!controls) return verdict([criterion("read the separate checkpoint store", false)]);
   const windows = [];
   const { backup, turn, username } = await withDeploymentOperator(ctx, async (username) => {
     const load = turnInBackground(ctx);
@@ -110,16 +116,22 @@ async function br1(ctx) {
     return { backup, turn, username };
   });
 
-  ctx.state.loadBackup = null;
   criteria.push(criterion("amc backup create and governed turn both complete", backup.ok && turn.ok && !!turn.sessionId,
     { backup: backup.ok ? backup.backupId : backup.error, turn, windows }));
   if (!backup.ok) return verdict(criteria);
+  const stable = controls.digest === captureControls(ctx)?.digest;
+  criteria.push(criterion("the separate control archive stayed unchanged across backup", stable,
+    { files: controls.count, sha256: controls.digest }));
+  if (!stable) return verdict(criteria);
   const source = ledgerSnapshot(ctx);
   const turnWrites = countTurnWrites(source, backup, turn.sessionId);
   criteria.push(criterion("submitted session recorded writes during the backup command", turn.ok && turnWrites > 0, { turnWrites, started: backup.started, finished: backup.finished }));
   const namespace = prepareRestoreNamespace(ctx);
   criteria.push(criterion("new namespace and volume ready", namespace !== null, namespace));
   if (!namespace) return verdict(criteria);
+  const copied = restoreControls(ctx, namespace, "restore", controls);
+  criteria.push(criterion("matching control checkpoint archive on a separate state volume", copied));
+  if (!copied) return verdict(criteria);
   kubectl(ctx, ["exec", "-i", "restore", "--", "sh", "-c", "cat > /tmp/verify.amcbackup"], { namespace, input: backup.bytes, quiet: true });
   kubectl(ctx, ["exec", "-i", "restore", "--", "sh", "-c", "cat > /tmp/auditor.pub"], { namespace, input: backup.auditorPem, quiet: true });
   const verify = kubectl(ctx, ["exec", "restore", "--", "sh", "-c",
@@ -135,7 +147,7 @@ async function br1(ctx) {
   } finally {
     if (username) criteria.push(criterion("operator revoked on restored copy", retireRestoredOperator(ctx, namespace, username)));
   }
-  if (restored.status === 0 && warnings.unexpected.length === 0 && criteria.at(-1).ok) ctx.state.loadBackup = backup;
+  if (restored.status === 0 && warnings.unexpected.length === 0 && criteria.at(-1).ok) ctx.state.loadBackup = { ...backup, controls };
 
   criteria.push(criterion("restored ledger verifies (chain links, integrity_check, no restore warning beyond open-session seals)",
     copy?.linked === true && copy.integrity === "ok" && warnings.unexpected.length === 0, { ...summary(copy), unexpected: warnings.unexpected }));
@@ -156,9 +168,9 @@ function flipOneByte(bytes) {
   return copy;
 }
 
-function snapshot(ctx, namespace, path) {
+function snapshot(ctx, namespace, path, pod = "restore") {
   // Compare actual bytes, never just filenames. Only a digest leaves the pod.
-  const result = kubectl(ctx, ["exec", "restore", "--", "node", "-e", `
+  const result = kubectl(ctx, ["exec", pod, "--", "node", "-e", `
     const fs = require("node:fs"), crypto = require("node:crypto");
     const hash = () => crypto.createHash("sha256");
     try { fs.lstatSync(process.argv[1]); }
@@ -181,7 +193,7 @@ export function refusalReason(run) {
   if (run.unavailable || run.status !== 1) return null;
   const message = run.stderr.trim();
   if (/^backup verify failed: backup passphrase required for full verification$/m.test(message)) return "passphrase-required";
-  if (/^restore target \/data\/tenant-b holds another workspace: its key set is not the backup's/m.test(message)) return "different-workspace";
+  if (/^restore target \/data\/amc holds another workspace: its key set is not the backup's/m.test(message)) return "different-workspace";
   if (/^backup verify failed: (?:payload sha mismatch|manifest digest mismatch)(?:;|$)/m.test(message)
     || (/^backup verify failed: backup bundle extract failed:/m.test(message)
       && /(?:gzip: [^\n]*(?:invalid compressed data|unexpected end of file)|invalid (?:distance|block|code)|incorrect data check)/i.test(message))) return "corrupt-archive";
@@ -203,13 +215,18 @@ async function br3(ctx) {
   const keyless = restoreInPod(ctx, { namespace, pod: "restore", backup, target: "/data/br3-keyless", passphrase: false });
   criteria.push(criterion("backup key withheld: refused with an error, no partial workspace", refusalReason(keyless) === "passphrase-required" && snapshot(ctx, namespace, "/data/br3-keyless") === "ABSENT",
     { exit: keyless.status, reason: refusalReason(keyless), note: "backup passphrase withheld; KeyProvider-wrapped backup keys are not implemented (P2-08)" }));
-  // Another tenant: a separately initialised workspace in the same volume.
-  const init = kubectl(ctx, ["exec", "restore", "--", "sh", "-c", 'mkdir /data/tenant-b && cd /data/tenant-b && AMC_WORKSPACE_DIR=/data/tenant-b AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc init --trust-boundary isolated'],
-    { namespace });
-  const before = init.status === 0 ? snapshot(ctx, namespace, "/data/tenant-b/.amc") : null;
+  // Use the original absolute path on a different empty volume. A wrong checkpoint address would mask the key refusal.
+  const pod = "foreign", target = "/data/amc";
+  if (!backup.controls || !startToolPod(ctx, { namespace, name: pod, claim: null, image: imageUnderTest(ctx) }))
+    return verdict([...criteria, criterion("a separate tenant pod was ready", false)]);
+  const init = kubectl(ctx, ["exec", pod, "--", "sh", "-c", 'mkdir /data/amc && cd /data/amc && AMC_WORKSPACE_DIR=/data/amc AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc init --trust-boundary isolated'],
+    { namespace, quiet: true });
+  const before = init.status === 0 && restoreControls(ctx, namespace, pod, backup.controls)
+    ? snapshot(ctx, namespace, target + "/.amc", pod) : null;
   if (!/^[a-f0-9]{64}$/.test(before ?? "")) return verdict([...criteria, criterion("a separate tenant was initialized", false)]);
-  const crossTenant = restoreInPod(ctx, { namespace, pod: "restore", backup, target: "/data/tenant-b", force: true });
-  const after = snapshot(ctx, namespace, "/data/tenant-b/.amc");
+  const crossTenant = restoreInPod(ctx, { namespace, pod, backup, target, force: true });
+  const after = snapshot(ctx, namespace, target + "/.amc", pod);
+
   criteria.push(criterion("restore into another tenant's workspace: refused with an error, tenant unchanged", refusalReason(crossTenant) === "different-workspace" && before === after,
     { exit: crossTenant.status, reason: refusalReason(crossTenant), tenantChanged: before !== after }));
   return verdict(criteria);

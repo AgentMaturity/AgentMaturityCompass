@@ -247,12 +247,12 @@ export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, imag
         env: [{ name: "AMC_VAULT_PASSPHRASE_FILE", value: "/run/secrets/amc_vault_passphrase" }],
         securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
         volumeMounts: [{ name: "data", mountPath: "/data" }, { name: "secrets", mountPath: "/run/secrets", readOnly: true }] }],
-      volumes: [{ name: "data", persistentVolumeClaim: { claimName: claim } },
+      volumes: [{ name: "data", ...(claim ? { persistentVolumeClaim: { claimName: claim } } : { emptyDir: {} }) },
         { name: "secrets", secret: { secretName: "amc-bootstrap", items: [{ key: "vaultPassphrase", path: "amc_vault_passphrase" }] } }] } };
-  if (stateClaim) {
+  if (stateClaim || !claim) {
     const mountPath = "/home/amc/.config/amc/state";
     const tool = pod.spec.containers[0];
-    pod.spec.volumes.push({ name: "state", persistentVolumeClaim: { claimName: stateClaim } });
+    pod.spec.volumes.push({ name: "state", ...(stateClaim ? { persistentVolumeClaim: { claimName: stateClaim } } : { emptyDir: {} }) });
     tool.volumeMounts.push({ name: "state", mountPath });
     tool.env.push({ name: "AMC_CONTROL_CHECKPOINT_DIR", value: mountPath + "/control-checkpoints" });
   }
