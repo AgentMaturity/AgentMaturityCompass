@@ -7,7 +7,6 @@ test("API reference updates local examples without sending a request or forwardi
   const unexpected: string[] = [];
   await page.route("**/*", route => {
     const address = route.request().url();
-    if (address.startsWith("blob:" + origin + "/")) return route.continue();
     if (["/api.html", "/openapi.yaml", "/brand.css", "/tokens.css"].some(path => address === origin + path)) {
       return route.fulfill({ path: "website" + new URL(address).pathname });
     }
@@ -16,9 +15,24 @@ test("API reference updates local examples without sending a request or forwardi
   });
   // Capture the exact Swagger input. CI has no CDN dependency and sends no API request.
   await page.addInitScript(() => {
-    const capture = async (options: { url: string; validatorUrl?: unknown; supportedSubmitMethods?: string[] }) => {
-      const body = await (await fetch(options.url)).text();
-      Object.assign(window, { rendered: { body, methods: options.supportedSubmitMethods, validator: options.validatorUrl } });
+    type Definition = { url: string; text: string; ok: boolean };
+    const capture = async (options: {
+      url: string; validatorUrl?: unknown; supportedSubmitMethods?: string[]; deepLinking: boolean;
+      requestInterceptor?: (request: { url: string }) => { url: string };
+      responseInterceptor?: (response: Definition) => Definition;
+      onComplete?: () => void;
+    }) => {
+      const url = new URL(options.url, location.href).href;
+      const address = options.requestInterceptor?.({ url }).url ?? url;
+      const result = await fetch(address);
+      const response = { url: result.url, text: await result.text(), ok: result.ok };
+      const body = (options.responseInterceptor?.(response) ?? response).text;
+      let externalBlocked = false;
+      try { options.requestInterceptor?.({ url: "https://untrusted.example/schema" }); }
+      catch { externalBlocked = true; }
+      options.onComplete?.();
+      Object.assign(window, { rendered: { address, body, externalBlocked, deepLinking: options.deepLinking,
+        methods: options.supportedSubmitMethods, validator: options.validatorUrl } });
     };
     Object.assign(window, { SwaggerUIBundle: Object.assign(capture, { presets: {} }) });
   });
@@ -26,7 +40,8 @@ test("API reference updates local examples without sending a request or forwardi
     (window as unknown as { rendered?: { body: string; methods: string[]; validator: unknown } }).rendered);
   await page.goto(origin + "/api.html");
   await expect.poll(async () => (await rendered())?.body.includes("127.0.0.1:3212/api"), { timeout: 4000 }).toBe(true);
-  expect(await rendered()).toMatchObject({ methods: [], validator: null });
+  // Nested references need a hierarchical base. A blob URL renders the index but breaks the request schemas.
+  expect(await rendered()).toMatchObject({ address: origin + "/openapi.yaml", externalBlocked: true, deepLinking: false, methods: [], validator: null });
   const input = page.getByLabel("Server address");
   await input.fill("https://studio.example/team/api/");
   await input.press("Enter");

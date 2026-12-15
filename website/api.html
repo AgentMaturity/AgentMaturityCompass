@@ -149,13 +149,29 @@
     border-radius: 3px !important;
   }
   .swagger-ui .opblock.opblock-get { border-color: rgba(0,255,65,0.15) !important; }
-  .swagger-ui .opblock.opblock-get .opblock-summary-method { background: #009926 !important; }
+  .swagger-ui .opblock.opblock-get .opblock-summary-method { background: #006b24 !important; }
   .swagger-ui .opblock.opblock-post .opblock-summary-method { background: #1a6a1a !important; }
   .swagger-ui .opblock.opblock-put .opblock-summary-method { background: #554400 !important; }
   .swagger-ui .opblock.opblock-delete .opblock-summary-method { background: #661111 !important; }
   .swagger-ui .opblock.opblock-patch .opblock-summary-method { background: #335533 !important; }
   .swagger-ui .opblock .opblock-summary-path { color: var(--text) !important; font-family: var(--mono) !important; }
   .swagger-ui .opblock .opblock-summary-description { color: var(--text2) !important; }
+  .swagger-ui .info .title small,
+  .swagger-ui .info .title small.version-stamp { background: #265235 !important; }
+  .swagger-ui .renderedMarkdown code,
+  .swagger-ui .response-control-media-type__accept-message,
+  .swagger-ui table thead tr td { color: var(--text2) !important; }
+  .swagger-ui .opblock .opblock-section-header { background: #122017 !important; box-shadow: none; }
+  .swagger-ui .opblock .opblock-section-header h4,
+  .swagger-ui .opblock .opblock-section-header label { color: var(--text2) !important; }
+  .swagger-ui .parameter__name.required::after,
+  .swagger-ui .parameter__name.required span { color: #ff9086 !important; }
+  .swagger-ui .opblock-control-arrow svg,
+  .swagger-ui .opblock-summary-control svg,
+  .swagger-ui .expand-operation svg { fill: var(--text2); }
+  /* Read-only values are already listed in the field descriptions. */
+  .swagger-ui .parameters-col_description input:disabled,
+  .swagger-ui .parameters-col_description select:disabled { display: none; }
   .swagger-ui .opblock-body {
     background: var(--bg) !important;
   }
@@ -264,14 +280,31 @@
 
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.34.0/swagger-ui-bundle.js" integrity="sha384-9Td7MKiIr2S83E1kZyyVi8KdJw/S8CpAvu0llLyMeg0xq/hDGiZJfVn0fV4llCmK" crossorigin="anonymous"></script>
   <script>
-    let ui, specUrl;
-    function initSwagger(url) {
-      ui = SwaggerUIBundle({
-        url: url || 'openapi.yaml',
+    function initSwagger(base, request, status) {
+      // Keep a real document URL so nested schema references still resolve after an address change.
+      const source = new URL('openapi.yaml', location.href).href;
+      SwaggerUIBundle({
+        url: source,
+        requestInterceptor: outgoing => {
+          if (new URL(outgoing.url, source).href !== source) throw new Error('Only the local reference file can load.');
+          return outgoing;
+        },
+        responseInterceptor: response => {
+          if (request !== revision) throw new Error('A newer address was selected.');
+          if (!response.ok || response.url !== source || typeof response.text !== 'string') {
+            status.textContent = 'Could not load the examples. Download the OpenAPI file to read it locally.';
+            return response;
+          }
+          response.text = response.text.replace(/^( +- url: )http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/api)?$/gm,
+            (_, prefix, api) => prefix + JSON.stringify(api ? base : base.slice(0, -4)));
+          status.textContent = 'Showing examples for ' + base + '. This page sends no requests to that server.';
+          return response;
+        },
         dom_id: '#swagger-ui',
         presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
         layout: 'BaseLayout',
-        deepLinking: true,
+        // Render a single keyboard control per summary. Deep links put a focusable anchor inside that button.
+        deepLinking: false,
         supportedSubmitMethods: [],
         validatorUrl: null,
         defaultModelsExpandDepth: -1,
@@ -283,12 +316,15 @@
     // Swagger UI renders its filter box with a placeholder only; give it an accessible name.
     function labelFilter() {
       const box = document.querySelector('.operation-filter-input');
-      if (box) box.setAttribute('aria-label', 'Filter operations by tag or path');
+      if (box) {
+        box.setAttribute('aria-label', 'Filter operations by tag or path');
+        box.placeholder = 'Filter by group or path, such as A4 or /health';
+      }
       const servers = document.getElementById('servers');
       if (servers) servers.setAttribute('aria-label', 'Server for the examples');
     }
     let revision = 0;
-    async function updateBaseUrl() {
+    function updateBaseUrl() {
       const request = ++revision;
       const input = document.getElementById('baseUrl');
       const status = document.getElementById('addressStatus');
@@ -309,22 +345,12 @@
       input.removeAttribute('aria-invalid');
       status.textContent = 'Loading the reference…';
       try {
-        const response = await fetch('openapi.yaml');
-        if (!response.ok) throw new Error();
-        const source = await response.text();
-        if (request !== revision) return;
-        const display = source.replace(/^( +- url: )http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/api)?$/gm,
-          (_, prefix, api) => prefix + JSON.stringify(api ? base : base.slice(0, -4)));
-        if (specUrl) URL.revokeObjectURL(specUrl);
-        specUrl = URL.createObjectURL(new Blob([display], { type: 'text/yaml' }));
-        initSwagger(specUrl);
-        status.textContent = 'Showing examples for ' + base + '. This page sends no requests to that server.';
+        initSwagger(base, request, status);
       } catch {
-        if (request !== revision) return;
-        status.textContent = 'Could not update the examples. Download the OpenAPI file to read it locally.';
-        if (typeof SwaggerUIBundle === 'function') initSwagger();
+        status.textContent = 'Could not display the examples. Download the OpenAPI file to read it locally.';
       }
     }
+
     document.getElementById('addressForm').addEventListener('submit', event => {
       event.preventDefault();
       updateBaseUrl();
