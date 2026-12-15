@@ -29,6 +29,7 @@ import { A4_STORE_BINARY, claimA4SessionCapability, runImmediateTransaction } fr
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { highSeveritySecretTypes } from "../release/releaseSecretScan.js";
+import type { DraftReview } from "./draftReview.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -741,7 +742,7 @@ function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mi
      * ponytail: a blob whose transition then fails stays as an unreferenced file.
      */
     addComment(projectId: string, input: { actor: A4Actor; body: string; cardId: string; inReplyTo?: string | null; via?: "studio" | "mcp"; request?: A4RequestKey;
-      draftReview?: import("./draftReview.js").DraftReview; expectedHeadSeq?: number;
+      draftReview?: DraftReview; expectedHeadSeq?: number;
       reviewChecks?: Pick<A4TransitionOptions, "readiness" | "response"> }): A4TransitionResult {
       if (input.body.trim().length === 0 || input.cardId.trim().length === 0) throw new A4StoreError(400, "INPUT_INVALID", "A comment needs text and a card.");
       const commentId = randomId("a4c");
