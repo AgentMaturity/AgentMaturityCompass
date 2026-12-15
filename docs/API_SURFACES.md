@@ -591,10 +591,13 @@ Auth:
 
 Implemented non-provider endpoints:
 - `GET /bridge/health`
-- `POST /bridge/lease/verify` (body: `{ "token": "<lease>" }`)
+- `POST /bridge/lease/verify` checks only the `gateway:llm` credential in `{ "token": "<lease>" }`. Success describes the lease. Every model call still needs its own authorization.
 - `POST /bridge/evidence` (body: `{ "event_type": "...", "session_id": "...", "payload": {...} }`)
 - `POST /bridge/telemetry` (body: telemetry event object validated by bridge schema)
 - `POST /bridge/hooks/aep/0.1/events` (AMC-owned observed subset of four AEP `0.1` action events)
+- `POST /bridge/hooks/aep/0.1/correlation` links a reported action to other evidence.
+- `POST /bridge/hooks/codex/v1` and `POST /bridge/hooks/session/v1` accept local observations with `hook:observe`.
+- `POST /bridge/hooks/control/v1` and `POST /bridge/hooks/acs/v0.1` return local decisions with `hook:control`.
 
 Provider-neutral hook boundary:
 

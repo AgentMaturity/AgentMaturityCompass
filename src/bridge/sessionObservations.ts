@@ -11,6 +11,7 @@
  * short names (event, source, trigger, model, tool name) are kept only when they are plain tokens of at most 40
  * characters. The agent is always the lease's own; rows are SELF_REPORTED and set no trust tier, label or decision.
  */
+import { SESSION_HOOK_ROUTE } from "./leasedHookPaths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { codexSessionSha256 } from "../adapters/codex/codexIdentity.js";
 import { CLAUDE_OBSERVE_SESSION_HOOKS, claudeSessionSha256 } from "../adapters/hookProviders/claudeCode.js";
@@ -103,8 +104,7 @@ export function recordLeasedSessionEvent(workspace: string, provider: SessionPro
     runIdentity: leaseRunIdentity(workspace, lease, carrier ?? null) });
 }
 
-const SESSION_HOOK_ROUTE = "/hooks/session/v1";
-export const SESSION_HOOK_PATH = `/bridge${SESSION_HOOK_ROUTE}`;
+export { SESSION_HOOK_PATH } from "./leasedHookPaths.js";
 const refuse = (res: ServerResponse, status: number, error: string): true => {
   writeControlJson(res, status, { ok: false, error });
   return true;

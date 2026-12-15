@@ -166,11 +166,9 @@ const bridgeCases: Array<[string, string, string, string, number, () => Record<s
   ["unknown public path", "/outside", "GET", "", 404, () => ({})],
   ["unknown bridge path", "/bridge/unknown", "POST", "{}", 404, () => ({})],
   ["method refusal before body parsing", "/bridge/lease/verify", "GET", "{", 405, () => ({})],
-  ["invalid JSON", "/bridge/lease/verify", "POST", "{", 400, () => ({})],
   ["null token body", "/bridge/lease/verify", "POST", "null", 400, () => ({})],
   ["wrong token type", "/bridge/lease/verify", "POST", '{"token":42}', 400, () => ({})],
   ["body limit", "/bridge/lease/verify", "POST", " ".repeat(4097), 413, () => ({})],
-  ["invalid signature", "/bridge/lease/verify", "POST", '{"token":"invalid.invalid"}', 401, () => ({})],
   ["authentication before invalid hook body", "/bridge/hooks/control/v1", "POST", "{", 401, () => ({ "x-amc-hook-provider": "claude-code" })],
   ["provider header before authentication", "/bridge/hooks/control/v1", "POST", "{", 400, () => ({})],
   ["scope refusal", "/bridge/hooks/control/v1", "POST", "{}", 403, () => ({ "x-amc-hook-provider": "claude-code", "x-amc-lease": ordinaryLease })],
@@ -182,6 +180,16 @@ const bridgeCases: Array<[string, string, string, string, number, () => Record<s
 describe("actual public bridge HTTP parity", () => {
   it.each(bridgeCases)("%s", async (_name, path, method, body, status, headers) => {
     expect((await parity(bridgeUrls, path, method, body, headers())).status).toBe(status);
+  });
+  it.each([
+    ["{", 400, { error: "invalid lease request" }],
+    ['{"token":"invalid.invalid"}', 401, { ok: false, valid: false, error: "invalid lease" }]
+  ] as const)("keeps lease error status but removes parser details for %s", async (raw, status, safe) => {
+    const path = "/bridge/lease/verify";
+    const before = await wire(bridgeUrls[0]!, path, "POST", raw, {});
+    const after = await wire(bridgeUrls[1]!, path, "POST", raw, {});
+    expect(before.status).toBe(status);
+    expect(after).toMatchObject({ status, body: JSON.stringify(safe) });
   });
   it("keeps health bytes with the same measured application clock input", async () => {
     expect((await parity(bridgeUrls, "/bridge/health")).status).toBe(200);

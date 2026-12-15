@@ -341,3 +341,25 @@ it("exposes free packs for all seven stations and distinguishes answers from pra
   expect((await request("/industry-packs/activate", { licenseKey: "fixture", expiresAt: "tomorrow" })).status).toBe(400);
   expect((await request("/industry-packs/license/verify", { licenseKey: "fixture" })).status).toBe(422);
 }, 60_000);
+
+it.each(["*", exact.models])("verifies only the lease in the Bridge request and protects private inputs for %s", async (models) => {
+  const { lease, leaseId } = await fromContract("/agents/default/lease", { ...exact, scopes: "gateway:llm", models });
+  try {
+    const verify = async (body: string) => {
+      const reply = await fetch(server.url + "/bridge/lease/verify", { method: "POST",
+        headers: { "content-type": "application/json", "x-amc-lease": lease }, body });
+      const result = await reply.text();
+      expect(result.includes(lease)).toBe(false);
+      return { status: reply.status, body: JSON.parse(result) };
+    };
+    expect(await verify(JSON.stringify({ token: lease }))).toMatchObject({ status: 200, body: { valid: true, payload: { leaseId } } });
+    expect(await verify(JSON.stringify({ token: "unavailable" }))).toMatchObject({ status: 401, body: { valid: false } });
+    expect((await verify(`{"token":"a","token":"${lease}"}`)).status).toBe(400);
+    const malformed = await verify(`{"token": "${lease}" ${lease}}`);
+    expect(malformed.status).toBe(400);
+    expect(malformed.body).toEqual({ error: "invalid lease request" });
+  } finally { await fromContract("/leases/revoke", { leaseId }); }
+  const revoked = await fetch(server.url + "/bridge/lease/verify", { method: "POST", body: JSON.stringify({ token: lease }) });
+  expect(revoked.status).toBe(401);
+  expect(await revoked.json()).toEqual({ ok: false, valid: false, error: "invalid lease" });
+}, 30_000);

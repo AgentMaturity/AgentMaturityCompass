@@ -12,6 +12,7 @@
  * - OpenAPI spec generation for Bridge endpoints
  */
 
+import { bridgeOperations } from "../bridge/bridgeOpenapi.js";
 import { amcVersion } from "../version.js";
 import { bridgeTemplate } from "./bridgeTemplates.js";
 import { randomUUID } from "node:crypto";
@@ -525,6 +526,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
       "/bridge/telemetry": {
         post: {
           summary: "Record an application self-report",
+          description: "Use a bridge:report lease. Applications report their own activity. This record cannot establish that AMC launched the process.",
           security: [{ leaseToken: [] }],
           tags: ["telemetry"],
           requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/TelemetryEvent" } } } },
@@ -617,30 +619,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
           }
         }
       },
-      "/bridge/openai/v1/chat/completions": {
-        post: {
-          summary: "OpenAI chat completions via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/BridgeChatRequest" } } } },
-          responses: { "200": { description: "Chat completion response" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
-      "/bridge/openai/v1/responses": {
-        post: {
-          summary: "OpenAI responses via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
-          responses: { "200": { description: "Responses API output" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
-      "/bridge/openai/v1/batches": {
-        post: {
-          summary: "OpenAI batch processing via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
-          responses: { "200": { description: "Batch accepted" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
+      ...bridgeOperations()
     },
     components: {
       securitySchemes: {

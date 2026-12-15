@@ -31,7 +31,6 @@
 * /api/v1/watch/profiler/anomalies/{}
 * /api/v1/watch/profiler/profile/{}
 * /auth/first-owner
-* /bridge/*
 * /console/*
 * /health
 * /host/api/auth/*

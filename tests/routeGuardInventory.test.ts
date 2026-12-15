@@ -116,12 +116,15 @@ describe("Studio, hosted workspaces and the versioned API", () => {
   test("keeps a guard or a reason for every Studio and host route", () => {
     expect(compareAccess(inventory, reviewedAccess)).toEqual([]);
     expect(routes).toEqual(expect.arrayContaining([
+      "GET /bridge/health", "POST /bridge/lease/verify", "POST /bridge/hooks/acs/v0.1", "POST /bridge/hooks/codex/v1",
+      "POST /bridge/hooks/aep/0.1/events", "POST /bridge/gemini/v1beta/models/{}:generateContent", "POST /bridge/openai/v1/batches",
       "* /host/events", "* /host/healthz", "* /host/readyz",
       "GET /api/v1/health", "POST /api/v1/runtime/kill-switch/release", "GET /api/v1/incidents/{}/clocks",
       "POST /api/v1/incidents/{}/oversight", "POST /api/v1/a4/projects/{}/stages/assemble/connect",
       "POST /api/v1/a4/projects/{}/releases/{}/rollback", "POST /approvals/requests/{}/decide",
       "GET /api/v1/decision-reads/annotations", "GET /api/v1/trace-projections/spans", "POST /trace-reviews/drafts"
     ]));
+    expect(routes).not.toContain("* /bridge/*");
     expect(routes).not.toContain("GET /api/v1/a4/projects/{}/releases/{}/rollback");
   });
 
@@ -190,6 +193,6 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
     expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
     expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(439);
+    expect(recorded.length).toBeLessThanOrEqual(438);
   });
 });

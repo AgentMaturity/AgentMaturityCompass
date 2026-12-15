@@ -41,7 +41,7 @@ type Pattern = { path?: string; method?: string; suffix?: string };
 const K = ts.SyntaxKind;
 const verbs = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const methodName = /^(?:req\.|route\.)?method$/;
-const pathShape = (path: string) => path.replace(/:[\w-]+|\{[^/{}]+\}/g, "{}");
+const pathShape = (path: string) => path.replace(/(?<=\/):[\w-]+|\{[^/{}]+\}/g, "{}");
 
 /** Expand the route regex vocabulary only. A new form must be taught here before it can pass CI. */
 export function routeRegex(text: string): string[] {

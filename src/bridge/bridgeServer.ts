@@ -1,3 +1,4 @@
+import { parseProviderFrame } from "../utils/json.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { residencyFetch } from "../residency/checkEgress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -310,17 +311,17 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       writeControlError(options.res, 405, "method not allowed");
       return true;
     }
-    let raw: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    let parsed: unknown = {};
+    let parsed: unknown;
     try {
-      raw = await readBody(options.req, options.maxRequestBytes);
-      parsed = parseJsonBody(raw);
+      const raw = await readBody(options.req, options.maxRequestBytes);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+      parsed = parseProviderFrame(text || "{}", true);
     } catch (error) {
-      if (String(error).includes("PAYLOAD_TOO_LARGE")) {
+      if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
         writeControlError(options.res, 413, "payload too large");
         return true;
       }
-      writeControlError(options.res, 400, `invalid bridge request: ${String(error)}`);
+      writeControlError(options.res, 400, "invalid lease request");
       return true;
     }
     const row = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
@@ -329,21 +330,18 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       writeControlError(options.res, 400, "token is required");
       return true;
     }
-    const headers: Record<string, string | string[] | undefined> = {
-      ...options.req.headers,
-      authorization: `Bearer ${token}`
-    };
+    // Inspect only the submitted token. Permissions for a particular route and model
+    // are checked separately at inference time, even after a successful inspection.
     const verification = verifyBridgeLease({
       workspace: options.workspace,
       requestUrl: options.url,
-      headers,
-      model: null
+      headers: { authorization: `Bearer ${token}` }
     });
     if (!verification.ok || !verification.payload) {
       writeJson(options.res, verification.status, {
         ok: false,
         valid: false,
-        error: verification.error ?? "invalid lease"
+        error: "invalid lease"
       });
       return true;
     }

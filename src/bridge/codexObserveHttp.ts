@@ -4,6 +4,7 @@
  * forwarder (src/adapters/codex/codexObserveForwarder.ts) posts each hook payload here; codexObservations.ts records
  * PostToolUse, sessionObservations.ts every session hook. Nothing here can block a Codex call: it is observe-only.
  */
+import { CODEX_OBSERVE_ROUTE } from "./leasedHookPaths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isLoopback, readCapped } from "../standards/acs/acsGuardianHttp.js";
 import { writeControlJson } from "../utils/controlHttpResponses.js";
@@ -18,8 +19,7 @@ import { recordLeasedSessionEvent } from "./sessionObservations.js";
 /** Whether the payload names Codex's PostToolUse (its own strict route); anything else is a session hook. */
 const isPostToolUse = (rawInput: string): boolean => { try { return (JSON.parse(rawInput) as { hook_event_name?: unknown })?.hook_event_name === "PostToolUse"; } catch { return false; } };
 
-const CODEX_OBSERVE_ROUTE = "/hooks/codex/v1";
-export const CODEX_OBSERVE_PATH = `/bridge${CODEX_OBSERVE_ROUTE}`;
+export { CODEX_OBSERVE_PATH } from "./leasedHookPaths.js";
 
 const refuse = (res: ServerResponse, status: number, error: string): true => {
   writeControlJson(res, status, { ok: false, error });

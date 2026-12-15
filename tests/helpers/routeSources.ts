@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import ts from "typescript";
+import { BRIDGE_MODEL_ENDPOINTS } from "../../src/bridge/bridgeModelRouter.js";
+import { leasedHookPaths } from "../../src/bridge/leasedHookRoutes.js";
 import { routeNames, routeRegex, scanDispatch, type Exceptions, type Inventory } from "./routeInventory.js";
 
 /** These routes run before Studio's shared gate, perform a scoped read or establish a host session.
@@ -112,6 +114,30 @@ export function requestInventory(): Inventory {
   return result;
 }
 
+/** Expand the Studio prefix against the actual handlers, including fixed verbs.
+ * A provider path parameter must keep its literal action suffix. */
+function bridgeNames(): string[] {
+  const source = read("src/bridge/bridgeServer.ts");
+  const constants = new Map(["hookControl", "hookIngress"].flatMap(file =>
+    [...read("src/bridge/" + file + ".ts").matchAll(/export const ([A-Z_]+_PATH) = "(\/bridge\/[^"]+)";/g)]
+      .map(m => [m[1]!, m[2]!] as const)));
+  const fixed = [...source.matchAll(/if \(options\.pathname === ("[^"]+"|[A-Z_]+)\) \{\s+if \(\(options\.req\.method \?\? "[A-Z]+"\)\.toUpperCase\(\) !== "([A-Z]+)"\)/g)];
+  if (!fixed.length || fixed.length !== source.match(/options\.pathname ===/g)?.length ||
+      !source.includes("isLeasedHookPath(options.pathname)") ||
+      !/resolveBridgeRoute\(options\.pathname\);[^]*?req\.method [^\n]* !== "POST"/.test(source)) {
+    throw new Error("Check Bridge dispatch");
+  }
+  return [
+    ...fixed.map(m => {
+      const path = m[1]!.startsWith('"') ? JSON.parse(m[1]!) : constants.get(m[1]!);
+      if (!path) throw new Error("Unrecognized Bridge path " + m[1]);
+      return m[2] + " " + path;
+    }),
+    ...leasedHookPaths().map(path => "POST " + path),
+    ...BRIDGE_MODEL_ENDPOINTS.map(({ path }) => "POST " + path.replace("{model}", "{}"))
+  ];
+}
+
 /** Close over the delegates admitted by name in the Studio walk. Fail on a changed dispatch idiom. */
 export function dispatchNames(data: Inventory): string[] {
   const paths = new Set<string>();
@@ -153,6 +179,10 @@ export function dispatchNames(data: Inventory): string[] {
   };
   // Redirects to the default workspace have their own access and description assertions.
   for (const name of routeNames({ ...data, routes: data.routes.filter(route => !route.redirect) })) {
+    if (name === "* /bridge/*") {
+      for (const operation of bridgeNames()) paths.add(operation);
+      continue;
+    }
     if (!name.includes(" @")) { paths.add(name); continue; }
     const targets = delegates[name.slice(name.indexOf("@"))]?.();
     if (!targets?.length) throw new Error("Check Studio delegate " + name);
