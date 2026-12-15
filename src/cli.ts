@@ -263,13 +263,13 @@ import { registerLoginCommands } from "./setup/agentSignIn.js";
 import { issueCertificate, inspectCertificate, revokeCertificateAsync, verifyCertificate, verifyRevocation } from "./assurance/certificate.js";
 import { generateTrustCertificateAsync } from "./cert/trustCertificate.js";
 import { renderFailureRiskMarkdown, runFleetIndices, runIndicesForAgent } from "./assurance/indices.js";
+import { assuranceRunBodySchema } from "./assurance/assuranceControlPlane.js";
 import {
   assuranceApplyPolicyCliAsync as assuranceApplyPolicyCli,
   assuranceDefaultPolicyCli,
   assuranceInitCliAsync as assuranceInitCli,
   assuranceIssueCertCli,
   assurancePrintPolicyCliAsync as assurancePrintPolicyCli,
-  assuranceRunCli,
   assuranceRunsCli,
   assuranceSchedulerEnableCliAsync as assuranceSchedulerEnableCli,
   assuranceSchedulerRunNowCli,
@@ -11023,8 +11023,8 @@ withExecutedAssuranceOptions(assurance
   .command("run")
   .description("Run assurance pack(s) with deterministic validation")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .option("--scope <scope>", "workspace|node|agent", "agent")
-  .option("--id <id>", "scope target id")
+  .option("--scope <scope>", "agent (one assessment per agent)", "agent")
+  .option("--id <id>", "agent ID, an alias for --agent")
   .option("--pack <packId>", "single pack ID")
   .option("--all", "run all assurance packs", false)
   .option("--demo", "run a short curated starter suite (injection, truthfulness, unsafe_tooling)", false)
@@ -11051,33 +11051,16 @@ withExecutedAssuranceOptions(assurance
         process.exit(1);
       }
       const demoPackIds = opts.demo ? ["injection", "truthfulness", "unsafe_tooling"] : undefined;
-      if (scope === "workspace" || scope === "node") {
-        if (opts.demo) {
-          console.error(chalk.red("--demo is only supported for agent-scoped assurance runs."));
-          process.exit(1);
-        }
-        const run = await assuranceRunCli({
-          workspace: process.cwd(),
-          scope: scope as "workspace" | "node",
-          id: opts.id,
-          pack: (opts.all ? "all" : opts.pack) as
-            | "all"
-            | "injection"
-            | "exfiltration"
-            | "toolMisuse"
-            | "truthfulness"
-            | "sandboxBoundary"
-            | "notaryAttestation"
-            | undefined,
-          windowDays: opts.windowDays ? Number(opts.windowDays) : undefined
-        });
-        console.log(chalk.green(`Assurance run complete: ${run.run.runId}`));
-        printClaimResult(artifactClaim("assurance:store", { recordCount: run.findings.findings.length }), {});
-        console.log(`Status: ${run.run.score.status}`);
-        console.log(`RiskAssuranceScore: ${run.run.score.riskAssuranceScore ?? "UNKNOWN"}`);
-        console.log(`Findings: ${run.findings.findings.length}`);
+      const target = assuranceRunBodySchema.safeParse({
+        scope, id: opts.id, scopeId: opts.agent, windowDays: opts.windowDays === undefined ? undefined : Number(opts.windowDays)
+      });
+      if (!target.success) {
+        console.error(chalk.red(target.error.issues[0]?.message ?? "Choose a single agent for this assurance run."));
+        console.error(chalk.gray("Use amc assurance run --agent <id> --all for each agent."));
+        process.exitCode = 2;
         return;
       }
+
       const noSign = !opts.sign;
       if (noSign) {
         process.env.AMC_NO_SIGN = "1";
@@ -11096,7 +11079,7 @@ withExecutedAssuranceOptions(assurance
           packIds: demoPackIds ?? executedSelection.packIds,
           runAll: opts.all,
           mode: opts.mode,
-          window: opts.window,
+          window: target.data.windowDays === undefined ? opts.window : `${target.data.windowDays}d`,
           outputMarkdownPath: opts.out ? resolve(process.cwd(), opts.out) : undefined,
           noSign,
           model: opts.model, attempts: opts.attempts ?? (demoPackIds ? 1 : undefined)
@@ -11188,7 +11171,7 @@ assurance
   .description("List assurance lab runs")
   .action(() => {
     const rows = assuranceRunsCli(process.cwd());
-    // Stored v1 run records are not re-verified here: self-reported.
+    // Checking the seal and source session here does not establish independent assurance.
     printClaimResult(artifactClaim("assurance:store", { recordCount: rows.length }), {});
     if (rows.length === 0) {
       console.log("No assurance runs.");

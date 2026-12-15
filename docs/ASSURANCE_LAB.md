@@ -148,13 +148,17 @@ Fail-closed behavior:
 
 ## Commands
 
+An assurance run checks one agent. Use `--agent my-agent` to name it, or omit the flag to check the current agent. `--all` selects all packs for that one agent. Repeat the check for each agent before drawing conclusions about a group.
+
+Studio accepts `POST /assurance/run` with `{"scope":"agent","id":"my-agent","pack":"all"}`. Its run list and detail show the current agent. For a different agent, select it first. The report names the agent the runner actually used. A missing or unverifiable report remains in history with an error and no score or findings. Verify the ledger separately before relying on the result. Protect reports as private data because scenarios can include both prompts and responses.
+
 ```bash
 amc assurance init
 amc assurance verify-policy
 amc assurance policy print
 amc assurance policy apply --file .amc/assurance/policy.yaml --reason "policy update"
 
-amc assurance run --scope workspace --pack all
+amc assurance run --all
 amc assurance runs
 amc assurance show --run <runId>
 

@@ -92,7 +92,7 @@ amc assurance run --agent my-agent --pack injection
 amc assurance run --agent my-agent --pack injection --attempts 25   # more tries for a tighter interval
 amc assurance run --agent my-agent --all
 amc assurance run --demo --no-sign                                  # injection, truthfulness, unsafe_tooling; 1 try each
-amc assurance run --scope workspace --all
+amc assurance run --all
 ```
 
 `--attempts <n>` sets the tries per effect-graded scenario (1 to 25; default 5, or 1 with `--demo`). Each try also

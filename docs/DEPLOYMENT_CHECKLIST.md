@@ -37,7 +37,7 @@ Complete these checks before going live. Every item is a real `amc` command.
 ## Assurance
 
 - [ ] Assurance initialized — `amc assurance init`
-- [ ] All packs pass — `amc assurance run --scope workspace --pack all`
+- [ ] All packs pass — `amc assurance run --all`
 - [ ] Assurance scheduler enabled — `amc assurance scheduler enable`
 
 ## Transparency & Compliance

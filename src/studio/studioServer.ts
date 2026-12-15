@@ -72,6 +72,7 @@ import {
   assurancePolicyForApiAsync as assurancePolicyForApi,
   assuranceReadinessGate, prepareAssuranceReadinessAsync,
   assuranceRunDetailForApi,
+  assuranceRunBodySchema,
   assuranceRunForApi,
   assuranceRunsForApi,
   assuranceSchedulerEnableForApiAsync as assuranceSchedulerEnableForApi,
@@ -84,7 +85,6 @@ import {
 import { verifyAssurancePolicySignature } from "../assurance/assurancePolicyStore.js";
 import { assuranceSchedulerTick } from "../assurance/assuranceScheduler.js";
 import { emitAssuranceSse } from "../assurance/assuranceSse.js";
-import { listAssurancePacks } from "../assurance/packs/index.js";
 import { buildDashboard } from "../dashboard/build.js";
 import { exportEvidenceBundle } from "../bundles/bundle.js";
 import { exportPolicyPack } from "../exports/policyExport.js";
@@ -3670,34 +3670,16 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              scope?: unknown;
-              id?: unknown;
-              pack?: unknown;
-              windowDays?: unknown;
-            })
-          : {};
-        const scopeRaw = String(parsed.scope ?? "workspace").toLowerCase();
-        if (scopeRaw !== "workspace" && scopeRaw !== "node" && scopeRaw !== "agent") {
-          json(res, 400, { error: "scope must be workspace|node|agent" });
+        const parsed = assuranceRunBodySchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid assurance run request" });
           return;
         }
-        const packRaw = String(parsed.pack ?? "all");
-        const availablePackIds = new Set(listAssurancePacks().map((pack) => pack.id));
-        if (packRaw !== "all" && !availablePackIds.has(packRaw)) {
-          json(res, 400, {
-            error: `pack must be all or one of: ${[...availablePackIds].sort((a, b) => a.localeCompare(b)).join("|")}`
-          });
-          return;
-        }
+        const request = parsed.data;
         const authority = captureReportSigningAuthority(options.workspace, signingAuthority(["OWNER", "OPERATOR"]));
         const out = await assuranceRunForApi({
-          workspace: options.workspace,
-          scopeType: scopeRaw.toUpperCase() as "WORKSPACE" | "NODE" | "AGENT",
-          scopeId: typeof parsed.id === "string" ? parsed.id : undefined,
-          pack: packRaw,
-          windowDays: Number.isFinite(Number(parsed.windowDays)) ? Number(parsed.windowDays) : undefined
+          workspace: options.workspace, scopeType: "AGENT", scopeId: request.scopeId ?? request.id,
+          pack: request.pack, windowDays: request.windowDays
         }, { beforePublish() { authority(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (!requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; });
         if (out === null) return;
         writeStudioAuditEvent({
@@ -3732,6 +3714,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, {
+          agentId: resolveAgentId(options.workspace),
           runs: assuranceRunsForApi(options.workspace)
         });
         return;

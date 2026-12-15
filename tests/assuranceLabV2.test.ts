@@ -125,7 +125,7 @@ describe("assurance lab v2", () => {
     const workspace = newWorkspace("amc-assurance-v2-deterministic");
     const out = await assuranceRunForApi({
       workspace,
-      scopeType: "WORKSPACE",
+      scopeType: "AGENT",
       windowDays: 1,
       pack: "all"
     });
@@ -147,7 +147,7 @@ describe("assurance lab v2", () => {
     const workspace = newWorkspace("amc-assurance-v2-notary");
     const out = await assuranceRunForApi({
       workspace,
-      scopeType: "WORKSPACE",
+      scopeType: "AGENT",
       pack: "notaryAttestation",
       windowDays: 1
     });
@@ -160,7 +160,7 @@ describe("assurance lab v2", () => {
     const workspace = newWorkspace("amc-assurance-v2-waiver");
     await assuranceRunForApi({
       workspace,
-      scopeType: "WORKSPACE",
+      scopeType: "AGENT",
       windowDays: 1,
       pack: "all"
     });

@@ -9,6 +9,31 @@ const invalid = { "400": { description: "Check the required fields and their val
 const adapter = { agentId: text, adapterId: text };
 const mode = { ...text, enum: ["SUPERVISE", "SANDBOX"] };
 
+export const assuranceRequest = object({
+  scope: { ...text, enum: ["agent"], default: "agent" },
+  id: { ...text, maxLength: 128, pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$",
+    description: "The current agent is used when omitted. Run a separate check per agent." },
+  pack: { ...text, default: "all" },
+  windowDays: { ...integer, minimum: 1, default: 30 }
+});
+
+export function assuranceRunOperations(): Paths {
+  const scope = object({ type: { ...text, enum: ["AGENT"] }, id: text }, ["type", "id"]);
+  const run = object({ scope, runId: text }, ["scope", "runId"]);
+  return protectedEndpoints("Assurance", [
+    { method: "POST", path: "/assurance", body: assuranceRequest, bodyOptional: true,
+      summary: "Check one agent with one or all assurance packs",
+      description: "The report identifies the selected agent. The scopeType and scopeId aliases are accepted. Supply one consistent agent ID.",
+      data: object({ run, report: object({ agentId: text }, ["agentId"]) }, ["run", "report"]), responses: invalid },
+    { method: "GET", path: "/assurance", summary: "List the current agent’s assurance runs",
+      description: "An unverifiable report stays in history with status ERROR, a null score and null finding counts.",
+      data: object({ runs: { type: "array", items: run } }, ["runs"]) },
+    { method: "GET", path: "/assurance/{runId}", summary: "Read a stored assurance report for the current agent",
+      data: object({ run, report: object({ agentId: text }, ["agentId"]) }, ["run", "report"]),
+      responses: { "404": { description: "The report is missing or could not be verified." } } }
+  ]);
+}
+
 export function firstApprovalOperations(): Paths {
   return protectedEndpoints("Workspace policy", [
     { method: "POST", path: "/policy/approval/init", status: 201, summary: "Save the first signed approval rules",

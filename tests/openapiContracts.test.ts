@@ -205,6 +205,16 @@ describe("full OpenAPI contract", () => {
     expect(documented).toBeGreaterThanOrEqual(51);
   });
 
+  test("Studio and the downloadable contract offer only the single agent a run checks", () => {
+    const spec = generateFullOpenApiSpec();
+    const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const expected = spec.components.schemas.AssuranceRunRequest;
+    expect(expected).toMatchObject({ properties: { scope: { enum: ["agent"], default: "agent" }, windowDays: { type: "integer", minimum: 1 } } });
+    for (const path of ["/assurance/run", "/v1/assurance"]) {
+      expect(site.paths[path].post.requestBody.content["application/json"].schema, path).toEqual(expected);
+    }
+  });
+
   test("includes studio + bridge + gateway endpoints", () => {
     const spec = generateFullOpenApiSpec();
 

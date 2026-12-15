@@ -19,7 +19,7 @@ import type { OpenApiOperation } from "./openapiTypes.js";
 import { runtimeOperations } from "./runtimeOpenapi.js";
 import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
 import { sourceOperations } from "./sourceOpenapi.js";
-import { adapterOperations, firstApprovalOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
+import { assuranceRequest, assuranceRunOperations, adapterOperations, firstApprovalOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
 import { trustClaimOperations, privacyDemoOperations } from "./trustOpenapi.js";
 import { consoleReportOperations } from "./consoleReportsOpenapi.js";
 import { resourceOperations } from "./resourceOpenapi.js";
@@ -175,7 +175,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     },
     "/assurance/run": {
       post: {
-        summary: "Run assurance pack(s)",
+        summary: "Check one agent with one or all assurance packs",
         "x-amc-roles": ["OWNER", "OPERATOR"],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
@@ -1666,13 +1666,8 @@ function studioSchemas(): Record<string, unknown> {
         integrityIndex: { type: "number" }, trustLabel: { type: "string" }
       }
     },
-    AssuranceRunRequest: {
-      type: "object",
-      properties: {
-        scope: { type: "string", enum: ["agent", "node", "workspace"], default: "workspace" },
-        id: { type: "string" }, pack: { type: "string", default: "all" }, windowDays: { type: "number" }
-      }
-    },
+    AssuranceRunRequest: assuranceRequest,
+
     StudioAssuranceResult: {
       type: "object", required: ["run"], properties: { run: { type: "object" } }
     },
@@ -1700,6 +1695,7 @@ function studioSchemas(): Record<string, unknown> {
     RunHistoryResponse: {
       type: "object",
       properties: {
+        agentId: { type: "string", description: "The current agent whose history follows." },
         runs: { type: "array", items: { type: "object" } },
       },
       required: ["runs"],
@@ -2075,6 +2071,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...assuranceOperations(),
     ...sourceOperations(),
     ...adapterOperations(),
+    ...assuranceRunOperations(),
     ...firstApprovalOperations(),
     ...incidentRecordOperations(),
     ...benchmarkOperations(),

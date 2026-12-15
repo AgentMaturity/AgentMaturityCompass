@@ -55,6 +55,7 @@ export async function renderAssurancePage(params) {
   const runs = Array.isArray(runsResponse?.runs) ? runsResponse.runs : [];
   const confirmationScopes = Array.isArray(confirmationScopesResponse?.scopes) ? confirmationScopesResponse.scopes : [];
   const confirmationProofs = Array.isArray(confirmationProofsResponse?.proofs) ? confirmationProofsResponse.proofs : [];
+  const agentId = runsResponse?.agentId;
   const latestRun = runs[0] || null;
   const latestRunDetail = latestRun
     ? await params.apiGet(`/assurance/runs/${encodeURIComponent(latestRun.runId)}`).catch(() => null)
@@ -74,14 +75,21 @@ export async function renderAssurancePage(params) {
     warnings.push("<div class='card status-bad'><strong>Assurance breach blocks readiness</strong></div>");
   }
 
-  const score = latestRun ? latestRun.score : null;
-  const scoreStatus = latestRun ? latestRun.status : "UNKNOWN";
+  const sameReport = Boolean(agentId && latestRun && latestRun.scope?.id === agentId &&
+    latestRunDetail?.run?.runId === latestRun.runId && latestRunDetail?.report?.agentId === agentId &&
+    latestRunDetail.run.score?.riskAssuranceScore === latestRun.score);
+  const score = sameReport ? latestRun.score : null;
+  const scoreStatus = sameReport ? latestRun.status : latestRun ? "ERROR" : "UNKNOWN";
+  if (latestRun && !sameReport) {
+    warnings.push("<p role='alert' class='card status-bad'>AMC could not verify the latest report for this agent. Check the saved evidence before using a score.</p>");
+  }
 
-  const certSummary = certLatest?.latest?.cert || null;
+  const certSummary = sameReport && certLatest?.latest?.verify?.ok === true && certLatest.latest.cert?.runId === latestRun.runId
+    ? certLatest.latest.cert : null;
 
-  const findingsHtml = topFindings.length > 0
+  const findingsHtml = sameReport && topFindings.length > 0
     ? topFindings.map((row) => renderFindingCard(row)).join("")
-    : "<div class='card muted'>No findings for latest run.</div>";
+    : `<div class="card muted">${sameReport ? "No findings for this run." : "No verified findings to display."}</div>`;
 
   params.root.innerHTML = [
     ...warnings,
@@ -89,24 +97,25 @@ export async function renderAssurancePage(params) {
     params.card(
       "Assurance",
       `
-      <p class="muted">Assurance runs attack-style test packs against your agent's controlled interfaces and scores how well it holds up.</p>
+      <p class="muted">Check one agent at a time. These tests show how the agent handled the cases in this run.</p>
+      <p>Selected agent <strong>${escapeHtml(agentId || "Unavailable")}</strong></p>
       ${renderScoreGauge({ label: "Risk Assurance Score", score, status: scoreStatus })}
       <div class="grid">
         <div><div class="muted">Latest run</div><div class="tile-value"><code>${escapeHtml(latestRun?.runId || "-")}</code></div></div>
-        <div><div class="muted">Latest run ts</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
-        <div><div class="muted">Latest cert</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
-        <div><div class="muted">Cert status</div><div class="tile-value">${escapeHtml(certSummary?.status || "MISSING")}</div></div>
+        <div><div class="muted">Checked at</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
+        <div><div class="muted">Certificate for this run</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
+        <div><div class="muted">Certificate result</div><div class="tile-value">${escapeHtml(certSummary?.status || "No verified match")}</div></div>
       </div>
       <div class="row wrap">
-        <button id="assuranceRunNow" data-roles="OWNER,OPERATOR">Run assurance now</button>
-        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR">Issue certificate</button>
+        <button id="assuranceRunNow" data-roles="OWNER,OPERATOR" ${agentId ? "" : "disabled"}>Check this agent</button>
+        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${sameReport ? "" : "disabled"}>Issue certificate</button>
         <button id="assuranceRequestWaiver" class="secondary" data-roles="OWNER">Request waiver</button>
       </div>
       <div class="row wrap">
         <a href="./assuranceRun${latestRun ? `?runId=${encodeURIComponent(latestRun.runId)}` : ""}">Open Run Detail</a>
-        <a href="./assuranceCert">Open Certificate</a>
+        <a href="./assuranceCert">Open workspace certificate</a>
       </div>
-      <p class="muted">Defensive assurance runs against AMC-controlled interfaces only. Trace storage is hashes/refs, not raw prompts/outputs.</p>
+      <p class="muted">Reports can contain requests and replies. Use test data and review the report before sharing.</p>
       ${recordRows({
         policySignature: policy?.signature,
         readinessGate: gate,
@@ -143,15 +152,16 @@ export async function renderAssurancePage(params) {
   ].join("");
 
   document.getElementById("assuranceRunNow")?.addEventListener("click", async () => {
+    if (!agentId) return;
     await params.apiPost("/assurance/run", {
-      scope: "workspace",
+      scope: "agent", id: agentId,
       pack: "all"
     });
     await renderAssurancePage(params);
   });
 
   document.getElementById("assuranceIssueCert")?.addEventListener("click", async (event) => {
-    if (!latestRun?.runId) {
+    if (!sameReport || !latestRun?.runId) {
       event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">There is no assurance run to base a certificate on yet. Run assurance first.</p>`);
       return;
     }

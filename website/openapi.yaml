@@ -11606,7 +11606,7 @@ paths:
     post:
       tags: [assurance]
       summary: Run assurance checks in Studio
-      description: An owner or operator can run a pack with the vault unlocked.
+      description: An owner or operator can check one agent at a time with the vault unlocked.
       servers:
         - url: http://127.0.0.1:3212
           description: Local AMC Studio
@@ -11624,15 +11624,20 @@ paths:
               properties:
                 scope:
                   type: string
-                  enum: [workspace, node, agent]
-                  default: workspace
+                  enum: [agent]
+                  default: agent
                 id:
                   type: string
+                  maxLength: 128
+                  pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+                  description: The current agent is used when omitted. Run a separate check per agent.
                 pack:
                   type: string
                   default: all
                 windowDays:
-                  type: number
+                  type: integer
+                  minimum: 1
+                  default: 30
       responses:
         '200':
           description: Assurance run result
@@ -11666,13 +11671,15 @@ paths:
       x-amc-roles: [VIEWER, OPERATOR, APPROVER, AUDITOR, OWNER]
       responses:
         '200':
-          description: Run history
+          description: The current agent’s history. Unverifiable reports have an error status, a null score and null finding counts.
           content:
             application/json:
               schema:
                 type: object
                 required: [runs]
                 properties:
+                  agentId:
+                    type: string
                   runs:
                     type: array
                     items:
@@ -24207,56 +24214,243 @@ paths:
                 $ref: "#/components/schemas/ClaimResult"
   /v1/assurance:
     post:
-      summary: POST /api/v1/assurance
-      description: Claim-labelled result route. Its request and full response schemas are not documented yet; the
-        claim fields are.
+      summary: Check one agent with one or all assurance packs
+      tags:
+        - Assurance
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: The report identifies the selected agent. The scopeType and scopeId aliases are accepted. Supply
+        one consistent agent ID.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                  enum:
+                    - agent
+                  default: agent
+                id:
+                  type: string
+                  maxLength: 128
+                  pattern: ^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$
+                  description: The current agent is used when omitted. Run a separate check per agent.
+                pack:
+                  type: string
+                  default: all
+                windowDays:
+                  type: integer
+                  minimum: 1
+                  default: 30
       responses:
         "200":
-          description: The result with its claim fields
+          description: Check one agent with one or all assurance packs
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClaimResult"
-    get:
-      summary: GET /api/v1/assurance
-      description: Claim-labelled result route. Its request and full response schemas are not documented yet; the
-        claim fields are.
-      responses:
-        "200":
-          description: The result with its claim fields
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
                     properties:
-                      runs:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            claim:
-                              $ref: "#/components/schemas/ClaimResult"
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          run:
+                            type: object
+                            properties:
+                              scope:
+                                type: object
+                                properties:
+                                  type:
+                                    type: string
+                                    enum:
+                                      - AGENT
+                                  id:
+                                    type: string
+                                required:
+                                  - type
+                                  - id
+                              runId:
+                                type: string
+                            required:
+                              - scope
+                              - runId
+                          report:
+                            type: object
+                            properties:
+                              agentId:
+                                type: string
+                            required:
+                              - agentId
+                        required:
+                          - run
+                          - report
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the required fields and their values.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+    get:
+      summary: List the current agent’s assurance runs
+      tags:
+        - Assurance
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: An unverifiable report stays in history with status ERROR, a null score and null finding counts.
+      responses:
+        "200":
+          description: List the current agent’s assurance runs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          runs:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                scope:
+                                  type: object
+                                  properties:
+                                    type:
+                                      type: string
+                                      enum:
+                                        - AGENT
+                                    id:
+                                      type: string
+                                  required:
+                                    - type
+                                    - id
+                                runId:
+                                  type: string
+                              required:
+                                - scope
+                                - runId
+                        required:
+                          - runs
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          runs:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                claim:
+                                  $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
   /v1/assurance/{runId}:
     get:
-      summary: GET /api/v1/assurance/:runId
-      description: Claim-labelled result route. Its request and full response schemas are not documented yet; the
-        claim fields are.
+      summary: Read a stored assurance report for the current agent
+      tags:
+        - Assurance
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: runId
-          in: path
+        - in: path
+          name: runId
           required: true
           schema:
             type: string
       responses:
         "200":
-          description: The result with its claim fields
+          description: Read a stored assurance report for the current agent
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClaimResult"
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          run:
+                            type: object
+                            properties:
+                              scope:
+                                type: object
+                                properties:
+                                  type:
+                                    type: string
+                                    enum:
+                                      - AGENT
+                                  id:
+                                    type: string
+                                required:
+                                  - type
+                                  - id
+                              runId:
+                                type: string
+                            required:
+                              - scope
+                              - runId
+                          report:
+                            type: object
+                            properties:
+                              agentId:
+                                type: string
+                            required:
+                              - agentId
+                        required:
+                          - run
+                          - report
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "404":
+          description: The report is missing or could not be verified.
   /v1/assurance/history:
     get:
       summary: GET /api/v1/assurance/history
