@@ -96,6 +96,12 @@ function secretMember(key: string, words: string, rest: string): boolean {
   if (SECRET_MEMBER.test(key)) return rest.length > 0;
   return rest.length >= 8 && (SECRET_MEMBER_NAME.test(words) || ENV_SECRET.test(key)) && !PAGE_TOKEN_NAME.test(words);
 }
+/** Durable reports mask the whole field, including short or structured values. */
+export function credentialField(key: string): boolean {
+  const name = foldName(decodedName(key)), words = memberWords(name).replace(/^_+|_+$/g, "");
+  return !PAGE_TOKEN_NAME.test(words) && (SECRET_MEMBER.test(name) || SECRET_MEMBER_NAME.test(words)
+    || ENV_SECRET.test(name) || /(?:^|_)(?:token|credentials?|cookies?)$/.test(words));
+}
 // A keyword-bound detection starts in the member name and reaches the value within a few dozen characters (`keyedSpan`).
 const KEYED_CONTEXT_CHARS = 256;
 /**

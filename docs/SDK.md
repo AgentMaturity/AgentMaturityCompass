@@ -368,5 +368,6 @@ Bridge client methods also include `openaiBatches(...)` for OpenAI batch-process
 ## Safety Defaults
 
 - Self-scoring keys/content are blocked at SDK boundaries.
-- Telemetry is redacted before upload.
+- The Python client masks recognizable credentials and fields such as `password`, `api_key` and `access_token` in structured reports before upload. Report field names must be strings. The client refuses an identifier that looks like a credential because replacing it could join unrelated sessions. Usage counts such as `total_tokens` remain visible.
+- The Bridge also masks credential fields before storing structured reports. Use short, non-sensitive identifiers and send only the metadata you need. Free text, arbitrary field names and custom formats can contain secrets the filters miss. A report from an application remains self-reported.
 - Lease tokens are used only for Bridge auth and should not be logged in cleartext.

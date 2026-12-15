@@ -2,7 +2,8 @@ import { z } from "zod";
 import { openLedger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
-import { bridgeEvidenceRedactor, bridgeSha256 } from "./bridgeRedaction.js";
+import { credentialField } from "../dataflow/detectors.js";
+import { BRIDGE_REDACTED_MARKER, bridgeEvidenceRedactor, bridgeSha256 } from "./bridgeRedaction.js";
 
 const sessionName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/, "Supply a short session identifier.");
 export const bridgeTelemetryEventSchema = z.object({
@@ -36,6 +37,15 @@ export function appendBridgeEvidence(params: Report & {
   });
 }
 
+/** Hold the entire value of a credential member before a string walk loses its
+ * context. This applies to reports independently of the workspace PII setting. */
+function maskReportFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskReportFields);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) =>
+    [key, credentialField(key) ? BRIDGE_REDACTED_MARKER : maskReportFields(child)]));
+}
+
 function appendReport(params: Report, event: BridgeTelemetryEvent | {
   sessionId: string; eventType: "artifact"; complete?: boolean; payload: Record<string, unknown>;
 }): { eventId: string; sessionId: string } {
@@ -58,7 +68,7 @@ function appendReport(params: Report, event: BridgeTelemetryEvent | {
       const output = event.eventType === "agent_stdout" || event.eventType === "agent_stderr";
       const payload = typeof event.payload === "string"
         ? output ? redact.text(event.payload) : JSON.stringify({ message: redact.text(event.payload) })
-        : JSON.stringify(redact.json(event.payload));
+        : JSON.stringify(redact.json(maskReportFields(event.payload)));
       const eventId = ledger.appendEvidence({
         sessionId, runtime: "any", eventType: event.eventType, payload, payloadExt: output ? "txt" : "json", inline: false,
         meta: {

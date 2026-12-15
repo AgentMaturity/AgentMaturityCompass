@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import uuid
 import urllib.error
 import urllib.request
@@ -78,8 +79,8 @@ class AMCClientConfig:
 _SECRET_PATTERNS: List[re.Pattern] = [
     re.compile(r"-----BEGIN (?P<label>(?:[A-Z0-9-]+ )?PRIVATE KEY)-----.*?(?:-----END (?P=label)-----|\Z)", re.S),
     re.compile(r"sk-[A-Za-z0-9_-]{10,}"),
-    re.compile(r"(?:api|secret|token|key)\s*[:=]\s*[A-Za-z0-9._-]{10,}", re.IGNORECASE),
-    re.compile(r"bearer\s+[A-Za-z0-9._-]{10,}", re.IGNORECASE),
+    re.compile(r"bearer\s+[A-Za-z0-9._~+/-]+=*", re.IGNORECASE),
+    re.compile(r"(?:api|secret|token|key|password|passphrase)\s*[:=]\s*[A-Za-z0-9._~+/-]+=*", re.IGNORECASE),
 ]
 
 
@@ -91,19 +92,49 @@ def redact_text(text: str) -> str:
     return result
 
 
-def _redact_report(value: Any) -> Any:
-    """Filter strings before serialization so one truncated key cannot consume other fields."""
+_CREDENTIAL_FIELD = re.compile(
+    r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|secret_key|private_key|access_key|"
+    r"authorization|api_?keys?|api_secrets?|token|cookies?|credentials?)$"
+)
+_PAGE_CURSOR = re.compile(r"(?:^|_)(?:page|next|prev|previous|continuation|cursor|sync|resume|start|marker|pagination)_token$")
+
+
+def _credential_field(key: str) -> bool:
+    folded = unicodedata.normalize("NFKC", key)
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", folded)
+    words = re.sub(r"[^a-z0-9]+", "_", words.casefold()).strip("_")
+    return bool(_CREDENTIAL_FIELD.search(words) and not _PAGE_CURSOR.search(words))
+
+
+def _mask_lease(value: str, token: str) -> str:
+    # A short development label inside a word is not enough to identify a lease.
+    if token and (value == token or len(token) >= 8):
+        return value.replace(token, "[REDACTED]")
+    return value
+
+
+def _report_identifier(value: str, token: str) -> str:
+    # Replacing a sensitive identifier with a shared label could merge sessions.
+    if not isinstance(value, str) or redact_text(value) != value or _mask_lease(value, token) != value:
+        raise ValueError("Use a report identifier without credentials.")
+    return value
+
+
+def _redact_report(value: Any, token: str) -> Any:
+    """Mask complete credential fields before JSON encoding and preserve neighboring metadata."""
     if isinstance(value, str):
-        return redact_text(value)
+        return _mask_lease(redact_text(value), token)
     if isinstance(value, (tuple, list)):
-        return [_redact_report(item) for item in value]
+        return [_redact_report(item, token) for item in value]
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
-            name = redact_text(key) if isinstance(key, str) else key
+            if not isinstance(key, str):
+                raise ValueError("Report field names must be strings.")
+            name = _redact_report(key, token)
             if name in result:
                 raise ValueError("Redaction would merge fields. Use non-sensitive field names.")
-            result[name] = _redact_report(item)
+            result[name] = "[REDACTED]" if _credential_field(key) else _redact_report(item, token)
         return result
     return value
 
@@ -306,8 +337,9 @@ class AMCClient:
         self-reported. Never include credentials, prompts or customer records.
         """
         return self._call_bridge("/bridge/evidence", {
-            "session_id": session_id, "event_type": event_type,
-            "payload": _redact_report(payload), "complete": complete,
+            "session_id": _report_identifier(session_id, self.token),
+            "event_type": _report_identifier(event_type, self.token),
+            "payload": _redact_report(payload, self.token), "complete": complete,
         })
 
     def report_telemetry(
@@ -322,16 +354,16 @@ class AMCClient:
     ) -> AMCBridgeResponse:
         """Report a process lifecycle or output event. For application metadata use report_evidence."""
         body: Dict[str, Any] = {
-            "sessionId": session_id,
-            "eventType": event_type,
-            "payload": _redact_report(payload),
+            "sessionId": _report_identifier(session_id, self.token),
+            "eventType": _report_identifier(event_type, self.token),
+            "payload": _redact_report(payload, self.token),
         }
         if correlation_id:
-            body["correlationId"] = correlation_id
+            body["correlationId"] = _report_identifier(correlation_id, self.token)
         if run_id:
-            body["runId"] = run_id
+            body["runId"] = _report_identifier(run_id, self.token)
         if provider:
-            body["provider"] = provider
+            body["provider"] = _report_identifier(provider, self.token)
 
         return self._call_bridge("/bridge/telemetry", body)
 
