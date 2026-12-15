@@ -195,8 +195,12 @@ export function installPiHook(options: InstallHookIntegrationOptions, modulePath
         leaseScope: "hook:control", providerOutcomes: ["allow", "deny", "ask"] } : null,
     });
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    let savedPolicy = false;
     try {
-      if (mode === "control" && !approval.before.existed) initApprovalPolicy(workspace);
+      if (mode === "control" && !approval.before.existed) {
+        initApprovalPolicy(workspace);
+        savedPolicy = true;
+      }
       writeFileAtomic(paths.ignore, ignoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);
       writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE);
       mkdirSync(dirname(paths.extension), { recursive: true });
@@ -209,11 +213,12 @@ export function installPiHook(options: InstallHookIntegrationOptions, modulePath
     } catch (error) {
       for (const [key, path] of [["extension", paths.extension], ["ignore", paths.ignore], ["token", paths.token], ["manifest", paths.manifest],
         ["signature", paths.signature]] as const) restore(path, before[key]);
-      restore(approval.path, approval.before);
-      restore(approval.sigPath, approval.sigBefore);
+      // Signed workspace rules have a permanent log entry. They survive a failed hook installation.
       if (issued) {
         try { revokeLeaseForCli({ workspace, leaseId: lease.leaseId, reason: "AMC hook installation rolled back" }); } catch { /* keep the original error */ }
       }
+      if (savedPolicy) throw new Error("Approval rules were saved. Retry the hook installation. " +
+        (error instanceof Error ? error.message : "The installation failed."), { cause: error });
       throw error;
     }
     return result("install", mode, false, true, [

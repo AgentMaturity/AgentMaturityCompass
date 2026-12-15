@@ -7,13 +7,14 @@ import { sha256Hex } from "../utils/hash.js";
 import type { ActionClass } from "../types.js";
 import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type ApprovalClassPolicy, type ApprovalPolicy } from "./approvalPolicySchema.js";
 import { merkleCurrentRootPath, merkleCurrentRootSigPath, merkleRootsPath } from "../transparency/merklePaths.js";
-import { appendTransparencyEntry, transparencyLogPath, transparencySealPath, transparencySealSigPath, verifiedTransparencyLog } from "../transparency/logChain.js";
+import { appendTransparencyEntry, transparencyLogPath, transparencySealPath, transparencySealSigPath } from "../transparency/logChain.js";
 
 import { captureRawConfigPairForAsync, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
-import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
+import { assertOwnerMode } from "../mode/mode.js";
+import { appendTransparencyEntryAttemptAsync, captureReceiptOwnerPredecessor } from "../transparency/asyncWorkspaceAppend.js";
 
 interface SignaturePayload {
   digestSha256: string;
@@ -175,8 +176,9 @@ export function canCreateFirstApprovalPolicy(workspace: string): boolean {
     if (present(approvalPolicyPath(workspace)) || present(approvalPolicySigPath(workspace))) return false;
     if (![transparencyLogPath(workspace), transparencySealPath(workspace), transparencySealSigPath(workspace)].some(present))
       return ![merkleCurrentRootPath(workspace), merkleCurrentRootSigPath(workspace), merkleRootsPath(workspace)].some(present);
-    const log = verifiedTransparencyLog(workspace, { readOnly: true });
-    return log.ok && !log.entries.some(row => row.type === "APPROVAL_POLICY_SIGNED");
+    const history = captureReceiptOwnerPredecessor(workspace);
+    return history.signedRootLeafCount === history.entries.length &&
+      !history.entries.some(row => row.type === "APPROVAL_POLICY_SIGNED");
   } catch { return false; }
 }
 
@@ -184,19 +186,33 @@ export function requireFirstApprovalPolicy(workspace: string): void {
   if (!canCreateFirstApprovalPolicy(workspace)) throw new ApprovalSetupConflict(loadVerifiedApprovalPolicy(workspace).verdict === "valid");
 }
 
-/** Publish only against the exact empty pair selected at entry. The shared
- * config publisher checks both paths under the same lock before writing. */
-export async function createFirstApprovalPolicy(workspace: string, beforePublish?: () => void) {
-  beforePublish?.();
+const firstRules = "# AMC approval setup v1 ";
+
+/** A signed setup must also have its signing event. Check the same signed
+ * predecessor as the writer. Older standalone policies have no setup marker. */
+function assertSetupComplete(workspace: string, bytes: Buffer, digest: string): void {
+  if (!bytes.subarray(0, firstRules.length).equals(Buffer.from(firstRules))) return;
+  const history = captureReceiptOwnerPredecessor(workspace);
+  if (!history.entries.some((row, index) => index < history.signedRootLeafCount && row.type === "APPROVAL_POLICY_SIGNED"
+    && row.artifact.id === "approval-policy" && row.artifact.sha256 === digest))
+    throw new Error("The first approval policy has no verified signing event. Recover the signed history before using it.");
+}
+
+/** The shared config publisher checks both empty paths under the same lock
+ * before writing. The actor marker is signed and identifies the account only. */
+export async function createFirstApprovalPolicy(workspace: string, checkActor?: () => void, studioOwnerId?: string) {
+  const beforePublish = () => { checkActor?.(); assertOwnerMode(workspace, "policy approval init"); };
+  beforePublish();
   const previous = captureOrgPairs([approvalPolicyPath(workspace)]);
-  if (previous.members.some(row => row.bytes !== null) || !canCreateFirstApprovalPolicy(workspace))
-    throw new ApprovalSetupConflict(loadVerifiedApprovalPolicy(workspace).verdict === "valid");
-  const bytes = Buffer.from(YAML.stringify(defaultApprovalPolicy()));
+  requireFirstApprovalPolicy(workspace);
+  const actor = studioOwnerId ? "owner-sha256=" + sha256Hex(studioOwnerId) : "local-setup";
+  const bytes = Buffer.from(firstRules + actor + "\n" + YAML.stringify(defaultApprovalPolicy()));
   const prepared = await captureApprovalPolicyPublication(workspace, bytes, { previous, beforePublish }).prepare();
   requireFirstApprovalPolicy(workspace);
   const saved = prepared.publish();
   await prepared.appendSigned();
   prepared.assertCurrent();
+  assertSetupComplete(workspace, bytes, prepared.digestSha256);
   return saved;
 }
 
@@ -230,12 +246,14 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
   }
   try {
     const sig = JSON.parse(readUtf8(sigPath)) as SignaturePayload;
-    const digest = sha256Hex(readFileSync(path));
+    const bytes = readFileSync(path);
+    const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) {
       return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
     }
     const legacy = verifyHexDigestAny(digest, sig.signature, getPublicKeyHistory(workspace, "auditor"));
     const valid = legacy || approvalConfigPurposeCandidate(workspace, digest, sig.signature);
+    if (valid) assertSetupComplete(workspace, bytes, digest);
     return {
       valid,
       signatureExists: true,
@@ -276,6 +294,7 @@ export function loadVerifiedApprovalPolicy(workspace: string): { policy: Approva
     if (digest !== sig.digestSha256) return unverified("digest mismatch");
     const legacy = verifyHexDigestAny(digest, sig.signature, getPublicKeyHistory(workspace, "auditor"));
     if (!legacy && !approvalConfigPurposeCandidate(workspace, digest, sig.signature)) return unverified("signature verification failed");
+    assertSetupComplete(workspace, bytes, digest);
   } catch (error) {
     return unverified(String(error));
   }

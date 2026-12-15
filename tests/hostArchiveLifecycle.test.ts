@@ -1,9 +1,10 @@
 import { createServer } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as delivery from "../src/integrations/integrationDispatcher.js";
+import { studioLogsDir } from "../src/studio/studioState.js";
 import { runStudioForeground, startStudioDaemon } from "../src/studio/studioSupervisor.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { issueLeaseToken } from "../src/leases/leaseSigner.js";
@@ -52,6 +53,22 @@ it("refuses to run standalone Studio inside a hosted workspace, including an ali
     await expect(runStudioForeground({ workspace: dir })).rejects.toThrow(/hosted workspace/);
   }
   expect(existsSync(workspace)).toBe(false);
+});
+
+it("holds a nested demo before preparing credentials or a database in the retained workspace", async () => {
+  seed();
+  const workspace = hostWorkspaceDeleteCli(host, "books");
+  const hostDir = join(workspace, ".amc", "demo-host");
+  const log = join(studioLogsDir(workspace), "retained.log");
+  mkdirSync(studioLogsDir(workspace), { recursive: true });
+  writeFileSync(log, "retained");
+  utimesSync(log, 1, 1);
+  await expect(startStudioDaemon(workspace, { hostDir, defaultWorkspaceId: "demo", allowLocalDemoWorkspace: true }))
+    .rejects.toThrow(/hosted workspace/);
+  expect(existsSync(log)).toBe(true);
+  await expect(runStudioForeground({ workspace, hostDir, defaultWorkspaceId: "demo", allowLocalDemoWorkspace: true }))
+    .rejects.toThrow(/hosted workspace/);
+  expect(existsSync(hostDir)).toBe(false);
 });
 
 it("does not start scheduled deliveries on a failed bind and closes the journal before retry", async () => {

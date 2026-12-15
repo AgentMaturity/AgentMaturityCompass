@@ -846,9 +846,11 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
       approval: approvalBefore,
       approvalSignature: approvalSigBefore,
     };
+    let savedPolicy = false;
     try {
       if (mode === "control" && !before.approval.existed) {
         initApprovalPolicy(workspace);
+        savedPolicy = true;
       }
       writeFileAtomic(paths.ignore, desiredIgnoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);
       writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE);
@@ -868,11 +870,12 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
       restore(paths.token, before.token);
       restore(paths.manifest, before.manifest);
       restore(paths.signature, before.signature);
-      restore(approvalPath, before.approval);
-      restore(approvalSigPath, before.approvalSignature);
+      // Signed workspace rules have a permanent log entry. They survive a failed hook installation.
       if (issuedNewLease) {
         try { revokeLeaseForCli({ workspace, leaseId: leasePayload.leaseId, reason: "AMC hook installation rolled back" }); } catch { /* preserve original error */ }
       }
+      if (savedPolicy) throw new Error("Approval rules were saved. Retry the hook installation. " +
+        (error instanceof Error ? error.message : "The installation failed."), { cause: error });
       throw error;
     }
     const files = [

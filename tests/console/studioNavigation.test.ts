@@ -53,7 +53,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect((await page.request.post(route, { data: {} })).status()).toBe(403);
       const path = approvalPolicyPath(workspace);
       expect(existsSync(path)).toBe(false);
-      expect(await page.locator("#app").innerText()).toContain("Two different people");
+      expect(await page.locator("#app").innerText()).toContain("Two distinct approver accounts");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const other = await page.context().newPage();
       await other.goto(base + "/console/a4?try=1&pack=digital-health-record");
@@ -64,6 +64,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(new URL(page.url()).searchParams.get("pack")).toBe("digital-health-record");
       expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
       const saved = readFileSync(path, "utf8");
+      expect(saved).toMatch(/^# AMC approval setup v1 owner-sha256=[a-f0-9]{64}\n/);
       const signature = readFileSync(path + ".sig", "utf8");
       await stale.click();
       await other.getByText(/already has approval rules/).first().waitFor({ timeout: 7000 });

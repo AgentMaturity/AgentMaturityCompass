@@ -81,6 +81,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "gateway init",
     "gateway bind-agent",
     "policy action init",
+    "policy approval init",
     "tools init",
     "workorder create",
     "workorder expire",

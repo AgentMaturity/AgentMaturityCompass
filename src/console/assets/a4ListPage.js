@@ -18,8 +18,8 @@ export async function showApprovalSetup(options) {
     <p>Ask your owner to recover the signed policy and its signature from a trusted backup, then reload this page. AMC keeps the existing files in place.</p>`
     : owner ? `<h2>Choose who approves actions</h2>
     <p>Before starting your first project, review these rules for the whole workspace. AMC will sign and save them.</p>
-    <ul><li>Two different people must approve releases, exports, external connections and other high-risk actions.</li>
-    <li>One person must approve small changes. Reading alone needs no approval under these rules.</li></ul>
+    <ul><li>Two distinct approver accounts must approve releases, exports, external connections and other high-risk actions.</li>
+    <li>One approver account must approve small changes. Reading alone needs no approval under these rules.</li></ul>
     <p>Project rules can add more checks. Practice approvals stay labeled as practice and cannot authorize a live release.</p>
     <button type="button" id="saveFirstRules">Save these approval rules</button>
     <p id="approvalSetupNotice" role="status"></p>`

@@ -1499,7 +1499,6 @@ describe("AMC API routers", () => {
       ["/api/v1/policy/simulate", "POST", { controlId: "approval:DEPLOY" }, undefined, 200],
       ["/api/v1/policy/action/init", "POST", undefined, undefined, 201],
       ["/api/v1/policy/action/verify", "GET", undefined, undefined, 200],
-      ["/api/v1/policy/approval/init", "POST", undefined, undefined, 201],
       ["/api/v1/policy/approval/verify", "GET", undefined, undefined, 200],
       ["/api/v1/policy/pack/list", "GET", undefined, undefined, 200],
       ["/api/v1/policy/pack/describe/baseline", "GET", undefined, undefined, 200],
@@ -1518,6 +1517,17 @@ describe("AMC API routers", () => {
     for (const [pathname, method, body, url, status] of cases) {
       await assertJsonRoute(handleComplianceRoute, { pathname, method, body, url, workspace: ws }, status);
     }
+  });
+
+  test("first-policy setup requires the current owner and binds that account to the signing operation", async () => {
+    const request = { pathname: "/api/v1/policy/approval/init", method: "POST", workspace: workspace() };
+    const refused = await callRoute(handleComplianceRoute, request);
+    expect(refused).toMatchObject({ handled: true, status: 403, json: { ok: false } });
+    expect(m.createFirstApprovalPolicy).not.toHaveBeenCalled();
+    const signed = await callRoute((path, method, req, res, ws) =>
+      handleComplianceRoute(path, method, req, res, ws, () => true, "account-07"), request);
+    expect(signed).toMatchObject({ handled: true, status: 201, json: { ok: true } });
+    expect(m.createFirstApprovalPolicy).toHaveBeenCalledWith(request.workspace, expect.any(Function), "account-07");
   });
 
   test("crypto router covers notary, cert, merkle, and receipts chain routes", async () => {

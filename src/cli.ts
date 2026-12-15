@@ -331,6 +331,7 @@ import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./s
 import { agentRunFiles, latestRunSummary, readRunReportBytes } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
+import { assertStandaloneWorkspace } from "./workspaces/workspacePaths.js";
 import { runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
 import { standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
@@ -3586,6 +3587,7 @@ program
   .option("--no-baseline", "Skip the automatic first 8-surface baseline assessment")
   .action(async (opts: { demo?: boolean; readOnly?: boolean; dryRun?: boolean; open?: boolean; remember?: boolean; baseline?: boolean }) => {
     const workspace = process.cwd();
+    if (!opts.dryRun) assertStandaloneWorkspace(workspace);
     const demoMode = Boolean(opts.demo || opts.readOnly);
     if (demoMode) {
       const demoHostDir = join(workspace, ".amc", "studio-demo-host");

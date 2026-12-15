@@ -321,7 +321,9 @@ export async function runStudioForeground(params: {
   /** The raw environment for the listen policy (the CLI passes process.env); absent, only the options and LAN config count. */
   env?: NodeJS.ProcessEnv;
 }): Promise<StudioRuntime> {
+  assertStandaloneWorkspace(params.workspace);
   if (params.hostDir) {
+    assertStandaloneWorkspace(params.hostDir);
     const hostDir = params.hostDir;
     // `amc up --demo` is this machine's own Studio: it reads AMC_STUDIO_PORT and AMC_BIND (not a host server's AMC_HOST_*),
     // and, like `amc up`, moves to a free port when the default one is taken (it used to fail on a busy 3212).
@@ -586,6 +588,8 @@ export async function runStudioForeground(params: {
 const STUDIO_DAEMON_START_MS = 60_000;
 
 export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState & { firstOwnerOffered?: true }> {
+  assertStandaloneWorkspace(workspace);
+  if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
   if (!options.hostDir) {
     await ensureWorkspace(workspace);
   }

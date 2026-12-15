@@ -119,7 +119,8 @@ export async function handleComplianceRoute(
   req: IncomingMessage,
   res: ServerResponse,
   workspace = process.cwd(),
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  browserOwnerId?: string
 ): Promise<boolean> {
   // ── Compliance routes (/api/v1/compliance/*) ───────────────────
   if (pathname.startsWith('/api/v1/compliance')) {
@@ -393,6 +394,10 @@ export async function handleComplianceRoute(
 
     // POST /api/v1/policy/approval/init — create and sign approval policy
     if (pathname === '/api/v1/policy/approval/init' && method === 'POST') {
+      if (!browserOwnerId || !revalidateAuthority) {
+        apiError(res, 403, "Sign in as a workspace owner to set up approval rules.");
+        return true;
+      }
       const { createFirstApprovalPolicy, ApprovalSetupConflict } = await import("../approvals/approvalPolicyEngine.js");
       let refused = false;
       const requireCurrent = () => {
@@ -403,7 +408,7 @@ export async function handleComplianceRoute(
       };
       try {
         await bodyWithoutQuery(req, z.strictObject({}));
-        const created = await createFirstApprovalPolicy(workspace, requireCurrent);
+        const created = await createFirstApprovalPolicy(workspace, requireCurrent, browserOwnerId);
         apiSuccess(res, { path: created.path, sigPath: created.sigPath }, 201);
       } catch (err) {
         if (refused || res.headersSent) return true;

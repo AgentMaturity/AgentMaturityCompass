@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import * as orgSigner from "../src/org/orgSigner.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { observedAepActionEventSchema } from "../src/bridge/hookIngress.js";
 import {
@@ -518,6 +519,19 @@ describe("AMC provider hook integration", () => {
     })).toThrowError(expect.objectContaining<Partial<HookIntegrationError>>({
       code: "HOOK_CONTROL_REMOTE_UNSUPPORTED",
     }));
+  });
+
+  test.each(["claude-code", "pi"] as const)("keeps the first signed rules on a late %s failure so retry is safe", provider => {
+    const workspace = newWorkspace();
+    const input = { workspace, provider, agentId: "retry-hooks", mode: "control" as const };
+    const broken = vi.spyOn(orgSigner, "signFileWithAuditor").mockImplementationOnce(() => {
+      throw new Error("manifest signing offline");
+    });
+    try { expect(() => installHookIntegration(input)).toThrow(/manifest signing offline/); }
+    finally { broken.mockRestore(); }
+    const signature = readFileSync(approvalPolicySigPath(workspace));
+    expect(installHookIntegration(input).applied).toBe(true);
+    expect(readFileSync(approvalPolicySigPath(workspace))).toEqual(signature);
   });
 
   test("control install holds when earlier signed rules have disappeared", () => {
