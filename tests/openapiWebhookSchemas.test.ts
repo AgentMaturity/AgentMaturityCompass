@@ -159,6 +159,8 @@ describe("public OpenAPI webhook schemas", () => {
       expect(doc).toContain("x-amc-webhook-token");
       expect(doc).toContain("value/webhook/token");
       expect(doc).toContain("not an HMAC request signature");
+      expect(doc).toContain("an OWNER or OPERATOR session for that workspace");
+      expect(doc).toContain("A webhook token alone cannot open a hosted workspace.");
     }
   });
 });

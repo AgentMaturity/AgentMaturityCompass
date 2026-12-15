@@ -180,7 +180,7 @@ Webhook contract notes:
 - `amc alert send` and `amc alert test` use the simple alert dispatcher and fail fast on non-2xx webhook responses.
 - The integration dispatcher supports channel-level retry policy and dead-letter behavior for deterministic integration events; configure that path when delivery retries are required.
 - Value KPI ingestion is a Studio-root route family, not an `/api/v1` module route. Single-workspace Studio accepts `POST /value/ingest/webhook`; host mode accepts `POST /w/:workspaceId/value/ingest/webhook`.
-- Value webhook auth accepts an OWNER/OPERATOR Studio session, `x-amc-admin-token`, or `x-amc-webhook-token`.
+- Single-workspace Studio accepts an OWNER/OPERATOR Studio session, `x-amc-admin-token` or `x-amc-webhook-token`. On a workspace host, use an OWNER or OPERATOR session for that workspace. A webhook token alone cannot open a hosted workspace. The router removes the client admin header.
 - `x-amc-webhook-token` must match the vault secret stored at `value/webhook/token`. It is a bearer-style shared token compared with timing-safe equality; it is not an HMAC request signature and should not be sent in the query string or JSON body.
 - Integration webhook helpers that are not listed above remain CLI/helper surfaces unless and until their route families are added to `API_ROUTE_REGISTRY`.
 

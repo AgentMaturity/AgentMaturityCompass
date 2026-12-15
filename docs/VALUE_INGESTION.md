@@ -24,7 +24,9 @@ The signed snapshot includes fingerprints of the policy, contract and selected e
 
 In single-workspace Studio, use `POST /value/ingest/webhook`. On a workspace host, use `POST /w/:workspaceId/value/ingest/webhook` and replace `:workspaceId` with the selected workspace ID.
 
-Use an authorized OWNER or OPERATOR session, an admin token in `x-amc-admin-token` or the dedicated vault-backed token in `x-amc-webhook-token`. The last token is stored at `value/webhook/token`. Keep tokens out of URLs and request bodies. Studio checks the shared token with a timing-safe comparison. The token is not an HMAC request signature. It cannot prove that the request body is unchanged.
+On a workspace host, use an OWNER or OPERATOR session for that workspace. A webhook token alone cannot open a hosted workspace. The router removes the client admin header before it forwards the request.
+
+Single-workspace Studio accepts an authorized OWNER or OPERATOR session, an admin token in `x-amc-admin-token` or the dedicated vault-backed token in `x-amc-webhook-token`. The last token is stored at `value/webhook/token`. Keep tokens out of URLs and request bodies. Studio checks the shared token with a timing-safe comparison. The token is not an HMAC request signature. It cannot prove that the request body is unchanged.
 
 Use numeric values and the supported categories. Exclude prompts, model output, emails, URLs, paths and secrets. Unauthenticated requests receive HTTP 401.
 
