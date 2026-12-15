@@ -123,7 +123,7 @@ async function startMove<R>(workspace: string, webHosts: readonly string[], io: 
   const expectedApproval = before[basename(approvalPolicyPath(workspace))] ?? steps.firstApprovalDigest;
   const started = appendOpsAuditEvent({ workspace, auditType: STARTED, severity: "HIGH", payload: {
     owner: adoption.owner.username, atTerminal: true, osAccount: adoption.osAccount, passphraseChange, startedAt,
-    before, keepFirewall, expectedApproval, webHosts, vault, journalVersion: 2 } });
+    before, keepFirewall, expectedApproval, webHosts, vault, journalVersion: 3 } });
   const manifest = { startedEventId: started.eventId, startedAt, passphraseChange };
   assertOrgPairsCurrent(consent);
   assertOrgPairsCurrent(original);
@@ -216,7 +216,7 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
   const fixed = () => {
     if (progress && progress.firewall !== firewallState(workspace)
       && !(progress.phase === "tools" && !start.keepFirewall && progress.firewall === null
-        && firstMoveFirewall(workspace, start.startedAt))) hold();
+        && firstMoveFirewall(workspace, start.startedAt, start.journalVersion === 3 ? manifest.startedEventId : undefined))) hold();
     checkMoveCopies(workspace, start.before);
     assertPersonAdopts(workspace);
     checkCopies(workspace);

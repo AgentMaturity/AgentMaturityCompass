@@ -1,6 +1,7 @@
 """Source-only redaction fixtures. The examples are synthetic and never packaged."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -61,10 +62,10 @@ def test_secret_field_values_never_cross_the_reporting_transport(monkeypatch, me
               "token": ["opaque"], "private-key": "opaque", "authorization": "opaque",
               "x-api-key": "opaque", "db.password": "opaque", "refreshToken": "opaque",
               "cookie": "opaque", "ＯＰＥＮＡＩ＿ＡＰＩ＿ＫＥＹ": "opaque"}
-    for field in ("MYTOKEN", "DBPassword", "privatekey", "PRIVATEKEY", "apiToken", "APITOKEN",
-                  "accesskey", "secretKEY", "mySecretKey", "app.privatekey", "user%5Ftoken", "env.DBPASSWORD"):
+    names = Path(__file__).with_name("credential-fields.json")
+    for field in json.loads(names.read_text(encoding="utf-8")):
         values[field] = "opaque"
-    payload = {"values": values, "count": 9, "nextPageToken": "cursor9",
+    payload = {"values": values, "count": 9, "prompt_tokens": 315, "nextPageToken": "cursor9",
                "detail": "Bearer abcdefghijk+opaque/part~tail==", "api_key_name": "slot"}
     if method == "evidence":
         client.report_evidence("example", "note", payload)
@@ -76,6 +77,7 @@ def test_secret_field_values_never_cross_the_reporting_transport(monkeypatch, me
     assert b"opaque" not in wire and b"4054" not in wire and b"~tail" not in wire
     stored = json.loads(wire)["payload"]
     assert stored["count"] == 9 and stored["api_key_name"] == "slot" and stored["nextPageToken"] == "cursor9"
+    assert stored["prompt_tokens"] == 315
     assert set(stored["values"].values()) == {"[REDACTED]"}
     assert stored["detail"] == "[REDACTED]"
     assert payload["values"]["api_key"] == "opaque"

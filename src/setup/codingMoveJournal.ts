@@ -14,7 +14,7 @@ import { issuanceContext } from "../ledger/issuanceVerification.js";
 import { openLedger } from "../ledger/ledger.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { assertOrgPairsCurrent, captureOrgFiles, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
-import { defaultRuntimeFirewallPolicy, inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { defaultRuntimeFirewallPolicy, inspectRuntimeFirewallPolicy, readRuntimeFirewallPolicyJournal, type RuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { readEventPayload } from "../session/eventPayload.js";
@@ -30,12 +30,13 @@ export const moveManifest = z.object({
   startedEventId: z.string().min(1), startedAt: z.string().datetime(), passphraseChange: z.boolean()
 }).strict();
 const startPayload = z.object({
-  journalVersion: z.literal(2).optional(),
+  journalVersion: z.union([z.literal(2), z.literal(3)]).optional(),
   auditType: z.literal(STARTED), owner: z.string().min(1), osAccount: z.string().min(1), atTerminal: z.literal(true),
   startedAt: z.string().datetime(), passphraseChange: z.boolean(), before: snapshot,
   vault: z.object({ generation: z.number().int().positive(), keys: hash, localFile: hash.nullable() }),
   webHosts: z.array(z.string()), keepFirewall: z.boolean(), expectedApproval: hash
 });
+const legacyStart = startPayload.omit({ vault: true, journalVersion: true }).strict();
 const terminalPayload = z.discriminatedUnion("auditType", [
   z.object({ auditType: z.literal(ADOPTED), startedEventId: z.string(), atTerminal: z.literal(true),
     owner: z.string(), passphraseChanged: z.boolean(), written: snapshot }),
@@ -57,17 +58,24 @@ export function vaultState(workspace: string) {
     localFile: file ? sha256Hex([file.dev, file.ino, file.mtimeNs, file.ctimeNs].join("/")) : null };
 }
 
+type FirewallCommit = { policy: RuntimeFirewallPolicy; revision: number };
+const firewallDigest = ({ policy, revision }: FirewallCommit) => sha256Hex(canonicalize({ policy, revision }));
+
 export function firewallState(workspace: string): string | null {
   const { integrity, policy, revision } = inspectRuntimeFirewallPolicy(workspace);
-  if (integrity === "invalid") invalid();
-  return integrity === "uninitialized" ? null : sha256Hex(canonicalize({ policy, revision }));
+  if (integrity === "uninitialized") return null;
+  if (integrity !== "trusted" || !policy || !revision) return invalid();
+  return firewallDigest({ policy, revision });
 }
 
 /** A crash can separate the first journal commit from its setup checkpoint.
  * Rollback never edits this policy. A later revision or a different policy is a hold. */
-export function firstMoveFirewall(workspace: string, startedAt: string): boolean {
-  const { integrity, policy, revision } = inspectRuntimeFirewallPolicy(workspace);
-  return integrity === "trusted" && revision === 1 && policy !== null
+export function firstMoveFirewall(workspace: string, startedAt: string, startedEventId?: string): boolean {
+  const { integrity, payload: policy, revision, metadata } = readRuntimeFirewallPolicyJournal(workspace);
+  // Version 3 binds the initial commit itself to this move, even if the process
+  // stopped before it could append the corresponding progress row.
+  if (startedEventId && canonicalize(metadata ?? null) !== canonicalize({ setupStartedEventId: startedEventId })) return false;
+  return integrity === "trusted" && revision === 1 && policy != null
     && Date.parse(policy.updatedAt) >= Date.parse(startedAt)
     && canonicalize(policy) === canonicalize({ ...defaultRuntimeFirewallPolicy("warn"), updatedAt: policy.updatedAt });
 }
@@ -78,22 +86,28 @@ export function fingerprints(files: OrgPairsSnapshot): Record<string, string | n
 
 /** The starter publisher can vouch only for each pair that it just wrote. */
 export function moveCheckpoints(workspace: string, startedEventId: string, before: OrgPairsSnapshot) {
+  type OtherPhase = Exclude<z.infer<typeof checkpointPayload>["phase"], "firewall">;
   let last = before, firewall = firewallState(workspace);
   return {
+    startedEventId,
     assertCurrent() {
       assertOrgPairsCurrent(last);
       if (firewall !== firewallState(workspace)) invalid();
     },
-    record(phase: z.infer<typeof checkpointPayload>["phase"], pair?: string) {
+    record(...[phase, change]: ["firewall", FirewallCommit] | [OtherPhase, string?]) {
+      const pair = typeof change === "string" ? change : undefined;
       const untouched = last.members.filter(member => !pair || (member.path !== pair && member.path !== pair + ".sig"));
       assertOrgPairsCurrent({ members: untouched });
       const saved = captureOrgFiles(last.members.map(m => m.path), workspace);
       const observed = firewallState(workspace);
-      if (observed !== firewall && !(phase === "firewall" && firewall === null && observed !== null)) invalid();
+      if (phase === "firewall") {
+        if (firewall !== null || change.revision !== 1 || observed !== firewallDigest(change)) invalid();
+      } else if (observed !== firewall) invalid();
       firewall = observed;
       appendOpsAuditEvent({ workspace, auditType: PROGRESS,
         payload: { startedEventId, phase, current: fingerprints(saved), firewall } });
       assertOrgPairsCurrent(saved);
+      if (firewallState(workspace) !== firewall) invalid();
       last = saved;
     }
   };
@@ -140,21 +154,27 @@ export function verifiedMove(workspace: string, manifest: z.infer<typeof moveMan
     const id = currentId(), startId = lookup([STARTED]), boundary = lookup([STARTED, ADOPTED, PUT_BACK]);
     if (startId !== manifest.startedEventId) invalid();
     const record = read(startId);
+    const coversPaths = (snapshot: Record<string, unknown>) => Object.keys(snapshot).length === paths.length
+      && paths.every(path => Object.hasOwn(snapshot, basename(path)));
+    const sameMove = (start: z.infer<typeof legacyStart>) => start.passphraseChange === manifest.passphraseChange
+      && start.startedAt === manifest.startedAt && coversPaths(start.before);
     if (typeof record === "object" && record && !Object.hasOwn(record, "vault") && !Object.hasOwn(record, "journalVersion")) {
+      const legacy = legacyStart.safeParse(record);
+      if (!legacy.success || !sameMove(legacy.data)) invalid();
+      checkMoveLedger(workspace);
+      if (currentId() !== id) invalid();
       throw new Error("This setup began in an earlier version without a recorded vault identity. Keep the folder and its saved copies. "
         + "Finish with the original trusted version or recover from a verified backup.");
     }
     const start = startPayload.parse(record);
-    if (start.passphraseChange !== manifest.passphraseChange || start.startedAt !== manifest.startedAt) invalid();
+    if (!sameMove(start)) invalid();
     if (boundary !== startId && id !== boundary) invalid();
     const terminal = boundary === startId ? null : terminalPayload.parse(read(boundary));
     if (terminal && terminal.startedEventId !== startId) invalid();
     if (terminal?.auditType === ADOPTED && (terminal.owner !== start.owner || terminal.passphraseChanged !== start.passphraseChange)) invalid();
     const updated = id === startId || terminal ? null : checkpointPayload.parse(read(id));
     if (updated && updated.startedEventId !== startId) invalid();
-    for (const item of [start.before, updated?.current ?? start.before]) {
-      if (Object.keys(item).length !== paths.length || !paths.every(path => Object.hasOwn(item, basename(path)))) invalid();
-    }
+    if (updated && !coversPaths(updated.current)) invalid();
     checkMoveLedger(workspace);
     if (currentId() !== id) invalid();
     return { start, terminal, progress: updated, current: updated?.current ?? start.before };

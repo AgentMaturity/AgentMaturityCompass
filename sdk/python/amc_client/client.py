@@ -93,8 +93,8 @@ def redact_text(text: str) -> str:
 
 
 _CREDENTIAL_FIELD = re.compile(
-    r"(?:password|passwd|passphrase|secret|secret_?key|private_?key|access_?key|"
-    r"api_?keys?|api_?secrets?|token|(?:^|_)(?:pwd|authorization|cookies?|credentials?))$"
+    r"(?:passwords?|passwd|passphrase|secrets?|secretkey|privatekey|accesskey|"
+    r"apikeys?|token|pwd|authorization|cookies?|credentials?)$"
 )
 _PAGE_CURSOR = re.compile(r"(?:^|_)(?:page|next|prev|previous|continuation|cursor|sync|resume|start|marker|pagination)_token$")
 
@@ -109,7 +109,7 @@ def _credential_field(key: str) -> bool:
     folded = unicodedata.normalize("NFKC", key)
     words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", folded)
     words = re.sub(r"[^a-z0-9]+", "_", words.casefold()).strip("_")
-    return bool(_CREDENTIAL_FIELD.search(words) and not _PAGE_CURSOR.search(words))
+    return bool(not _PAGE_CURSOR.search(words) and _CREDENTIAL_FIELD.search(words.replace("_", "")))
 
 
 def _mask_lease(value: str, token: str) -> str:

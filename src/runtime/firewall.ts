@@ -589,6 +589,8 @@ function commitRuntimeFirewallPolicy(
 
 export function writeRuntimeFirewallPolicy(input: {
   workspace: string;
+  /** A first setup write must never replace a policy added after the user agreed. */
+  initialForMove?: string;
   mode?: RuntimeFirewallMode;
   enabled?: boolean;
   failClosedOnMissingPolicy?: boolean;
@@ -604,7 +606,11 @@ export function writeRuntimeFirewallPolicy(input: {
   return withRuntimeFirewallPolicyLock(input.workspace, () => {
     const previous = readRuntimeFirewallPolicyJournal(input.workspace, true);
     const mirrorPath = runtimeFirewallPolicyPath(input.workspace);
-    if (previous.integrity === "uninitialized" && (pathExists(mirrorPath) || pathExists(artifactSigPath(mirrorPath)))) {
+    const mirrorExists = pathExists(mirrorPath) || pathExists(artifactSigPath(mirrorPath));
+    if (input.initialForMove !== undefined && (!input.initialForMove || previous.integrity !== "uninitialized" || mirrorExists)) {
+      throw new Error("The firewall changed while setup was open. Check the current policy before continuing.");
+    }
+    if (previous.integrity === "uninitialized" && mirrorExists) {
       const inspected = inspectRuntimeFirewallPolicy(input.workspace);
       if (inspected.integrity === "invalid") {
         throw new Error(`${inspected.reason} Run 'amc firewall migrate-signature --approve-legacy-kind' for a verified legacy policy.`);
@@ -616,7 +622,8 @@ export function writeRuntimeFirewallPolicy(input: {
       failClosedOnMissingPolicy: input.failClosedOnMissingPolicy ?? true,
       updatedAt: new Date().toISOString()
     });
-    return commitRuntimeFirewallPolicy(input.workspace, policy, previous);
+    return commitRuntimeFirewallPolicy(input.workspace, policy, previous,
+      input.initialForMove ? { metadata: { setupStartedEventId: input.initialForMove } } : {});
   });
 }
 

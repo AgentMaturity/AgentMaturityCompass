@@ -1,6 +1,6 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -130,9 +130,10 @@ describe("gateway evidence rows", () => {
 describe("bridge evidence rows", () => {
   test.each([false, true])("credential fields stay private regardless of protected data mode (%s)", protectedMode => {
     if (protectedMode) optIn();
-    const compact = Object.fromEntries(["MYTOKEN", "DBPassword", "privatekey", "PRIVATEKEY", "apiToken", "APITOKEN",
-      "accesskey", "secretKEY", "mySecretKey", "app.privatekey", "user%5Ftoken", "env.DBPASSWORD"].map(key => [key, "opaque"]));
-    const details = { count: 14, nextPageToken: "cursor_page", api_key_name: "slot", items: [
+    const names = new URL("../../sdk/python/tests/credential-fields.json", import.meta.url);
+    const fields = JSON.parse(readFileSync(names, "utf8")) as string[];
+    const compact = Object.fromEntries(fields.map(key => [key, "opaque"]));
+    const details = { count: 14, prompt_tokens: 315, nextPageToken: "cursor_page", api_key_name: "slot", items: [
       { ...compact, api_key: "opaque", password: 444, clientSecret: { value: "opaque" }, token: ["opaque"],
         "x-api-key": "opaque", "db.password": "opaque", "private-key": "opaque",
         refreshToken: "opaque", Authorization: "opaque", Cookie: "opaque", "ＯＰＥＮＡＩ＿ＡＰＩ＿ＫＥＹ": "opaque" }
@@ -148,7 +149,7 @@ describe("bridge evidence rows", () => {
       expect(row.meta_json).not.toContain("opaque");
       const parsed = JSON.parse(payload(row));
       const stored = row.session_id === "app-report" ? parsed.payload : parsed;
-      expect(stored).toMatchObject({ count: 14, nextPageToken: "cursor_page", api_key_name: "slot" });
+      expect(stored).toMatchObject({ count: 14, prompt_tokens: 315, nextPageToken: "cursor_page", api_key_name: "slot" });
       expect(Object.values(stored.items[0])).toEqual(Object.keys(details.items[0]!).map(() => "<AMC_REDACTED>"));
       expect(row.payload_sha256).toBe(sha256Hex(payload(row)));
     }

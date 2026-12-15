@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** UX-01: a folder bare `amc` set up moves to the `init --coding` setup in place, by a person, keeping keys and records. */
-const faults = vi.hoisted(() => ({ afterFirewall: false, legacyStart: false, approvalPolicy: false, afterSigned: false, adoptedRow: false, afterVaultCommit: false, afterTerminal: "" }));
+const faults = vi.hoisted(() => ({ afterFirewall: false, firewallRace: "", legacyStart: false, malformedLegacy: false, approvalPolicy: false, afterSigned: false, adoptedRow: false, afterVaultCommit: false, afterTerminal: "" }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
   const real = await original<typeof import("../src/approvals/approvalPolicyEngine.js")>();
   return { ...real, createFirstApprovalPolicySync: (...args: Parameters<typeof real.createFirstApprovalPolicySync>) => {
@@ -18,7 +18,11 @@ vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
 vi.mock("../src/runtime/firewall.js", async (original) => {
   const real = await original<typeof import("../src/runtime/firewall.js")>();
   return { ...real, writeRuntimeFirewallPolicy: (...args: Parameters<typeof real.writeRuntimeFirewallPolicy>) => {
+    const { workspace } = args[0];
+    if (faults.firewallRace === "before") real.writeRuntimeFirewallPolicy({ workspace, mode: "block" });
+    if (faults.firewallRace === "before-same") real.writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
     const result = real.writeRuntimeFirewallPolicy(...args);
+    if (faults.firewallRace === "after") real.writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
     if (faults.afterFirewall) { faults.afterFirewall = false; throw new Error("injected crash after firewall commit"); }
     return result;
   } };
@@ -29,6 +33,7 @@ vi.mock("../src/ops/audit.js", async (original) => {
     if (faults.adoptedRow && params.auditType === "WORKSPACE_CODING_SETUP_ADOPTED") { faults.adoptedRow = false; throw new Error("injected crash before the adopted row"); }
     if (faults.legacyStart && params.auditType === "WORKSPACE_CODING_SETUP_STARTED") {
       const old = { ...params.payload };
+      if (faults.malformedLegacy) delete old.expectedApproval;
       delete old.vault;
       delete old.journalVersion;
       params = { ...params, payload: old };
@@ -59,7 +64,7 @@ import { loadActionPolicy } from "../src/governor/actionPolicyStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
-import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { inspectRuntimeFirewallPolicy, loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { assertPersonAdopts, codingAdoptionBlockers, CODING_MOVE_PHRASE, prepareCodingAdoption, readTypedLine, type CodingAdoptionIo } from "../src/setup/codingAdoption.js";
 import { codingMoveInterrupted } from "../src/setup/codingMove.js";
@@ -94,6 +99,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(temp("amc-adopt-ckpt-"), "checkpoints"));
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
   faults.afterFirewall = false; faults.legacyStart = false;
+  faults.firewallRace = ""; faults.malformedLegacy = false;
   faults.approvalPolicy = false; faults.afterSigned = false; faults.adoptedRow = false; faults.afterTerminal = ""; faults.afterVaultCommit = false;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
@@ -105,6 +111,12 @@ afterEach(() => {
 });
 
 /** What bare `amc` makes: a vault sealed with a generated passphrase kept in .amc/local-vault-passphrase, and a record. */
+function breakStartSignature(dir: string, startedEventId: string): void {
+  const ledger = openLedger(dir);
+  try { breakRowSignatures(dir, ledger.getEventById(startedEventId)!.session_id); }
+  finally { ledger.close(); }
+}
+
 function menuWorkspace(): string {
   const dir = temp("amc-adopt-");
   ensureInstantVaultMode(dir);
@@ -411,9 +423,7 @@ describe("a move that stops half way (review MEDIUM-2)", () => {
     if (change === "replayed") appendOpsAuditEvent({ workspace: dir, auditType: "WORKSPACE_CODING_SETUP_PUT_BACK",
       payload: { startedEventId: body.startedEventId, atTerminal: true } });
     if (change === "ledger") {
-      const ledger = openLedger(dir);
-      try { breakRowSignatures(dir, ledger.getEventById(body.startedEventId)!.session_id); }
-      finally { ledger.close(); }
+      breakStartSignature(dir, body.startedEventId);
     }
     const held = paths.map(fileDigest);
     await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
@@ -495,6 +505,20 @@ describe("a move that stops half way (review MEDIUM-2)", () => {
     expect(codingMoveInterrupted(dir)).toBe(true);
   });
 
+  it.each(["before", "before-same", "after"])("holds a concurrent firewall write %s the initial policy commit", async when => {
+    const dir = menuWorkspace();
+    faults.firewallRace = when;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow(/firewall|signed started record/i);
+    faults.firewallRace = "";
+    const expected = { integrity: "trusted", policy: { mode: when === "before" ? "block" : "warn" }, revision: when === "after" ? 2 : 1 };
+    expect(inspectRuntimeFirewallPolicy(dir)).toMatchObject(expected);
+    expect(existsSync(usersConfigPath(dir))).toBe(false);
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow(/setup files changed|signing history/i);
+    expect(inspectRuntimeFirewallPolicy(dir)).toMatchObject(expected);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_ADOPTED");
+  });
+
   it.each(["unchanged", "newer-policy"])("recovers a first firewall commit only at its original revision (%s)", async state => {
     const dir = menuWorkspace();
     const tools = toolsConfigPath(dir), original = fileDigest(tools);
@@ -519,6 +543,22 @@ describe("a move that stops half way (review MEDIUM-2)", () => {
     await runStarterInit(dir, "coding", false, [], typed());
     expect(loadRuntimeFirewallPolicy(dir)).toEqual(published);
     expect(types(dir)).toContain("WORKSPACE_CODING_SETUP_ADOPTED");
+  });
+
+  it.each(["signature", "manifest", "shape"])("withholds legacy recovery instructions for an invalid %s", async (change) => {
+    const dir = menuWorkspace();
+    faults.legacyStart = true;
+    faults.malformedLegacy = change === "shape";
+    faults.approvalPolicy = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("injected crash");
+    const manifest = join(dir, ".amc", "coding-move", "manifest.json");
+    const body = JSON.parse(readFileSync(manifest, "utf8"));
+    if (change === "signature") breakStartSignature(dir, body.startedEventId);
+    if (change === "manifest") writeFileSync(manifest, JSON.stringify({ ...body, passphraseChange: !body.passphraseChange }));
+    const before = fileDigest(toolsConfigPath(dir));
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow(/latest signed started record/);
+    expect(fileDigest(toolsConfigPath(dir))).toBe(before);
+    expect(codingMoveInterrupted(dir)).toBe(true);
   });
 
   it("explains how to recover a signed legacy move without its vault identity", async () => {
