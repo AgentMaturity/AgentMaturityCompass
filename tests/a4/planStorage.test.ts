@@ -241,8 +241,30 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       const project = (await j.p.get(j.t.audrey)).body.data!;
       const id = String((project.planStorage as { approvalRequestId: string }).approvalRequestId);
       const agent = encodeURIComponent(String(project.agentId));
-      await page.goto(server.url + `/console/approvals?agent=${agent}&approval=${encodeURIComponent(id)}`);
+      const voteCookie = await fixtureSessionCookie(workspace, server.url, "bob", "p235-bob-password");
+      await page.context().addCookies([{ name: "amc_session", value: voteCookie.slice(voteCookie.indexOf("=") + 1), url: server.url }]);
+      const who = await (await page.request.get(server.url + "/auth/me")).json();
+      expect((who.data ?? who).userId).toBe(j.t.bob.userId);
+      const csrf = (who.data ?? who).nativeCsrfToken;
+      expect(csrf).toBeTruthy();
       const row = page.locator(`[data-appr="${id}"]`);
+      const projectList = "**/api/v1/a4/projects";
+      await page.route(projectList, route => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+      await page.goto(server.url + `/console/approvals?agent=${agent}`);
+      await check(row).toBeVisible({ timeout: 15_000 });
+      await check(row.locator("[data-approve], [data-deny], [data-esign]")).toHaveCount(0);
+      await check(row).toContainText("Check the current plan in Agent projects");
+      await page.unroute(projectList);
+      await page.reload();
+      await check(row.getByRole("link", { name: "Review plan and storage" })).toBeVisible({ timeout: 15_000 });
+      const detail = await (await page.request.get(server.url + `/approvals/requests/${encodeURIComponent(id)}`)).json();
+      const denied = await page.request.post(server.url + `/approvals/requests/${encodeURIComponent(id)}/decide`, {
+        headers: { Origin: server.url, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": csrf },
+        data: { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: (detail.data ?? detail).requestDigestSha256 }
+      });
+      expect(denied.status()).toBe(403);
+      expect(await denied.text()).toMatch(/plan and storage/i);
+      await page.goto(server.url + `/console/approvals?agent=${agent}&approval=${encodeURIComponent(id)}`);
       await check(row).toBeVisible({ timeout: 15_000 });
       await check(row.locator("[data-approve], [data-deny]")).toHaveCount(0);
       await row.getByRole("link", { name: "Review plan and storage" }).click();
@@ -361,6 +383,21 @@ test("a storage edit between votes needs a new review but cannot erase a memberâ
   const id = await j.openEffect("adapt", "completion", gate, [bob]);
   const opened = async () => (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
   const pending = await opened();
+  const { decideApprovalInStudio } = await import("../../src/approvals/approvalStudioService.js");
+  const { decideApprovalForIntent } = await import("../../src/approvals/approvalEngine.js");
+  const identity = { username: "a4-owner", userId: owner.userId };
+  const intent = { workspace, agentId: String((await j.p.get(owner)).body.data!.agentId) };
+  const expectedRequestDigestSha256 = String(pending.requestDigestSha256);
+  for (const decision of ["APPROVE_EXECUTE", "DENY"] as const) {
+    await expect(decideApprovalInStudio({ ...intent, approvalRequestId: id,
+      actor: { ...identity, roles: ["OWNER"], isAdmin: false, authSource: "LOCAL_USER" },
+      input: { expectedRequestDigestSha256, decision }, requireExplicitDecision: true,
+      writeAudit: () => { throw new Error("generic route reached vote logging"); }
+    })).rejects.toThrow(/plan and storage/i);
+  }
+  expect(() => decideApprovalForIntent({ ...intent, ...identity, approvalId: id, decision: "APPROVED", mode: "EXECUTE",
+    reason: "Reviewed the inbox", userRoles: ["OWNER"], reviewerAuthentication: "authenticated", expectedRequestDigestSha256
+  })).toThrow(/plan and storage/i);
   update("rechecked");
   expect((await j.engineDecide(owner, pending)).body.code).toBe("A4_PLAN_STORAGE_HELD");
   const freshId = await j.openEffect("adapt", "completion", gate, []);

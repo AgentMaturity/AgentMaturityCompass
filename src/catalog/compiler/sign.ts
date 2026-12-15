@@ -5,6 +5,7 @@
  * local audit trail, not portable trust (P0-09). A signature shows who signed the plan, not that it is right.
  */
 import { resolve } from "node:path";
+import { CONTROL_PLAN_REVIEW_TOOL } from "../../approvals/approvalSchemas.js";
 import { createApprovalForIntent, type ApprovalRequestInput } from "../../approvals/approvalEngine.js";
 import { signDigestWithPolicy, verifySignedDigest } from "../../crypto/signing/signer.js";
 import { fragmentWeakenings, keyed, weakenings, type Rules } from "../../domains/operatingProfiles/operatingProfileActivation.js";
@@ -14,7 +15,7 @@ import { digestOf } from "../digest.js";
 import { diffPlans } from "./diff.js";
 import type { CompiledPlan, EffectiveRuntimePolicy, EvidencePlan, SignedPlan } from "./types.js";
 
-export const CONTROL_PLAN_REVIEW_TOOL = "catalog.plan.activate";
+export { CONTROL_PLAN_REVIEW_TOOL } from "../../approvals/approvalSchemas.js";
 const hexOf = (digest: string): string => digest.replace(/^sha256:/, "");
 
 /** The approval intent a plan review is bound to; P1-12 checks the decision with verifyApprovalForExecution. */

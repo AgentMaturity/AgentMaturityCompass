@@ -1864,6 +1864,7 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       additionalProperties: false,
       properties: {
+        planReview: { type: "string", const: "project", description: "Review on the signed project declaration. The general inbox cannot decide this request." },
         schemaVersion: { type: "string", const: "2026-07-11" },
         approvalRequestId: { type: "string" },
         requestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },

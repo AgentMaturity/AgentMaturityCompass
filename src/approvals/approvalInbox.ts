@@ -1,3 +1,4 @@
+import { needsPlanReview } from "./approvalSchemas.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
@@ -34,6 +35,7 @@ export interface ApprovalInboxItem {
 
 export interface ApprovalInboxSummary {
   schemaVersion: "2026-07-11";
+  planReview?: "project";
   approvalRequestId: string;
   requestDigestSha256: string;
   agentId: string;
@@ -204,6 +206,7 @@ export function projectApprovalInboxSummary(item: ApprovalInboxItem): ApprovalIn
   return {
     schemaVersion: "2026-07-11",
     approvalRequestId: item.request.approvalRequestId,
+    ...(needsPlanReview(item.request) ? { planReview: "project" as const } : {}),
     requestDigestSha256: item.requestDigestSha256,
     agentId: item.request.agentId,
     actionClass: item.request.actionClass,

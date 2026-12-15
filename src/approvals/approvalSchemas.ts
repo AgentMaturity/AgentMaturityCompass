@@ -69,6 +69,7 @@ export const approvalRequestSchema = z.object({
   // The authorization intent an approver reviewed (P1-02): protected facts and digests, never raw arguments.
   // Its hash is `boundHashes.intentHash`, so a recheck can name which fact changed.
   authorizationIntent: z.record(z.string(), z.unknown()).optional(),
+  planReview: z.enum(["catalog", "project"]).optional(),
   // Who raised the request (P1-78): a principal key as A4 keys one (`<plane>:<userId>`) or a user id, supplied by the
   // server-side caller from its authenticated principal. The engine refuses that principal's approval and the quorum never
   // counts it. Absent on records written before P1-78 and by callers that name no initiator.
@@ -105,6 +106,20 @@ export const approvalConsumedSchema = z.object({
   executionId: z.string().min(1).nullable().optional(),
   reason: z.string().min(1)
 });
+
+// The signed request records the route without copying a project name or deployment profile into the inbox.
+// An older request without a route is ambiguous, so only its original project can authorize a vote.
+export const CONTROL_PLAN_REVIEW_TOOL = "catalog.plan.activate";
+export const PROJECT_PLAN_REVIEW_REQUIRED = "Review the plan and storage in Agent projects. For an older standalone catalog request, ask for a new review.";
+export function planReviewRoute(input: { toolName: string; intentPayload: Record<string, unknown> }) {
+  return input.toolName === CONTROL_PLAN_REVIEW_TOOL
+    ? { planReview: input.intentPayload.storageRegistrySha256 === undefined ? "catalog" as const : "project" as const }
+    : {};
+}
+
+export function needsPlanReview(request: Pick<ApprovalRequestRecord, "toolName" | "planReview">) {
+  return request.toolName === CONTROL_PLAN_REVIEW_TOOL && request.planReview !== "catalog";
+}
 
 export type ApprovalRequestRecord = z.infer<typeof approvalRequestSchema>;
 export type ApprovalDecisionRecord = z.infer<typeof approvalDecisionSchema>;

@@ -1,5 +1,5 @@
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
-import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
+import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
 import { readFileSync } from "node:fs";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
@@ -300,6 +300,7 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     ttlMinutes: rule.ttlMinutes,
     requiredAssurancePacks: rule.requireAssurancePacks,
     boundHashes: hashes(),
+    ...planReviewRoute(input),
     // Kept with the signed request so an approver sees the protected facts and a recheck can name what changed.
     ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA ||
       input.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) ? { authorizationIntent: input.intentPayload } : {}),
@@ -416,8 +417,8 @@ export function decideApprovalForIntent(params: {
   username?: string;
   userId?: string;
   userRoles?: UserRole[];
-  /** Native prompt binds its signed decision to the exact reviewed request. */
   expectedRequestDigestSha256?: string;
+  reviewedProjectPlan?: true; // The project handler verified this exact activation request.
   /**
    * Required (H-1). `authenticated` only where the caller verified the reviewer itself: a tracked session token
    * (`readNativeApprovalActor`), Studio's signed-in session. Anything else is `self-asserted`: such a reviewer may deny
@@ -456,11 +457,10 @@ export function decideApprovalForIntent(params: {
     if (!operator.ok) throw new Error(`A terminal decision needs a person at an interactive terminal, and ${operatorRefusalText(operator)}. No decision was recorded.`);
   }
   const request = loadApprovalRequestRecord({
-    workspace: params.workspace,
-    agentId: params.agentId,
-    approvalRequestId: params.approvalId,
-    requireValidSignature: true
+    workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalId, requireValidSignature: true
   });
+  if (needsPlanReview(request) && (!params.reviewedProjectPlan || !params.expectedRequestDigestSha256 ||
+    params.reviewerAuthentication !== "authenticated")) throw new Error(PROJECT_PLAN_REVIEW_REQUIRED);
   const subjectErasure = request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL;
   if (subjectErasure && (!interactiveOperator({ workspace: params.workspace }).ok ||
     params.reviewerAuthentication !== "authenticated" || params.expectedRequestDigestSha256 === undefined)) {

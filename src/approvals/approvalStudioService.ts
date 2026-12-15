@@ -14,7 +14,7 @@ import { deliverApprovalLifecycle, type ApprovalDeliverySummary } from "./approv
 import { approvalStatusPayload, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
 import { getApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
-import type { ApprovalDecisionKind, ApprovalRequestRecord } from "./approvalSchemas.js";
+import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKind, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import type { EsignAttachment } from "../esign/esignSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -228,6 +228,10 @@ export async function decideApprovalInStudio(params: {
     agentId: params.agentId,
     approvalRequestId: params.approvalRequestId
   });
+  // Only the project handler supplies the outer digest. An inbox body or signing form cannot select this route.
+  if (needsPlanReview(inbox.request) && params.expectedRequestDigestSha256 === undefined) {
+    throw new ApprovalStudioError(403, PROJECT_PLAN_REVIEW_REQUIRED);
+  }
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
     throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.");
   }
@@ -311,6 +315,7 @@ export async function decideApprovalInStudio(params: {
       // The route resolved this actor from the signed-in session or the admin token (requireRouteRoles).
       reviewerAuthentication: "authenticated",
       ...(bound ? { expectedRequestDigestSha256: boundDigest } : {}),
+      ...(params.expectedRequestDigestSha256 && needsPlanReview(inbox.request) ? { reviewedProjectPlan: true } : {}),
       ...(signed === undefined ? {} : { esign: signed.attachment })
     });
   } catch (error) {

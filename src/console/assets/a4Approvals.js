@@ -1,7 +1,6 @@
 // A4 engine requests (an effect gate's request, an outcome_unknown resolution) are decided through the project's own route,
 // bound to the request digest the project published (src/a4/assembleResolve.ts decideEngineRequest). The Assemble card and
-// the general approvals inbox (app.js) both decide them here: Studio's generic /approvals decide carries no digest, and
-// A4 counts only decisions bound to it (src/a4/a4Effects.ts verifyAndConsumeEffect).
+// the general inbox both use this route. A plan review always goes to the signed declaration on its project.
 import { apiNativeRequest, whoami } from "./api.js";
 import { actionButton, approveOffer, currentGates, esc, held } from "./a4View.js";
 import { decidedByMe } from "./a4Who.js";
@@ -51,8 +50,10 @@ export async function a4EngineRequest(projectIds, approvalRequestId) {
 export async function planReviewLinks(rows, projects, defaultAgent) {
   const links = new Map();
   const pending = rows.filter(row => row.status === "PENDING" &&
-    (row.toolName === "catalog.plan.activate" || /^control-plan-[a-f0-9]{32}$/.test(row.intentId)));
+    row.planReview !== "catalog" && (row.planReview === "project" || row.toolName === "catalog.plan.activate" || /^control-plan-[a-f0-9]{32}$/.test(row.intentId)));
   if (!pending.length) return links;
+  // Missing membership, lookup errors and superseded requests must never reveal a generic decision action.
+  for (const row of pending) links.set(row.approvalRequestId, '<a class="button secondary" href="./a4">Check the current plan in Agent projects</a>');
   const unique = new Map(projects.map(project => [project.projectId, project]));
   for (const { projectId, agentId } of unique.values()) {
     const related = pending.filter(row => (row.agentId || defaultAgent) === agentId);
@@ -63,8 +64,6 @@ export async function planReviewLinks(rows, projects, defaultAgent) {
       if (data?.planStorage?.approvalRequestId === id) {
         const args = new URLSearchParams({ project: projectId, stage: "adapt", card: "activation", review: id });
         links.set(id, `<a class="button" href="./a4Project?${esc(args.toString())}">Review plan and storage</a>`);
-      } else if (!data && !links.has(id)) {
-        links.set(id, '<a href="./a4">Open agent projects to check this review</a>');
       }
     }
   }

@@ -169,6 +169,7 @@ export function createApprovalRequestRecord(input: {
     leaseConstraintsHash: string;
   };
   authorizationIntent?: Record<string, unknown>;
+  planReview?: ApprovalRequestRecord["planReview"];
   initiator?: string;
 }, authority?: SubjectErasureApprovalAuthority): { request: ApprovalRequestRecord; path: string; sigPath: string } {
   const { request, path } = prepareApprovalRequestRecord(input, undefined, authority);
@@ -217,6 +218,7 @@ export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, 
       budgetsHash: input.boundHashes.budgetsHash,
       leaseConstraintsHash: input.boundHashes.leaseConstraintsHash
     },
+    ...(input.planReview ? { planReview: input.planReview } : {}),
     ...(input.authorizationIntent === undefined ? {} : { authorizationIntent: input.authorizationIntent }),
     ...(input.initiator === undefined ? {} : { initiator: input.initiator }),
     ...esignRequirementFor(input.workspace, input) // HP-40: {} unless the signed esign policy or the floor names this request

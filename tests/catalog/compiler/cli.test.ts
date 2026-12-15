@@ -347,7 +347,7 @@ describe("catalog compiler actual cold CLI with a synthetic disk catalog", () =>
     expect(request).toEqual(inspection.request);
     const payload = { planDigest: plan.digest, policyDigest: plan.runtimePolicy.policyDigest, profileId: plan.profile.profileId };
     expect(request).toMatchObject({ approvalRequestId: metadata.review.approvalRequestId, agentId: "default", status: "PENDING",
-      intentId: `control-plan-${plan.digest.slice(7, 39)}`, toolName: "catalog.plan.activate", actionClass: "SECURITY",
+      intentId: `control-plan-${plan.digest.slice(7, 39)}`, toolName: "catalog.plan.activate", planReview: "catalog", actionClass: "SECURITY",
       requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high", workOrderId: null,
       requiredApprovals: 2, requireDistinctUsers: true, rolesAllowed: ["OWNER", "AUDITOR"],
       boundHashes: { intentHash: hashBytes(canonical(payload)), policyHash: hashFile(join(f.workspace, ".amc", "action-policy.yaml")),
