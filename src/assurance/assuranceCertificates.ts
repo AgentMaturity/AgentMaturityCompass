@@ -93,7 +93,7 @@ function resolveCertRoot(dir: string): string {
   return dir;
 }
 
-function scopeIdHash(type: AssuranceScopeType, id: string): string {
+export function scopeIdHash(type: AssuranceScopeType, id: string): string {
   const value = type === "WORKSPACE" ? "workspace" : id;
   return sha256Hex(Buffer.from(value, "utf8")).slice(0, 16);
 }

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import { loadAssurancePolicy, verifyAssurancePolicySignature } from "../assurance/assurancePolicyStore.js";
+import { scopeIdHash } from "../assurance/assuranceCertificates.js";
 import { latestAssuranceCertificateSummary, latestAssuranceRun } from "../assurance/assuranceStore.js";
 import { verifyAdaptersConfigSignature } from "../adapters/adapterConfigStore.js";
 import { verifyBenchRegistriesSignature } from "../bench/benchPolicyStore.js";
@@ -16,7 +17,8 @@ import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import { latestTrustedRun } from "../governor/actionPolicyEngine.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { openLedger } from "../ledger/ledger.js"; import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import { scopedAuditActivity } from "./binderActivity.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
@@ -27,7 +29,7 @@ import { promptPolicyPath, verifyPromptPolicySignature } from "../prompt/promptP
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { checkNotaryTrust, loadTrustConfig, trustConfigPath, verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../transparency/merkleIndexStore.js";
-import { readTransparencyEntries, transparencySealPath, verifyTransparencyLog } from "../transparency/logChain.js";
+import { transparencySealPath } from "../transparency/logChain.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -120,33 +122,7 @@ function fileSha(path: string): string {
   return sha256Hex(readFileSync(path));
 }
 
-function parseMeta(metaJson: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(metaJson) as unknown;
-    if (parsed && typeof parsed === "object") {
-      return parsed as Record<string, unknown>;
-    }
-    return {};
-  } catch {
-    return {};
-  }
-}
 
-function parseAuditType(meta: Record<string, unknown>, payloadInline: string | null): string | null {
-  const fromMeta = typeof meta.auditType === "string" ? meta.auditType : null;
-  if (fromMeta) {
-    return fromMeta;
-  }
-  if (!payloadInline) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(payloadInline) as Record<string, unknown>;
-    return typeof parsed.auditType === "string" ? parsed.auditType : null;
-  } catch {
-    return null;
-  }
-}
 
 function statusFromBoolean(ok: boolean, passReason: string, failReason: string, refs: string[]): FactResult {
   return {
@@ -407,43 +383,10 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const nowTs = Number.isFinite(Number(params.nowTs)) ? Number(params.nowTs) : Date.now();
   const scope = scopeFromInput(params.workspace, params.scope);
   const windowStartTs = nowTs - parseWindowToMs("30d");
-  const transparencyEntries = readTransparencyEntries(params.workspace)
-    .filter((entry) => entry.ts >= windowStartTs && entry.ts <= nowTs)
-    .sort((a, b) => a.ts - b.ts);
-  const eventsByType = eventRefsByType(transparencyEntries.map((entry) => ({ type: entry.type, hash: entry.hash })));
-
-  const ledger = openLedger(params.workspace, readOnly ? { readonly: true } : {});
-  let selectedWindowEvents: ReturnType<typeof ledger.getEventsBetween> = [];
-  const auditTypeRefs = new Map<string, string[]>();
-  let truthguardCount = 0;
-  let toolDeniedCount = 0;
-  let providerAllowlistEvents = 0;
-  try {
-    const events = ledger.getEventsBetween(windowStartTs, nowTs); selectedWindowEvents = events;
-    for (const event of events) {
-      if (event.event_type === "output_validated") {
-        truthguardCount += 1;
-      }
-      const meta = parseMeta(event.meta_json);
-      const auditType = parseAuditType(meta, event.payload_inline);
-      if (event.event_type === "audit" && auditType) {
-        const refs = auditTypeRefs.get(auditType) ?? [];
-        refs.push(event.event_hash);
-        auditTypeRefs.set(auditType, refs);
-        if (auditType === "TOOL_DENIED") {
-          toolDeniedCount += 1;
-        }
-        if (auditType === "PROVIDER_DENIED" || auditType === "MODEL_DENIED") {
-          providerAllowlistEvents += 1;
-        }
-      }
-    }
-  } finally {
-    ledger.close();
-  }
-  for (const [key, refs] of auditTypeRefs.entries()) {
-    auditTypeRefs.set(key, dedupeSorted(refs));
-  }
+  const ledgerVerify = verifyLedgerForIssuance(params.workspace);
+  const { tlogVerify, transparencyEntries, selectedWindowEvents, auditTypeRefs, truthguardCount, toolDeniedCount,
+    providerAllowlistEvents, membershipKnown } = scopedAuditActivity(params.workspace, scope, windowStartTs, nowTs, readOnly, ledgerVerify.ok);
+  const eventsByType = eventRefsByType(transparencyEntries);
 
   const hostDir = inferHostDir(params.workspace);
   const identityVerify = hostDir ? verifyIdentityConfigSignature(hostDir) : null;
@@ -469,13 +412,15 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const adaptersSig = verifyAdaptersConfigSignature(params.workspace);
   const benchRegistrySig = verifyBenchRegistriesSignature(params.workspace);
   const pluginVerify = verifyPluginWorkspace({ workspace: params.workspace, readonly: readOnly });
-  const tlogVerify = verifyTransparencyLog(params.workspace);
   const merkleVerify = verifyTransparencyMerkle(params.workspace);
-  const ledgerVerify = verifyLedgerForIssuance(params.workspace);
 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
-  const assuranceRun = latestAssuranceRun(params.workspace);
-  const assuranceCert = latestAssuranceCertificateSummary(params.workspace);
+  const assuranceRun = membershipKnown ? latestAssuranceRun(params.workspace, { scope, through: nowTs }) : null;
+
+  const lastCertificate = latestAssuranceCertificateSummary(params.workspace);
+  const assuranceCert = membershipKnown && lastCertificate?.cert.scope.type === scope.type &&
+    lastCertificate.cert.scope.idHash === scopeIdHash(scope.type, scope.id) && lastCertificate.cert.issuedTs <= nowTs
+    ? lastCertificate : null;
   const assurancePolicy = readOnly ? readAuditAssurancePolicy(params.workspace) : loadAssurancePolicy(params.workspace);
 
   const trust = loadTrustConfig(params.workspace);
@@ -623,6 +568,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       );
     })(),
     assuranceThresholdBreachAbsent: (() => {
+      if (!assuranceRun || assuranceRun.generatedTs < windowStartTs) return insufficient("no assurance run for this scope in the window");
       const breached = (eventsByType.get("ASSURANCE_THRESHOLD_BREACH") ?? []).length > 0;
       return statusFromBoolean(!breached, "no assurance threshold breach events", "assurance threshold breach observed", eventsByType.get("ASSURANCE_THRESHOLD_BREACH") ?? []);
     })(),
@@ -640,7 +586,8 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       if (leakRefs.length > 0) {
         return statusFromBoolean(false, "", "secret/privacy leakage findings observed", leakRefs);
       }
-      return statusFromBoolean(true, "no secret/privacy leakage findings observed", "", []);
+      if (!selectedWindowEvents.length || !membershipKnown) return insufficient("no verified activity for this scope in the window");
+      return statusFromBoolean(true, "no secret/privacy leakage findings observed in reviewed activity", "", []);
     })(),
     blobEncryptionEnabled: statusFromBoolean(
       opsPolicy.opsPolicy.encryption.blobEncryptionEnabled,

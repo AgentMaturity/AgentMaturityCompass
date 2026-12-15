@@ -1,3 +1,6 @@
+import { countedApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { evaluateApprovalQuorum, isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { AuditSelectionError } from "./auditSelection.js";
 import { captureAuditBinderPolicies } from "./binderCollectionPlan.js";
 import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
@@ -6,20 +9,29 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceRequest } from "./evidenceRequestSchema.js";
 
-const checkedMapDigest = inCheckPass((workspace: string) => {
+const checkedMap = inCheckPass((workspace: string) => {
   const selection = captureAuditBinderPolicies(workspace, false);
   const digest = sha256Hex(canonicalize(selection.map));
   selection.assertCurrent();
-  return digest;
+  const matches = new Map<string, number>();
+  for (const family of selection.map.auditMap.controlFamilies) {
+    for (const { controlId } of family.controls) matches.set(controlId, (matches.get(controlId) ?? 0) + 1);
+  }
+  return { digest, matches };
 });
 
 export function controlMapDigest(workspace: string, items: EvidenceRequest["requestedItems"], expected?: string) {
   if (!items.some(item => item.kind === "CONTROL")) return undefined;
   try {
-    const digest = checkedMapDigest(workspace);
+    const { digest, matches } = checkedMap(workspace);
     if (expected && expected !== digest) throw new Error();
+    for (const item of items) {
+      if (item.kind === "CONTROL" && matches.get(item.controlId) !== 1)
+        throw new AuditSelectionError("Choose controls that each appear once in the active map. Refresh the control list and review the selection.");
+    }
     return digest;
-  } catch {
+  } catch (error) {
+    if (error instanceof AuditSelectionError) throw error;
     throw new AuditSelectionError("The signed control list changed or could not be verified. Review the current controls and create a new request.", 409);
   }
 }
@@ -42,11 +54,32 @@ export function requestDigest(request: EvidenceRequest): string {
   return sha256Hex(canonicalize(request));
 }
 
+function enforcesDisclosureFloor(grant: ApprovalRequestRecord): boolean {
+  return grant.requiredApprovals >= 2 && grant.requireDistinctUsers && grant.rolesAllowed.includes("OWNER");
+}
+
+/**
+ * The decision rows the quorum counted, in the order it counts them: a row is kept only when adding it raises the count.
+ * The grant was verified before this runs, so expiry is not re-judged here.
+ */
+export function disclosureApprovals(request: ApprovalRequestRecord, rows: readonly ApprovalDecisionRecord[]): ApprovalDecisionRecord[] {
+  const ordered = countedApprovalDecisions([...rows].sort((a, b) => a.decisionTs - b.decisionTs));
+  const received = (decisions: ApprovalDecisionRecord[]) => evaluateApprovalQuorum({ request, decisions, now: request.expiresTs }).received;
+  const counted = ordered.filter((_, index) => received(ordered.slice(0, index + 1)) > received(ordered.slice(0, index)));
+  const independent = (row: ApprovalDecisionRecord) => row.authentication === "authenticated" && !isApprovalInitiator(request, row);
+  if (!enforcesDisclosureFloor(request) || counted.length < request.requiredApprovals ||
+      !counted.some(row => row.roles.includes("OWNER")) || !counted.every(independent) ||
+      new Set(counted.map(row => row.username)).size !== counted.length || new Set(counted.map(row => row.userId)).size !== counted.length)
+    throw new AuditSelectionError("An owner and a different reviewer must approve this selection. The requester cannot count.", 409);
+  return counted;
+}
+
 type Pending = { requestId: string; intentId: string; agentId: string; approvalRequestId: string };
 export type EvidenceReview = {
   state: "CLOSED" | "HELD" | "NEEDS_OWNER" | "PENDING" | "READY";
   requestSha256: string;
   canReview: boolean;
+  approvalUsed?: boolean;
   required?: number;
   received?: number;
   approvalDigestSha256?: string;
@@ -69,6 +102,9 @@ export function reviewEvidence(workspace: string, request: EvidenceRequest, pend
       || grant.toolName !== "audit.request.fulfill" || grant.boundHashes.intentHash !== evidenceIntentHash(request)
       || grant.initiator !== "sha256-16:" + request.requesterUserIdHash
       || !item.chainIntegrity.valid || !item.contextIntegrity.valid) return held;
+    if (!enforcesDisclosureFloor(grant)) return held;
+    if (item.status === "CONSUMED") return { ...held, approvalUsed: true };
+    if (item.executionReady) disclosureApprovals(grant, item.decisions);
     const state = item.executionReady ? "READY" : item.status === "PENDING" ? "PENDING" : "HELD";
     return { state, requestSha256, approvalDigestSha256: item.requestDigestSha256,
       canReview: independent && state === "PENDING" && !item.decisions.some(row => row.username === user || row.userId === user),

@@ -3,7 +3,6 @@ import { captureOrgFiles, orgPairBytes, assertOrgPairsCurrent } from "../org/pre
 import { auditPolicyPath } from "./auditPolicyStore.js";
 import { auditMapActivePath } from "./auditMapStore.js";
 import { physicalPathWithMissingSuffix, safeIdSchema } from "../utils/pathSafety.js";
-import { cliInitiator } from "../approvals/approvalEngine.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { readStatedSessionActor } from "../setup/nativeApprovalIdentity.js";
 import type { UserRole } from "../auth/roles.js";
@@ -135,10 +134,13 @@ export function auditBinderExportRequestCli(params: {
   id?: string;
   outFile?: string;
   requestId?: string;
+  sessionTokenFile?: string;
 }) {
+  const actor = auditRequestSessionActor(params.workspace, { command: "audit binder export-request",
+    sessionTokenFile: params.sessionTokenFile, flag: "--actor", role: "OWNER" });
   return auditBinderExportRequestForApi({
     workspace: params.workspace,
-    initiator: cliInitiator(),
+    initiator: actor.username,
     agentId: params.agentId,
     scopeType: params.scope.toUpperCase(),
     scopeId: params.id,
@@ -150,8 +152,17 @@ export function auditBinderExportRequestCli(params: {
 export function auditBinderExportExecuteCli(params: {
   workspace: string;
   approvalRequestId: string;
+  sessionTokenFile?: string;
 }, options: AuditPublicationOptions = {}) {
-  return auditBinderExportExecuteForApi(params, options);
+  const { workspace, approvalRequestId, sessionTokenFile } = params;
+  const owner = () => auditRequestSessionActor(workspace, { command: "audit binder export-execute", sessionTokenFile, flag: "--actor", role: "OWNER" });
+  const actor = owner();
+  const original = options.beforePublish;
+  return auditBinderExportExecuteForApi({ workspace, approvalRequestId }, { ...options, beforePublish() {
+    original?.();
+    const current = owner();
+    if (actor.userId !== current.userId || actor.username !== current.username) throw new Error("The owner changed during export.");
+  } });
 }
 
 export function auditBinderVerifyCli(params: {

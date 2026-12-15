@@ -6,8 +6,12 @@ An auditor needs to see the result of one access check. The workspace also holds
 
 1. Sign in with an **Auditor** account. Open **More**, choose **Audit**, then **Evidence requests**. Choose the workspace, an agent or a group. Pick a control and read the full name below the selector. Select **Request selected evidence**.
 2. A different person signs in as **Owner**. Open the same page and check the scope, items and request record. Select **Approve these items** twice to confirm, or reject the request.
-3. Check the approval count. Under the starting rules a second eligible reviewer must sign in and confirm the same items. The requester cannot approve. Give each person their own account. A shared admin token cannot stand in for a person.
+3. Check the approval count. At least two different reviewers must confirm the same items. One must be an owner. Your workspace can require more. The requester cannot approve. Give each person their own account. A shared admin token cannot stand in for a person.
 4. Once the approvals count, an **Owner** or **Operator** selects **Save selected evidence**. Open **Check the saved file**. Expand **File location** to find the file on the Studio computer. Saving a file does not send it to anyone.
+
+AMC records use of the approval before saving the file. If saving stops, check the export folder and the receipt. A receipt on its own is insufficient. Check any saved report against its receipt and the trusted signing key before sharing it. If the file is missing, an auditor must open a new request. The old approval cannot save a second copy.
+
+For agent activity, a group includes the agents assigned directly to that group in the signed organization record. Activity from another agent, practice runs and self-reports cannot establish live coverage. If the group is empty or its membership cannot be verified, treat its activity as insufficient evidence.
 
 If the request is on hold, check the signed request and the current control list. A change to the signed definitions requires a new request and new approvals. This also applies to older requests for controls that have no map digest. Do not switch to a full export to bypass a hold.
 
@@ -50,3 +54,12 @@ amc audit binder verify ./selected.amcaudit --pubkey ./confirmed-auditor.pub
 ```
 
 Use `audit request fulfill` for a request. The full report commands refuse `--request-id`. Agent mode cannot approve or fulfill requests.
+
+## Share a full report only when needed
+
+A full report covers the whole chosen scope. A local working copy stays on the Studio computer. The external sharing workflow prepares a file for you to review. You decide whether to send it. AMC cannot control copies made outside the workspace.
+
+1. Sign in with `amc approvals login --username <owner> --token-file ./owner.session`. Keep the session file private.
+2. Run `amc audit binder export-request --scope workspace --agent default --out ./review.amcaudit --session-token-file ./owner.session`. Save the approval ID.
+3. Ask two other eligible reviewers, including an owner, to check the scope, file path and request digest in the [approval workflow](APPROVALS.md). A stricter policy may require more reviewers.
+4. Run `amc audit binder export-execute --approval <approvalId> --session-token-file ./owner.session`. Verify the file with a trusted key before sharing it. Check for an existing file before starting over if delivery stops.

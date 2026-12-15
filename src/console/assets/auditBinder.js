@@ -15,7 +15,7 @@ function reportBody(binder) {
     ${rows.length ? `<ul>${rows.join("")}</ul><p>Some checks use shared workspace settings. A pass here does not certify an agent or organization.</p>` : ""}
     ${disclosure.proofIds.length ? `<p>Requested event proofs</p>${renderEvidenceRefList(disclosure.proofIds)}` : ""}
     ${disclosure.artifacts.map(item => `<p>File SHA-256 <code>${esc(item.sha256)}</code></p>`).join("")}
-    <p>This file contains only the approved results and references. A proof shows that an event was recorded. The signer reports which file it refers to.</p>
+    <p>The signer reports this selection. Check the original approval record before sharing. A proof shows that an event was recorded. It does not verify who approved the release.</p>
     <details><summary>Signed selection</summary>${recordRows(disclosure)}</details>`;
 }
 

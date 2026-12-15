@@ -36,7 +36,7 @@ function signingEnabled() { if (process.env.AMC_NO_SIGN === "1") throw new Error
 async function createAuditBinderArtifactOwned(input: { workspace: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId?: string;
   outFile: string; nowTs?: number; request?: EvidenceRequest | null; trust?: TrustContext }, options: AuditPublicationOptions = {}): Promise<AuditBinderArtifactAttempt> {
   options = { ...options }; signingEnabled();
-  if (input.request) claimApprovedExport(input.request);
+  const reserve = input.request ? claimApprovedExport(input.request) : options.reserveExternalShare;
   const params = structuredClone(input), workspace = resolve(params.workspace), scopeType = params.scopeType;
   const scopeId = scopeType === "WORKSPACE" ? "workspace" : (params.scopeId?.trim() || "default"), cacheId = scopeId.replace(/[^a-zA-Z0-9._-]/g, "_");
   const actor = options.beforePublish; actor?.(); signingEnabled();
@@ -48,7 +48,7 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
   const archive = [outFile, `${outFile}.sha256`];
   const cacheFiles = [cachePath, `${cachePath}.sig`];
   const targets = captureOrgFiles(params.request ? archive : [...archive, ...cacheFiles], options.studioExport ? workspace : undefined);
-  if ((options.studioExport || params.request) && targets.members.some(row => archive.includes(row.path) && row.bytes !== null))
+  if ((options.studioExport || reserve) && targets.members.some(row => archive.includes(row.path) && row.bytes !== null))
     throw new AuditSelectionError("That export or its receipt already exists. Choose a new file name.", 409);
   const archiveMode = observedFileMode(0o600);
   const collection = prepareAuditBinderCollection({ workspace, scope: { type: scopeType, id: scopeId }, policy: policies.policy, map: policies.map,
@@ -88,6 +88,14 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
     createStagedAuditTar(join(tmp, "members"), stagedArchive);
     const bytes = readFileSync(stagedArchive), sha256 = sha256Hex(bytes);
     const writes = [{ path: outFile, bytes, mode: archiveMode }, { path: `${outFile}.sha256`, bytes: Buffer.from(`${sha256}\n`), mode: archiveMode }, ...(cache?.writes ?? [])];
+    if (reserve) {
+      phase = "approval-consumption";
+      const prepared = inCheckPass(() => { beforeCache(); cache?.assertCurrent(); });
+      await reserve(prepared);
+      prepared();
+      // The report is the final member. An orphan checksum alone cannot disclose its contents.
+      writes.push(writes.shift()!);
+    }
     phase = "files"; const files = publishAuditFiles(workspace, writes, targets, beforeFiles, inputs); published = files.publishedPaths;
     const assertPublished = files.assertCurrent;
     // The report is now an immutable observation. Later valid evidence/log progress is not a reason to rebase it.

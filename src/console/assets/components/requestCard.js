@@ -7,10 +7,17 @@ function itemHtml(item, titles) {
 }
 
 export function renderRequestCard(request, actions, titles) {
+  if (request.status === "HELD") return `<article class="card">
+    <h3>Request on hold</h3>
+    <p role="alert">AMC could not verify this request. Its contents are hidden. Ask an owner to check the original signed files.</p>
+    <p>File ID <code>${esc(request.requestId)}</code></p>
+  </article>`;
   const review = request.review;
   const count = Number.isInteger(review?.required) ? `<p>${esc(review.received)} of ${esc(review.required)} approvals recorded.</p>` : "";
   const step = {
-    HELD: "This request is on hold. Check the signed approval and the workspace rules before continuing.",
+    HELD: review?.approvalUsed
+      ? "Approval used. Check the saved report and its receipt. If the file is missing, ask an auditor for a new request."
+      : "This request is on hold. Check the signed approval and the workspace rules before continuing.",
     NEEDS_OWNER: "Waiting for the workspace owner.",
     PENDING: "Waiting for another eligible account.",
     READY: "Ready to save the approved items.",

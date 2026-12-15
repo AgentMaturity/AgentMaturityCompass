@@ -1,6 +1,7 @@
 import YAML from "yaml";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { join } from "node:path";
+import { orgConfigPath } from "../org/orgStore.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonPath } from "../canon/canonLoader.js";
@@ -46,15 +47,16 @@ export function prepareAuditBinderCollection(input: AuditBinderCollectionInput, 
   const cgx = params.scope.type === "AGENT" ? cgxLatestPackPath(params.workspace, params.scope.id)
     : cgxLatestGraphPath(params.workspace, { type: "workspace", id: "workspace" });
   // Exact consumed binding/proof members. This is not a workspace inventory or whole-Ledger CAS.
-  const fixed = captureOrgFiles([canonPath(params.workspace), diagnosticBankPath(params.workspace), cgx, promptPolicyPath(params.workspace),
+  const group = params.scope.type === "NODE" ? [orgConfigPath(params.workspace), orgConfigPath(params.workspace) + ".sig"] : [];
+  const fixed = captureOrgFiles([...group, canonPath(params.workspace), diagnosticBankPath(params.workspace), cgx, promptPolicyPath(params.workspace),
     mechanicTargetsPath(params.workspace), join(params.workspace, ".amc", "transparency", "log.jsonl"),
     join(params.workspace, ".amc", "transparency", "log.seal.json"), join(params.workspace, ".amc", "transparency", "log.seal.sig"),
-    join(params.workspace, ".amc", "transparency", "merkle", "current.root.json"), join(params.workspace, ".amc", "transparency", "merkle", "current.root.sig")]);
+    join(params.workspace, ".amc", "transparency", "merkle", "current.root.json"), join(params.workspace, ".amc", "transparency", "merkle", "current.root.sig")], params.workspace);
   assertOriginal();
   const local = collectAuditBinderLocalData(params, true), observed = canonicalize(local);
   const readProofs = () => params.request
     ? requestedProofs(params.workspace, params.scope, params.request, local.sourceEventHashes)
-    : { disclosure: null, proofs: buildBinderProofs({ workspace: params.workspace, includeEventKinds: local.includedEventKinds }) };
+    : { disclosure: null, proofs: buildBinderProofs({ workspace: params.workspace, includeEventKinds: local.includedEventKinds, includeEventHashes: local.sourceEventHashes }) };
   const proofSelection = includeProofs ? readProofs() : null;
   const assertCurrent = inCheckPass(() => {
     assertOriginal(); assertOrgPairsCurrent(fixed);

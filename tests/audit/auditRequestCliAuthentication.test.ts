@@ -13,7 +13,7 @@ import { listApprovalDecisions, listApprovalRequests, loadApprovalRequestRecord 
 import { approvalRequestBindingDigest } from "../../src/approvals/approvalSchemas.js";
 import { getApprovalInboxItem } from "../../src/approvals/approvalInbox.js";
 import { registerApprovalCliCommands } from "../../src/approvals/approvalCliCommands.js";
-import { auditRequestApproveCli, auditRequestApproveSummary, auditRequestCreateCliAsync } from "../../src/audit/auditCli.js";
+import { auditBinderExportRequestCli, auditBinderExportExecuteCli, auditRequestApproveCli, auditRequestApproveSummary, auditRequestCreateCliAsync } from "../../src/audit/auditCli.js";
 import { auditRequestApproveForApi, auditRequestFulfillForApi, auditRequestListForApi } from "../../src/audit/auditApi.js";
 import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import { setMode } from "../../src/mode/mode.js";
@@ -83,6 +83,25 @@ const allDecisions = (f: Fixture) => listApprovalDecisions({ workspace: f.worksp
 const onlyRequest = (f: Fixture) => { const rows = auditRequestListForApi(f.workspace); expect(rows).toHaveLength(1); return rows[0]!; };
 
 describe("audit request create binds the requester to the session", () => {
+  it("binds external report sharing to an owner session and keeps the requester out of the quorum", async () => {
+    const f = fixture(), requester = f.login("asha", ["OWNER"]), owner = f.login("olga", ["OWNER"]), auditor = f.login("ada", ["AUDITOR"]);
+    const open = (sessionTokenFile?: string) => auditBinderExportRequestCli({ workspace: f.workspace, scope: "workspace",
+      agentId: "default", outFile: join(f.workspace, "external.amcaudit"), sessionTokenFile });
+    expect(() => open()).toThrow(/--session-token-file/);
+    expect(() => open(auditor.tokenFile)).toThrow(/OWNER/);
+    const raised = open(requester.tokenFile);
+    const grant = getApprovalInboxItem({ workspace: f.workspace, agentId: "default", approvalRequestId: raised.approvalRequestId });
+    expect(grant.request.initiator).toBe(requester.user.username);
+    await expect(reviewerApprove(f, raised.approvalRequestId, requester)).rejects.toThrow(/initiator|own request/i);
+    await reviewerApprove(f, raised.approvalRequestId, owner);
+    await reviewerApprove(f, raised.approvalRequestId, auditor);
+    const save = async (sessionTokenFile?: string) => auditBinderExportExecuteCli({ workspace: f.workspace,
+      approvalRequestId: raised.approvalRequestId, sessionTokenFile });
+    await expect(save()).rejects.toThrow(/--session-token-file/);
+    await expect(save(auditor.tokenFile)).rejects.toThrow(/OWNER/);
+    await expect(save(requester.tokenFile)).resolves.toMatchObject({ outFile: join(f.workspace, "external.amcaudit") });
+  });
+
   it("refuses without a session token file, names the login command and writes nothing", async () => {
     const f = fixture();
     await expect(create(f, { requester: "auditor" })).rejects.toThrow(/--session-token-file.*amc approvals login/s);

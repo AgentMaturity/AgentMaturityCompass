@@ -14,7 +14,8 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { rmSync } from "node:fs";
 import { z } from "zod";
-import { createApprovalForIntent, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { disclosureApprovals } from "./evidenceReview.js";
+import { captureApprovedExecutionConsumptionEntry, createApprovalForIntent } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -284,7 +285,7 @@ export async function auditBinderExportForApi(params: {
 export function auditBinderExportRequestForApi(params: {
   workspace: string;
   agentId: string;
-  /** Who raises the approval request (P1-78): the authenticated principal, or the CLI's self-reported OS user. */
+  /** The signed-in owner who requested the external report. */
   initiator: string;
   scopeType?: string | null;
   scopeId?: string | null;
@@ -310,6 +311,7 @@ export function auditBinderExportRequestForApi(params: {
     agentId: params.agentId,
     intentId,
     toolName: "audit.binder.export",
+    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true },
     actionClass: "SECURITY",
     requestedMode: "EXECUTE",
     effectiveMode: "EXECUTE",
@@ -363,21 +365,33 @@ export async function auditBinderExportExecuteForApi(params: {
     outFile: resolve(workspace, pending.outFile), evidenceRequestId: pending.evidenceRequestId ?? null }));
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
     expectedIntentHash, expectedToolName: "audit.binder.export", expectedActionClass: "SECURITY" as const };
-  const beforePublish = () => { original(); assertOrgPairsCurrent(before);
-    const verified = verifyApprovalForExecution(approval); if (!verified.ok) throw new Error("audit export approval is not executable");
-    original(); assertOrgPairsCurrent(before);
-  };
+  let assertPrepared: (() => void) | undefined;
+  const originalInputs = () => { original(); assertOrgPairsCurrent(before); };
+  const grant = captureApprovedExecutionConsumptionEntry(workspace).selectGrant({ ...approval, executionId: pending.requestId }, {
+    beforePublish() { originalInputs(); assertPrepared?.(); },
+    assertOutputsSafe: options.assertOutputsSafe
+  });
+  disclosureApprovals(grant.request, grant.decisions);
+  const beforePublish = () => { originalInputs(); grant.assertCurrent(); originalInputs(); };
   beforePublish(); let created: Awaited<ReturnType<typeof createAuditBinderArtifact>> | null = null, consumed: boolean | null = null, removed = false;
   try {
     created = await createAuditBinderArtifact({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,
       outFile: pending.outFile }, { ...options, beforePublish,
-        assertPreparationInputsCurrent: options.assertPreparationInputsCurrent, assertOutputsSafe: paths => {
-          options.assertOutputsSafe?.(paths); captureAuditOutputAliases(paths, [path])();
+        async reserveExternalShare(check) {
+          check();
+          assertPrepared = check;
+          try {
+            const result = await grant.consume();
+            consumed = result.consumed && !result.replay;
+            if (!consumed) throw new Error("audit export approval was not consumed by this execution");
+            grant.assertCommittedCurrent();
+          } finally { assertPrepared = undefined; }
+        },
+        assertOutputsSafe: paths => {
+          options.assertOutputsSafe?.(paths); grant.assertOutputsSafe(paths); captureAuditOutputAliases(paths, [path])();
         } });
-    beforePublish();
-    const consumption = consumeApprovedExecution({ workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, executionId: pending.requestId });
-    consumed = consumption.consumed && !consumption.replay;
-    if (!consumed) throw new Error("audit export approval was not consumed by this execution");
+    beforePublish(); grant.assertCommittedCurrent();
+
     original(); assertOrgPairsCurrent(before); removePendingExport(workspace, pending.approvalRequestId); removed = true;
     return created;
   } catch (cause) { if (created === null && (cause instanceof KeyProviderError || cause instanceof KeyRevokedError)) throw cause;

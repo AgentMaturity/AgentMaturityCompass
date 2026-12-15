@@ -16886,14 +16886,15 @@ auditBinder
   .requiredOption("--out <file.amcaudit>", "output artifact path")
   .option("--id <id>", "scope id for node/agent")
   .option("--request-id <id>", "retired here, use amc audit request fulfill <requestId> --out <file.amcaudit>")
-  .action((opts: { scope: string; agent: string; out: string; id?: string; requestId?: string }) => {
+  .option("--session-token-file <path>", "private owner session from amc approvals login")
+  .action((opts: { scope: string; agent: string; out: string; id?: string; requestId?: string; sessionTokenFile?: string }) => {
     assertOwnerMode(process.cwd(), "audit binder export-request");
     const scope = opts.scope.toLowerCase();
     if (!["workspace", "node", "agent"].includes(scope)) {
       throw new Error(`invalid scope: ${opts.scope}`);
     }
     const out = auditBinderExportRequestCli({
-      workspace: process.cwd(),
+      workspace: process.cwd(), sessionTokenFile: opts.sessionTokenFile,
       agentId: opts.agent,
       scope: scope as "workspace" | "node" | "agent",
       id: opts.id,
@@ -16910,10 +16911,11 @@ auditBinder
   .command("export-execute")
   .description("Execute previously approved external binder export")
   .requiredOption("--approval <id>", "approval request id")
-  .action(async (opts: { approval: string }) => {
+  .option("--session-token-file <path>", "private owner session from amc approvals login")
+  .action(async (opts: { approval: string; sessionTokenFile?: string }) => {
     assertAuditCliOwnerMode(process.cwd(), "audit binder export-execute");
     const out = await auditBinderExportExecuteCli({
-      workspace: process.cwd(),
+      workspace: process.cwd(), sessionTokenFile: opts.sessionTokenFile,
       approvalRequestId: opts.approval
     }, { beforePublish: () => assertAuditCliOwnerMode(process.cwd(), "audit binder export-execute") });
     console.log(chalk.green("Audit binder export executed"));

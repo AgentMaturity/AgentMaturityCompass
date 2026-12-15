@@ -205,6 +205,14 @@ describe("the admin token cannot approve in Studio", () => {
     expect(killSwitchStatus(workspace).kills.some((kill) => kill.killId === killId)).toBe(false);
   });
 
+  it("requires a named owner to start or redeem an external report approval", async () => {
+    for (const body of [{ externalShare: true }, { approvalRequestId: "unknown-share" }]) {
+      const response = await asAdmin("/audit/binder/export", body);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED" });
+    }
+  });
+
   it("requires an identified auditor for new evidence requests", async () => {
     const before = auditRequestListForApi(workspace);
     const response = await asAdmin("/audit/requests/create", { requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"] });
@@ -220,11 +228,13 @@ describe("the admin token cannot approve in Studio", () => {
       { scopeType: "STATION", scopeId: "health" }, { scopeType: false }, { scopeType: null },
       { scope: "AGENT", id: "claims" }, { scopeId: "claims" }, { scopeType: "NODE" },
       { scopeType: "AGENT", scopeId: "workspace" }, { scopeType: "AGENT", scopeId: " " },
+      { scopeType: "agent", scopeId: "OTHER.Agent" }, { scopeType: "AGENT", scopeId: "-alias" },
       { scopeType: "WORKSPACE", scopeId: "claims" }, { scopeType: "NODE", scopeId: ["a"] },
       { requestedItems: ["artifact:evidence"] }, { requestedItems: ["artifact:evidence@123"] },
       { requestedItems: ["artifact:evidence@" + "a".repeat(65)] },
       { requestedItems: ["artifact:evidence@" + "a".repeat(64) + "@extra"] },
       { requestedItems: [{ kind: "ARTIFACT_HASH", id: "evidence", sha256: "z".repeat(64) }] },
+      { requestedItems: ["control:UNKNOWN.ABSENT"] }, { requestedItems: [...requestedItems, "control:UNKNOWN.ABSENT"] },
       { requestedItems: ["proof:lookup"] }, { requestedItems: ["control:"] }, { requestedItems: [null] },
       { items: ["control:another"] }, { requestedItems: [requestedItems[0], ""] }
     ];

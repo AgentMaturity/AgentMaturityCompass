@@ -36,7 +36,7 @@ function requestForm(active, agents) {
 
 function requestActions(request, params, roles) {
   const { requestId, review } = request;
-  if (!review || review.state === "CLOSED") return "";
+  if (!review || review.state === "CLOSED" || request.status === "HELD") return "";
   const id = esc(requestId);
   const owner = roles.includes("OWNER");
   const decision = params.adminToken ? adminTokenApproveNoteHtml()

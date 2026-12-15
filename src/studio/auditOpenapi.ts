@@ -14,7 +14,9 @@ const scoped = (fields = {}) => ({
   ...strict({ ...scope, ...fields }),
   if: { required: ["scopeType"], properties: { scopeType: { enum: ["AGENT", "NODE"] } } },
   then: { required: ["scopeId"], properties: { scopeId: { not: { const: "workspace" } } } },
-  else: { properties: { scopeId: { const: "workspace" } } }
+  else: { properties: { scopeId: { const: "workspace" } } },
+  allOf: [{ if: { required: ["scopeType"], properties: { scopeType: { const: "AGENT" } } },
+    then: { properties: { scopeId: { pattern: "^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$" } } } }]
 });
 const items = { type: "array", minItems: 1, maxItems: 40, uniqueItems: true, items: { oneOf: [
   strict({ kind: { const: "CONTROL" }, controlId: id }, ["kind", "controlId"]),
@@ -26,10 +28,10 @@ const items = { type: "array", minItems: 1, maxItems: 40, uniqueItems: true, ite
 const signature = object({ valid: flag, signatureExists: flag, path: text, sigPath: text, reason: { type: ["string", "null"] } });
 const saved = object({ path: text, sigPath: text, transparencyHash: digest });
 const request = object({ requestId: id, createdTs: integer, scope: object({ type: scope.scopeType, id }),
-  requestedItems: items, requesterUserIdHash: text, controlMapSha256: digest,
-  status: { ...text, enum: ["OPEN", "APPROVED", "REJECTED", "FULFILLED"] },
+  requestedItems: items, requesterUserIdHash: { type: ["string", "null"] }, controlMapSha256: digest,
+  status: { ...text, enum: ["OPEN", "APPROVED", "REJECTED", "FULFILLED", "HELD"] },
   review: object({ state: { ...text, enum: ["NEEDS_OWNER", "PENDING", "READY", "CLOSED", "HELD"] },
-    canReview: flag, received: integer, required: integer, requestSha256: digest, approvalDigestSha256: digest }) });
+    canReview: flag, approvalUsed: flag, received: integer, required: integer, requestSha256: digest, approvalDigestSha256: digest }) });
 const binder = object({ v: { ...integer, enum: [1, 2] }, binderId: text, generatedTs: integer, scope: object({ type: text, idHash: text }),
   disclosure: object({ requestId: id, proofIds: stringList, controlIds: stringList }), sections: { type: "object" } });
 const result = object({ binder, outFile: text, sha256: digest });
@@ -56,7 +58,7 @@ const reports: Control[] = [
   { method: "POST", path: "/audit/binder/create", access: operators, summary: "Refresh the full signed working copy",
     body: scoped(), bodyOptional: true, data: run, responses: validity },
   { method: "POST", path: "/audit/binder/export", access: owners, summary: "Save a full report or open or complete its sharing approval",
-    description: "To select evidence use request fulfillment instead. With externalShare true, save the approval ID and submit it alone after review.",
+    description: "To select evidence use request fulfillment instead. External sharing requires a named owner session to request and save the report. With externalShare true, keep the approval ID and submit it alone after two other reviewers including an owner approve.",
     bodyOptional: true, body: { oneOf: [scoped({ outFile: output, externalShare: flag }),
       strict({ approvalRequestId: id, externalShare: { const: true } }, ["approvalRequestId"])] }, data: result,
     responses: { ...validity, "202": { description: "External sharing awaits approval.",
@@ -79,6 +81,7 @@ const requests: Control[] = [
       oneOf: [{ required: ["requestedItems"] }, { required: ["items"] }] },
     data: object({ request, path: text, sigPath: text }), responses: validity },
   { method: "GET", path: "/audit/requests", access: ["OWNER", "OPERATOR", "AUDITOR"], summary: "Read signed requests and review progress",
+    description: "A damaged request is listed by file ID with HELD status. Its contents are withheld.",
     data: object({ requests: { type: "array", items: request } }) },
   { method: "POST", path: "/audit/requests/{requestId}/approve", access: owners, sessionOnly: true,
     summary: "Start the approval and record the independent owner's decision",

@@ -2636,6 +2636,7 @@ Execute previously approved external binder export
 | Option | Description |
 |--------|-------------|
 | `--approval <id>` | - |
+| `--session-token-file <path>` | - |
 
 #### `amc audit binder export-request`
 
@@ -2649,6 +2650,7 @@ Create dual-control approval request for external binder sharing
 | `--out <file.amcaudit>` | - |
 | `--id <id>` | - |
 | `--request-id <id>` | - |
+| `--session-token-file <path>` | - |
 
 #### `amc audit binder validation build`
 

@@ -21,9 +21,9 @@ function listAssuranceRuns(workspace: string): AssuranceRun[] {
     .filter((row): row is AssuranceRun => Boolean(row));
 }
 
-export function latestAssuranceRun(workspace: string): AssuranceRun | null {
+export function latestAssuranceRun(workspace: string, subject?: { scope: AssuranceRun["scope"]; through: number }): AssuranceRun | null {
   return listAssuranceRuns(workspace)
-    .slice()
+    .filter(run => !subject || (run.scope.type === subject.scope.type && run.scope.id === subject.scope.id && run.generatedTs <= subject.through))
     .sort((a, b) => b.generatedTs - a.generatedTs)[0] ?? null;
 }
 

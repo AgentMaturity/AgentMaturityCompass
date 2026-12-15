@@ -4089,6 +4089,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = parseAuditBody(exportSelection, body);
         const externalShare = parsed.externalShare === true;
+        if ((externalShare || parsed.approvalRequestId) && (auth.isAdmin || !auth.username))
+          throw new AdminTokenApprovalRefusedError("Sign in as an owner to share a full report. A shared token cannot identify the requester.");
         if (parsed.approvalRequestId) {
           const out = await auditBinderExportExecuteForApi({
             workspace: options.workspace,
@@ -4102,8 +4104,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         if (externalShare) {
+          auditPublication(["OWNER"]).beforePublish();
           const requested = auditBinderExportRequestForApi({
-            workspace: options.workspace, initiator,
+            workspace: options.workspace, initiator: auth.username!,
             agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
             ...parseScope(parsed),
             outFile: parsed.outFile

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dirname, relative, resolve, sep } from "node:path";
+import { normalizeAgentId } from "../fleet/paths.js";
 import { binderExportsScopeDir } from "./binderStore.js";
 import { physicalPathWithMissingSuffix, safeIdSchema } from "../utils/pathSafety.js";
 import { evidenceRequestItemSchema, exportFilename } from "./evidenceRequestSchema.js";
@@ -29,6 +30,12 @@ export function parseScope(input: { scopeType?: string | null; scopeId?: string 
   const id = selected.scopeId;
   if (scopeType === "WORKSPACE" ? id !== undefined && id !== "workspace" : !id || id === "workspace") {
     throw new AuditSelectionError("Use workspace for the whole workspace, or choose an agent or node and give its ID.");
+  }
+  if (scopeType === "AGENT") {
+    try {
+      if (id && normalizeAgentId(id) === id) return { scopeType, scopeId: id };
+    } catch { /* All punctuation produces no agent ID. */ }
+    throw new AuditSelectionError("Use the exact agent ID from the Agents page.");
   }
   return { scopeType, scopeId: id ?? "workspace" };
 }

@@ -126,8 +126,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit` | Audit binder and compliance maps | - | - |
 | `amc audit binder` | Audit binder artifact operations | - | - |
 | `amc audit binder create` | Create deterministic signed .amcaudit artifact | `--scope <scope>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
-| `amc audit binder export-execute` | Execute previously approved external binder export | `--approval <id>` | - |
-| `amc audit binder export-request` | Create dual-control approval request for external binder sharing | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
+| `amc audit binder export-execute` | Execute previously approved external binder export | `--approval <id>`<br>`--session-token-file <path>` | - |
+| `amc audit binder export-request` | Create dual-control approval request for external binder sharing | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>`<br>`--session-token-file <path>` | - |
 | `amc audit binder list` | List exported binders and cached workspace binder | - | - |
 | `amc audit binder validation` | Build or verify an evidence package for review | - | - |
 | `amc audit binder validation build` | Build a signed evidence package and printable binder | `--type <type>`<br>`--agent <id>`<br>`--since <date>`<br>`--out <file>`<br>`--not-applicable <control>`<br>`--reason <text>`<br>`--session-token-file <path>`<br>`--release <file>`<br>`--release-pubkey <file>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |

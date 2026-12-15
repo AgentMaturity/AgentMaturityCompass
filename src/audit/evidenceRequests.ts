@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { safeIdSchema } from "../utils/pathSafety.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
@@ -85,6 +86,9 @@ export function createAuditEvidenceRequest(params: {
 
 export const listAuditEvidenceRequests = inCheckPass((workspace: string, user?: string) => {
   return listEvidenceRequests(workspace).map(request => {
+    if (request.status === "HELD") {
+      return { ...request, pendingApprovalRequestId: null, review: { state: "HELD" as const, canReview: false } };
+    }
     const file = pendingPath(workspace, request.requestId);
     try {
       const pending = pathExists(file) ? loadPendingApproval(workspace, request.requestId) : null;
@@ -120,6 +124,11 @@ export function requestAuditEvidenceApproval(params: {
     throw new Error(`request is not OPEN: ${request.status}`);
   }
   assertRequestMap(params.workspace, request);
+  if (params.actorAuthentication !== "authenticated" || !params.actorRoles.includes("OWNER"))
+    throw new AuditSelectionError("Sign in as an owner to start the review.", 409);
+  const initiator = `sha256-16:${request.requesterUserIdHash}`;
+  if (isApprovalInitiator({ initiator }, { userId: params.actorUserId, username: params.actorUsername }))
+    throw new AuditSelectionError("The initiator cannot approve their own request. Ask another owner to review it.", 409);
   const existingPath = pendingPath(params.workspace, request.requestId);
   if (pathExists(existingPath)) {
     const existing = loadPendingApproval(params.workspace, request.requestId);
@@ -140,7 +149,8 @@ export function requestAuditEvidenceApproval(params: {
     workspace: params.workspace,
     // The auditor who filed the evidence request started it (P1-78); the request keeps them only as an id hash. The owner
     // filing this approval is its first approver, as the dual-control flow below records.
-    initiator: `sha256-16:${request.requesterUserIdHash}`,
+    initiator,
+    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true },
     agentId,
     intentId,
     toolName: "audit.request.fulfill",
@@ -159,20 +169,18 @@ export function requestAuditEvidenceApproval(params: {
 
   observed.assertCurrent();
   // Record owner approval decision as the start of the dual-control flow.
-  if (params.actorRoles.includes("OWNER") && params.actorAuthentication === "authenticated") {
-    decideApprovalForIntent({
-      workspace: params.workspace,
-      agentId,
-      approvalId: created.approval.approvalRequestId,
-      decision: "APPROVED",
-      mode: "EXECUTE",
-      reason: params.reason || "audit evidence request approved by owner",
-      userId: params.actorUserId,
-      username: params.actorUsername,
-      userRoles: params.actorRoles,
-      reviewerAuthentication: "authenticated"
-    });
-  }
+  decideApprovalForIntent({
+    workspace: params.workspace,
+    agentId,
+    approvalId: created.approval.approvalRequestId,
+    decision: "APPROVED",
+    mode: "EXECUTE",
+    reason: params.reason || "audit evidence request approved by owner",
+    userId: params.actorUserId,
+    username: params.actorUsername,
+    userRoles: params.actorRoles,
+    reviewerAuthentication: "authenticated"
+  });
 
   observed.assertCurrent();
   savePendingApproval(params.workspace, {

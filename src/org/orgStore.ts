@@ -12,6 +12,7 @@ import { assertKeysetComplete } from "../keys/keyset.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { canonicalize } from "../utils/json.js";
 import { orgSchema, type OrgConfig, type OrgNodeType } from "./orgSchema.js";
+import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "./preparedOrgPairs.js";
 import { assertValidOrgGraph } from "./orgValidator.js";
 
 export function orgConfigPath(workspace: string): string {
@@ -83,7 +84,7 @@ const equalOrgFile = (a: FileState | null, b: FileState | null): boolean =>
 function normalizeOrgConfig(input: unknown): OrgConfig {
   const config = orgSchema.parse(input); assertValidOrgGraph(config); return config;
 }
-function configFromPair(workspace: string, pair: OrgPair): OrgConfig {
+function configFromPair(workspace: string, pair: { body: { bytes: Buffer } | null; sidecar: { bytes: Buffer } | null }): OrgConfig {
   if (pair.body === null && pair.sidecar === null) return defaultOrgConfig();
   if (pair.body === null || pair.sidecar === null
     || !verifyAuditorSignatureBytes(workspace, "BUNDLE", pair.body.bytes, pair.sidecar.bytes).valid) {
@@ -254,6 +255,17 @@ export function memberWeightForNode(config: OrgConfig, agentId: string, nodeId: 
     }
   }
   return 0;
+}
+
+/** Verify and interpret exactly the same pair before admitting a group's activity. */
+export function verifiedNodeAgentIds(workspace: string, nodeId: string): string[] {
+  const path = orgConfigPath(workspace), signature = path + ".sig";
+  const captured = captureOrgFiles([path, signature], workspace);
+  const bytes = orgPairBytes(captured, path), signed = orgPairBytes(captured, signature);
+  if (!bytes || !signed) return [];
+  const config = configFromPair(workspace, { body: { bytes }, sidecar: { bytes: signed } });
+  assertOrgPairsCurrent(captured);
+  return config.nodes.some(node => node.id === nodeId) ? nodeAgentIds(config, nodeId) : [];
 }
 
 export function nodeAgentIds(config: OrgConfig, nodeId: string): string[] {

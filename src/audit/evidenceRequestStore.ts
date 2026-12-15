@@ -91,15 +91,25 @@ export function captureVerifiedEvidenceRequest(workspace: string, requestId: str
   }
 }
 
-export function listEvidenceRequests(workspace: string): EvidenceRequest[] {
-  const out: EvidenceRequest[] = [];
+type HeldRequest = { requestId: string; status: "HELD"; requesterUserIdHash: null };
+
+export function listEvidenceRequests(workspace: string): (EvidenceRequest | HeldRequest)[] {
+  const ids = new Set<string>();
   for (const dir of [auditRequestsOpenDir(workspace), auditRequestsClosedDir(workspace)]) {
     if (!pathExists(dir)) continue;
     for (const name of readdirSync(dir)) {
-      if (name.endsWith(".json")) out.push(loadEvidenceRequest(workspace, name.slice(0, -5)));
+      const match = /^(.+)\.json(?:\.sig)?$/.exec(name);
+      if (match && safeIdSchema.safeParse(match[1]).success) ids.add(match[1]!);
     }
   }
-  return out.sort((a, b) => b.createdTs - a.createdTs);
+  const rows = [...ids].map((requestId): EvidenceRequest | HeldRequest => {
+    try { return loadEvidenceRequest(workspace, requestId); }
+    catch (error) {
+      if (!(error instanceof AuditSelectionError)) throw error;
+      return { requestId, status: "HELD", requesterUserIdHash: null };
+    }
+  });
+  return rows.sort((a, b) => a.status === "HELD" ? b.status === "HELD" ? 0 : -1 : b.status === "HELD" ? 1 : b.createdTs - a.createdTs);
 }
 
 export function loadEvidenceRequest(workspace: string, requestId: string): EvidenceRequest {

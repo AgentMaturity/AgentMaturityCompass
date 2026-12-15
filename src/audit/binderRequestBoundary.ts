@@ -24,13 +24,14 @@ export function captureBinderFulfillment(workspace: string, requestId: string, a
   const pending = pendingApprovalSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
   if (pending.requestId !== request.requestId) throw new Error("audit fulfillment approval identity differs");
   const expectedIntentHash = evidenceIntentHash(request);
-  const assertCurrent = inCheckPass(() => { assertOriginal(); selected.assertCurrent(); assertOrgPairsCurrent(before);
+  const assertRequestCurrent = inCheckPass(() => { assertOriginal(); selected.assertCurrent(); assertOrgPairsCurrent(before); });
+  const assertCurrent = inCheckPass(() => { assertRequestCurrent();
     const verified = verifyApprovalForExecution({ workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId,
       expectedIntentId: pending.intentId, expectedIntentHash, expectedToolName: "audit.request.fulfill", expectedActionClass: "SECURITY" });
     if (!verified.ok) throw new Error("audit fulfillment approval is not executable");
-    assertOriginal(); selected.assertCurrent(); assertOrgPairsCurrent(before);
+    assertRequestCurrent();
   });
-  assertCurrent(); return { request, pending: structuredClone(pending), assertCurrent, assertPendingCurrent: () => assertOrgPairsCurrent(before), assertOutputsSafe(paths: readonly string[]) {
+  assertCurrent(); return { request, assertRequestCurrent, pending: structuredClone(pending), assertCurrent, assertPendingCurrent: () => assertOrgPairsCurrent(before), assertOutputsSafe(paths: readonly string[]) {
     captureAuditOutputAliases(paths, [...selected.paths, path])();
   } };
 }
