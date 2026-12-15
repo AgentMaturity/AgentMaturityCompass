@@ -105,7 +105,7 @@ describe("otel-setup verify", () => {
   it("prints the matching receipt and checks the region route first", async () => {
     deps.firstTraceReceipt.mockReturnValueOnce({ eventId: "e1" });
     await run(...verify, "--span-id", "s1", "--synthetic", "--region", "us", "--fingerprint", "abc");
-    expect(deps.projectionLeaseRoute).toHaveBeenCalledWith("support", "us");
+    expect(deps.projectionLeaseRoute).toHaveBeenCalledWith("support", { region: "us" });
     expect(deps.firstTraceReceipt).toHaveBeenCalledWith({ workspace, project: "support", agent: "agent-1", region: "us", trace: "t1", span: "s1",
       since: Date.parse("2026-12-03T10:00:00Z"), synthetic: true, fingerprint: "abc" });
     expect(printed()).toEqual({ status: "received", receipt: { eventId: "e1" } });

@@ -82,25 +82,26 @@ function sourceList(pack, directory, place, date, print = false) {
 const caution = "This list has gaps. Ask a qualified reviewer which rules apply to your work. Status reflects the last review.";
 
 const sheetStyle = `
+  :root { color-scheme: light }
   * { box-sizing: border-box }
-  body { margin: 0 auto; padding: clamp(16px, 5vw, 48px); max-width: 820px; font: 16px/1.52 system-ui, sans-serif; color: #15332f; overflow-wrap: anywhere }
+  body { margin: 0 auto; padding: clamp(16px, 5vw, 48px); max-width: 820px; font: 16px/1.52 system-ui, sans-serif; color: CanvasText; overflow-wrap: anywhere }
   h1,h2,h3,h4 { line-height: 1.2; break-after: avoid; margin-bottom: .5em }
   h1 { font-size: clamp(26px, 6vw, 38px) }
   h4 span,li span { display: block; font-size: .88em; font-weight: 400; margin-top: 4px; line-height: 1.42 }
   p { margin: .55em 0 }
-  header { border-top: 5px solid #176553; padding-top: 6px }
-  a { color: #085445; text-decoration-thickness: 1px; text-underline-offset: 3px }
+  header { border-top: 5px solid CanvasText; padding-top: 6px }
+  a { color: LinkText; text-decoration-thickness: 1px; text-underline-offset: 3px }
   ol,ul { padding-left: 1.45em }
   li { margin-bottom: .85em; break-inside: avoid }
   code { font: 12px/1.3 monospace; display: block }
-  article,footer { border-top: 1px solid #b0c6bf; margin-top: 1.2em }
-  h3 { color: #176553 }
-  .review-questions li { padding-bottom: 1.5em; border-bottom: 1px solid #b0c6bf }
+  article,footer { border-top: 1px solid GrayText; margin-top: 1.2em }
+  h3 { color: CanvasText }
+  .review-questions li { padding-bottom: 1.5em; border-bottom: 1px solid GrayText }
   @media print {
     body { padding: 0; font-size: 10pt; max-width: none; line-height: 1.35 }
     h1 { font-size: 21pt }
     section { break-before: page }
-    a::after { content: " (" attr(href) ")"; font-size: 8pt; color: #333 }
+    a::after { content: " (" attr(href) ")"; font-size: 8pt; color: CanvasText }
     code { font-size: 8pt }
   }
 `;
