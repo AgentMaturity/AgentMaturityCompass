@@ -80,6 +80,12 @@ const expectedArgs = (image: string) => ["run", "--rm", "--network", "none", "-e
 const refusedValues: Array<[string, unknown]> = [
   ["a value that starts with a dash", OPTION_LIKE],
   ["a single dash", "-"],
+  ["a single bracket", "["],
+  ["a stray bracket after the tag", "node:20]"],
+  ["a bracketed name outside the registry", "example.org/[::1]/agent"],
+  ["a bracketed non-address", "[local]:5000/image"],
+  ["a malformed IPv6 address", "[1:2:3]:5000/team/agent"],
+  ["a bracketed registry with no image", "[::1]:5000/"],
   ["a space", "node 20"],
   ["a tab", "node\t20"],
   ["a newline", "node:20\n"],
@@ -160,8 +166,10 @@ describe("image references the repository uses are accepted unchanged", () => {
     expect(childProcessCalls()).toBeGreaterThan(0);
   });
 
-  test("a registry host written as an IPv6 address in square brackets is accepted unchanged", () => {
-    const image = "[::1]:5000/team/agent:1.2";
+  test.each(["[::1]:5000/team/agent:1.2", "[2001:db8::1]/team/agent"])("an IPv6 registry %s passes the preview and builder unchanged", async image => {
+    const reply = await post("/api/v1/sandbox/docker-args", { ...base, image });
+    expect(reply.status).toBe(200);
+    expect(reply.json.data.dockerArgs).toEqual(expectedArgs(image));
     expect(buildSandboxDockerArgs({ workspace, ...base, image })).toEqual(expectedArgs(image));
   });
 

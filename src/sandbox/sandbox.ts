@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { isIPv6 } from "node:net";
 import { URL } from "node:url";
 import { hashBinaryOrPath, openLedger } from "../ledger/ledger.js";
 import { wrapAnyOutcome } from "../ledger/monitor.js";
@@ -63,7 +64,12 @@ function maybeContainerEndpoint(endpoint: string | undefined): string | undefine
  * image reference may stand there: a letter, a digit or `[` (an IPv6 registry host) first, then the characters of
  * names, tags, hosts and digests.
  */
-const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9[][A-Za-z0-9._/:@[\]-]*$/;
+const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
+function permittedImageArgument(image: string): boolean {
+  if (DOCKER_IMAGE_REFERENCE.test(image)) return true;
+  const registry = /^\[([a-fA-F0-9:.]+)\](?::[0-9]+)?\/(.+)$/.exec(image);
+  return !!registry && isIPv6(registry[1]!) && DOCKER_IMAGE_REFERENCE.test(registry[2]!);
+}
 
 /** Named so the API can answer 400 for it alone; the router loads this module lazily and matches the name. */
 class SandboxImageError extends Error {
@@ -79,7 +85,7 @@ class SandboxImageError extends Error {
  */
 function sandboxImage(image: unknown): string {
   if (image === undefined || image === null) return "node:20-alpine";
-  if (typeof image !== "string" || !DOCKER_IMAGE_REFERENCE.test(image)) throw new SandboxImageError();
+  if (typeof image !== "string" || !permittedImageArgument(image)) throw new SandboxImageError();
   return image;
 }
 

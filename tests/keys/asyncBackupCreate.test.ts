@@ -311,15 +311,21 @@ test("a Studio backup leaves pairing, device and sign-in locks on the original h
   await hold(0);
 });
 
-test.each(["a4-projects", "a4-releases"])("an excluded ledger still governs selected nested %s", async directory => {
+function teamFixture(directory: string, extraExclusions: string[] = []) {
   const f = fixture(), policy = loadOpsPolicy(f.workspace);
   const team = join(f.workspace, "backup-source", "team");
   initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/", ...extraExclusions];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(team, directory, "receipt.json"), "selected", 0o600);
+  return { f, team };
+}
+
+test.each(["a4-projects", "a4-releases"])("an excluded ledger still governs selected nested %s", async directory => {
+  const { f, team } = teamFixture(directory);
   try {
-    policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/"];
-    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
-    signOpsPolicy(f.workspace);
-    writeFileAtomic(join(team, directory, "receipt.json"), "selected", 0o600);
+
     const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
     const { manifest, extracted } = inspect(f, result.outFile);
     expect(existsSync(join(extracted, "backup-source", "team", ".amc"))).toBe(false);
@@ -328,17 +334,30 @@ test.each(["a4-projects", "a4-releases"])("an excluded ledger still governs sele
 });
 
 test("an unselected team ledger cannot change ownership during archive signing", async () => {
-  const f = fixture(), policy = loadOpsPolicy(f.workspace);
-  const team = join(f.workspace, "backup-source", "team");
-  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  const { f, team } = teamFixture("a4-projects", ["backup-source/team/parked/"]);
   try {
-    policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/", "backup-source/team/parked/"];
-    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
-    signOpsPolicy(f.workspace);
-    writeFileAtomic(join(team, "a4-projects", "receipt.json"), "selected", 0o600);
+
     boundary.afterSign = async () => { renameSync(join(team, ".amc"), join(team, "parked")); };
     await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow("backup inputs changed");
     expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+  } finally { lockVault(team); }
+});
+
+test("a selected in-workspace directory alias cannot hide the owner of a nested project", async () => {
+  const f = fixture({ aliasedWorkspace: true });
+  const team = join(f.workspace, "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    const project = join(team, "a4-projects");
+    writeFileAtomic(join(project, "receipt.json"), "team", 0o600);
+    symlinkSync(project, join(f.workspace, "backup-source", "alias"), "junction");
+    const policy = loadOpsPolicy(f.workspace);
+    policy.opsPolicy.backups.includePaths = ["backup-source/alias"];
+    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+    signOpsPolicy(f.workspace);
+    await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow(/alias|physical workspace/i);
+    expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+    expect(boundary.calls).toHaveLength(0);
   } finally { lockVault(team); }
 });
 
@@ -433,7 +452,7 @@ test.skipIf(process.platform === "win32")("a new normalized path collision canno
   expect(boundary.calls).toHaveLength(1);
 });
 
-test("a replacement SQLite file cannot be adopted by a Studio backup retry", async () => {
+test.each([true, false])("backup refuses a replacement SQLite file during signing (concurrent Studio update %s)", async studio => {
   const f = fixture();
   const dir = join(f.workspace, ".amc", "studio-native-tasks");
   mkdirSync(dir);
@@ -445,7 +464,7 @@ test("a replacement SQLite file cannot be adopted by a Studio backup retry", asy
   signOpsPolicy(f.workspace);
   const database = join(f.workspace, ".amc", "evidence.sqlite");
   boundary.afterSign = async () => {
-    writeFileAtomic(source, "changed", 0o600);
+    if (studio) writeFileAtomic(source, "changed", 0o600);
     const before = file(database)!;
     writeFileAtomic(database, before.bytes, before.mode);
   };

@@ -413,7 +413,9 @@ Live Windows containment is **not measured: no Windows host**. The proposed rese
 amc sandbox run --agent salesbot --route http://127.0.0.1:3210/openai -- node agent.js
 ```
 
-`--image` (and `image` on `POST /api/v1/sandbox/run` and `/docker-args`) chooses the container image, `node:20-alpine` by default; it must be a docker image reference that starts with a letter, a digit or `[` and holds only letters, digits, `.`, `_`, `-`, `/`, `:`, `@`, `[` and `]`, and any other value is refused (400 from the API) before docker runs.
+Use `--image` or the `image` field on `POST /api/v1/sandbox/run` and `POST /api/v1/sandbox/docker-args` to choose the container image. Omitting the field or sending `null` selects `node:20-alpine`.
+
+AMC checks that the argument starts with a letter or digit and uses only letters, digits, `.`, `_`, `-`, `/`, `:` and `@`. A bracketed IPv6 registry may precede that name, with an optional numeric port, as in `[::1]:5000/team/agent:1.2`. Both routes return 400 for values outside these rules. A successful preview shows which arguments AMC would pass to Docker. Docker still checks image syntax and availability.
 
 Optional proxy:
 

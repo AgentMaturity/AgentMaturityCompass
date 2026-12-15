@@ -14,7 +14,7 @@ import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../t
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
 import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
-import { captureManifestSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
+import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
 import { commitRestore, restoreStage } from "./restoreCommit.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
@@ -238,6 +238,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   const archiveBytes = readFileSync(archive);
   removeScratch(operator, temp, "backup.create-scratch");
   replaceBackup(params.workspace, outFile, passphrase, output.before !== null, () => {
+    checkBackupSources(params.workspace, files, snapshots, sourceWorkspaces);
     output.assertOriginal();
     writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);
   });
@@ -403,20 +404,15 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     const selectedSources = [...original.keys(), ...[...snapshots.keys()].map(path => join(workspace, path)), ...(passphraseFile?.trim() ? [resolve(passphraseFile.trim())] : [])];
     output.assertNoAlias(selectedSources);
     const selected = new Set(files);
-    const sqliteIdentity = (path: string) => { const stat = lstatSync(path); return `${stat.dev}:${stat.ino}:${stat.mode}`; };
-    const sqliteSources = [...snapshots.keys()].map(path => join(workspace, path)).map(path => [path, sqliteIdentity(path)] as const);
     const assertStableInputs = (): void => {
       assertInputsCurrent(true);
-      if (sqliteSources.some(([path, identity]) => sqliteIdentity(path) !== identity)) throw new Error("backup SQLite source changed while preparing");
       output.assertNoAlias(selectedSources);
     };
     const assertInputsCurrent = (allowStudioDrift = false): void => {
       const current = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
       const currentPaths = new Set(current);
       if (files.some(path => !currentPaths.has(path))) throw new Error("backup inputs changed while preparing. A selected file disappeared.");
-      if (canonicalize(sourceWorkspaces) !== canonicalize(captureManifestSources(workspace, files))) {
-        throw new Error("backup inputs changed while preparing. Check the source workspaces.");
-      }
+      checkBackupSources(workspace, files, snapshots, sourceWorkspaces);
       const changed = current.filter(path => !selected.has(path));
       const added = changed.some(path => !STUDIO_BACKUP_INPUT.test(path));
       for (const [path, before] of original) {

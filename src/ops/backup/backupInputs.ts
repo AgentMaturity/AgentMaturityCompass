@@ -9,7 +9,8 @@ import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.
 import { resourceCopyOwner } from "./backupResourceCopies.js";
 import { backupSelection } from "./backupSelection.js";
 import type { BackupManifest } from "./backupSchema.js";
-import type { snapshotSqliteFiles } from "./sqliteSnapshot.js";
+import { canonicalize } from "../../utils/json.js";
+import { checkSqliteSources, type snapshotSqliteFiles } from "./sqliteSnapshot.js";
 
 export function packageVersion(workspace: string): string {
   const pkgPath = join(workspace, "package.json");
@@ -75,11 +76,15 @@ export function collectFiles(root: string, include: string[], exclude: string[])
       }
     }
   };
+  const physicalRoot = physicalPathWithMissingSuffix(root);
   for (const clean of selection.roots) {
     if (isExcluded(clean)) continue;
-    if (!isWithin(physicalPathWithMissingSuffix(root), physicalPathWithMissingSuffix(join(root, clean)))) {
+    const selected = physicalPathWithMissingSuffix(join(root, clean));
+    if (!isWithin(physicalRoot, selected)) {
       throw new Error("backup includes must stay within the physical workspace");
     }
+    // A nested alias would change ownership, exclusion and lock checks while preserving containment.
+    if (selected !== join(physicalRoot, clean)) throw new Error("backup includes cannot alias a different directory");
     walk(clean);
   }
   return [...out].sort((a, b) => a.localeCompare(b));
@@ -147,4 +152,13 @@ export function captureManifestSources(workspace: string, files: readonly string
     if (!ledgerKeyId) throw new Error("backup workspace has no identifiable ledger key");
     return { path, ledgerKeyId };
   });
+}
+
+/** Keep live WAL appends, but never silently accept a different database, ledger key or authority. */
+export function checkBackupSources(workspace: string, files: readonly string[], snapshots: ReturnType<typeof snapshotSqliteFiles>,
+    expected: NonNullable<BackupManifest["sourceWorkspaces"]>) {
+  checkSqliteSources(workspace, snapshots);
+  if (canonicalize(expected) !== canonicalize(captureManifestSources(workspace, files))) {
+    throw new Error("backup inputs changed while preparing. Check the source workspaces.");
+  }
 }
