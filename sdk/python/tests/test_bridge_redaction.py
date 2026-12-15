@@ -61,6 +61,9 @@ def test_secret_field_values_never_cross_the_reporting_transport(monkeypatch, me
               "token": ["opaque"], "private-key": "opaque", "authorization": "opaque",
               "x-api-key": "opaque", "db.password": "opaque", "refreshToken": "opaque",
               "cookie": "opaque", "ＯＰＥＮＡＩ＿ＡＰＩ＿ＫＥＹ": "opaque"}
+    for field in ("MYTOKEN", "DBPassword", "privatekey", "PRIVATEKEY", "apiToken", "APITOKEN",
+                  "accesskey", "secretKEY", "mySecretKey", "app.privatekey", "user%5Ftoken", "env.DBPASSWORD"):
+        values[field] = "opaque"
     payload = {"values": values, "count": 9, "nextPageToken": "cursor9",
                "detail": "Bearer abcdefghijk+opaque/part~tail==", "api_key_name": "slot"}
     if method == "evidence":

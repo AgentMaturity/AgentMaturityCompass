@@ -130,8 +130,10 @@ describe("gateway evidence rows", () => {
 describe("bridge evidence rows", () => {
   test.each([false, true])("credential fields stay private regardless of protected data mode (%s)", protectedMode => {
     if (protectedMode) optIn();
+    const compact = Object.fromEntries(["MYTOKEN", "DBPassword", "privatekey", "PRIVATEKEY", "apiToken", "APITOKEN",
+      "accesskey", "secretKEY", "mySecretKey", "app.privatekey", "user%5Ftoken", "env.DBPASSWORD"].map(key => [key, "opaque"]));
     const details = { count: 14, nextPageToken: "cursor_page", api_key_name: "slot", items: [
-      { api_key: "opaque", password: 444, clientSecret: { value: "opaque" }, token: ["opaque"],
+      { ...compact, api_key: "opaque", password: 444, clientSecret: { value: "opaque" }, token: ["opaque"],
         "x-api-key": "opaque", "db.password": "opaque", "private-key": "opaque",
         refreshToken: "opaque", Authorization: "opaque", Cookie: "opaque", "ＯＰＥＮＡＩ＿ＡＰＩ＿ＫＥＹ": "opaque" }
     ] };

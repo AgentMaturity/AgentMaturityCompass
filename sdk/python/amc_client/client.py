@@ -93,13 +93,19 @@ def redact_text(text: str) -> str:
 
 
 _CREDENTIAL_FIELD = re.compile(
-    r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|secret_key|private_key|access_key|"
-    r"authorization|api_?keys?|api_secrets?|token|cookies?|credentials?)$"
+    r"(?:password|passwd|passphrase|secret|secret_?key|private_?key|access_?key|"
+    r"api_?keys?|api_?secrets?|token|(?:^|_)(?:pwd|authorization|cookies?|credentials?))$"
 )
 _PAGE_CURSOR = re.compile(r"(?:^|_)(?:page|next|prev|previous|continuation|cursor|sync|resume|start|marker|pagination)_token$")
 
 
 def _credential_field(key: str) -> bool:
+    # Decode field names for classification only. Preserve the original wire key.
+    for _ in range(8):
+        decoded = urllib.parse.unquote(key)
+        if decoded == key:
+            break
+        key = decoded
     folded = unicodedata.normalize("NFKC", key)
     words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", folded)
     words = re.sub(r"[^a-z0-9]+", "_", words.casefold()).strip("_")

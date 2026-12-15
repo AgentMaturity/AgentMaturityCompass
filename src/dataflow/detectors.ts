@@ -100,7 +100,7 @@ function secretMember(key: string, words: string, rest: string): boolean {
 export function credentialField(key: string): boolean {
   const name = foldName(decodedName(key)), words = memberWords(name).replace(/^_+|_+$/g, "");
   return !PAGE_TOKEN_NAME.test(words) && (SECRET_MEMBER.test(name) || SECRET_MEMBER_NAME.test(words)
-    || ENV_SECRET.test(name) || /(?:^|_)(?:token|credentials?|cookies?)$/.test(words));
+    || ENV_SECRET.test(words) || /(?:passphrase|(?:secret|private|access)_?key|(?:^|_)(?:credentials?|cookies?))$/.test(words));
 }
 // A keyword-bound detection starts in the member name and reaches the value within a few dozen characters (`keyedSpan`).
 const KEYED_CONTEXT_CHARS = 256;
