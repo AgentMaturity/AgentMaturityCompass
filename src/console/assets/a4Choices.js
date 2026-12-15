@@ -65,7 +65,7 @@ function choices(ctx, question) {
 }
 
 function canDisplay(answer, spec) {
-  if (!answer) return true;
+  if (answer?.value == null) return true;
   const raw = answer.value;
   if (typeof raw !== "string" && (spec.single || !Array.isArray(raw) || raw.some(value => typeof value !== "string"))) return false;
   const selected = entries(raw);
@@ -81,15 +81,16 @@ export function choiceField(ctx, question, answer, label) {
   if (spec.values.length === 0) return `<div class="a4-q-label">${esc(label)}</div><p class="muted">${question.id === "primaryStation" ?
     "Finish Understand to bring over your sectors from Aspire. Then choose the main one here." : "There are no choices for this question yet."}</p>`;
   const options = spec.uncertain ? [...spec.values, "unknown"] : spec.values;
-  const field = `<textarea name="${id}" data-choice-value hidden${Array.isArray(answer?.value) ? " data-json" : ""}>${esc(answer ? shown(answer.value) : "")}</textarea>`;
+  const required = question.id === "stations" ? ctx.project?.industryPack?.stationId : undefined;
+  const field = `<textarea name="${id}" data-choice-value hidden${Array.isArray(answer?.value) ? " data-json" : ""}>${esc(answer?.value == null ? "" : shown(answer.value))}</textarea>`;
   const hint = help[question.id];
   const body = spec.single
     ? `<select data-choice data-choice-focus="${id}" aria-labelledby="a4-choice-${id}"><option value="">Choose an answer</option>
       ${options.map(value => `<option value="${esc(value)}">${esc(labelFor(value))}</option>`).join("")}</select>`
     : `<details data-a4-open="choice-${id}"><summary><span data-choice-summary>Choose all that apply</span></summary>
       <div class="a4-choice-list">${options.map(value => `<label><input type="checkbox" data-choice data-choice-focus="${id}-${esc(value)}"
-        value="${esc(value)}"><span>${esc(labelFor(value))}</span></label>`).join("")}</div>
-      <button class="secondary" type="button" data-choice-clear data-choice-focus="${id}-clear">Clear selection</button></details>`;
+        value="${esc(value)}"${value === required ? " disabled data-pack-station" : ""}><span>${esc(labelFor(value))}${value === required ? " (required by this pack)" : ""}</span></label>`).join("")}</div>
+      <button class="secondary" type="button" data-choice-clear data-choice-focus="${id}-clear">${required ? "Clear other selections" : "Clear selection"}</button></details>`;
   return `<fieldset class="a4-choices" data-choice-group="${id}"><legend><span class="a4-q-label" id="a4-choice-${id}">${esc(label)}</span>
     ${question.required ? "(required)" : "(optional)"}</legend>
     ${hint ? `<small class="a4-q-help muted">${esc(hint)}</small>` : ""}${field}${body}</fieldset>`;
@@ -97,6 +98,7 @@ export function choiceField(ctx, question, answer, label) {
 
 /** Show the actual saved answer in ordinary language without changing its provenance or the stored value. */
 export function answerSummary(ctx, answer) {
+  if (answer.value == null) return "No answer yet";
   const question = ctx.questions.find(row => row.id === answer.questionId);
   const spec = question && choices(ctx, question);
   if (spec && canDisplay(answer, spec)) return entries(answer.value).map(labelFor).join(", ");
@@ -112,7 +114,13 @@ function readItems(field, value) {
   if (!field.hasAttribute("data-json")) return entries(value);
   try { return entries(JSON.parse(value)); } catch { return []; }
 }
-const sameSet = (left, right) => left.length === right.length && left.every(entry => right.includes(entry));
+const sameSet = (left, right) => left.every(entry => right.includes(entry)) && right.every(entry => left.includes(entry));
+
+// Aspire uses the first sector as the agent's domain. Checkbox layout must not change it.
+function orderedSectors(current, selected, required) {
+  const retained = current.filter(value => selected.includes(value));
+  return [...new Set([...(required ? [required] : []), ...retained, ...selected])];
+}
 
 /** Restore each control after draft replay and emit the same input event as ordinary answers. */
 export function bindChoices(root, focus) {
@@ -123,17 +131,21 @@ export function bindChoices(root, focus) {
     const summary = group.querySelector("[data-choice-summary]");
     const clear = group.querySelector("[data-choice-clear]");
     const saved = readItems(original, original.defaultValue);
+    const sectors = group.dataset.choiceGroup === "stations";
+    const required = group.querySelector("[data-pack-station]")?.value;
     const refresh = () => {
       const current = readItems(original, original.value);
       if (select) select.value = current[0] ?? "";
       else {
         for (const item of items) item.checked = current.includes(item.value);
         summary.textContent = current.length ? current.map(labelFor).join(", ") : "Choose all that apply";
-        clear.disabled = !current.length;
+        clear.disabled = !current.some(value => value !== required);
       }
     };
-    const set = values => {
-      original.value = sameSet(saved, values) ? original.defaultValue : values.length === 0 ? "" :
+    const set = selected => {
+      const values = sectors ? orderedSectors(readItems(original, original.value), selected, required) : selected;
+      const unchanged = sameSet(saved, values) && (!sectors || saved[0] === values[0]);
+      original.value = unchanged ? original.defaultValue : values.length === 0 ? "" :
         original.hasAttribute("data-json") ? JSON.stringify(values) : values.join("\n");
       original.dispatchEvent(new Event("input", { bubbles: true }));
     };

@@ -60,6 +60,9 @@ test("the question page makes the catalog selectable and leaves unrelated or unk
   expect(noCarry).not.toContain('data-choice-group="roles"');
   expect(noCarry).toContain("unlisted");
   expect(noCarry).toContain("Understand");
+  const cleared = renderConversation({ ...ctx, answers: [answer("roles", null)] } as never);
+  expect(cleared).toContain('data-choice-group="roles"');
+  expect(cleared).toContain('name="roles" data-choice-value hidden></textarea>');
   const first = renderConversation({ ...ctx, stage: "aspire", answers: [], project: { stage: "aspire", step: "asked" },
     questions: (await import("../../src/a4/spec/aspire.js")).QUESTIONS } as never);
   expect(first).toContain('data-choice-group="stations"');
@@ -86,12 +89,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a person chooses Adapt fa
       await check(form.locator('[data-choice-group="riskTier"] select')).toHaveValue("low");
       await check(sector.getByRole("checkbox", { checked: true })).toHaveCount(1);
       await check(sector.getByRole("checkbox", { name: "Education" })).toBeChecked();
+      await sector.getByRole("checkbox", { name: "Wealth" }).check();
+      await sector.getByRole("checkbox", { name: "Education" }).uncheck();
+      await sector.getByRole("checkbox", { name: "Education" }).check();
+      await check(sector.locator("[data-choice-value]")).toHaveValue("wealth\neducation");
       expect(await sector.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       if (process.env.AMC_FORM_SCREEN) await sector.screenshot({ path: process.env.AMC_FORM_SCREEN + "-sectors.png" });
     });
     await j.throughAspire(aspireAnswers({ markets: ["US"], stations: ["wealth", "technology"] }));
     await j.stage("assemble", ASSEMBLE_ANSWERS);
-    const answers = Object.entries({ ...ADAPT_ANSWERS, roles: ["deployer"] }).map(([questionId, value]) => ({ questionId, value }));
+    const answers = Object.entries({ ...ADAPT_ANSWERS, roles: ["deployer", "deployer"] }).map(([questionId, value]) => ({ questionId, value }));
     await j.p.ok(j.t.alice, "/stages/adapt/answers", { answers });
     await j.p.ok(j.t.alice, "/stages/adapt/understand");
     await studioProject(j, "conversation", async (page, check) => {
@@ -142,6 +149,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a person chooses Adapt fa
       await check(group("roles").getByRole("checkbox", { checked: true })).toHaveCount(2);
       await group("roles").getByRole("button", { name: "Clear selection" }).click();
       expect(await save()).toEqual([{ questionId: "roles", value: null }]);
+      await page.reload();
+      await check(form).toBeVisible();
+      await open("change-answers");
+      await check(group("roles")).toBeVisible();
+      await open("choice-roles");
+      await check(group("roles").getByRole("checkbox", { checked: true })).toHaveCount(0);
+      await group("roles").getByRole("checkbox", { name: /Provider/ }).check();
+      expect(await save()).toEqual([{ questionId: "roles", value: "provider" }]);
     });
   } finally { cleanupGovernanceFixtures(); }
 }, 240_000);
@@ -162,3 +177,38 @@ test("all four stage forms receive options from the same lists used to validate 
   expect(STAGE_CHOICES.assemble.path).toEqual(INTEGRATION_PATHS);
   expect(STAGE_CHOICES.activate.target).toEqual(["compose", "helm"]);
 });
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("Aspire keeps a signed Wealth pack first when Education is added", async () => {
+  const { cleanupGovernanceFixtures } = await import("../governor/governanceFixture.js");
+  const { Journey } = await import("./a4Journey.js");
+  const { a4, A4Project } = await import("./a4Harness.js");
+  const { studioProject } = await import("./studioProject.js");
+  try {
+    const { t } = await Journey.start();
+    const { workspace, alice } = t;
+    const catalog = (await a4(workspace, alice, "GET", "/api/v1/a4/starters")).body.data!.starters as Array<{ id: string; digest: string }>;
+    const pack = catalog.find(row => row.id === "digital-payments")!;
+    const created = await a4(workspace, alice, "POST", "/api/v1/a4/projects", { clientRequestId: "stationOrder001", name: "Invoice check",
+      expertise: "novice", packId: pack.id, packDigest: pack.digest });
+    expect(created.status).toBe(201);
+    const project = new A4Project(workspace, created.body.data!.projectId as string, alice);
+    await studioProject(new Journey(t, project), "conversation", async (page, check) => {
+      const form = page.locator("form[data-a4-answers]");
+      const sector = form.locator('[data-choice-group="stations"]');
+      const wealth = sector.getByRole("checkbox", { name: /Wealth/, includeHidden: true });
+      await check(wealth).toBeChecked();
+      await sector.locator("summary").click();
+      await sector.getByRole("checkbox", { name: "Education" }).check();
+      await check(sector.locator("[data-choice-value]")).toHaveValue("wealth\neducation");
+      await check(wealth).toBeDisabled();
+      await sector.getByRole("button", { name: /Clear/ }).click();
+      await check(wealth).toBeChecked();
+      await sector.getByRole("checkbox", { name: "Education" }).check();
+      const save = page.waitForResponse(row => row.url().endsWith("/stages/aspire/answers") && row.request().method() === "POST");
+      await form.locator('[data-a4-action="answers"]').click();
+      const sent = await save;
+      expect(sent.status(), (await sent.text()).slice(0, 200)).toBeLessThan(300);
+      expect(sent.request().postDataJSON().answers).toContainEqual({ questionId: "stations", value: "wealth\neducation" });
+    });
+  } finally { cleanupGovernanceFixtures(); }
+}, 120_000);

@@ -37,15 +37,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
     });
     page.on("requestfailed", request => failures.push(location() + " " + new URL(request.url()).pathname + " " + request.failure()?.errorText));
     page.on("pageerror", error => failures.push(new URL(page.url()).pathname + " " + (error.stack ?? error.message).slice(0, 380)));
-    for (const file of routes) {
-      const response = await page.goto(base + "/console/" + file);
-      if (!response?.ok()) { failures.push(file + " HTTP " + response?.status()); continue; }
-      await page.waitForLoadState("networkidle");
-      const actual = new URL(page.url()).pathname.replace(/\.html$/, "");
-      // Dashboard is the documented permanent redirect to Home. Extensionless score redirects to My agent.
-      const expected = "/console/" + (file === "dashboard.html" ? "home" : file.slice(0, -5));
-      if (actual !== expected) failures.push(file + " unexpected destination " + actual);
-      const step = firstSteps.get(file.slice(0, -5));
+    async function checkView(file: string, step?: string) {
       if (step && !await page.locator("main").locator(step).first().isVisible()) {
         failures.push(file + " missing first step " + step);
       }
@@ -56,10 +48,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
       }
       console.log("axe", file, failures.length);
     }
-    await page.setViewportSize({ width: 375, height: 812 });
-    for (const name of ["evidence", "users", "a4", "home"]) {
-      await page.goto(base + "/console/" + name);
-      await page.waitForLoadState("networkidle");
+    async function checkTargets(name: string) {
       const small = await page.locator("a[href], button, select, input, textarea, summary, [role=button], [tabindex='0']").evaluateAll(nodes =>
         nodes.flatMap(el => {
           // A4's visually hidden radio delegates taps to the whole visible card. Measure that actual target.
@@ -69,6 +58,31 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
           return [el.tagName + "#" + el.id + "." + el.className + " " + Math.floor(box.width) + "x" + Math.floor(box.height)];
         }));
       if (small.length) failures.push(name + " mobile " + [...new Set(small)].join(", "));
+    }
+    for (const file of routes) {
+      const response = await page.goto(base + "/console/" + file);
+      if (!response?.ok()) { failures.push(file + " HTTP " + response?.status()); continue; }
+      await page.waitForLoadState("networkidle");
+      const actual = new URL(page.url()).pathname.replace(/\.html$/, "");
+      // Dashboard is the documented permanent redirect to Home. Extensionless score redirects to My agent.
+      const expected = "/console/" + (file === "dashboard.html" ? "home" : file.slice(0, -5));
+      if (actual !== expected) failures.push(file + " unexpected destination " + actual);
+      const step = file === "a4.html" ? "button#saveFirstRules:enabled" : firstSteps.get(file.slice(0, -5));
+      await checkView(file, step);
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const name of ["evidence", "users", "a4", "home"]) {
+      await page.goto(base + "/console/" + name);
+      await page.waitForLoadState("networkidle");
+      await checkTargets(name);
+      if (name === "a4") {
+        // The direct API starts with no approval policy. Check the owner setup as well as the project form.
+        await page.locator("main button#saveFirstRules").click();
+        await page.locator("main button[data-a4-q-next]:enabled").first().waitFor({ state: "visible", timeout: 20_000 });
+        await page.waitForLoadState("networkidle");
+        await checkTargets("a4 after setup");
+        await checkView("a4 after setup", firstSteps.get("a4"));
+      }
     }
     for (const failure of failures) console.error("DEFECT", failure);
     expect(failures).toEqual([]);

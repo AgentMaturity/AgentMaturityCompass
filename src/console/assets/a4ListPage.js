@@ -24,7 +24,7 @@ export async function showApprovalSetup(options) {
     <button type="button" id="saveFirstRules">Save these approval rules</button>
     <p id="approvalSetupNotice" role="status"></p>`
     : `<h2>Approval rules are missing</h2><p>A workspace owner needs to sign in and save the approval rules before you can start a project.</p>`;
-  root.innerHTML = `<section class="card">${choices}<a href="./home">Back to Home</a></section>`;
+  root.innerHTML = `<section class="card">${choices}<a class="button secondary" href="./home">Back to Home</a></section>`;
   const save = root.querySelector("#saveFirstRules");
   save?.addEventListener("click", async () => {
     const status = root.querySelector("#approvalSetupNotice");
