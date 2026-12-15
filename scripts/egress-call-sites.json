@@ -271,7 +271,7 @@
       "reason": "The CLI JSON POST helper serializes the caller's payload and accepts caller-supplied headers and URL. It opens native HTTP without binding that destination or payload to the action's workspace."
     },
     {
-      "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:9a50f342776df3da:1",
+      "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:64b96eb5efe846af:1",
       "path": "src/compliance/regulatoryAutomation.ts",
       "line": 358,
       "call": "fetchImpl",
@@ -2421,11 +2421,11 @@
       "reason": "rememberGood writes the Node ABI, size and mtime stamp .amc-abi-ok next to the installed better-sqlite3 binding (the package install directory, not a workspace) so later runs skip the child probe; a failed write is ignored. It is listed because the storage-path rule recognizes it; no non-data exemption has been reviewed. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:605962d5f32b5ea9:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:cd35e8f07d392168:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 208,
+      "line": 210,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, 0o644);",
+      "source": "writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
@@ -2441,31 +2441,31 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:9fdf4a451586bde5:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:78ff97717e3ec62b:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 297,
+      "line": 299,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, 0o644);",
+      "source": "writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:f7a994f369d1481b:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 516,
+      "line": 526,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(before.file, bytes, 0o644);",
+      "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:f7a994f369d1481b:2",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:2",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 568,
+      "line": 578,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(before.file, bytes, 0o644);",
+      "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
