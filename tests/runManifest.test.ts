@@ -41,6 +41,24 @@ async function fixture() {
   return { id, monitor, workspace, home, write };
 }
 
+test("a signed run keeps the compiled policy fingerprint from its recorded harness", async () => {
+  const { workspace } = await fixture();
+  const registry = await import("../src/residency/destinationRegistry.js");
+  const { activateStorageFixturePlan } = await import("./helpers/activateStorageFixturePlan.js");
+  const { activeControlPlan } = await import("../src/catalog/compiler/activate.js");
+  activateStorageFixturePlan(workspace);
+  const snapshot = registry.loadDestinationRegistrySnapshot(workspace);
+  if (snapshot.state !== "verified") throw new Error("expected the signed fixture registry");
+  registry.initDestinationRegistry(workspace, { ...snapshot.registry, destinations: [...snapshot.registry.destinations,
+    { destinationId: "a4-offline-check", match: { hosts: ["stub.invalid"], pathPrefixes: ["/v1/messages"] },
+      channels: ["provider"], region: { jurisdiction: "US", code: "in-process" }, transferBasis: null }] });
+  const before = activeControlPlan(workspace)!;
+  const id = await runPlainStubSession(workspace, "Fictional draft under the approved local rule");
+  const { manifest, keyFingerprint } = exportRunManifest(workspace, id, workspaceKeyTrust(workspace));
+  const run = verifyRunManifest(manifest, keyFingerprint);
+  expect(run.harnesses[0]!.policy.compiled).toBe(before.runtimePolicy.policyDigest.replace(/^sha256:/, ""));
+}, 120_000);
+
 test("the offline file reader distinguishes early summaries and rejects ambiguous encodings", async () => {
   const { readRunSummary } = await import("../src/attest/runManifestSchema.js");
   expect(() => readRunSummary(Buffer.from('{"kind":"amc.signed-run/v1"}'))).toThrow("early preview");

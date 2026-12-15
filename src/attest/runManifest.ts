@@ -38,7 +38,7 @@ function describeHarness(record: HarnessRecord, harnessDigest: string, workspace
     })) : servers,
     policy: {
       actions: workspace.actionPolicy, approvals: workspace.approvalPolicy, budgets: workspace.budgets, tools: workspace.toolsConfig,
-      compiled: compiled && !("unreadable" in compiled) ? hash(compiled.policyDigest) : compiled,
+      compiled: compiled && !("unreadable" in compiled) ? hash(compiled.policyDigest.replace(/^sha256:/, "")) : compiled,
       floor: "unreadable" in floor ? floor : floor.rulesSha256, execution: hash(run.loopSettings)
     }
   };
@@ -111,6 +111,16 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
   return { endings, identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial: studio?.trial ?? null };
 }
 
+function matchesSavedResult(saved: RunManifest, current: RunManifest): boolean {
+  if (jcs(saved) === jcs(current)) return true;
+  // Earlier signed summaries did not expect the sha256: prefix and projected this field as null. Keep their exact bytes
+  // only if the signed harness and every other field still match. Never sign a new summary without the digest.
+  const harness = current.harnesses[0];
+  if (!current.trial?.check?.proof || current.harnesses.length !== 1 || !harness ||
+      typeof harness.policy.compiled !== "string" || saved.harnesses[0]?.policy.compiled !== null) return false;
+  return jcs(saved) === jcs({ ...current, harnesses: [{ ...harness, policy: { ...harness.policy, compiled: null } }] });
+}
+
 /** Use the operator's existing monitor pins and issuance checks. The artifact key signs a projection, never raw content. */
 export function exportRunManifest(workspace: string, sessionId: string, trust: TrustContext, options: {
   expectedMonitor?: string;
@@ -142,7 +152,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
     const manifest = fileSchema.parse(options.recordedManifest);
     const keyFingerprint = sha256Hex(manifest.publicKeyPem);
     if (!body.trial?.check?.proof || !getPurposeKeyHistory(workspace, "artifact-seal").includes(manifest.publicKeyPem) ||
-        jcs(verifyRunManifest(manifest, keyFingerprint)) !== jcs(body))
+        !matchesSavedResult(verifyRunManifest(manifest, keyFingerprint), body))
       throw new Error("The saved reply result and this signed session do not match.");
     assertKeyUsableNow(workspace, "artifact-seal", keyFingerprint, "file");
     return { manifest, keyFingerprint, runCode: runCheckCode(keyFingerprint, manifest.envelope.payload) };
