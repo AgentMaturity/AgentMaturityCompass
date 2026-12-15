@@ -4,6 +4,8 @@ import { registerStageAction } from "./a4Cards.js";
 import { actionButton, esc } from "./a4View.js";
 
 let review;
+const deviceNotice = model => `<p><strong>Qwen3 on this Mac</strong> · One fictional example at a time, after plan approval. Only the project creator can run it while they are a workspace owner.
+  The model can return text only. This rule gives no tools or network access.</p><p>Model · <code>${esc(model)}</code></p>`;
 const action = (label, name, extra = "") => actionButton(label, name, { allowed: true }, extra);
 const key = (project, head, account) => JSON.stringify([project, head, account]);
 
@@ -18,8 +20,11 @@ function storageReview(data) {
       AMC cannot verify where the computer, its backups or synced folders are located.</p>`}
     <p>The project declares these data classes<br><strong>${classes}</strong></p>
     <p>${staging ? "This saves a signed copy for review. The existing evidence and model permissions stay the same." :
-      data.allowOfflineProbe ? "Allow AMC’s built-in offline rehearsal. It repeats test input on this computer. Connections to real models still need a separate rule." :
+      data.allowOfflineProbe ? "Allow AMC’s built-in offline rehearsal to repeat test input on this computer." +
+        (data.deviceModel ? "" : " Connections to real models still need a separate rule.") :
+      data.deviceModel ? "Only the local example below can use a model under this new rule." :
       "No model provider is allowed by this rule. A new rehearsal or a real model call will need a separate provider rule."}</p>
+    ${data.deviceModel ? deviceNotice(data.deviceModel) : ""}
     <details><summary>Check the record</summary><p>Local store · ${esc(data.backend)}<br>
       ${staging ? `Active plan<br><code>${esc(data.previousPlan)}</code><br>` : ""}Review fingerprint<br><code>${esc(data.reviewDigest)}</code></p></details>
     <label class="a4-storage-confirm"><input type="checkbox" data-storage-confirm>
@@ -57,7 +62,10 @@ export function firstStorageHtml(ctx) {
     </label>
     <label class="a4-storage-confirm"><input type="checkbox" data-allow-offline>
       <span>Allow future offline rehearsals with AMC’s built-in test model. It repeats input here without contacting a provider.
-        Leave this off to allow storage only. Building a revision may then require a separate rule.</span></label>
+        Building a revision may require this permission.</span></label>
+    ${ctx.options?.workspace?.onDevice ? `<label class="a4-storage-confirm"><input type="checkbox" data-allow-device>
+      <span>Allow one fictional example at a time with Qwen3 on this Mac after the plan is approved. The agent can draft text only.</span></label>` : ""}
+    <p>Leave all boxes above empty to allow storage only.</p>
     ${action("Review local storage", "storage-review")}
   </div>`;
 }
@@ -66,10 +74,12 @@ export function registerFirstStorage() {
   const path = "/stages/adapt/storage";
   registerStageAction("adapt", "storage-review", ({ button, projectPath, projectId, me, value, headBinding }) => {
     const jurisdiction = button.dataset.jurisdiction ?? value("evidenceLocation");
-    const rehearsal = button.closest(".a4-storage-review")?.querySelector("[data-allow-offline]")?.checked ? { allowOfflineProbe: true } : {};
+    const holder = button.closest(".a4-storage-review");
+    const rehearsal = holder?.querySelector("[data-allow-offline]")?.checked ? { allowOfflineProbe: true } : {};
+    const device = holder?.querySelector("[data-allow-device]")?.checked ? { allowDeviceExample: true } : {};
     if (!jurisdiction) throw new Error("Choose the location of this computer first.");
     const binding = headBinding();
-    return { label: button.dataset.jurisdiction ? "Review this version" : "Review local storage", path: projectPath(path), body: { action: "inspect", jurisdiction, ...rehearsal, ...binding },
+    return { label: button.dataset.jurisdiction ? "Review this version" : "Review local storage", path: projectPath(path), body: { action: "inspect", jurisdiction, ...rehearsal, ...device, ...binding },
       got: data => { review = { data, key: key(projectId, binding.expectedHeadSeq, me.username) }; } };
   });
   registerStageAction("adapt", "storage-reset", () => { review = undefined; return { local: true }; });
@@ -81,10 +91,11 @@ export function registerFirstStorage() {
     if (!review || review.key !== key(projectId, binding.expectedHeadSeq, me.username)) {
       throw new Error("This project changed. Review where the evidence will be stored again.");
     }
-    const { jurisdiction, reviewDigest, allowOfflineProbe } = review.data;
+    const { jurisdiction, reviewDigest, allowOfflineProbe, allowDeviceExample } = review.data;
     const staging = review.data.action === "stage";
     const choice = staging ? { action: "stage", confirmProfileUpdate: true } :
-      { action: "prepare", confirmLocalStorage: true, ...(allowOfflineProbe ? { allowOfflineProbe: true } : {}) };
+      { action: "prepare", confirmLocalStorage: true, ...(allowOfflineProbe ? { allowOfflineProbe: true } : {}),
+        ...(allowDeviceExample ? { allowDeviceExample: true } : {}) };
     return { label: staging ? "Prepare signed copy" : "Save local storage rule", path: projectPath(path), clears: ["activation:evidenceLocation"],
       body: { ...choice, jurisdiction, reviewDigest, ...binding },
       got: () => { review = undefined; } };
@@ -106,6 +117,7 @@ export function declaredStorageHtml(view) {
     <p>${view.offlineOnly ? "Only the built-in offline rehearsal is listed for model calls. Real models still need a separate rule." :
       view.providerAccess ? "There are model destinations. Each call still needs permission." :
       "No model provider is listed. A task that needs one will stop under this plan."}</p>
+    ${view.deviceModel ? deviceNotice(view.deviceModel) : ""}
     <p>Declared channels · ${view.channels.map(esc).join(", ")}</p>
     <details data-a4-open="storage-record"><summary>Check destinations and fingerprint</summary>
       <ul>${view.destinations.map(row => `<li>${esc(row.id)} · ${esc(row.jurisdiction ?? "Location unknown")} ·

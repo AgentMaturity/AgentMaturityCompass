@@ -283,9 +283,9 @@ export function a4Schemas(): Record<string, unknown> {
     }) }),
     A4PlanStorage: { oneOf: [
       control({ action: { const: "inspect" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
-        allowOfflineProbe: { const: true } }, ["action", "jurisdiction"]),
+        allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } }, ["action", "jurisdiction"]),
       control({ action: { const: "prepare" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
-        reviewDigest: digest, confirmLocalStorage: { const: true }, allowOfflineProbe: { const: true } },
+        reviewDigest: digest, confirmLocalStorage: { const: true }, allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } },
         ["action", "jurisdiction", "reviewDigest", "confirmLocalStorage"]),
       control({ action: { const: "stage" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
         reviewDigest: digest, confirmProfileUpdate: { const: true } })

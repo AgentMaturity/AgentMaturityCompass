@@ -334,10 +334,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         // HL-24: the store was built before this session's folder-trust check, which can record consent
         // (--trust-workspace), so read the file layers again; a failed reload keeps the last good snapshot.
         try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
-        const guarded: HttpTransport | undefined = steering.trialGuard ? request => {
-          steering.trialGuard!.dispatch(session.sessionId);
-          return (transport ?? fetchTransport)(request);
-        } : transport;
+        const guarded: HttpTransport | undefined = steering.trialGuard
+          ? steering.trialGuard.transport(session.sessionId, transport ?? fetchTransport) : transport;
         return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}) });
       },
       route: {

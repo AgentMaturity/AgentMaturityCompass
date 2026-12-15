@@ -117,6 +117,13 @@ export async function mountTrial() {
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     let unavailable = false;
+    if (project.approvedExample) {
+      if (catalog.onDevice !== project.approvedExample.model) throw new Error("This Mac no longer has the model named in the plan.");
+      config.providers = builtIn;
+      draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection }));
+      updateSuggestion();
+      return;
+    }
     if (mode !== "edit") {
       const notes = await apiNativeRequest(path() + "/comments?card=" + shortcutCard);
       const current = savedSetup(project, previous, config.providers, notes);
@@ -152,14 +159,15 @@ export async function mountTrial() {
   const startingInput = () => draft.job === pack.task ? pack.example : "";
   async function loadDraft(id) {
     project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
-    if (project.stage !== "aspire" || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
-      throw new Error("This trial needs your own active Aspire draft. Open Agent projects to review the project or start a new one.");
+    if ((project.stage !== "aspire" && !project.approvedExample) || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
+      throw new Error("Open your own active Aspire draft or a project approved for a local example. Check the plan in Agent projects.");
     }
     pack = starters.find(item => item.id === (project.industryPack?.id ?? ""));
     if (!pack || (pack.id && pack.digest !== project.industryPack.digest)) throw new Error("This pack changed. Start a new example to review the current version.");
     draft = { ...view.draftFor(pack), name: project.name };
     if (project.revisionNo) {
-      const revision = await apiNativeRequest(path() + "/revisions/" + project.revisionNo + "/resolved");
+      const revisionNo = project.approvedExample?.aspireRevision ?? project.revisionNo;
+      const revision = await apiNativeRequest(path() + "/revisions/" + revisionNo + "/resolved");
       saved = Object.fromEntries((revision.spec?.answers || []).map(item => [item.questionId, item.value]));
       draft = { ...draft, job: join(saved.goals) || draft.job, audience: join(saved.audience), style: join(saved.constraints),
         check: join(saved.successMetrics), never: join(saved.forbiddenActions), market: join(saved.markets) };
@@ -240,6 +248,7 @@ export async function mountTrial() {
       return prepareExample();
     }
     const provider = config.providers.find(p => p.id === fields.get("provider"));
+    if (!provider || (project.approvedExample && (provider.id !== "ondevice" || fields.has("mode")))) throw new Error("Review this plan and its built-in model again.");
     pairInput = pairResultData = pairReceipt = undefined;
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const practice = fields.get("mode") === "practice";

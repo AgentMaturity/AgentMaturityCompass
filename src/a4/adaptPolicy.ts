@@ -284,6 +284,18 @@ const TOOLS_BINDING_WIDER = "The plan's tools.yaml binding is missing or wider t
 /** `activateControlPlan` consumes the review grant under this execution id (src/catalog/compiler/activate.ts). */
 export const activationExecutionId = (plan: Pick<CompiledPlan, "digest">): string => `activate-${hexOf(plan.digest).slice(0, 32)}`;
 
+/** A plan may have been activated outside this project. Match the signed activation to its completed project effect. */
+export function activatedGateOf(state: A4ReadinessState, snapshot: NonNullable<ReturnType<typeof activeControlSnapshot>>) {
+  const { chain } = state, before = snapshot.signed.plan;
+  const finished = chain.find(link => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID &&
+    link.body.executionId === activationExecutionId(before) && link.body.approvalRequestId === snapshot.signed.approvalRequestId);
+  const started = finished && chain.find(link => link.kind === "EFFECT_STARTED" && link.body.effectId === finished.body.effectId &&
+    link.body.effect === ACTIVATE_PLAN_EFFECT_ID && link.body.executionId === finished.body.executionId);
+  const gate = started && state.gates.find(row => row.gate_id === started.body.gateId);
+  if (!gate || gate.stage !== "adapt" || gate.gate !== "completion") return null;
+  return boundPlanOf(state, gate).plan.digest === before.digest ? gate : null;
+}
+
 /**
  * The effect gate's engine request (design §6.1): signPlan files the plan review (planReviewIntent, SECURITY, riskTier
  * high) under the project's agent, with `quorumFloor` (two distinct keys when regulated). Returns its id. A plan that

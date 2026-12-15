@@ -11,6 +11,8 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { declaredStorageDestination, inspectPlanStorage } from "../residency/checkEgress.js";
 import { createLocalRegistry, loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile, prepareStorageProfile } from "../residency/destinationRegistry.js";
 import { OFFLINE_REHEARSAL, type DestinationRegistryV1 } from "../residency/types.js";
+import { localExampleDestination, reviewedDeviceModel } from "../residency/deviceDestination.js";
+import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { livePrincipal, signedA4Floor } from "./a4Gates.js";
@@ -22,7 +24,7 @@ import { boundPlanOf } from "./adaptPolicy.js";
 import { profileIdOf } from "./spec/adapt.js";
 
 const common = { clientRequestId: clientRequestIdSchema, expectedHeadSeq: headSeqSchema, jurisdiction: z.string().min(1).max(128) };
-const initial = { ...common, allowOfflineProbe: z.literal(true).optional() };
+const initial = { ...common, allowOfflineProbe: z.literal(true).optional(), allowDeviceExample: z.literal(true).optional() };
 const storageInput = z.discriminatedUnion("action", [
   z.strictObject({ ...initial, action: z.literal("inspect") }),
   z.strictObject({ ...initial, action: z.literal("prepare"), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/), confirmLocalStorage: z.literal(true) }),
@@ -81,7 +83,9 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
     } catch { throw a4Fail(409, "A4_STORAGE_INCOMPATIBLE", "The existing rules must cover both versions of this project. Ask the owner to check the data and location."); }
   }
   const allowOfflineProbe = input.action !== "stage" && input.allowOfflineProbe === true;
-  if (previous && allowOfflineProbe) throw stale();
+  const allowDeviceExample = input.action !== "stage" && input.allowDeviceExample === true;
+  if (previous && (allowOfflineProbe || allowDeviceExample)) throw stale();
+  if (allowDeviceExample && !onDeviceModel()) throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Use the AMC app with its built-in model on this computer.");
   const offline = { destinationId: OFFLINE_REHEARSAL, match: { hosts: ["stub.invalid"], pathPrefixes: ["/v1/messages"] },
     channels: ["provider"] as const, region: { jurisdiction: input.jurisdiction, code: "in-process" }, transferBasis: null };
   const registry: DestinationRegistryV1 = snapshot.state === "verified" ? snapshot.registry : {
@@ -89,7 +93,8 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
     // An identifier in the reserved .invalid namespace. No network call is made.
     profile: { path: `.amc/residency/a4-${plan.profile.sha256}.json`, storageUrl: "https://workspace.invalid/evidence" },
     destinations: [{ destinationId: "a4-local", match: { hosts: ["workspace.invalid"], pathPrefixes: ["/evidence"] }, channels: ["storage"],
-      region: { jurisdiction: input.jurisdiction, code: `local-${backend}` }, transferBasis: null }, ...(allowOfflineProbe ? [offline] : [])],
+      region: { jurisdiction: input.jurisdiction, code: `local-${backend}` }, transferBasis: null }, ...(allowOfflineProbe ? [offline] : []),
+      ...(allowDeviceExample ? [localExampleDestination(input.jurisdiction)] : [])],
     rules: [{ ruleId: "a4-local-only", controlId: "L0-DAT-04", appliesTo: { dataClasses: classes.length ? classes : ["undeclared"], jurisdictions },
       allowedJurisdictions: [input.jurisdiction], acceptsTransferBasis: false }]
   };
@@ -100,6 +105,7 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
     action, activeEntry, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null };
   const reviewDigest = sha256Hex(canonicalize(review));
   const view = { projectId, jurisdiction: input.jurisdiction, dataClasses: classes, backend, action, previousPlan, allowOfflineProbe,
+    allowDeviceExample, deviceModel: reviewedDeviceModel(registry, input.jurisdiction),
     providerAccess: registry.destinations.some(row => row.channels.includes("provider")), reviewDigest };
   if (input.action === "inspect") return { ...view, status: "REVIEW" };
   if (input.action !== action || input.reviewDigest !== reviewDigest) throw stale();

@@ -93,6 +93,9 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
       const found = records.get(row.id);
       if (!found?.record || found.problem || !found.harnessDigest || !found.workspaceDigest || found.record.agentId !== agentId)
         throw new Error("The recorded harness could not be reconstructed.");
+      const compiled = found.record.workspace.compiledPolicy;
+      if (studio?.trial?.approval && (!compiled || "unreadable" in compiled || compiled.planDigest !== studio.trial.approval.planDigest))
+        throw new Error("The recorded harness did not use the reviewed plan.");
       harnesses.push(describeHarness(found.record, found.harnessDigest, found.workspaceDigest, sources));
       continue;
     }
@@ -116,7 +119,7 @@ function matchesSavedResult(saved: RunManifest, current: RunManifest): boolean {
   // Earlier signed summaries did not expect the sha256: prefix and projected this field as null. Keep their exact bytes
   // only if the signed harness and every other field still match. Never sign a new summary without the digest.
   const harness = current.harnesses[0];
-  if (!current.trial?.check?.proof || current.harnesses.length !== 1 || !harness ||
+  if (!current.trial?.check?.proof || current.trial.approval || current.harnesses.length !== 1 || !harness ||
       typeof harness.policy.compiled !== "string" || saved.harnesses[0]?.policy.compiled !== null) return false;
   return jcs(saved) === jcs({ ...current, harnesses: [{ ...harness, policy: { ...harness.policy, compiled: null } }] });
 }

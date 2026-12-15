@@ -29,7 +29,7 @@ const limit = "This run can only return text. It cannot use tools, change files 
 const privacy = "Use made-up details only. AMC keeps a record of this run. Leave out passwords, real names and private data.";
 
 export function frame(step, heading, content, project) {
-  const steps = ["Choose", "Define", "Connect", "Review", "Result"];
+  const steps = project?.approvedExample ? ["Project", "Plan", "Example", "Review", "Result"] : ["Choose", "Define", "Connect", "Review", "Result"];
   return `<section class="try-forge" aria-labelledby="tryHeading">
     <div class="try-top"><a href="./a4">Agent projects</a>${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
     <ol class="try-progress" aria-label="Build and try">${steps.map((name, index) =>
@@ -144,7 +144,31 @@ export function connectionOptions(provider, model, connection) {
 export const reviewLabel = provider => provider.id === "handoff" ? "Prepare a prompt" : "Review this run";
 const modelName = task => task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
 
+function reviewedPlan(approval) {
+  return `<details><summary>Check the approved plan and model</summary><dl>
+    <dt>Built-in model</dt><dd>${esc(approval.model)}</dd>
+    <dt>Plan</dt><dd>${esc(approval.planDigest)}</dd>
+    <dt>Activation record</dt><dd>${esc(approval.entrySha256)}</dd>
+    <dt>Storage rules</dt><dd>${esc(approval.registrySha256)}</dd>
+    <dt>Review request</dt><dd>${esc(approval.approvalRequestId)}</dd>
+  </dl></details>`;
+}
+
+function previousRuns(project, previous) {
+  return previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
+    `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : "";
+}
+
 export function connect(project, config, selection, draft, previous, suggestion, pair) {
+  if (project.approvedExample) return frame(2, "Try one example on this Mac", `<form id="trialConnect"><div class="try-columns"><div>
+    <input type="hidden" name="provider" value="ondevice">
+    ${field("Example", "Fictional input to try", selection.example, 4)}
+    <p class="muted">${privacy}</p>${replyRuleFields(selection.checks, suggestion)}</div>
+    <div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
+    <p>The plan allows Qwen3 to draft one reply on this Mac. You can check the exact text before it runs. Nothing is released.</p>
+    <p>${limit}</p>${reviewedPlan(project.approvedExample)}</div></div>
+    <div class="try-actions"><button type="submit">Review this run</button></div></form>
+    ${previousRuns(project, previous.filter(item => item.trial?.approvedPlan?.entrySha256 === project.approvedExample.entrySha256))}`, project);
   const provider = config.providers.find(p => p.id === selection.provider) || config.providers[0];
   const group = (label, items) => `<optgroup label="${label}">${items.map(item => option(item.id,
     item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
@@ -172,8 +196,7 @@ export function connect(project, config, selection, draft, previous, suggestion,
     <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>
       ${secondExample(pair)}${replyRuleFields(selection.checks, suggestion)}</div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
-    ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
-      `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);
+    ${previousRuns(project, previous)}`, project);
 }
 
 export function handoff(project, prompt) {
@@ -229,6 +252,7 @@ export function review(project, data, checks) {
     <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks, !!data.repeatOf)}</div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
     ${projectControls(data)}
+    ${data.approvedPlan ? reviewedPlan(data.approvedPlan) : ""}
     ${data.repeatOf ? "<p><strong>Matches your saved setup</strong></p><p>Check the new example and the account in use. A provider can update a model under the same name.</p>" : ""}
     ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a copy of the input. No AI model will read this example." :
@@ -266,19 +290,24 @@ export function recordedPrice(task, confirmed) {
 export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
-  const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
+  const approval = task.trial?.approvedPlan;
+  const current = latest?.approvedExample;
+  const sameStage = approval ? latest?.stage === "activate" && current && current.planDigest === approval.planDigest &&
+    current.registrySha256 === approval.registrySha256 && current.entrySha256 === approval.entrySha256 &&
+    current.approvalRequestId === approval.approvalRequestId && current.model === task.model : latest?.stage === "aspire";
+  const matched = latest && !latest.hold && sameStage && task.trial?.projectId === latest.projectId &&
     task.trial?.answersDigest === latest.aspireAnswersDigest && task.trial?.packDigest === (latest.industryPack?.digest ?? null);
   const tools = !!task.sessionId && task.history?.status === "authenticated" && !!task.turnEndReason &&
     task.tools === "none" && task.revision === 1 && task.maxSteps === 1 && !incomplete &&
     events.some(event => event.kind === "user") && !events.some(event => event.kind.startsWith("tool"));
-  const checks = [[matched, "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
+  const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
   const output = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : waitingForPin(task) ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
-  const canSave = !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
+  const canSave = !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
     (!task.trial?.checksDigest || wording) && assessment === assessmentNote(task.taskId, true);
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
@@ -297,7 +326,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
-    ${!sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
+    ${!approval && !sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
     ${canSave ? savePanel(wording) : ""}
     ${matched && task.trial?.repeatOf ? btn("Use saved task", "repeat", true) : ""}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
@@ -317,11 +346,12 @@ export function result(project, task, events, incomplete, latest, criterion, ass
           <small>Open the checker in a recent browser, choose the saved file and paste the code.</small>
         </div>
       </div>` : ""}
+      ${approval ? reviewedPlan(approval) : ""}
       <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
         "Model": task.model || "Sample reply", "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
         "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
       <div class="try-actions">${matched ? btn("Try another run", "again") : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
-    <p class="try-foot">Ready to refine this draft? <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);
+    <p class="try-foot">${approval ? "This example did not release your agent." : "Ready to refine this draft?"} <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);
 }
 
 /** Literal data check. No inference about paraphrases, missing information or general truth. */

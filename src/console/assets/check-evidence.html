@@ -163,6 +163,11 @@ function show({ run, verdict, exercise, row }) {
     ["Tools offered", toolNames],
     ["Model requests", requests.length],
     ["Turn outcomes", run.endings.join(", ") || "Not recorded"],
+    ...(run.trial?.approval ? [
+      ["Task", "One local example under a reviewed plan. Compare the fingerprints with your project."],
+      ["Plan", run.trial.approval.planDigest], ["Activation record", run.trial.approval.entrySha256],
+      ["Storage rules", run.trial.approval.registrySha256], ["Review request", run.trial.approval.approvalRequestSha256]
+    ] : []),
     ...(run.trial?.check ? [
       ["Separate reply check", !verdict ? "No signed result" : verdict.status === "passed" ? "Passed" : "Did not pass"],
       ...(verdict ? [["Text rules passed", verdict.rules.filter(item => item.passed).length + " of " + verdict.rules.length],

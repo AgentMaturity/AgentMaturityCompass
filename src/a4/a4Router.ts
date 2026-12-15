@@ -54,6 +54,8 @@ import {
 import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { openA4RouteStore, withA4StoreAccess } from "./a4RouteStore.js";
 import { planStorageView } from "./a4StorageView.js";
+import { approvedExample } from "./a4DeviceReview.js";
+import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { verifyA4Chain } from "./a4Verify.js";
 import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
 export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
@@ -289,7 +291,7 @@ function options(route: A4Route): void {
     refKinds: A4_REF_KINDS, expertise: ["novice", "practitioner", "expert"], questions: STAGE_QUESTIONS, choices: STAGE_CHOICES,
     catalogTerms: catalogTerms(), // the terms each Adapt fact question takes (catalog/vocabulary.yaml); null when it does not read
     limits: { eventWindow: A4_EVENT_WINDOW, presenceTtlMs: A4_PRESENCE_TTL_MS, requestWindowMs: A4_REQUEST_WINDOW_MS, bodyBytes: BODY_LIMIT },
-    workspace: { signingRoute: route_, readOnly: route.native?.executionAllowed() !== true, start: startFacts(route.workspace, route.principal, route.principal?.authSource === "WORKSPACE_ROUTER") },
+    workspace: { signingRoute: route_, onDevice: onDeviceModel(), readOnly: route.native?.executionAllowed() !== true, start: startFacts(route.workspace, route.principal, route.principal?.authSource === "WORKSPACE_ROUTER") },
     // Supported integration paths arrive with Assemble (P1-60). The running image digest would come from the bootstrap
     // report (never studioServer.ts); runBootstrap records none, so it is null with its reason (P1-62).
     integrationClaims: [], imageDigest: null, imageDigestReason: "the bootstrap report records no image digest, so A4's prepared files pin the image by tag (IMAGE_TAG_ONLY)"
@@ -524,7 +526,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
       gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, readiness.gates.completion, query.live.driftedSlots, route.principal, store),
-      buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
+      approvedExample: approvedExample(store, state, route.principal?.key), buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
     return true;
   }
   if (rest === "/readiness") {
@@ -687,7 +689,6 @@ async function dispatch(route: A4Route): Promise<void> {
   if (rest === "/starters" && route.method === "GET") {
     assertQuery(route.params, []);
     const { industryStarters } = await import("./industryStarters.js");
-    const { onDeviceModel } = await import("../llm/providers/onDevice.js");
     const { packGuidance } = await import("./packGuidance.js");
     const starters = industryStarters();
     return apiSuccess(route.res, { starters, guidance: packGuidance(starters), onDevice: onDeviceModel() });

@@ -18,6 +18,8 @@ import { headSeqSchema } from "./a4Schema.js";
 import { loadA4State } from "./a4Gates.js";
 import { checkTrialReference, requireActiveShortcut, trialComparison } from "./trialReference.js";
 
+import { approvedExample } from "./a4DeviceReview.js";
+
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
 const reviewBody = z.strictObject({
@@ -67,8 +69,12 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
   const { principal, native } = localOwner(route);
   const state = precheck(route, projectId, "ask", body.expectedHeadSeq, true);
   const project = state.project;
-  if (project.created_by_key !== principal.key || project.stage !== "aspire" || project.hold || project.deployed_release_id)
-    throw a4Fail(403, "A4_TRIAL_DRAFT", "Try your own active Aspire draft before taking it through the approval steps.");
+  if (project.created_by_key !== principal.key || !["aspire", "activate"].includes(project.stage) || project.hold || project.deployed_release_id)
+    throw a4Fail(403, "A4_TRIAL_DRAFT", "Use your own active draft or a project approved for a local example.");
+  const approvedPlan = approvedExample(route.store, state, principal.key);
+  if (project.stage === "activate" && (!approvedPlan || body.provider !== "ondevice" || body.model !== approvedPlan.model ||
+      body.connection !== "local" || body.practice || body.repeatOf))
+    throw a4Fail(409, "A4_APPROVED_EXAMPLE_HELD", "Check the approved plan and storage settings. Only one example on the built-in model can run here.");
   const { answers } = aspireSpecOf(state);
   if (Object.values(answerGaps(answers)).some(items => items.length > 0))
     throw a4Fail(409, "A4_BRIEF_INCOMPLETE", "Finish the required Aspire answers and review any changed answers first.");
@@ -98,6 +104,7 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
   const pricing = body.connection === "key" || body.connection === "configured" ? trialPrice(body.provider, body.model!) : undefined;
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
+    ...(approvedPlan ? { approvedPlan } : {}),
     ...(pricing ? { priceDigest: sha256Hex(canonicalize(pricing)) } : {}),
     ...(practice ? { practice } : {}),
     ...(body.repeatOf ? { repeatOf: body.repeatOf } : {}),

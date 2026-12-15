@@ -462,6 +462,11 @@ export function renderStartHere(ctx) {
       noticeChip("Self-reported", `${TRUTH.signatures}. Every A4 record is self-reported; nothing here says the agent is safe, correct or lawful.`)
         .replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="start:self"')}</div></div>
     ${stageRoute(project, stage, state)}
+    ${project.approvedExample && here && !project.hold ? `<section class="a4-storage-review" aria-label="Approved local example">
+      <h3>Try this plan on your Mac</h3>
+      <p>Qwen3 can draft a reply to one fictional example. Read the instructions before it runs. The agent stays on this Mac and cannot act on the reply.</p>
+      <a class="button" href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try an example under this plan</a>
+    </section>` : ""}
     <div class="a4-step-panel" data-state="${here ? state : "todo"}">
       <h3 id="a4StartTitle"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}

@@ -12,6 +12,9 @@ export function compareGuidedRuns(first: CheckedRun, second: CheckedRun) {
   const a = first.run, b = second.run;
   const before = first.verdict, after = second.verdict;
   if (!before || !after || !a.trial?.check?.proof || !b.trial?.check?.proof ||
+      a.trial.approval?.planDigest !== b.trial.approval?.planDigest || a.trial.approval?.entrySha256 !== b.trial.approval?.entrySha256 ||
+      a.trial.approval?.registrySha256 !== b.trial.approval?.registrySha256 ||
+      a.trial.approval?.approvalRequestSha256 !== b.trial.approval?.approvalRequestSha256 ||
       a.trial.connection === "sample" || a.trial.connection !== b.trial.connection ||
       a.sessionSha256 === b.sessionSha256 || a.sessionRoot === b.sessionRoot ||
       a.trial.reviewDigest === b.trial.reviewDigest || a.endedAt > b.startedAt ||

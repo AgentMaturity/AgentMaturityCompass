@@ -8,6 +8,29 @@ import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
+test("an approved local example is optional, fixed to the reviewed model and visibly separate from a release", async () => {
+  const { connect } = await import("../../src/console/assets/a4TrialView.js");
+  const { firstStorageHtml, declaredStorageHtml } = await import("../../src/console/assets/a4LocalStorage.js");
+  const model = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
+  const setup = (onDevice: string | null, roles = ["OWNER"]) => firstStorageHtml({
+    project: { destinationRegistry: "missing" }, me: { roles }, options: { workspace: { onDevice } },
+    readiness: { items: [{ id: "plan_signed", status: "READY" }] }, stageRevision: { spec: { profile: { jurisdictions: { value: ["US"] } } } }
+  });
+  expect.soft(setup(null)).not.toContain("data-allow-device");
+  expect.soft(setup(model, ["APPROVER"])).not.toContain("data-allow-device");
+  expect.soft(setup(model)).toContain("data-allow-device");
+  expect.soft(setup(model)).not.toMatch(/<input[^>]+data-allow-device[^>]*\bchecked\b/);
+  const approval = { model, registrySha256: "1".repeat(64), planDigest: "sha256:" + "2".repeat(64), entrySha256: "3".repeat(64) };
+  expect.soft(declaredStorageHtml({ ...approval, deviceModel: model, providerAccess: true, destinations: [], channels: ["provider"] })).toContain(model);
+  const project = { name: "Invoices", projectId: "a4p_example", approvedExample: approval };
+  const form = connect(project, { providers: [{ id: "ondevice", local: true, model }, { id: "chatgpt" }] },
+    { example: "Example 4", provider: "ondevice" }, { job: "Check a fictional invoice" }, [], {}, undefined);
+  expect(form).toContain("Review this run");
+  expect(form).toContain(approval.registrySha256);
+  expect(form).toContain("Example 4");
+  expect(form).not.toMatch(/<select|Edit the job|API key|ChatGPT|Claude|ten made-up tickets/i);
+});
+
 test("a short description can suggest every field and every pack without an account or model", () => {
   const starters = industryStarters();
   const tasks = `farm-to-fork|Track food deliveries from farms

@@ -4455,6 +4455,9 @@ components:
             allowOfflineProbe:
               enum:
                 - true
+            allowDeviceExample:
+              enum:
+                - true
             expectedHeadSeq:
               type: integer
               minimum: 0
@@ -4486,6 +4489,9 @@ components:
               enum:
                 - true
             allowOfflineProbe:
+              enum:
+                - true
+            allowDeviceExample:
               enum:
                 - true
             expectedHeadSeq:

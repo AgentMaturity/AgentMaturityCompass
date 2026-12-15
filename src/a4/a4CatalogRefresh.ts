@@ -26,8 +26,8 @@ import { assertMember, liveRolesFor } from "./a4Identity.js";
 import { a4Fail, assertQuery, callOf, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError, refreshVolatileFacts } from "./a4Store.js";
 import { verifyA4Chain } from "./a4Verify.js";
-import { activationExecutionId, activationStorage, boundPlanOf } from "./adaptPolicy.js";
-import { ACTIVATE_PLAN_EFFECT_ID, profileIdOf } from "./spec/adapt.js";
+import { activatedGateOf, activationStorage } from "./adaptPolicy.js";
+import { profileIdOf } from "./spec/adapt.js";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const inputSchema = z.discriminatedUnion("action", [
@@ -70,20 +70,15 @@ function comparison(route: A4Route) {
   if (!snapshot || !before || !projectId || before.profile.profileId !== profileIdOf(projectId)) throw unavailable();
   const state = loadA4State(store, projectId, Date.now());
   assertMember(state.members, principal, ["owner", "approver"]);
-  const { project, chain } = state;
+  const { project } = state;
   const live = refreshVolatileFacts(workspace, project);
   if (live.readOnly !== false || live.freeze?.active !== false || project.hold || project.stage === "retired" ||
     state.effects.some(row => row.state === "running") || state.practice) throw unavailable();
   const { approvalPolicySha256, required } = catalogApprovalRules(workspace);
   const verification = verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: false });
   if (verification.integrity.status !== "pass") throw unavailable();
-  const finished = chain.find(link => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID &&
-    link.body.executionId === activationExecutionId(before) && link.body.approvalRequestId === snapshot.signed.approvalRequestId);
-  const started = finished && chain.find(link => link.kind === "EFFECT_STARTED" && link.body.effectId === finished.body.effectId &&
-    link.body.effect === ACTIVATE_PLAN_EFFECT_ID && link.body.executionId === finished.body.executionId);
-  if (typeof started?.body.gateId !== "string") throw unavailable();
-  const gate = gateRowOf(state, started.body.gateId);
-  if (boundPlanOf(state, gate).plan.digest !== before.digest) throw unavailable();
+  const gate = activatedGateOf(state, snapshot);
+  if (!gate) throw unavailable();
   const revision = state.revisions.find(row => row.revision_no === gate.revision_no);
   if (!revision) throw unavailable();
   const profile = parseDeploymentProfile((JSON.parse(revision.spec_json) as { profile: unknown }).profile);

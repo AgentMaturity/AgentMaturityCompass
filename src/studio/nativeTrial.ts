@@ -12,6 +12,10 @@ export const trialConnection = z.enum(["sample", "local", "key", "configured", "
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
   answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,
+  approvedPlan: z.strictObject({
+    approvalRequestId: z.string().regex(/^apprreq_[a-f0-9]{32}$/), entrySha256: digest, registrySha256: digest,
+    planDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), model: z.string().min(1).max(200), aspireRevision: z.number().int().positive()
+  }).optional(),
   practice: z.string().regex(/^[0-9a-f]{24}$/).optional(), checksDigest: digest.optional(), priceDigest: digest.optional(), repeatOf: digest.optional()
 });
 export type TrialBinding = z.infer<typeof trialBinding>;
@@ -61,6 +65,8 @@ export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequ
   const { reviewDigest, ...binding } = trialBinding.parse(trial.binding);
   if (actor.demo || !actor.principalId.startsWith("session:LOCAL_USER:") || input.tools !== "none" ||
     input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
+    (binding.approvedPlan && (input.provider !== "ondevice" || input.model !== binding.approvedPlan.model || binding.connection !== "local" ||
+      binding.practice || binding.repeatOf || binding.priceDigest)) ||
     (binding.practice && (binding.connection === "sample" || trial.checks || binding.repeatOf)) ||
     (binding.repeatOf && binding.connection === "sample") || !matchesTrialConnection(input.provider, binding.connection) ||
     trialChecksDigest(trial.checks) !== binding.checksDigest ||

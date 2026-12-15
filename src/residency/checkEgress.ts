@@ -9,6 +9,8 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadDestinationRegistrySnapshot, loadPinnedResidencyProfile } from "./destinationRegistry.js";
 import type { DeploymentProfile } from "../catalog/compiler/types.js";
+import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
+import { isDeviceDestination } from "./deviceDestination.js";
 import { isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -146,6 +148,10 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
+  if (destination && isDeviceDestination(destination.destinationId) && (input.channel !== "provider" ||
+    input.url !== ON_DEVICE_ORIGIN + ON_DEVICE_PATH || input.providerId !== "ondevice" || !isReviewedDeviceTransport(transport))) {
+    return block(input, "destination_unregistered", "reviewed_device_required", applicable, destination.destinationId);
+  }
   if (destination?.destinationId === OFFLINE_REHEARSAL && (input.channel !== "provider" || input.url !== STUB_DISPATCH_URL ||
     input.providerId !== STUB_PROVIDER_ID || !isBuiltInRehearsal(transport))) {
     return block(input, "destination_unregistered", "offline_transport_required", applicable, destination.destinationId);

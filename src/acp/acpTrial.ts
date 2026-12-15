@@ -1,5 +1,8 @@
 import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
 import { matchesTrialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import type { HttpTransport } from "../llm/adapter/transport.js";
+import { approvedExampleTransport, onDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
+import { checkEgress } from "../residency/checkEgress.js";
 
 /** The parent supplies references. Authority comes from the current signed task and the exact reviewed input. */
 export interface AcpReviewedTask {
@@ -27,7 +30,7 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
   };
   checkContext();
   let opened: string | null = null;
-  let submitted = false, sent = false;
+  let submitted: string | null = null, sent = false;
 
   // The parent changes the session id once after session/new. A resumed connection cannot re-arm the guard.
   const current = (sessionId: string) => {
@@ -38,6 +41,11 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
         pending.model !== model || !pending.trial || taskBodyHash(pending.trial) !== taskBodyHash(trial) ||
         taskBodyHash(pending.submissions) !== taskBodyHash(task.submissions)) refused();
     checkContext();
+  };
+  const dispatch = (sessionId: string) => {
+    if (!submitted || sent) refused();
+    current(sessionId);
+    sent = true;
   };
   return {
     open(sessionId: string): void {
@@ -52,12 +60,26 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
       const { reviewDigest, ...binding } = trial;
       if (taskBodyHash(input) !== submission.bodyHash ||
           trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest) refused();
-      submitted = true;
+      submitted = taskBodyHash(text);
     },
-    dispatch(sessionId: string): void {
-      if (!submitted || sent) refused();
-      current(sessionId);
-      sent = true;
+    dispatch,
+    transport(sessionId: string, base: HttpTransport): HttpTransport {
+      if (!trial.approvedPlan) return request => { dispatch(sessionId); return base(request); };
+      if (base !== onDeviceTransport || provider !== "ondevice" || model !== trial.approvedPlan.model ||
+        trial.connection !== "local" || trial.practice || trial.repeatOf || trial.priceDigest) return refused();
+      const transport = approvedExampleTransport(async (text, system) => {
+        if (taskBodyHash(text) !== submitted || system !== review.systemPrompt) return refused();
+        dispatch(sessionId);
+        const { verifyApprovedExample } = await import("../a4/a4DeviceReview.js");
+        const confirm = () => {
+          current(sessionId);
+          if (!verifyApprovedExample(workspace, agentId, review.initiator, trial)) refused();
+          checkEgress({ workspace, channel: "provider", url: ON_DEVICE_ORIGIN + ON_DEVICE_PATH, providerId: provider }, transport);
+        };
+        confirm();
+        return confirm;
+      });
+      return transport;
     }
   };
 }

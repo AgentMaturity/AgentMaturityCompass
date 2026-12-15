@@ -1,3 +1,4 @@
+import { sha256Hex } from "../utils/hash.js";
 import { exportRunManifest } from "../attest/runManifest.js";
 import { verifyRunWithReply, verifyRunManifest } from "../attest/runManifestVerification.js";
 import { readReplyCheck } from "../attest/replyLedger.js";
@@ -18,14 +19,16 @@ function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: s
     throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "No matching example was found.");
   if (!task.closed || task.pendingTurn || task.lastFailure)
     throw new NativeTaskServiceError("TRIAL_UNFINISHED", 409, "Finish the example and verify its record first.");
-  const { reviewDigest, headDigest, answersDigest, packDigest, connection, checksDigest } = task.trial;
+  const { reviewDigest, headDigest, answersDigest, packDigest, connection, checksDigest, approvedPlan } = task.trial;
+  const approval = approvedPlan && { planDigest: approvedPlan.planDigest, entrySha256: approvedPlan.entrySha256,
+    registrySha256: approvedPlan.registrySha256, approvalRequestSha256: sha256Hex(approvedPlan.approvalRequestId) };
   const stored = checksDigest ? readReplyCheck(workspace, trust, reviewDigest, checksDigest) : undefined;
   if (recordedOnly && !stored?.recordedManifest)
     throw new NativeTaskServiceError("TRIAL_UNFINISHED", 409, "The original signed reply check is unavailable.");
   const check = stored && { ...stored.check, ...(proof ? { proof } : {}) };
   const exported = exportRunManifest(workspace, sessionId, trust, { recordedManifest: stored?.recordedManifest, studio: {
     agentId: task.agentId, provider: task.provider, model: task.model, principalId: task.principalId,
-    trial: { reviewDigest, headDigest, answersDigest, packDigest, connection, ...(check ? { check } : {}) }
+    trial: { reviewDigest, headDigest, answersDigest, packDigest, connection, ...(approval ? { approval } : {}), ...(check ? { check } : {}) }
   } });
   return exported;
 }

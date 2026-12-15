@@ -13,7 +13,8 @@ import type { HttpTransport } from "../adapter/transport.js";
 
 export const ON_DEVICE_MODEL = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
 export const ON_DEVICE_ORIGIN = "http://ondevice.invalid";
-const endpoint = "/v1/chat/completions";
+export const ON_DEVICE_PATH = "/v1/chat/completions";
+const endpoint = ON_DEVICE_PATH;
 
 // Only the installed package running under its own bundled executable can select this handler.
 // There is no configuration key, browser parameter or workspace path for installing executables.
@@ -62,6 +63,23 @@ async function ready(socketPath: string, signal: AbortSignal): Promise<void> {
 
 export const onDeviceTransport: HttpTransport = input => dispatch(input, review);
 
+const reviewed = new WeakSet<HttpTransport>();
+export const isReviewedDeviceTransport = (transport?: HttpTransport) => !!transport && reviewed.has(transport);
+
+/** Only this private-socket implementation can carry an approved example. No caller-supplied fetch or URL. */
+export function approvedExampleTransport(prepare: (text: string, system: string) => Promise<() => void>): HttpTransport {
+  const transport: HttpTransport = async input => {
+    const body = Buffer.from(input.body);
+    const parsed = review.safeParse(JSON.parse(body.toString("utf8")));
+    if (!parsed.success) throw new Error("Use the reviewed example with the built-in model.");
+    const { messages } = parsed.data;
+    const confirm = await prepare(messages[1].content, messages[0].content);
+    return dispatch({ ...input, body }, review, confirm);
+  };
+  reviewed.add(transport);
+  return transport;
+}
+
 /** Separate from single-turn drafts. Only the two reviewed prompts, in order and with their tool-free history. */
 export function deviceExerciseTransport(system: string, prompts: readonly string[]): HttpTransport {
   if (prompts.length !== 2 || [system, ...prompts].some(text => !content.safeParse(text).success))
@@ -81,7 +99,7 @@ export function deviceExerciseTransport(system: string, prompts: readonly string
   };
 }
 
-async function dispatch(input: Parameters<HttpTransport>[0], shape: z.ZodType) {
+async function dispatch(input: Parameters<HttpTransport>[0], shape: z.ZodType, confirm?: () => void) {
   const worker = runtime();
   if (!worker || input.method !== "POST" || input.url !== ON_DEVICE_ORIGIN + endpoint || input.headers.authorization ||
       !shape.safeParse(JSON.parse(input.body.toString("utf8"))).success)
@@ -106,6 +124,8 @@ async function dispatch(input: Parameters<HttpTransport>[0], shape: z.ZodType) {
   };
   try {
     await ready(socketPath, signal);
+    // Model startup is asynchronous. Recheck approval before writing a single prompt byte.
+    confirm?.();
     const result = await exchange(socketPath, signal, input.body);
     const body = async function* () {
       try { for await (const chunk of result) yield chunk as Buffer; }
