@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { approvalCallField } from "../../src/evidence/sessionAudit.js";
+
 import { initWorkspace } from "../../src/workspace.js";
 import { initActionPolicy } from "../../src/governor/actionPolicyEngine.js";
 import { initToolsConfig } from "../../src/toolhub/toolhubValidators.js";
@@ -83,6 +85,45 @@ const allDecisions = (f: Fixture) => listApprovalDecisions({ workspace: f.worksp
 const onlyRequest = (f: Fixture) => { const rows = auditRequestListForApi(f.workspace); expect(rows).toHaveLength(1); return rows[0]!; };
 
 describe("audit request create binds the requester to the session", () => {
+  it("shows only the signed report selection to the reviewer and holds a changed destination", async () => {
+    const f = fixture(), requester = f.login("asha", ["OWNER"]), auditor = f.login("ada", ["AUDITOR"]);
+    const share = auditBinderExportRequestCli({ workspace: f.workspace, scope: "agent", id: "default",
+      agentId: "default", outFile: join(f.workspace, "external.amcaudit"), sessionTokenFile: requester.tokenFile });
+    const grant = () => getApprovalInboxItem({ workspace: f.workspace, agentId: "default", approvalRequestId: share.approvalRequestId });
+    const call = (roles: UserRole[]) => approvalCallField(f.workspace, grant().request, "PENDING", {
+      isAdmin: false, userId: auditor.user.userId, roles
+    }).call;
+    expect(call(["VIEWER"])).toBeUndefined();
+    const detail = call(["AUDITOR"]);
+    expect(detail).toMatchObject({ approveHere: true, digest: grant().request.boundHashes.intentHash });
+    expect(JSON.stringify(detail)).toContain("external.amcaudit");
+    expect(JSON.stringify(detail)).not.toContain(f.workspace);
+    await approvalsCli("show", "--agent", "default", share.approvalRequestId);
+    const shown = JSON.parse(String(vi.mocked(console.log).mock.calls.at(-1)?.[0]));
+    expect(shown.call).toEqual(detail);
+    const path = join(f.workspace, ".amc", "audit", "binders", "pending", share.approvalRequestId + ".json");
+    const body = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...body, outFile: join(f.workspace, "changed.amcaudit") }));
+    expect(call(["AUDITOR"])).toHaveProperty("unavailable");
+    expect(grant().contextIntegrity.valid).toBe(false);
+    await expect(reviewerApprove(f, share.approvalRequestId, auditor)).rejects.toThrow(/changed or is no longer trusted|untrusted|export|report/i);
+    expect(allDecisions(f)).toHaveLength(0);
+  });
+
+  it("keeps one place for an owner when two auditors review a full export first", async () => {
+    const f = fixture(), requester = f.login("asha", ["OWNER"]), owner = f.login("olga", ["OWNER"]);
+    const share = auditBinderExportRequestCli({ workspace: f.workspace, scope: "workspace", agentId: "default",
+      outFile: join(f.workspace, "external.amcaudit"), sessionTokenFile: requester.tokenFile });
+    const show = () => getApprovalInboxItem({ workspace: f.workspace, agentId: "default", approvalRequestId: share.approvalRequestId });
+    await reviewerApprove(f, share.approvalRequestId, f.login("ada", ["AUDITOR"]));
+    await reviewerApprove(f, share.approvalRequestId, f.login("bob", ["AUDITOR"]));
+    expect(show()).toMatchObject({ status: "PENDING", executionReady: false, quorum: { received: 1, required: 2 } });
+    await reviewerApprove(f, share.approvalRequestId, owner);
+    expect(show()).toMatchObject({ status: "QUORUM_MET", executionReady: true, quorum: { received: 2 } });
+    await expect(auditBinderExportExecuteCli({ workspace: f.workspace, approvalRequestId: share.approvalRequestId,
+      sessionTokenFile: requester.tokenFile })).resolves.toMatchObject({ outFile: join(f.workspace, "external.amcaudit") });
+  });
+
   it("binds external report sharing to an owner session and keeps the requester out of the quorum", async () => {
     const f = fixture(), requester = f.login("asha", ["OWNER"]), owner = f.login("olga", ["OWNER"]), auditor = f.login("ada", ["AUDITOR"]);
     const open = (sessionTokenFile?: string) => auditBinderExportRequestCli({ workspace: f.workspace, scope: "workspace",

@@ -35,6 +35,7 @@ import {
   type ApprovalDecisionKind,
   type ApprovalRequestRecord
 } from "./approvalChainStore.js";
+import { reviewedExport } from "../audit/externalShare.js";
 import { evaluateApprovalQuorum, isApprovalInitiator, terminalApproverAllowed } from "./approvalQuorum.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { AUTHZ_INTENT_SCHEMA } from "../actions/authorizationRecord.js";
@@ -184,6 +185,10 @@ function approvalRequestContextError(workspace: string, request: ApprovalRequest
     return `budgets signature invalid: ${budgetsSig.reason ?? "unknown"}`;
   }
 
+  if (request.toolName === "audit.binder.export" && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
+    try { reviewedExport(workspace, request); }
+    catch { return "The report scope or destination cannot be verified. Open a new request."; }
+  }
   const hashActionPolicy = sha256Hex(readFileSync(join(workspace, ".amc", "action-policy.yaml")));
   const hashTools = sha256Hex(readFileSync(join(workspace, ".amc", "tools.yaml")));
   const hashBudgets = sha256Hex(readFileSync(join(workspace, ".amc", "budgets.yaml")));

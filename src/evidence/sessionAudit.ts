@@ -6,6 +6,7 @@
  * The call shown for an approval is the one the session recorded before the person was asked, and only when its
  * arguments hash to the digest the signed request binds (`callMatchesRequest`); otherwise it says why it is not shown.
  */
+import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -262,6 +263,17 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   ShownCall | { readonly unavailable: string; readonly approveHere?: false } | { readonly withheld: readonly string[]; readonly digest: string; readonly approveHere: false } {
   if (status !== "PENDING") return { unavailable: "this request is no longer pending; see the session record (Records, Agent sessions) for any recorded outcome" };
   try {
+    if (request.toolName === "audit.binder.export") {
+      const intent = reviewedExport(workspace, request), digest = request.boundHashes.intentHash;
+      const kinds = secretKinds(JSON.stringify(intent), request.toolName);
+      if (kinds.length) return { withheld: kinds, digest, approveHere: false };
+      const scope = intent.scopeType === "WORKSPACE" ? "the whole workspace" :
+        (intent.scopeType === "AGENT" ? "agent " : "group ") + intent.scopeId;
+      const shown = shareable(workspace, { title: "Save a full report for external sharing", complete: true,
+        lines: ["Include " + scope + ".", "Save to " + JSON.stringify(intent.outFile),
+          "An owner and a different reviewer must approve. The requester cannot count.", "Saving the file does not send it."] });
+      return { ...shown, digest, approveHere: true };
+    }
     const call = recordedCall(workspace, request);
     if ("unavailable" in call) return call;
     if (!callMatchesRequest(workspace, request, call)) return { unavailable: "the recorded call does not match what the signed request binds, so it is not shown" };

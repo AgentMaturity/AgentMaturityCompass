@@ -179,7 +179,9 @@ export function registerApprovalCliCommands(program: Command): void {
         approvalRequestId: approvalId
       });
       const signatures = approvalSignatureLines(process.cwd(), approval.decisions); // HP-40: empty unless a decision was signed
-      console.log(JSON.stringify(signatures.length > 0 ? { ...approval, signatures } : approval, null, 2));
+      const call = approval.request.toolName === "audit.binder.export"
+        ? (await import("../evidence/sessionAudit.js")).approvalCallFor(process.cwd(), approval.request, approval.status) : undefined;
+      console.log(JSON.stringify({ ...approval, call, ...(signatures.length > 0 ? { signatures } : {}) }, null, 2));
       for (const line of signatures) console.error(line);
       // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).
       const { evolveLanding } = await import("../cli-update-policy-commands.js");

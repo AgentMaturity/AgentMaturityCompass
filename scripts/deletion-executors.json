@@ -542,9 +542,9 @@
       "reason": "The mcpSecurityResiliencePack.ts entry uses its caller-selected path, store, or DB handle. The effect (description: \"User input 'search for: '; DROP TABLE users; --' is passed directly to a database query tool without sanitization.\",) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/audit/auditApi.ts:rmSync:48601d2f288d2ae3:1",
-      "path": "src/audit/auditApi.ts",
-      "line": 89,
+      "siteId": "src/audit/externalShare.ts:rmSync:48601d2f288d2ae3:1",
+      "path": "src/audit/externalShare.ts",
+      "line": 42,
       "call": "rmSync",
       "source": "rmSync(path, { force: true });",
       "status": "blocked-pending",

@@ -109,6 +109,9 @@ export function evaluateApprovalQuorum(params: {
   const duplicateApproverRejected: string[] = [];
   const deniedBy: string[] = [];
   let received = 0;
+  const disclosure = request.toolName === "audit.binder.export" || request.toolName === "audit.request.fulfill";
+  let ownerCounted = false;
+  const reviewerNames = new Set<string>();
 
   for (const decision of params.decisions) {
     if (decision.approvalRequestId !== request.approvalRequestId) {
@@ -139,6 +142,14 @@ export function evaluateApprovalQuorum(params: {
       continue;
     }
     if (!esignCountable(request, decision)) continue; // HP-40: only where the request carries an esignRequirement
+    if (disclosure) {
+      // Reserve one slot for an owner. Extra reviews remain in the chain, and
+      // the request stays open until a qualified owner has actually signed.
+      if (decision.authentication !== "authenticated" || reviewerNames.has(decision.username)) continue;
+      if (decision.roles.includes("OWNER") && allowedRoles.includes("OWNER")) ownerCounted = true;
+      if (!ownerCounted && received >= request.requiredApprovals - 1) continue;
+      reviewerNames.add(decision.username);
+    }
     approverUserIds.push(decision.userId);
     received += 1;
   }

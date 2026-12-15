@@ -4110,7 +4110,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
             agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
             ...parseScope(parsed),
             outFile: parsed.outFile
-          });
+          }, { studioExport: true });
           json(res, 202, requested);
           return;
         }

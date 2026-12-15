@@ -205,6 +205,45 @@ describe("the admin token cannot approve in Studio", () => {
     expect(killSwitchStatus(workspace).kills.some((kill) => kill.killId === killId)).toBe(false);
   });
 
+  it("shows the exact external report on the review page only and accepts owner-last approval in Studio", async () => {
+    const path = "/audit/binder/export";
+    const outFile = ".amc/audit/binders/exports/agent/default/owner-review.amcaudit";
+    const input = { externalShare: true, scopeType: "AGENT", scopeId: "default", outFile };
+    const requested = await asUser(path, owner, input);
+    expect(requested.status).toBe(202);
+    const { approvalRequestId } = await requested.json() as { approvalRequestId: string };
+    const approval = "/approvals/requests/" + approvalRequestId;
+    const get = async (session: Session, suffix = "") => {
+      const result = await fetch(origin + approval + suffix, { headers: { cookie: "amc_session=" + session.token } });
+      expect(result.status).toBe(200);
+      return result.json() as Promise<{ call?: { lines: string[]; approveHere: boolean }; requestDigestSha256: string; status: string }>;
+    };
+    expect(JSON.stringify(await get(auditorA, "/view"))).not.toContain("owner-review.amcaudit");
+    const sign = async (person: Session) => {
+      const detail = await get(person);
+      expect(detail.call?.approveHere).toBe(true);
+      expect(detail.call?.lines.join(" ")).toContain(outFile);
+      expect(detail.call?.lines.join(" ")).toContain("agent default");
+      expect(JSON.stringify(detail.call)).not.toContain(workspace);
+      return asUser(approval + "/decide", person, { decision: "APPROVE_EXECUTE", reason: "Reviewed the full report",
+        expectedRequestDigestSha256: detail.requestDigestSha256 });
+    };
+    expect((await sign(auditorA)).status).toBe(200);
+    expect((await sign(auditorB)).status).toBe(200);
+    expect((await get(auditorA)).status).toBe("PENDING");
+    const second = createSession({ workspace, user: addUser({ workspace, username: "second-owner", password: "second-review-password", roles: ["OWNER"] }) });
+    expect((await sign(second)).status).toBe(200);
+    const result = await asUser(path, owner, { approvalRequestId });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ outFile: join(workspace, outFile) });
+  }, 60_000);
+
+  it("refuses a cross-scope file before inviting reviewers to sign", async () => {
+    const result = await asUser("/audit/binder/export", owner, { externalShare: true, scopeType: "AGENT", scopeId: "default",
+      outFile: ".amc/audit/binders/exports/workspace/workspace/other-scope.amcaudit" });
+    expect(result.status).toBe(400);
+  });
+
   it("requires a named owner to start or redeem an external report approval", async () => {
     for (const body of [{ externalShare: true }, { approvalRequestId: "unknown-share" }]) {
       const response = await asAdmin("/audit/binder/export", body);

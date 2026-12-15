@@ -6,18 +6,17 @@ import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } fro
 import { TransparencyMerkleLagError } from "../transparency/merkleIndexState.js";
 import { KeyProviderError } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
-import { captureOrgFiles, orgPairBytes, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
-import { AuditSelectionError, parseScope, requireSeparateFulfillment } from "./auditSelection.js";
+import { assertOrgPairsCurrent, captureOrgFiles } from "../org/preparedOrgPairs.js";
+import { AuditSelectionError, captureStudioDestination, parseScope, requireSeparateFulfillment } from "./auditSelection.js";
 import { captureAuditApiAuthority, AuditBinderExecutionError } from "./binderRequestBoundary.js";
 import { AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
-import { rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { disclosureApprovals } from "./evidenceReview.js";
 import { captureApprovedExecutionConsumptionEntry, createApprovalForIntent } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
-import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { savePendingExport, removePendingExport, capturePendingExport } from "./externalShare.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditMapSchema, type AuditMapFile } from "./auditMapSchema.js";
@@ -57,41 +56,6 @@ import {
 import { evidenceRequestItemSchema } from "./evidenceRequestSchema.js";
 import { auditSchedulerRunNow, auditSchedulerSetEnabled, auditSchedulerSetEnabledAsync, auditSchedulerStatus } from "./auditScheduler.js";
 import type { TrustContext } from "../trust/trustContext.js";
-
-const pendingExportSchema = z.object({
-  v: z.literal(1),
-  requestId: z.string().min(1),
-  approvalRequestId: safeIdSchema,
-  intentId: z.string().min(1),
-  agentId: safeIdSchema,
-  scopeType: z.enum(["WORKSPACE", "NODE", "AGENT"]),
-  scopeId: z.string().min(1),
-  outFile: z.string().min(1),
-  evidenceRequestId: z.string().min(1).nullable().optional(),
-  createdTs: z.number().int()
-});
-
-function pendingExportDir(workspace: string): string {
-  return join(workspace, ".amc", "audit", "binders", "pending");
-}
-
-function pendingExportPath(workspace: string, approvalRequestId: string): string {
-  return join(pendingExportDir(workspace), `${safeIdSchema.parse(approvalRequestId)}.json`);
-}
-
-function savePendingExport(workspace: string, pending: z.infer<typeof pendingExportSchema>): string {
-  ensureDir(pendingExportDir(workspace));
-  const path = pendingExportPath(workspace, pending.approvalRequestId);
-  writeFileAtomic(path, JSON.stringify(pendingExportSchema.parse(pending), null, 2), 0o600);
-  return path;
-}
-
-function removePendingExport(workspace: string, approvalRequestId: string): void {
-  const path = pendingExportPath(workspace, approvalRequestId);
-  if (pathExists(path)) {
-    rmSync(path, { force: true });
-  }
-}
 
 
 
@@ -291,7 +255,7 @@ export function auditBinderExportRequestForApi(params: {
   scopeId?: string | null;
   outFile?: string | null;
   requestId?: string | null;
-}): {
+}, options: Pick<AuditPublicationOptions, "studioExport"> = {}): {
   requestId: string;
   approvalRequestId: string;
   intentId: string;
@@ -303,6 +267,11 @@ export function auditBinderExportRequestForApi(params: {
     scopeType: scope.scopeType,
     scopeId: scope.scopeId
   });
+  const target = resolve(params.workspace, outFile);
+  if (options.studioExport) captureStudioDestination(params.workspace, scope.scopeType, scope.scopeId, target)();
+  const files = captureOrgFiles([target, target + ".sha256"], options.studioExport ? params.workspace : undefined);
+  if (files.members.some(item => item.bytes !== null))
+    throw new AuditSelectionError("That export or its receipt already exists. Choose a new file name.", 409);
   const requestId = `auditexp_${randomUUID().replace(/-/g, "")}`;
   const intentId = `audit-export-${requestId}`;
   const approval = createApprovalForIntent({
@@ -355,14 +324,10 @@ export async function auditBinderExportExecuteForApi(params: {
   try {
   params = { ...params }; options = { ...options };
   const workspace = params.workspace, approvalRequestId = params.approvalRequestId, original = captureAuditApiAuthority(workspace, options);
-  const path = pendingExportPath(workspace, approvalRequestId), before = captureOrgFiles([path], workspace), bytes = orgPairBytes(before, path);
-  if (bytes === null) throw new Error("pending audit export is missing");
-  const pending = pendingExportSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
-  if (pending.approvalRequestId !== approvalRequestId) throw new Error("audit export approval identity differs");
+  const { pending, path, before, expectedIntentHash } = capturePendingExport(workspace, approvalRequestId);
   requireSeparateFulfillment(pending.evidenceRequestId);
   parseScope(pending);
-  const expectedIntentHash = sha256Hex(canonicalize({ requestId: pending.requestId, scopeType: pending.scopeType, scopeId: pending.scopeId,
-    outFile: resolve(workspace, pending.outFile), evidenceRequestId: pending.evidenceRequestId ?? null }));
+
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
     expectedIntentHash, expectedToolName: "audit.binder.export", expectedActionClass: "SECURITY" as const };
   let assertPrepared: (() => void) | undefined;
