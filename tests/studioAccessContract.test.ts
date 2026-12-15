@@ -49,8 +49,8 @@ function request(path: string, input?: unknown, authenticated = true) {
   });
 }
 
-async function fromContract(path: string, input?: unknown) {
-  const name = path.replace("/default/", "/{agentId}/");
+async function fromContract(path: string, input?: unknown, template?: string) {
+  const name = template ?? path.split("?")[0]!.replace("/default/", "/{agentId}/");
   const operation = spec.paths[name]![input === undefined ? "get" : "post"] as {
     responses: Record<string, { content: Record<string, { schema: object }> }>;
   };
@@ -306,3 +306,38 @@ it("blocks grants when the user file exists without its signature", async () => 
     expect((await request("/leases/issue", { ...exact, agentId: "default" })).status).toBe(403);
   } finally { renameSync(file + ".held", file); }
 });
+
+it("exposes free packs for all seven stations and distinguishes answers from practice through the Studio API", async () => {
+  const list = spec.paths["/industry-packs/list"]?.get as { parameters: { name: string; schema: { enum: string[] } }[] };
+  expect(list).toBeDefined();
+  const stations = list.parameters.find(param => param.name === "station")!.schema.enum;
+  expect(stations).toEqual(["education", "environment", "health", "wealth", "technology", "mobility", "governance"]);
+  const catalog = await fromContract("/industry-packs/list");
+  const packed = new Set<string>();
+  for (const station of stations) {
+    const result = await fromContract("/industry-packs/list?station=" + station);
+    expect(result.packs.length).toBeGreaterThan(0);
+    for (const item of result.packs) {
+      expect(item).toMatchObject({ domain: station, locked: false, claim: { statusDimensions: { result: "not_evaluated" } } });
+      packed.add(item.packId);
+    }
+  }
+  expect(packed.size).toBe(catalog.packs.length);
+  expect((await fromContract("/industry-packs/access")).entitlement.source).toBe("free");
+  for (const body of [undefined, {}]) expect(await fromContract("/industry-packs/checkout", body)).toMatchObject({ checkoutUrl: null });
+  const path = "/industry-packs/weave-to-wear", template = "/industry-packs/{packId}";
+  const view = await fromContract(path, undefined, template);
+  expect(view.pack.id).toBe("weave-to-wear");
+  const unanswered = await fromContract(path + "/score", { responses: {} }, template + "/score");
+  expect(unanswered).toMatchObject({ percentage: null, eligibleLevel: null });
+  const answers = Object.fromEntries(view.pack.questions.map((question: { id: string }) => [question.id, 5]));
+  const scored = await fromContract(path + "/score", { responses: answers }, template + "/score");
+  expect(scored).toMatchObject({ claimKind: "self_reported", eligibleLevel: 1 });
+  const practice = await fromContract(path + "/test", { agentId: "default", executedAttempts: 1 }, template + "/test");
+  expect(practice).toMatchObject({ status: "not_evaluated", regulatedEligible: false, executedQuestionIds: [] });
+  expect(spec.paths["/industry-packs/activate"]?.post).toMatchObject({ deprecated: true, "x-amc-roles": ["OWNER"] });
+  expect(spec.paths["/industry-packs/license/verify"]?.post).toMatchObject({ deprecated: true });
+  expect(spec.paths[template + "/test"]?.post).toMatchObject({ "x-amc-roles": ["OPERATOR", "OWNER"] });
+  expect((await request("/industry-packs/activate", { licenseKey: "fixture", expiresAt: "tomorrow" })).status).toBe(400);
+  expect((await request("/industry-packs/license/verify", { licenseKey: "fixture" })).status).toBe(422);
+}, 60_000);

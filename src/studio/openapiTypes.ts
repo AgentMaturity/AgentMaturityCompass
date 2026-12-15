@@ -1,6 +1,8 @@
 /** Common endpoint shape shared by Studio's modular OpenAPI descriptions. */
 export interface OpenApiOperation {
   summary?: string;
+  deprecated?: boolean;
+  "x-amc-roles"?: string[];
   description?: string;
   tags?: string[];
   security?: Array<Record<string, unknown[]>>;

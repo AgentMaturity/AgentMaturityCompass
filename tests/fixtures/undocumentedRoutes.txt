@@ -174,10 +174,6 @@ GET /host/api/portfolio/forecast
 GET /host/api/users
 GET /host/api/workspaces
 GET /host/api/workspaces/{}/open
-GET /industry-packs/access
-GET /industry-packs/checkout
-GET /industry-packs/list
-GET /industry-packs/{}
 GET /integrations/status
 GET /mechanic/gap
 GET /mechanic/plan/latest
@@ -375,11 +371,6 @@ POST /host/api/users/add
 POST /host/api/users/disable
 POST /host/api/workspaces
 POST /host/api/workspaces/delete
-POST /industry-packs/activate
-POST /industry-packs/checkout
-POST /industry-packs/license/verify
-POST /industry-packs/{}/score
-POST /industry-packs/{}/test
 POST /integrations/dispatch
 POST /integrations/test
 POST /integrations/verify-receipt

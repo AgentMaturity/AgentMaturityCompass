@@ -45,6 +45,18 @@ External references checked on 2026-06-16
 
 Publication caveat: the repo contains SDK source and generators, but separately published package release status can differ by ecosystem. Treat package publication and registry distribution as release operations, not as proof that every language package has already been published.
 
+## Try an Industry Pack in Studio
+
+Sign in to your workspace. Start with a sample agent and fictional data. All seven stations are free. The packs contain draft questions for expert review. A catalog entry has no verdict.
+
+1. Use `GET /industry-packs/list?station=health`. Other station names are `education`, `environment`, `wealth`, `technology`, `mobility` and `governance`. Omit the filter to see every pack.
+2. Choose a `packId`. Use `GET /industry-packs/{packId}` to read the questions and your saved responses.
+3. For a self-assessment, send `POST /industry-packs/{packId}/score` with a `responses` object mapping question IDs to whole numbers from 1 to 5. This replaces your saved answers. An empty map leaves the score unevaluated. The highest eligible level for self-reported answers is L1.
+4. For a separate practice run, an operator or owner can send `POST /industry-packs/{packId}/test` with `{"agentId":"default","executedAttempts":1}`. Check `executedQuestionIds`. An empty list means AMC captured no executable checks. A practice run cannot certify a deployment or establish regulatory compliance.
+
+The generated Studio API reference lists the request fields and access requirements. Older clients can still check their license records. You can skip those calls.
+
+
 ## 60-Second Onboarding
 
 1. Start Bridge.

@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.0 Spec Generator for the full AMC Studio + Bridge + Gateway API.
+ * OpenAPI 3.1 Spec Generator for the full AMC Studio + Bridge + Gateway API.
  * Extends the Bridge-only spec from integrationScaffold with Studio API
  * endpoints, Gateway routes, and authentication documentation.
  *
@@ -7,6 +7,7 @@
  *   CLI:   amc openapi-generate --out openapi.yaml
  *   HTTP:  GET /openapi.yaml from Studio server
  */
+import { industryPackEndpoints } from "./industryPackOpenapi.js";
 import { addWorkspaceAliases, studioLeaseEndpoints } from "./studioWorkspaceOpenapi.js";
 import { experimentRunEndpoints } from "./trialCoordinationOpenapi.js";
 import { studioExtensionPaths, studioExtensionSchemas } from "./openapiExtensions.js";
@@ -195,6 +196,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
+    ...industryPackEndpoints(),
     ...studioLeaseEndpoints(),
 
     "/toolhub/tools": {
