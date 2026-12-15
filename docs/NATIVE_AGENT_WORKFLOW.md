@@ -42,6 +42,14 @@ Never put the value in a command argument. `describe` reports configuration meta
 
 **Select the native agent explicitly with `--agent reviewer`.** Guide, run and chat use the same selection order as AMC: the explicit flag, `AMC_AGENT_ID`, `.amc/current-agent`, then `default`. The guide pins the resolved identity in its next native command. Chat pins it for all turns, inspections and authenticated approval requests, even if the current-agent file changes while the terminal is open. Tools, budgets, MCP and delegates receive that same identity; selecting an agent does not create or widen its grants. Resume requires the original signed session identity and refuses a mismatch before recovery or dispatch. Fork (`--fork-from`) creates a new signed session under the selected identity with verified parent lineage and copies the verified parent conversation into it; unsupported history refuses before the child is created.
 
+### Set up a coding workspace
+
+Run `amc init --coding` at your own terminal. In a new folder, the owner can approve individual edits and commands. Read the proposed change, the folder and the command before approving. For work that needs two reviewers, start in a separate folder with `amc init --regulated` and configure the reviewers.
+
+If you already opened the menu here, the same command can move that workspace in place. AMC checks the original signed settings and asks you to confirm the move. It keeps the keys, evidence and firewall. If the original signed approval rules require two people for commands, that requirement stays in place. If the folder has accounts or a custom policy, keep it as it is or start in a new folder. Trusting project files is a separate choice.
+
+If setup stops halfway, see [Recover an interrupted move](TROUBLESHOOTING.md#recover-an-interrupted-move).
+
 ## Run and continue a task
 
 For scripts and CI (the prompt from stdin, `--output-format stream-json`, exit codes 0/1/3/4/5/6), see
@@ -227,7 +235,7 @@ Native file, search, shell and web tools also accept arguments that drift from t
 
 `--approve-tools ACTION_CLASS` requests the signed approval gate before tool execution under that class. Configure the approval policy and authorized decision path using [Approvals](APPROVALS.md). A grant or approval does not widen signed path scopes, budgets or other controls. Available sandbox backends and actual process confinement are different facts; Code Mode still refuses an unconfined process. This guide does not promise an OS sandbox for arbitrary extensions or MCP servers.
 
-Native chat shows each gated call before it runs (a diff, a command and folder, or a host). Where the signed approval policy lets one person decide, as in a workspace made by `amc init --coding`, you answer in the same terminal by typing `y` or `n` and pressing Enter: `y` allows that one call, `n` refuses it, anything else stops the turn (see "Approving in native chat at the terminal" in [Approvals](APPROVALS.md)). Where the policy asks for more, the prompt accepts a **private session-file path** for an existing authenticated local user. From the same AMC workspace, log in with an ACTIVE account from its signed users configuration. For example, if the account is named `reviewer` and the destination does not exist:
+Native chat shows each gated call before it runs (a diff, a command and folder, or a host). Where the signed approval policy lets one person decide, as in a new solo workspace made by `amc init --coding`, you answer in the same terminal by typing `y` or `n` and pressing Enter: `y` allows that one call, `n` refuses it, anything else stops the turn (see "Approving in native chat at the terminal" in [Approvals](APPROVALS.md)). Where the policy asks for more, the prompt accepts a **private session-file path** for an existing authenticated local user. From the same AMC workspace, log in with an ACTIVE account from its signed users configuration. For example, if the account is named `reviewer` and the destination does not exist:
 
 ```sh
 amc approvals login --username reviewer --token-file "$HOME/amc-reviewer.session" --ttl-minutes 15

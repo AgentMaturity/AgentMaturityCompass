@@ -85,6 +85,16 @@ You deleted (or replaced) the `.amc/` folder in a folder where AMC ran before. T
 
 AMC has no command that starts such a folder over, because doing so would remove this computer's memory of the folder's keys, which is the protection itself. For the same reason `amc init --force` (and `amc init --coding --force`) is refused in a folder whose keys this computer created, before it deletes anything; it used to delete `.amc` and then stop at this error. To move a folder the `amc` menu set up to the coding setup, run `amc init --coding` without `--force`.
 
+### Recover an interrupted move
+
+If `amc init --coding` stopped while moving an existing workspace, return to the same folder and computer. Run the command again at your terminal.
+
+- If the new approval rules were already signed, AMC keeps them. Finish choosing a vault passphrase if prompted. Use your new passphrase if you already changed it.
+- If the signing step had not started, AMC checks the saved copies against the record of the move. Once it tells you the earlier files are back, run the command again to finish setup. The firewall remains in place.
+- If a file changed, a signature fails or the records disagree, stop there. Keep the folder and its saved copies. Ask the owner to check the signed history and recover from a known backup. Removing `.amc` or its approval rules can prevent recovery.
+
+A new starter profile in an empty folder has a different setup path. These steps cover only the move from an existing menu workspace.
+
 ### The console or the app shows `Starting AMC…` for a long time
 
 The page is waiting for its first answer from AMC. In a browser, press ⌘R (Ctrl+R on Windows and Linux) to reload. In the macOS app, press ⌘R too (Studio > Reload). If it still stays on `Starting AMC…` or blank, run `amc doctor` in the workspace folder and check `.amc/studio/logs/studio.log`. In the macOS app, Studio > Show Logs opens the launcher log (`~/Library/Logs/Agent Maturity Compass/studio-launcher.log`). The app's own workspace folder is `~/Library/Application Support/Agent Maturity Compass/workspace` (the demo is in `studio-workspace` next to it), and the app's own `amc` is `../runtime/node_modules/.bin/amc` from there ([Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md)).

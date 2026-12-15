@@ -19,7 +19,7 @@ import inquirer from "inquirer";
 import YAML from "yaml";
 import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
-import { defaultApprovalPolicy, createFirstApprovalPolicySync } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, approvalPolicySigPath, defaultApprovalPolicy, createFirstApprovalPolicySync, firstPolicyBytes, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import { defaultActionPolicy, initActionPolicy, initActionPolicyAsync } from "../governor/actionPolicyStore.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
@@ -39,7 +39,7 @@ import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition } from "../t
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
-import { runCodingMove } from "./codingMove.js";
+import { runCodingMove, type MoveWrites } from "./codingMove.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig } from "../workspace.js";
@@ -214,7 +214,7 @@ class StarterProfilePublicationError extends Error {
 }
 /** Maintained starter counterpart. Existing sync policy/approval/control-plan producers keep their own contracts. */
 async function applyStarterProfileAsync(workspace: string, kind: StarterProfileKind, owner: StarterOwner, webHosts: readonly string[] = [],
-  options: OrgPairsOptions & { keepFirewall?: boolean } = {}): Promise<StarterProfileReport> {
+  options: OrgPairsOptions & { keepFirewall?: boolean; move?: MoveWrites } = {}): Promise<StarterProfileReport> {
   const selectedOwner = { username: owner.username, password: owner.password }, caller = options.beforePublish, inputs = options.assertInputsCurrent;
   const original = captureOrgPairsAuthority(workspace, () => { caller?.(); assertOwnerMode(workspace, "init"); });
   const completed: string[] = []; let phase = "users-precondition";
@@ -223,21 +223,34 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
   try {
     phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644); completed.push(phase);
     phase = "tools-signature"; signToolsConfig(workspace); completed.push(phase);
+    options.move?.record("tools", toolsConfigPath(workspace));
     const kept = options.keepFirewall === true ? loadRuntimeFirewallPolicy(workspace)?.mode : undefined;
     const firewallMode: RuntimeFirewallMode = kept ?? (kind === "coding" ? "warn" : "block");
     // A workspace moved in place keeps the firewall policy it has (UX-01): the starter's warn mode never replaces block.
     phase = "firewall"; const firewall = options.keepFirewall === true ? null : writeRuntimeFirewallPolicy({ workspace, mode: firewallMode }); completed.push(phase);
     phase = "config-body"; saveAMCConfig(workspace, applyAMCConfigProfile(kind === "coding" ? "dev" : "prod", loadAMCConfig(workspace))); completed.push(phase);
     phase = "config-signature"; signAmcConfig(workspace); completed.push(phase);
+    options.move?.record("config", join(workspace, ".amc", "amc.config.yaml"));
     phase = "users"; const users = initUsersConfig({ workspace, ...selectedOwner }); completed.push(phase);
+    options.move?.record("users", users.path);
     const paths = [toolsConfigPath(workspace), `${toolsConfigPath(workspace)}.sig`, join(workspace, ".amc", "amc.config.yaml"),
       join(workspace, ".amc", "amc.config.yaml.sig"), users.path, users.sigPath, ...(firewall === null ? [] : [firewall.path, firewall.signaturePath, firewall.checkpointPath])];
     if (kind === "coding") {
-      phase = "action-policy"; const action = await initActionPolicyAsync(workspace, codingActionPolicy()); completed.push(phase);
+      phase = "action-policy"; const action = await initActionPolicyAsync(workspace, codingActionPolicy(), { beforePublish: options.move?.assertCurrent }); completed.push(phase);
       paths.push(action.policyPath, action.signaturePath);
+      options.move?.record("action", action.policyPath);
     }
-    phase = "approval-policy"; const approval = createFirstApprovalPolicySync(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
-    completed.push(phase); paths.push(approval.path, approval.sigPath);
+    phase = "approval-policy";
+    if (options.move?.keepApproval) {
+      if (loadVerifiedApprovalPolicy(workspace).verdict !== "valid") throw new Error("The existing approval policy needs recovery.");
+      paths.push(approvalPolicyPath(workspace), approvalPolicySigPath(workspace));
+      options.move.record("ready");
+    } else {
+      const approval = createFirstApprovalPolicySync(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
+      paths.push(approval.path, approval.sigPath);
+      options.move?.record("ready", approval.path);
+    }
+    completed.push(phase);
     let presetsCurrent = () => {};
     const sources = captureOrgFiles(paths), stable = () => { inputs?.(); original(); assertOrgPairsCurrent(sources); presetsCurrent(); };
     if (kind === "regulated") {
@@ -334,8 +347,8 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   adoptionIo: CodingAdoptionIo = terminalAdoptionIo): Promise<StarterProfileReport | null> {
   const amcDir = join(workspace, ".amc"), startedEmpty = folderStartedEmpty(workspace);
   if (kind === "coding" && !force && pathExists(amcDir)) {
-    return runCodingMove(workspace, webHosts, adoptionIo, { apply: async (owner, keepFirewall) => {
-      const report = await applyStarterProfileAsync(workspace, "coding", owner, webHosts, { keepFirewall });
+    return runCodingMove(workspace, webHosts, adoptionIo, { firstApprovalDigest: sha256Hex(firstPolicyBytes(undefined, codingApprovalPolicy())), apply: async (owner, keepFirewall, move) => {
+      const report = await applyStarterProfileAsync(workspace, "coding", owner, webHosts, { keepFirewall, move });
       printReport(workspace, report);
       return report;
     } });

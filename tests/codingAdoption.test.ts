@@ -1,16 +1,18 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** UX-01: a folder bare `amc` set up moves to the `init --coding` setup in place, by a person, keeping keys and records. */
-const faults = vi.hoisted(() => ({ approvalPolicy: false, adoptedRow: false }));
+const faults = vi.hoisted(() => ({ approvalPolicy: false, afterSigned: false, adoptedRow: false }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
   const real = await original<typeof import("../src/approvals/approvalPolicyEngine.js")>();
-  return { ...real, initApprovalPolicy: (...args: Parameters<typeof real.initApprovalPolicy>) => {
+  return { ...real, createFirstApprovalPolicySync: (...args: Parameters<typeof real.createFirstApprovalPolicySync>) => {
     if (faults.approvalPolicy) { faults.approvalPolicy = false; throw new Error("injected crash while writing the approval policy"); }
-    return real.initApprovalPolicy(...args);
+    const ready = real.createFirstApprovalPolicySync(...args);
+    if (faults.afterSigned) { faults.afterSigned = false; throw new Error("injected crash after signing"); }
+    return ready;
   } };
 });
 vi.mock("../src/ops/audit.js", async (original) => {
@@ -21,7 +23,8 @@ vi.mock("../src/ops/audit.js", async (original) => {
   } };
 });
 
-import { defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { breakRowSignatures } from "./helpers/checkpointWorkspace.js";
+import { defaultApprovalPolicy, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { listVerifiedUsers, usersConfigPath } from "../src/auth/authApi.js";
 import { ensureInstantVaultMode } from "../src/cli/instantVaultMode.js";
 import { loadActionPolicy } from "../src/governor/actionPolicyStore.js";
@@ -62,7 +65,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", temp("amc-adopt-home-"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(temp("amc-adopt-ckpt-"), "checkpoints"));
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-  faults.approvalPolicy = false; faults.adoptedRow = false;
+  faults.approvalPolicy = false; faults.afterSigned = false; faults.adoptedRow = false;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -298,6 +301,138 @@ describe("the questions before a move (prepareCodingAdoption)", () => {
 });
 
 describe("a move that stops half way (review MEDIUM-2)", () => {
+  it("does not override an operator pin with the local setup key", async () => {
+    const dir = menuWorkspace();
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", "0".repeat(64));
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
+    expect(codingMoveInterrupted(dir)).toBe(false);
+    expect(existsSync(usersConfigPath(dir))).toBe(false);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_STARTED");
+  });
+
+  it("keeps the existing signed default two-person command rule and explains it before confirmation", async () => {
+    const dir = menuWorkspace();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(dir), "utf8").trim());
+    const { path, sigPath } = initApprovalPolicy(dir);
+    const before = [fileDigest(path), fileDigest(sigPath)];
+    const setUp = typed();
+    const prompt = setUp.line;
+    const report = await runStarterInit(dir, "coding", false, [], { ...setUp, line: async (question) => {
+      if (question.includes(CODING_MOVE_PHRASE)) expect(setUp.lines.join(" ")).toContain("two different people");
+      return prompt(question);
+    } });
+    expect(report?.readiness.ready).toBe(true);
+    expect([fileDigest(path), fileDigest(sigPath)]).toEqual(before);
+    expect(loadVerifiedApprovalPolicy(dir).policy?.approvalPolicy.actionClasses.WRITE_HIGH).toMatchObject({
+      requiredApprovals: 2, requireDistinctUsers: true });
+    expect(verifyLedgerIntegrity(dir).ok).toBe(true);
+  });
+
+  it("stops before changing tools or accounts if the default rule has lost its signature or its files", async () => {
+    const dir = menuWorkspace();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(dir), "utf8").trim());
+    const { path, sigPath } = initApprovalPolicy(dir);
+    const tools = join(dir, ".amc", "tools.yaml"), original = fileDigest(tools);
+    rmSync(sigPath);
+    for (const step of ["unsigned", "both missing"]) {
+      if (step === "both missing") rmSync(path);
+      await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow(/approval policy/i);
+      expect(fileDigest(tools)).toBe(original);
+      expect(existsSync(usersConfigPath(dir))).toBe(false);
+      expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_STARTED");
+    }
+  });
+
+  it("finishes an interrupted signed approval once, keeping that rule and the same owner", async () => {
+    const dir = menuWorkspace();
+    faults.afterSigned = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after signing");
+    const policy = join(dir, ".amc", "approval-policy.yaml");
+    const paths = [policy, policy + ".sig", usersConfigPath(dir), usersConfigPath(dir) + ".sig"];
+    const signed = paths.map(fileDigest);
+    expect(signed.every(Boolean)).toBe(true);
+    await runStarterInit(dir, "coding", false, [], typed({ phrase: "stop" }));
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(paths.map(fileDigest)).toEqual(signed);
+    await runStarterInit(dir, "coding", false, [], typed());
+    expect(paths.map(fileDigest)).toEqual(signed);
+    expect(vaultOpensWith(dir, NEW_PASSPHRASE)).toBe(true);
+    expect(existsSync(localVaultPassphrasePath(dir))).toBe(false);
+    expect(codingMoveInterrupted(dir)).toBe(false);
+    expect(types(dir).filter(t => t === "WORKSPACE_CODING_SETUP_ADOPTED")).toHaveLength(1);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_PUT_BACK");
+    expect(verifyLedgerIntegrity(dir).ok).toBe(true);
+  });
+
+  it.each(["manifest", "users", "rules", "copy-link", "ledger", "replayed"])("holds changed recovery input (%s) before restoring any file", async change => {
+    const dir = menuWorkspace();
+    faults.approvalPolicy = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("injected crash");
+    const manifest = join(dir, ".amc", "coding-move", "manifest.json");
+    const body = JSON.parse(readFileSync(manifest, "utf8"));
+    const paths = [manifest, usersConfigPath(dir), join(dir, ".amc", "action-policy.yaml"), join(dir, ".amc", "tools.yaml")];
+    if (change === "manifest") writeFileSync(manifest, JSON.stringify({ ...body, passphraseChange: false }));
+    if (change === "users") writeFileSync(usersConfigPath(dir), "new account file");
+    if (change === "rules") writeFileSync(paths[2]!, "new rule file");
+    if (change === "copy-link") {
+      const saved = join(dir, ".amc", "coding-move", "tools.yaml");
+      renameSync(saved, saved + ".kept");
+      symlinkSync(saved + ".kept", saved);
+    }
+    if (change === "replayed") appendOpsAuditEvent({ workspace: dir, auditType: "WORKSPACE_CODING_SETUP_PUT_BACK",
+      payload: { startedEventId: body.startedEventId, atTerminal: true } });
+    if (change === "ledger") {
+      const ledger = openLedger(dir);
+      try { breakRowSignatures(dir, ledger.getEventById(body.startedEventId)!.session_id); }
+      finally { ledger.close(); }
+    }
+    const held = paths.map(fileDigest);
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
+    expect(paths.map(fileDigest)).toEqual(held);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+  });
+
+  it.each(["policy", "owner", "missing-rule", "changed-during-prompt"])("keeps a signed setup on hold after drift (%s)", async change => {
+    const dir = menuWorkspace();
+    faults.afterSigned = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after signing");
+    const policy = join(dir, ".amc", "approval-policy.yaml");
+    const users = usersConfigPath(dir);
+    if (change === "policy") writeFileSync(policy + ".sig", "{}");
+    if (change === "owner") writeFileSync(users, "another account");
+    if (change === "missing-rule") { rmSync(policy); rmSync(policy + ".sig"); }
+    const pending = typed(), paths = [policy, policy + ".sig", users, localVaultPassphrasePath(dir)];
+    let saved = paths.map(fileDigest);
+    await expect(runStarterInit(dir, "coding", false, [], { ...pending, newSecret: async () => {
+      if (change === "changed-during-prompt") { writeFileSync(users, "later edit"); saved = paths.map(fileDigest); }
+      return NEW_PASSPHRASE;
+    } })).rejects.toThrow();
+    expect(paths.map(fileDigest)).toEqual(saved);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_ADOPTED");
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_PUT_BACK");
+  });
+
+  it.each(["users.yaml.sig", "tools.yaml.sig", "action-policy.yaml.sig", "amc.config.yaml.sig"])("keeps an unverified input (%s) out of the move", async name => {
+    const dir = menuWorkspace(), held = join(dir, ".amc", name);
+    writeFileSync(held, "damaged");
+    const before = fileDigest(held), prompt = typed();
+    await expect(runStarterInit(dir, "coding", false, [], prompt)).rejects.toThrow(/cannot move/);
+    expect(prompt.lines).toEqual([]);
+    expect(fileDigest(held)).toBe(before);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_STARTED");
+  });
+
+  it("a failed account or rule check cannot report that setup is already complete", async () => {
+    const dir = menuWorkspace();
+    await runStarterInit(dir, "coding", false, [], typed());
+    const rules = join(dir, ".amc", "approval-policy.yaml.sig");
+    writeFileSync(rules, "{}");
+    const check = typed({ secret: NEW_PASSPHRASE });
+    await expect(runStarterInit(dir, "coding", false, [], check)).rejects.toThrow(/approval policy/i);
+    expect(check.lines.join(" ")).not.toContain("already has the coding setup");
+  });
+
   it("is found, and the earlier files are put back from the copies the signed started row names; then the move can run again", async () => {
     const dir = menuWorkspace();
     const files = ["tools.yaml", "tools.yaml.sig", "action-policy.yaml", "action-policy.yaml.sig", "amc.config.yaml", "amc.config.yaml.sig"].map((name) => join(dir, ".amc", name));

@@ -23,14 +23,16 @@ import { createInterface } from "node:readline";
 import { userInfo } from "node:os";
 import inquirer from "inquirer";
 import YAML from "yaml";
-import { approvalPolicyPath, defaultApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, canCreateFirstApprovalPolicy, defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { approvalPolicySchema } from "../approvals/approvalPolicySchema.js";
-import { usersConfigPath } from "../auth/authApi.js";
+import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
+import { loadRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
-import { actionPolicyPath, defaultActionPolicy, loadActionPolicy } from "../governor/actionPolicyStore.js";
+import { actionPolicyPath, defaultActionPolicy, loadActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { keysetAnchoring } from "../keys/keyset.js";
-import { toolsConfigPath } from "../toolhub/toolhubValidators.js";
+import { toolsConfigPath, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
@@ -42,12 +44,13 @@ import { loadAMCConfig } from "../workspace.js";
 export const CODING_MOVE_PHRASE = "move this folder";
 
 /** What the coding setup allows and what it does not, in the words shown before the confirmation. */
-function codingSetupSummary(webHosts: readonly string[]): string[] {
+function codingSetupSummary(webHosts: readonly string[], keepApproval: boolean): string[] {
   return [
     "An agent here reads files, and edits files or runs commands only after you see each one and say yes.",
     "  Each action and your answer are signed and recorded. The file tools never open .env or key files and never open",
     "  AMC's own files; a command you approve can read anything your account can. Commands have no network and write",
-    `  only in this folder.${webHosts.length > 0 ? ` The web tools may reach only: ${webHosts.join(", ")}.` : ""} You are the one who approves.`
+    `  only in this folder.${webHosts.length > 0 ? ` The web tools may reach only: ${webHosts.join(", ")}.` : ""}`,
+    keepApproval ? "  Your current approval rules stay in place. Commands need approval from two different people." : "  You are the one who approves."
   ];
 }
 
@@ -69,13 +72,26 @@ export function codingAdoptionBlockers(workspace: string): string[] {
   // As for .amc/local-vault-passphrase: only a workspace whose keys this computer created, never a clone or a copy.
   if (keysetAnchoring(workspace).state !== "committed") return ["this computer did not create its keys (a copy or a clone)"];
   const blockers: string[] = [];
-  if (existsSync(usersConfigPath(workspace))) blockers.push("it already has accounts (.amc/users.yaml)");
-  // `amc up` writes the default approval policy.
+  if (existsSync(usersConfigPath(workspace)) || existsSync(usersConfigPath(workspace) + ".sig")) blockers.push("it already has accounts (.amc/users.yaml)");
+  // Older 'amc up' workspaces can keep their signed default, including its second approver.
+  const previous = blockers.length;
   asWritten(approvalPolicyPath(workspace), (v) => approvalPolicySchema.parse(v), defaultApprovalPolicy(), "its approval policy", blockers);
+  if (previous === blockers.length) {
+    const present = existsSync(approvalPolicyPath(workspace));
+    if (present ? loadVerifiedApprovalPolicy(workspace).verdict !== "valid" : !canCreateFirstApprovalPolicy(workspace)) {
+      blockers.push("its approval policy or signing history needs recovery");
+    }
+  }
   asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), defaultToolsConfig(), "its tool list", blockers);
   asWritten(actionPolicyPath(workspace), (v) => actionPolicySchema.parse(v), defaultActionPolicy(), "its Action Policy", blockers);
   try { if (loadAMCConfig(workspace).profile !== "dev") blockers.push("its settings use another profile (.amc/amc.config.yaml)"); }
   catch { blockers.push("its settings cannot be read (.amc/amc.config.yaml)"); }
+  // A new signature must never bless settings that have lost their original verification.
+  if (!blockers.length) {
+    if (!verifyAmcConfigSignature(workspace).valid) blockers.push("its settings signature needs recovery");
+    if (!verifyActionPolicySignature(workspace).valid) blockers.push("its Action Policy signature needs recovery");
+    if (!verifyToolsConfigSignature(workspace).valid) blockers.push("its tool list signature needs recovery");
+  }
   return blockers;
 }
 
@@ -83,6 +99,10 @@ export function codingAdoptionBlockers(workspace: string): string[] {
 export function hasCodingSetup(workspace: string): boolean {
   try {
     return existsSync(usersConfigPath(workspace))
+      && listVerifiedUsers(workspace).users.some(user => user.status === "ACTIVE" && user.roles.includes("OWNER"))
+      && verifyActionPolicySignature(workspace).valid && verifyAmcConfigSignature(workspace).valid
+      && verifyToolsConfigSignature(workspace).valid && loadRuntimeFirewallPolicy(workspace) !== null
+      && loadVerifiedApprovalPolicy(workspace).verdict === "valid"
       && loadActionPolicy(workspace).actions.find((rule) => rule.actionClass === "WRITE_LOW")?.executeOnApproval === true;
   } catch {
     return false;
@@ -147,12 +167,19 @@ export interface CodingAdoption {
 }
 
 /** The passphrase that opens the vault now. The menu's generated one is read from its file: the person never saw it. */
-async function currentPassphrase(workspace: string, io: CodingAdoptionIo): Promise<string> {
+export async function currentPassphrase(workspace: string, io: CodingAdoptionIo): Promise<string> {
   const generated = localVaultPassphrasePath(workspace);
   // ponytail: the residual. A same-user program can read this file too; only a passphrase the person chose closes that.
   const current = existsSync(generated) ? readFileSync(generated, "utf8").trim() : await io.secret("This folder's vault passphrase");
   if (!vaultOpensWith(workspace, current)) throw new Error("That passphrase does not open this folder's vault. Nothing was changed.");
   return current;
+}
+
+export async function chooseMovePassphrase(io: CodingAdoptionIo): Promise<string> {
+  io.log("Choose a vault passphrase. You type it to start a chat here.");
+  const next = await io.newSecret("New vault passphrase", (v) => v.length >= 8 ? null : "At least 8 characters");
+  if (next === null) throw new Error("New vault passphrase: the two entries differ. Nothing was changed.");
+  return next;
 }
 
 /** The owner's Studio login, typed at the terminal; never from AMC_BOOTSTRAP_OWNER_* or their _FILE variants. */
@@ -177,7 +204,7 @@ export async function prepareCodingAdoption(workspace: string, webHosts: readonl
       + "Use a new folder for the coding setup, or keep this one as it is.");
   }
   io.log("The coding setup keeps this folder's records, keys and history.");
-  for (const line of codingSetupSummary(webHosts)) io.log(line);
+  for (const line of codingSetupSummary(webHosts, existsSync(approvalPolicyPath(workspace)))) io.log(line);
   const typed = await io.line(`To move this folder to the coding setup, type "${CODING_MOVE_PHRASE}" and press Enter (anything else stops): `);
   if (typed?.trim() !== CODING_MOVE_PHRASE) {
     io.log("Nothing was changed.");
@@ -185,12 +212,7 @@ export async function prepareCodingAdoption(workspace: string, webHosts: readonl
   }
   try {
     const current = await currentPassphrase(workspace, io);
-    let next: string | null = null;
-    if (existsSync(localVaultPassphrasePath(workspace))) {
-      io.log("Choose a vault passphrase. You type it to start a chat here.");
-      next = await io.newSecret("New vault passphrase", (v) => v.length >= 8 ? null : "At least 8 characters");
-      if (next === null) throw new Error("New vault passphrase: the two entries differ. Nothing was changed.");
-    }
+    const next = existsSync(localVaultPassphrasePath(workspace)) ? await chooseMovePassphrase(io) : null;
     return { passphrase: { current, next }, owner: await typedOwner(io), osAccount: userInfo().username };
   } catch (error) { return stopped(error); }
 }
