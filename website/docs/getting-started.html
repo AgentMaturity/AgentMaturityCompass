@@ -72,7 +72,7 @@
     <div class="content">
 
         <h1 id="overview">Getting started</h1>
-        <p class="subtitle">Install AMC from source, run <code>amc</code> in a folder, and pick what to do from a short menu: build an agent for your industry, watch Claude Code or Codex, chat, or open the Compass Console.</p>
+        <p class="subtitle">Try one task, check the answer and keep a signed record. If you already have a guided Studio workspace or the local Mac preview, <a href="./#START_HERE::first-recorded-action">follow the walkthrough without writing code</a>. For the terminal, start below.</p>
 
         <div class="callout">
           <strong>Want a look first?</strong>
@@ -89,7 +89,7 @@
 git --version</code></pre>
 
         <h2 id="install">Install AMC</h2>
-        <p>The current version is the source build. It is not released yet, and the source reports version 1.2.0. On macOS or Linux, one command installs it:</p>
+        <p>The command below builds the public GitHub branch on macOS or Linux. It prints the commit it installed. Builds can share version 1.2.0 and have different features. If a pack opens a project form without <strong>Use this example</strong>, your build lacks the guided trial. Use a <a href="./#INSTALL::by-hand-development">trusted preview checkout</a> if you have one.</p>
         <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
         <p>It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts <code>amc</code> on your PATH (the list of folders your terminal looks in, so you can type <code>amc</code> in any folder). It prints the commit it built. Open a new terminal afterwards. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder <code>~/.amc-source</code> and the line marked <code># AMC source install</code> in your shell profile. To pin a tag or commit, add <code>-s -- --ref &lt;tag or full commit id&gt;</code> after <code>sh</code>.</p>
         <p>Three limits. If the command says the address is not found, build by hand as shown just below. The older <code>install.sh</code> installs the published 1.1.1 (see below). On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
@@ -133,9 +133,9 @@ amc</code></pre>
         <h2 id="console">Open the console</h2>
         <p>In the guided preview, choose <strong>Build an agent for my industry</strong>. If AMC shows a private setup code, enter it in the local browser window and create your owner account. Never paste the code into a chat.</p>
         <p>Choose <strong>Find a pack</strong>. Type “timetable”. Select <strong>Higher Education</strong> in the results, then choose <strong>Use this example</strong>. Review the job, choose a sample reply and compare the result with the original timetable. A phrase can match even when the reply misses a booking conflict.</p>
-        <p>For a manual start, use the commands below. Skip the second command if you already have a login.</p>
+        <p>For a manual start, run <code>amc up</code>. Use the private setup code if one appears. Only if the sign-in page offers a command, replace <code>&lt;you&gt;</code> with your username and run the second line without the leading <code>#</code>.</p>
         <pre><code>amc up
-amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)</code></pre>
+# amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)</code></pre>
         <p><code>amc up</code> starts AMC and its console, called the Compass Console, and prints the address to open. The first time, it asks for a passphrase for the folder's vault, the store of keys AMC signs records with. Then sign in to the Compass Console at the address <code>amc up</code> printed. If the workspace already has logins, an owner adds yours with <code>amc user add</code>. <code>amc down</code> stops AMC again.</p>
 
         <h2 id="score">Your score</h2>

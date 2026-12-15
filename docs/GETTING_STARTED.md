@@ -2,13 +2,17 @@
 
 > **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
 
-AMC (Agent Maturity Compass) helps you build an AI agent for work that gets audited, run it, and check what it really did. It keeps signed records of what an agent did and scores how far you can trust it from that record, not from what the agent claims about itself.
+Use AMC to define a job for an AI agent, try it with a model and inspect the signed record. You can also connect an agent you already use. A record shows what AMC observed. Check the reply and any actions yourself.
 
-The first run has two parts: build an agent for your industry with A4 Forge, then watch or score an agent you already have. The shortest path: install (below), go to your project folder, type `amc`, and pick from the menu. [Your first five minutes](FIRST_FIVE_MINUTES.md) walks through every screen for a first-time user and ends with [a short glossary](FIRST_FIVE_MINUTES.md#words-you-will-meet), and [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) has the fix for each message new users meet most often.
+**Using Studio?** Follow [the no-code walkthrough](START_HERE.md#first-recorded-action) to try one task with fictional data.
+
+**Using a terminal?** Install the current source build below. Open your project folder, type `amc` and choose a task. [Your first five minutes](FIRST_FIVE_MINUTES.md) covers the menu and [common terms](FIRST_FIVE_MINUTES.md#words-you-will-meet). See [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) if setup stops.
 
 ---
 
 ## Install
+
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can report version 1.2.0 and show different screens. If choosing a pack opens a project form without **Use this example**, your build lacks the guided trial. For a preview checkout you already have, follow [the local build steps](INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 
@@ -18,7 +22,7 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 
 It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. Open a new terminal, go to your project folder and type `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](INSTALL.md#option-b-from-github-development).
 
-That address serves the script only after the website is published from `main`. Until then, build by hand: [the source installation](INSTALL.md#option-b-from-github-development) lists the commands (git clone, `pnpm install --frozen-lockfile`, `pnpm run build`, `npm link`). AMC uses `better-sqlite3`, which includes prebuilt binaries for most platforms; if none fits your system, you need Python 3 and a C++ compiler (`build-essential` on Linux, Xcode command line tools on macOS).
+To build by hand, [the source installation](INSTALL.md#option-b-from-github-development) lists the commands (git clone, `pnpm install --frozen-lockfile`, `pnpm run build`, `npm link`). AMC uses `better-sqlite3`, which includes prebuilt binaries for most platforms; if none fits your system, you need Python 3 and a C++ compiler (`build-essential` on Linux, Xcode command line tools on macOS).
 
 This guide describes the current **1.2.0 source**, which is not published yet (`amc --version` prints its version). The published npm package and GitHub release are **1.1.1**, which predates the start menu, A4 Forge and the native agent workflow. To install that older release instead:
 

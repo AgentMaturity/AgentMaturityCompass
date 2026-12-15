@@ -188,6 +188,7 @@ const INTERNAL_DOCS = new Set([
 // commit behind the validated website build. Never infer a target from an unknown link.
 const SOURCE_RECORDS = new Set([
   'docs/adr/030-separate-reply-checker.md',
+  'docs/deploy/reference/BACKUP_RESTORE.md',
   'docs/security/verifier-inventory.md',
   'docs/security/custom-assertion-callers.md',
   'docs/adapters/manifests',

@@ -87,6 +87,77 @@ While your task is running, type `/steer` followed by your message and press Ent
 
 Between tasks, `/model` accepts a model name and other built-in commands prompt for their inputs. Loaded extension commands accept text arguments. Outside chat, use the actual session ID printed by the run with `amc session show SESSION_ID` (a readable transcript while the vault is unlocked; `--spine` also lists every recorded event) or `amc agent-loop verify SESSION_ID --expect-monitor <monitor sha256>` (the sha256 of `.amc/keys/monitor_ed25519.pub`, recorded outside the workspace; without it the verdict is UNANCHORED and the command exits 1). The `session` group is an explicit operator inspection/recovery surface and may be hidden from top-level help.
 
+## Interactive chat details
+
+For daily interactive use, run `amc agent-loop chat` with the same provider, model
+and credential reference. `--credentials-home` selects the shared skills directory
+at `<home>/skills` as well as the default credential-file location.
+`--credentials-file` can point elsewhere; it does not replace the selected skills
+home. The guide's provider choices and ready command retain these independent
+selections. Chat retains the explicit home and pinned credential file in every
+child turn and in its printed resume command, so a home-only slash skill is not
+lost when the next process starts. Workspace skills still take precedence.
+
+Pass reference names with `--credential`, never secret values. Local metadata
+being present does not prove remote authentication, task correctness or verified
+evidence; each remains a separate outcome.
+
+### Reading session totals
+
+Native run output, chat replies and `amc session show <session-id>` display
+**cumulative recorded-session usage**, not counters remembered by the process.
+Inspection follows the workspace's recorded SQLite or JSONL backend and does not
+take a session writer. A missing or unreadable selected history is not replaced
+with a different backend. Use `amc agent-loop verify <session-id> --expect-monitor <monitor sha256>`
+separately for evidence verification; inspection alone does not authenticate the rows.
+
+Token totals are labelled **observed subtotals**. Missing reports, partial failed
+streams, pending requests and local stub demonstrations remain visible. Retry
+attempts are counted once per recorded request, not again from step summaries.
+Unreported cache counts say `unreported`, never measured zero. The displayed
+**cache-read share of reported input** divides cache-read tokens by uncached input
+plus reported cache-read/write tokens from complete reports with a cache-read
+count. Its coverage names excluded requests and missing cache-write fields: it is
+not an all-request hit probability, a complete-input ratio when fields are absent,
+or a billing-savings estimate. A zero denominator has no rate. Historical records
+without explicit report provenance remain unknown rather than being upgraded.
+
+### Continuing after an interruption
+
+Chat checks a child command's result before adopting its session reference. A
+resume must return the requested session; a fork must return a distinct child.
+Truncated or malformed output and unsupported driver states stop chat without an
+automatic retry or a guessed session ID. The previous known reference, when one
+exists, remains available for deliberate inspection and verified resume. This
+protocol check does not itself verify signatures or prove a task succeeded: a
+valid failed or cancelled result retains its recorded outcome.
+
+Interactive approval also separates a signed decision from clean command
+delivery. If the decision command exceeds its deadline, even a later graceful
+zero exit is not clean delivery. Chat reads back the signed queue, names whether
+the decision was recorded, does not resend it, and requests cancellation of the
+waiting turn. Inspect that exact approval before taking another action; existing
+authenticated reviewer, request-digest and quorum requirements still apply.
+
+Native failures now display a supported failure code and an inspection action,
+not arbitrary exception text. Recorded failed-attempt diagnostics appear in run
+text/JSON, chat and session inspection. These are cumulative: an earlier failed
+attempt can be followed by a successful retry, so read the latest turn ending and
+validation separately. Missing or inconsistent recorded metadata remains unknown.
+Suggested actions do not retry the task, change a signed budget, reset usage or
+re-sign policy. Use the session reference printed by the command in place of
+`<session-id>`; use its recorded owner in place of `<recorded-agent>`.
+
+### Disabling child tasks
+
+Use `--no-delegate` on native `run` or `chat` to disable child delegation even
+when a signed preset enables it. Chat retains the selected disabled posture in
+every child and printed resume command. Inherited child-only defaults cannot
+silently turn it back on; contradictory explicit child scope/depth/provider/stop
+settings are refused rather than ignored. The selected preset must still verify,
+and tool allowlists, approvals, budgets and all other composition settings remain
+in force. Disabling children does not grant any additional parent permissions.
+
 ## Handoff, verification and limits
 
 Resume an eligible session with `agent-loop run --session SESSION_ID` or `agent-loop chat --session SESSION_ID`, alongside your chosen provider/model options. A one-shot run normally seals its session; add `--keep-open` when you intend a later handoff. Chat uses that option for its turns. There is no separate `session release` CLI command: native run cleanup performs the signed handoff when requested. `amc session verify` reports an authenticated completed handoff as `released` even after it ages; `interrupted` means the unclosed session has no accepted completed handoff and needs inspection. A release does not seal the session or hide an unfinished turn. Applications using the [native SDK](NATIVE_SDK.md) can explicitly call `session.release()` before closing the client.

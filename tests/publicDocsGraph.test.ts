@@ -49,7 +49,7 @@ describe("AMC public Docs graph", () => {
   test("published references identify real source files and stay outside the guide catalog", () => {
     expect(publicRecords.size).toBeGreaterThan(0);
     for (const path of publicRecords) {
-      expect(path).toMatch(/^(?:docs\/(?:adr|adapters|security|checks)\/|examples\/|sdk\/python\/README\.md$|tests\/(?:fixtures\/|integrationRecipes\.test\.ts$)|README\.md$)/);
+      expect(path).toMatch(/^(?:docs\/deploy\/reference\/BACKUP_RESTORE\.md$|docs\/(?:adr|adapters|security|checks)\/|examples\/|sdk\/python\/README\.md$|tests\/(?:fixtures\/|integrationRecipes\.test\.ts$)|README\.md$)/);
       expect(path).not.toMatch(/\.\.|\\|[?#%]/);
       expect(existsSync(resolve(process.cwd(), path)), path).toBe(true);
       const id = path.replace(/^docs\//, "").replace(/\.md$/, "");
@@ -57,6 +57,8 @@ describe("AMC public Docs graph", () => {
     }
     expect(resolveGuideLink("A4_FORGE", "adr/030-separate-reply-checker.md")).toBeNull();
     expect(resolveGuideLink("A4_FORGE", "adr/unknown.md")).not.toBeNull();
+    expect(resolveGuideLink("A4_FORGE", "deploy/reference/BACKUP_RESTORE.md")).toBeNull();
+    expect(resolveGuideLink("A4_FORGE", "deploy/reference/untested.md")).not.toBeNull();
     expect(resolveGuideLink("EVAL_SUITES", "../tests/fixtures/private.json")).toMatch(/^INVALID:/);
   });
 

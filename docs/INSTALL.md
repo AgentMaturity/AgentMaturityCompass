@@ -134,6 +134,8 @@ which here is the full release gate, and npm cannot read the `workspace:` depend
 
 ### By hand (development)
 
+**Already have a trusted preview checkout?** Open a terminal in its root folder. Skip `git clone` and `cd AgentMaturityCompass` below. Cloning the public branch can give you an earlier build. Record `git rev-parse HEAD` before testing. For a private install without a global link, follow the [packaged example](START_HERE.md#use-a-terminal).
+
 Install Node.js 22 or 24 first. Enable Corepack so the repository's `packageManager` field selects pnpm 10.33.0; if Corepack is unavailable, use `npm install --global pnpm@10.33.0` instead.
 
 ```bash

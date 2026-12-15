@@ -2,43 +2,22 @@
 
 > **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
 
-If you are one person trying to evaluate or harden an agent quickly, start here.
+## Try a task on your own
 
-## Goal
+Use **Build an agent** in a Studio build with the guided preview. Start with the [recorded example](START_HERE.md#first-recorded-action) or choose **Write my own task**. A sample reply echoes your input for free. A [connected model](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) lets you check the quality of an answer. Use fictional data until you have reviewed who receives it.
 
-Get from zero to first score with the least possible ceremony.
+1. **Give it a narrow job.** For example, ask it to list missing times in a fictional timetable. Tell it to flag gaps and leave the timetable unchanged.
+2. **Test the boundary.** Try a second example that asks the agent to invent a time. Compare each reply with the input and your limits. A word match can miss a wrong answer.
+3. **Keep the record.** Save the evidence and store the check code separately. [Run the same task again](A4_FORGE.md#run-the-same-task-with-another-example) if the result met your requirements and the record verified.
 
-## Fast path
+A trial uses no tools. You can do this on your own. For a real release from an Industry Pack, [invite the required reviewers](A4_FORGE.md#approvals-and-separation-of-duties). A practice project records self-approval and stops before release.
 
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh && amc
-```
+## Use an existing agent
 
-Or install AMC globally:
+With a [source build](INSTALL.md#option-b-from-github-development), open a terminal in your project folder. Type `amc` and choose the menu option for Claude Code or Codex if it appears. Review any proposed changes to the project before you enable recording. Check [which actions your setup captures](ADAPTER_COMPATIBILITY.md).
 
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh
-amc init
-amc doctor
-amc
-```
+For a local model or another framework, [start with its example](agent-framework-compatibility.md#try-one-local-model). If you prefer to run a task through AMC directly, use `amc agent-loop guide` and follow the [native workflow](QUICKSTART.md#run-a-native-task).
 
-## Best next docs
+## Read the first score
 
-1. `docs/QUICKSTART.md`
-2. `docs/COMPATIBILITY_MATRIX.md`
-3. `docs/STARTER_BLUEPRINTS.md`
-4. `docs/TROUBLESHOOTING.md`
-
-## Best next commands
-
-```bash
-amc fix
-amc observe timeline
-amc trace list
-amc assurance run --all
-```
-
-## When to stop overthinking it
-
-If you just want to know whether your agent is reckless, run full score, then inspect the caps and fixes. You do not need to ingest the whole governance universe on day one.
+Run `amc --no-menu` in the workspace to inspect the evidence baseline. Look for missing observations before changing the agent. A low score can reflect limited coverage. A high score cannot establish that a particular reply is safe. [Read how AMC treats evidence](EVIDENCE_TRUST.md) or [troubleshoot the first run](TROUBLESHOOTING.md#first-run-problems).

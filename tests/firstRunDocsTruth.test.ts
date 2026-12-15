@@ -11,6 +11,28 @@ const readme = read("README.md");
 const gettingStarted = read("docs/GETTING_STARTED.md");
 const website = read("website/docs/getting-started.html");
 
+test("the first action gives an owner a working no-code path before the developer instructions", () => {
+  const start = read("docs/START_HERE.md").split("## First recorded action")[1]!.split("<!-- first-run:begin -->")[0]!;
+  const preview = start.split("### Use a terminal")[0]!;
+  expect(readme).toContain("(docs/START_HERE.md#first-recorded-action)");
+  const desktop = read("scripts/desktop/StudioApp.m");
+  const setup = read("src/console/assets/ownerCheck.js");
+  const trial = read("src/console/assets/a4TrialView.js");
+  for (const [source, labels] of [
+    [desktop, ["Set Up My Workspace"]],
+    [setup, ["Protect your workspace", "Open my workspace"]],
+    [trial, ["Use this example", "Save and choose a model", "Sample reply", "Review this run", "Run sample",
+      "Run on this Mac", "Save evidence", "Download offline checker"]]
+  ] as const) for (const label of labels) {
+    expect(source).toContain(label);
+    expect(preview).toContain("**" + label + "**");
+  }
+  for (const text of ["authenticator", "recovery codes", "fictional", "ChatGPT", "Claude", "SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md"])
+    expect(preview).toContain(text);
+  expect(preview).not.toContain("pnpm ");
+  expect(desktop.slice(desktop.indexOf('@"Build your first agent"')).split("#endif")[0]).toContain("authenticator");
+});
+
 test("keeps Windows setup and gateway-only provider guidance visible", () => {
   expect(read("docs/INSTALL.md").split("## System Requirements")[0]).toMatch(/Windows.*native shell.*unavailable[^]*WSL/);
   const providers = read("docs/NATIVE_PROVIDERS.md");
@@ -26,9 +48,11 @@ function nearby(text: string, needle: string, radius = 200): string[] {
 }
 
 describe("the first console login is in the first-run path", () => {
-  test("the README's first-score block creates the first login after amc up", () => {
+  test("the first-score block explains the login fallback after amc up without running it by default", () => {
     const section = readme.slice(readme.indexOf("## Your first score"));
     const block = section.slice(section.indexOf("```bash"), section.indexOf("```", section.indexOf("```bash") + 7));
+    expect(block).toContain("setup code");
+    expect(block).not.toMatch(/^amc user init/m);
     expect(block).toContain("amc user init --username <you>   # new workspace only: the first console login (asks for a password)");
     expect(block.indexOf("amc user init")).toBeGreaterThan(block.indexOf("amc up"));
   });
@@ -36,6 +60,8 @@ describe("the first console login is in the first-run path", () => {
   test("the website's open-the-console step names amc user init and amc user add", () => {
     const start = website.indexOf('<h2 id="console">');
     const step = website.slice(start, website.indexOf("<h2", start + 4));
+    expect(step).toContain("setup code");
+    expect(step).not.toMatch(/^amc user init/m);
     expect(step).toContain("amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)");
     expect(step.indexOf("amc user init")).toBeGreaterThan(step.indexOf("amc up"));
     expect(step).toContain("Then sign in to the Compass Console at the address <code>amc up</code> printed.");
@@ -103,12 +129,29 @@ describe("the first pages tell the current first-run story", () => {
     expect(text).not.toContain("Node.js 22 or 24 for production");
   });
 
-  test("README and GETTING_STARTED say when the address works, what install.sh installs, and that Windows is untested", () => {
+  test("README and GETTING_STARTED distinguish the public source, the guided preview and the release", () => {
     for (const text of [readme, gettingStarted]) {
-      expect(text).toContain("serves the script only after the website is published");
+      expect(text).not.toContain("serves the script only after the website is published");
+      expect(text).toContain("public GitHub branch");
+      expect(text).toContain("install.sh");
+      expect(text).toContain("Use this example");
+      expect(text).toContain("1.2.0");
       expect(text).toContain("has not been tested on a real Windows machine yet");
       expect(text).toContain("1.1.1");
     }
+  });
+
+  test("the preview instructions reach the same walkthrough from the website and solo guide", () => {
+    const home = read("website/index.html");
+    const solo = read("docs/SOLO_DEV_QUICKSTART.md");
+    expect(home).toContain('href="./docs/#START_HERE::first-recorded-action"');
+    expect(website).toContain('href="./#START_HERE::first-recorded-action"');
+    expect(solo).toContain("(START_HERE.md#first-recorded-action)");
+    expect(solo).not.toMatch(/agentmaturity\.co\/install\.sh|amc fix/);
+    expect(startHere).toContain("public GitHub branch");
+    expect(startHere).not.toMatch(/only after the website/);
+    expect(read("src/setup/frontDoor.ts")).toContain("/console/a4?try=1");
+    expect(read("src/console/assets/a4TrialView.js")).toContain("Use this example");
   });
 
   test("the start menu shown is the real one and lists A4 Forge", () => {

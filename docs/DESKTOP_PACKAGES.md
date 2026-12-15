@@ -4,6 +4,8 @@
 
 If you received **AMC Preview.app** directly from a local build you trust, open it and choose **Set Up My Workspace**. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
 
+Have an authenticator app ready. When **Protect your workspace** appears, scan the QR code or enter the setup key from **Can’t scan? Enter a setup key**. Enter the six digits, choose **Continue** and save your recovery codes somewhere private. Check **I saved my codes somewhere safe** and choose **Open my workspace**. Keep your setup key and recovery codes out of chats, shared drives and screenshots. You can [follow a worked example](START_HERE.md#first-recorded-action).
+
 1. Pick a field, choose a fictional example and edit the task or limits.
 2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
 3. Review the text and destination before sending it. Review the result against your success check.

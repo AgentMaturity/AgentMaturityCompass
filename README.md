@@ -4,7 +4,7 @@
 
 <h1 align="center">Agent Maturity Compass</h1>
 
-[Start here to record and verify a first action with the source build](docs/START_HERE.md#first-recorded-action).
+[Try one task and check its signed record](docs/START_HERE.md#first-recorded-action).
 
 <p align="center">
   <strong>Build an AI agent for work that gets audited</strong><br>
@@ -38,21 +38,26 @@
 
 **AMC helps you build an AI agent for work that gets audited, run it, and check what it really did.**
 
-It is for people in regulated work, such as health, finance, education or the public sector, and for anyone who uses an AI agent (Claude Code, Codex or one of their own) and wants to see what it did instead of taking its word for it. AMC runs on your own computer and collects no usage data.
+Try a task like checking whether two fictional records include a consent reference. Ask the agent to flag missing information and leave decisions to a person. Read the reply beside the input. Save the signed record so someone else can check it.
 
 ## Three steps
 
-1. **Install AMC.** One command, [below](#install).
-2. **Build an agent for your industry.** In your project folder, type `amc` and choose "Build an agent for my industry (A4 Forge preview)". AMC starts on your computer and offers to open the A4 page of the Compass Console (AMC's web page on your computer). Sign in as the workspace owner (the first time, create your owner account with `amc user init --username <you>`), pick your industry and start an agent project. [A4 Forge](#a4-forge-preview) takes the agent through four stages, Aspire, Assemble, Adapt and Activate, and each step waits for a person's approval.
-3. **Watch or score an agent you already have.** In the same menu, choose "Watch Claude Code as it works" or "Watch Codex as it works" to record what your coding agent does, or "Just show my score" for a score worked out only from what AMC has recorded.
+1. **Open AMC.** Use a local Mac preview, sign in to your team's Studio or [install the public source build](#install). The guided preview may be newer than public AMC.
+2. **Choose a task.** In Studio, open **Build an agent**. Pick an Industry Pack and choose **Use this example**, or write your own task and limits. Start with fictional data. [Follow the walkthrough](docs/START_HERE.md#first-recorded-action).
+3. **Review one run.** Check what will go to the model. Try the sample reply for free, or [connect a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Compare the output with your instructions, then save the evidence. A trial has no tools and cannot launch an agent.
 
-Three things to know first:
+**Already use Claude Code or Codex?** You can [watch your existing agent](#start) directly. Only the actions AMC observes can contribute to its record.
 
-- A4 Forge is a preview. Its records are signed and self-reported: a signature shows who wrote a record and that it is unchanged, not that it is true. Nothing A4 Forge writes says an agent is safe, correct or lawful. Alone, you can get as far as building the agent in Assemble; the later approvals need two more people, and a project started from an Industry Pack always needs a second person.
+**Before using real data**
+
+- [A4 Forge](#a4-forge-preview) is a preview. Define the job, build it, test it and review a release. You can try a task alone. A real Industry Pack project needs other reviewers. A signed record can reveal changes since signing. People still need to check the facts, safety and relevant rules.
+
 - [Industry Packs](docs/DOMAIN_PACKS.md) are experimental, self-reported questionnaires: drafted by AI, not reviewed by a qualified expert, and not legal advice. Their citations were checked by an AI agent on 2026-11-16, not by an expert; `amc domain pack describe --pack <packId>` prints the count for each pack.
 - A first score is low, and that is expected: 240 of the 244 questions cannot rise above L1 today, and AMC has not seen your agent work yet.
 
 ## Install
+
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can report version 1.2.0 and show different screens. If choosing a pack opens a project form without **Use this example**, your build lacks the guided trial. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 
@@ -62,7 +67,7 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 
 It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. Open a new terminal, go to your project folder and type `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. To pin a tag or commit: `curl -fsSL https://agentmaturity.co/install-source.sh | sh -s -- --ref <tag or full commit id>`. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](docs/INSTALL.md#option-b-from-github-development).
 
-Two things to know about that address. It serves the script only after the website is published from `main`; until then, build by hand as shown in [From source](#from-source). And the older `https://agentmaturity.co/install.sh` installs the published 1.1.1 release, which has no start menu and no A4 Forge ([other install methods](#install-amc), [publication evidence](website/publication-status.json)). The current build reports version 1.2.0 (`amc --version`) and is not published yet.
+The older `https://agentmaturity.co/install.sh` installs the published 1.1.1 release, which has no start menu and no A4 Forge. See [other install methods](#install-amc) and [publication evidence](website/publication-status.json).
 
 ## Start
 
@@ -186,13 +191,15 @@ That is the entire thesis: **trust, but verify — with receipts**.
 ## Your first score
 
 ```bash
-# macOS or Linux: build the current source (the address works once the website is published from main)
+# macOS or Linux, latest public source
 curl -fsSL https://agentmaturity.co/install-source.sh | sh
 
 # Start Studio and the gateway (prints the console URL) and run a first 8-surface baseline
 cd your-agent-project
 amc up
-amc user init --username <you>   # new workspace only: the first console login (asks for a password)
+# Enter the private setup code in your local browser if AMC prints one.
+# Only if the page offers manual setup, replace <you> with your username and run
+# amc user init --username <you>   # new workspace only: the first console login (asks for a password)
 
 # Or open the start menu
 amc

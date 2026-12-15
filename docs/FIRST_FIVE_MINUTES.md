@@ -15,6 +15,8 @@ See [Words you will meet](#words-you-will-meet) for a short glossary.
 - You need a terminal (Terminal on macOS). Everything happens in the terminal and, if you want, in your web browser.
 - Optional: Claude Code or Codex, if you want AMC to watch one of them. AMC uses their own sign-in. It never sees your password or your plan.
 
+If you are following the guided trial, check that your build offers **Use this example** after you choose a pack. The public installer can open an older project form. Check your [build options](INSTALL.md#by-hand-development).
+
 ## Step 1: type `amc` in your project folder
 
 Open a terminal, go to the folder of the project you want AMC to look at, and type:

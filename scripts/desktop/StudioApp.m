@@ -149,7 +149,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self workspaceDir], NSUserName()];
 #ifdef AMC_PREVIEW
   alert.messageText = @"Build your first agent";
-  alert.informativeText = [NSString stringWithFormat:@"Start with a fictional example. You can try it before connecting an AI service.\n\nSetup creates a private workspace on this Mac and trusts its new recorder to sign your evidence. Your Mac keeps its fingerprint and your sign-in details in Keychain.\n\nYour files stay separate from other AMC installations in %@.", [self workspaceDir]];
+  alert.informativeText = [NSString stringWithFormat:@"Try a fictional task without an AI account. Have an authenticator app ready and a private place to save your recovery codes.\n\nSetup creates a workspace on this Mac and trusts its recorder to sign your evidence. Keychain stores the recorder fingerprint and your sign-in details.\n\nYour files stay separate from other AMC installations in %@.", [self workspaceDir]];
 #endif
   [alert addButtonWithTitle:@"Set Up My Workspace"];
   [alert addButtonWithTitle:@"Try the Demo"];
