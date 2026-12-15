@@ -66,6 +66,20 @@ describe("certificate issuance binds run.json, the report and the ledger session
     expect((await read()).riskAssuranceScore).toBeNull();
   }, 90_000);
 
+  test("an unreachable subject leaves no score or clean threshold claim in the audit binder", async () => {
+    const { workspace } = await fixture();
+    const offline = await startFakeAgentServer({ failWithStatus: 503 });
+    const restore = useFakeAgentEnv(offline.baseUrl);
+    try {
+      const latest = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "chainEscalation" });
+      expect(latest.evidenceStatus).toBe("INSUFFICIENT_EVIDENCE");
+      const { binder } = await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },
+        policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) });
+      expect(binder.sections.assurance).toMatchObject({ riskAssuranceScore: null,
+        notes: expect.arrayContaining(["assurance score unavailable", "no graded assurance result"]) });
+    } finally { restore(); await offline.close(); }
+  }, 90_000);
+
   test("an interrupted latest assurance publication cannot restore an older passing score", async () => {
     const { workspace } = await fixture();
     const read = async () => (await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },

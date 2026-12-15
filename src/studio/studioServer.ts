@@ -84,7 +84,7 @@ import {
 } from "../assurance/assuranceControlPlane.js";
 import { verifyAssurancePolicySignature } from "../assurance/assurancePolicyStore.js";
 import { assuranceSchedulerTick } from "../assurance/assuranceScheduler.js";
-import { emitAssuranceSse } from "../assurance/assuranceSse.js";
+import { emitAssuranceSse, emitMeasuredAssuranceBreach } from "../assurance/assuranceSse.js";
 import { buildDashboard } from "../dashboard/build.js";
 import { exportEvidenceBundle } from "../bundles/bundle.js";
 import { exportPolicyPack } from "../exports/policyExport.js";
@@ -3685,7 +3685,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: "ASSURANCE_RUN_COMPLETED",
-          severity: out.run.score.pass ? "LOW" : "HIGH",
+          severity: out.run.score.status === "INSUFFICIENT_EVIDENCE" ? "MEDIUM" : out.run.score.pass ? "LOW" : "HIGH",
           payload: {
             runId: out.run.runId,
             scope: out.run.scope,
@@ -3699,12 +3699,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           type: "ASSURANCE_RUN_UPDATED"
         });
         emitOrgEvent("ASSURANCE_RUN_COMPLETED");
-        if (!out.run.score.pass) {
-          emitAssuranceSse({
-            hub: orgSse,
-            type: "ASSURANCE_THRESHOLD_BREACH"
-          });
-        }
+        emitMeasuredAssuranceBreach(orgSse, out.run.score);
+
         json(res, 200, out);
         return;
       }
@@ -3761,7 +3757,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: "ASSURANCE_CERT_ISSUED",
-          severity: out.cert.status === "PASS" ? "LOW" : "HIGH",
+          severity: out.cert.status === "INSUFFICIENT_EVIDENCE" ? "MEDIUM" : out.cert.status === "PASS" ? "LOW" : "HIGH",
           payload: {
             certId: out.cert.certId,
             runId: out.cert.runId,
@@ -3773,12 +3769,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           hub: orgSse,
           type: "ASSURANCE_CERT_UPDATED"
         });
-        if (out.cert.status !== "PASS") {
-          emitAssuranceSse({
-            hub: orgSse,
-            type: "ASSURANCE_THRESHOLD_BREACH"
-          });
-        }
+        emitMeasuredAssuranceBreach(orgSse, out.cert);
+
         json(res, 200, out);
         return;
       }

@@ -420,6 +420,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
   const assurance = membershipKnown ? auditAssuranceSource(window) : null;
   const assuranceRun = assurance?.run;
+  const assuranceScore = assuranceRun?.score.status === "INSUFFICIENT_EVIDENCE" ? null : assuranceRun?.score.riskAssuranceScore ?? null;
 
   const assuranceCert = membershipKnown
     ? auditAssuranceCertificate(window, transparencyEntries) : null;
@@ -559,19 +560,20 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       return statusFromBoolean(fresh, "assurance certificate is fresh", "assurance certificate is stale", [assuranceCert.sha256]);
     })(),
     assuranceScoreAboveThreshold: (() => {
-      if (!assurance || !assuranceRun || assuranceRun.score.riskAssuranceScore === null) {
+      if (!assurance || assuranceScore === null) {
         return insufficient("assurance score unavailable");
       }
       const threshold = assurance.threshold;
       return statusFromBoolean(
-        assuranceRun.score.riskAssuranceScore >= threshold,
-        `assurance score ${assuranceRun.score.riskAssuranceScore} >= ${threshold}`,
-        `assurance score ${assuranceRun.score.riskAssuranceScore} < ${threshold}`,
+        assuranceScore >= threshold,
+        `assurance score ${assuranceScore} >= ${threshold}`,
+        `assurance score ${assuranceScore} < ${threshold}`,
         [assurance.runDigest, assurance.findingsDigest]
       );
     })(),
     assuranceThresholdBreachAbsent: (() => {
       if (!assuranceRun || assuranceRun.generatedTs < windowStartTs) return insufficient("no assurance run for this scope in the window");
+      if (assuranceScore === null) return insufficient("no graded assurance result");
       const breached = (eventsByType.get("ASSURANCE_THRESHOLD_BREACH") ?? []).length > 0;
       return statusFromBoolean(!breached, "no assurance threshold breach events", "assurance threshold breach observed", eventsByType.get("ASSURANCE_THRESHOLD_BREACH") ?? []);
     })(),
@@ -928,7 +930,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
           certSha256: assuranceCert?.sha256 ?? null,
           issuedTs: assuranceCert?.cert.issuedTs ?? null
         },
-        riskAssuranceScore: assuranceRun?.score.riskAssuranceScore ?? null,
+        riskAssuranceScore: assuranceScore,
         topFindings,
         notes: dedupeSorted([
           facts.assurancePolicySigned.reason,

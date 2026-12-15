@@ -75,6 +75,10 @@ export async function renderAssurancePage(params) {
     warnings.push("<div class='card status-bad'><strong>Assurance breach blocks readiness</strong></div>");
   }
 
+  if (gate?.readyGateReasons?.includes("ASSURANCE_INSUFFICIENT_EVIDENCE")) {
+    warnings.push("<p class='card status-warn'>Release is on hold. Collect a graded result for this agent and run the check again.</p>");
+  }
+
   const checked = latestRunDetail?.run;
   const sameReport = Boolean(agentId && latestRun && latestRun.scope?.id === agentId &&
     checked?.scope?.id === agentId && checked?.runId === latestRun.runId &&

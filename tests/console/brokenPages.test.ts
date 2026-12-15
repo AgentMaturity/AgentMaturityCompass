@@ -120,6 +120,30 @@ describe("Outcomes with nothing tracked", () => {
 });
 
 describe("Assurance", () => {
+  test("a run detail distinguishes an ungraded check, a failed measurement and mismatched evidence", async () => {
+    const { renderAssuranceRunPage } = await import("../../src/console/assets/assuranceRun.js");
+    const root = { innerHTML: "" };
+    const run = { runId: "selected", scope: { type: "AGENT", id: "demo" },
+      score: { status: "INSUFFICIENT_EVIDENCE", pass: false, riskAssuranceScore: 0 } };
+    const report = { agentId: "demo", assuranceRunId: run.runId };
+    const render = () => renderAssuranceRunPage({ root, card: (title: string, html: string) => title + html,
+      apiGet: async () => ({ run, report, findings: { findings: [] }, traceRefs: { refs: [] } }) });
+    vi.stubGlobal("window", { location: { href: "http://localhost/assurance?runId=selected" } });
+    try {
+      await render();
+      expect(root.innerHTML).toContain("Not evaluated");
+      expect(root.innerHTML).not.toMatch(/>false<|No findings\.|0\.0\/100|Findings \(0\)/);
+      run.score.status = "FAIL";
+      await render();
+      expect(root.innerHTML).toContain("0.0/100");
+      expect(root.innerHTML).toContain("Did not pass");
+      report.agentId = "other";
+      await render();
+      expect(root.innerHTML).toContain("could not verify");
+      expect(root.innerHTML).not.toMatch(/0\.0\/100|Did not pass/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test("missing evidence cannot appear as a zero or enable a certificate for another report", async () => {
     const { renderAssurancePage } = await import("../../src/console/assets/assurance.js");
     const root = { innerHTML: "" };

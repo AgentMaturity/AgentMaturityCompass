@@ -296,7 +296,7 @@ export function assuranceReadinessGate(workspace: string): {
   reasons: string[];
   warnings: string[];
   latestRunId: string | null;
-  latestStatus: "PASS" | "FAIL" | "ERROR" | null;
+  latestStatus: ReturnType<typeof legacyProjectionForReport>["score"]["status"] | null;
   waiver: AssuranceWaiver | null;
 } {
   maybeActivatePendingWaivers(workspace);
@@ -335,25 +335,19 @@ function readinessProjection(workspace: string, policy: ReturnType<typeof loadAs
     reasons.push("ASSURANCE_EVIDENCE_UNVERIFIABLE");
   }
   const waiver = activeAssuranceWaiver(workspace);
-  const latestStatus = latest
-    ? runStatusFromReport(latest, policy.assurancePolicy.thresholds.minRiskAssuranceScore)
-    : null;
-
+  const latestStatus = latest ? legacyProjectionForReport(policy.assurancePolicy.thresholds, latest).score.status : null;
+  if (latestStatus === "ERROR") reasons.push("ASSURANCE_EVIDENCE_UNVERIFIABLE");
   if (policy.assurancePolicy.thresholds.failClosedIfBelowThresholds) {
-    const blocked = latest !== null && (
-      latest.status !== "VALID"
-      || latest.integrityIndex < policy.assurancePolicy.gates.minIntegrityIndex
-      || latest.overallScore0to100 < policy.assurancePolicy.thresholds.minRiskAssuranceScore
-    );
-    if (blocked && !waiver) {
-      reasons.push("ASSURANCE_THRESHOLD_BREACH");
+    if (latestStatus === "INSUFFICIENT_EVIDENCE") {
+      // A threshold exception cannot supply the missing measurement.
+      reasons.push("ASSURANCE_INSUFFICIENT_EVIDENCE");
+    } else if (latest && latestStatus !== "ERROR" && (
+      latestStatus === "FAIL" || latest.integrityIndex < policy.assurancePolicy.gates.minIntegrityIndex
+    )) {
+      if (waiver) warnings.push(`ASSURANCE_WAIVER_ACTIVE:${waiver.waiverId}`);
+      else reasons.push("ASSURANCE_THRESHOLD_BREACH");
     }
-    if (blocked && waiver) {
-      warnings.push(`ASSURANCE_WAIVER_ACTIVE:${waiver.waiverId}`);
-    }
-    if (!latest) {
-      warnings.push("ASSURANCE_BASELINE_MISSING");
-    }
+    if (!latest) warnings.push("ASSURANCE_BASELINE_MISSING");
   }
 
   const latestCert = inspectLatestAssuranceCertificate(workspace);

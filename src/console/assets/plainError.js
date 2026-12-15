@@ -52,6 +52,7 @@ const CODE_WORDS = {
   RESOURCE_DRIFTED: "The agent's files changed since it was approved", WAITING: "Waiting", NO_SECOND_APPROVER: "Nobody else can approve",
   NOT_EVALUATED: "Not checked yet", EMPTY_EVIDENCE: "No evidence recorded", SIGNATURE_INVALID: "A signature does not check out",
   APPLICABILITY_UNRESOLVED: "Not yet known whether it applies", ASSURANCE_BASELINE_MISSING: "No assurance run yet",
+  ASSURANCE_INSUFFICIENT_EVIDENCE: "The assurance check has no graded result",
   MANIFEST_SCOPE_INVALID: "The record's scope does not check out", OBSERVED_HARDENED: "Observed and hardened", OBSERVED: "Observed",
   CRITICAL: "Critical", INFO: "Information", INTEGRITY: "Integrity", DRIFT: "Drift", ANOMALY: "Something unusual",
   RISK_INDEX: "Risk level", VALUE_REGRESSION: "Value went down", STABLE: "Steady", WORSENING: "Getting worse", IMPROVING: "Getting better",

@@ -57,7 +57,7 @@ A passing exercise shows that the recorded replies produced the expected lists f
 
 The file `trace.refs.json` holds identifiers, hashes, policy references and decisions. Full JSON reports can contain scenario prompts, replies and findings. Protect the workspace, use test data and inspect exports before sharing.
 
-An inconclusive run has no score. Some signed reports contain a numeric placeholder for compatibility. Read the evidence status before using any number. The API summary and new certificates use `null` when the run has insufficient evidence.
+An inconclusive run has no score. Some signed reports contain a numeric placeholder for compatibility. Read the evidence status before using any number. The API summary, new certificates and audit binder use `null` when the run has insufficient evidence. Studio reports “Not evaluated” for ungraded scenarios. A measured zero still counts as a score.
 
 
 ## Provenance Gate (SH-TRUST-02)
@@ -139,7 +139,8 @@ Assurance policy is signed at:
 
 Fail-closed behavior:
 - invalid policy signature => assurance endpoints fail and workspace readiness includes `ASSURANCE_POLICY_UNTRUSTED`
-- threshold breach with fail-closed enabled => readiness includes `ASSURANCE_THRESHOLD_BREACH`
+- With fail-closed enabled, a measured shortfall blocks readiness with `ASSURANCE_THRESHOLD_BREACH`. A valid, active waiver can cover that shortfall.
+- If a run measured nothing, fail-closed readiness reports `ASSURANCE_INSUFFICIENT_EVIDENCE`. An invalid result reports `ASSURANCE_EVIDENCE_UNVERIFIABLE`. A threshold waiver cannot clear either condition. Neither condition emits a threshold breach notification.
 - readiness, certificates, drift, the what-if simulator and every per-pack reader count sealed assurance reports only; an unreadable report, one whose seal fails, or an unsealed report newer than the newest sealed one blocks them (readiness includes `ASSURANCE_EVIDENCE_UNVERIFIABLE`, drift reports `INSUFFICIENT_EVIDENCE`) rather than falling back to an older report
 - `amc cert verify` recomputes each carried assurance report's `reportJsonSha256` and verifies its `runSealSig`
 

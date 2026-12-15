@@ -310,6 +310,7 @@ describe("assurance unification migration", () => {
 
     const gate = assuranceReadinessGate(workspace);
     expect(gate.latestRunId).toBe(runId);
-    expect(["PASS", "FAIL", "ERROR"]).toContain(gate.latestStatus);
+    expect(gate.latestStatus).toBe(created.json.data.run.score.status);
+    expect(["PASS", "FAIL", "ERROR", "INSUFFICIENT_EVIDENCE"]).toContain(gate.latestStatus);
   });
 });
