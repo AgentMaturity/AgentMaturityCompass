@@ -38,7 +38,7 @@ export async function governedTurnProbe(options) {
     timeoutMs = 120_000, readyTimeoutMs = 0, pollMs = 500 } = options;
   const origin = new URL(baseUrl).origin;
   const steps = [];
-  const result = { kind: "amc.governed-turn-probe/1", status: "failed", failedStep: null, baseUrl: origin, agentId, taskId: null, verification: null, verificationScope: null, steps };
+  const result = { kind: "amc.governed-turn-probe/1", status: "failed", failedStep: null, baseUrl: origin, agentId, taskId: null, sessionId: null, verification: null, verificationScope: null, steps };
   const deadline = Date.now() + timeoutMs;
   let cookie = "";
   let csrf = "";
@@ -144,6 +144,7 @@ export async function governedTurnProbe(options) {
         await delay(pollMs);
       }
       expect(task.state === "idle", `turn ended in state ${task.state}${task.error ? `: ${task.error}` : ""}`);
+      result.sessionId = task.sessionId ?? null;
       return { state: task.state, revision: task.revision };
     });
     await step("verify", async () => {

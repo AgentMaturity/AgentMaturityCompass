@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
-import { checks as backupChecks, countTurnWrites, recordBackupWindow, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
+import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
-import { createBackup, governedTurn, isPrefix, isRestoredPrefix, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
+import { createBackup, governedTurn, isPrefix, isRestoredPrefix, probeReport, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
 import { checks as upgradeChecks } from "../qualification/reference-deployment/checks/upgrade.mjs";
 import { buildReceipt, evaluateResults, loadMatrix, main, MATRIX_DIR, parseArgs, runChecks, targetProblems } from "../scripts/qualify-reference-deployment.mjs";
@@ -24,18 +24,40 @@ const matrix = loadMatrix();
 const passedAll = () => IDS.map((id) => ({ id, status: "passed" }));
 
 describe("reference deployment operator", () => {
-  it("counts only governed writes recorded during the backup command", () => {
-    const source = { turnWrites: [1, 9, 12, 13, 20, 24] };
-    expect(countTurnWrites(source, { started: 10, finished: 19 })).toBe(2);
-    expect(countTurnWrites(source, { started: 3, finished: 6 })).toBe(0);
-    expect(countTurnWrites(source, {})).toBe(0);
-    expect(countTurnWrites(null, { started: 1, finished: 24 })).toBe(0);
+  it("credits only the submitted session's writes during this backup command", () => {
+    const source = { turnWrites: [1, 9, 12, 13, 20, 24].map(ts => ({ ts, sessionId: ts === 13 ? "someone-else" : "probe" })) };
+    expect(countTurnWrites(source, { started: 10, finished: 19 }, "probe")).toBe(1);
+    expect(countTurnWrites(source, { started: 13, finished: 19 }, "probe")).toBe(0);
+    expect(countTurnWrites(source, { started: 3, finished: 6 }, "probe")).toBe(0);
+    expect(countTurnWrites(source, { started: 1, finished: 24 }, null)).toBe(0);
+    expect(countTurnWrites(source, {}, "probe")).toBe(0);
+    expect(countTurnWrites(null, { started: 1, finished: 24 }, "probe")).toBe(0);
+  });
+
+  it("classifies a corrupt backup separately from other refusals or a broken transfer", () => {
+    const failed = (stderr: string) => ({ status: 1, stderr: stderr + "\ncommand terminated with exit code 1" });
+    expect(refusalReason(failed("backup verify failed: unable to read issuer"))).toBeNull();
+    expect(refusalReason(failed("backup verify failed: backup passphrase required for full verification"))).toBe("passphrase-required");
+    expect(refusalReason(failed("backup verify failed: backup bundle extract failed: Error: failed to list backup bundle:\n./manifest.json\ngzip: stdin: invalid compressed data--crc error"))).toBe("corrupt-archive");
+    expect(refusalReason(failed("backup verify failed: payload sha mismatch"))).toBe("corrupt-archive");
+    expect(refusalReason({ ...failed("backup verify failed: payload sha mismatch"), unavailable: true })).toBeNull();
+    expect(refusalReason(failed("restore target /data/tenant-b holds another workspace: its key set is not the backup's"))).toBe("different-workspace");
+  });
+
+  it("takes both identifiers from a single verified hook report", () => {
+    const probe = JSON.stringify({ kind: "amc.governed-turn-probe/1", status: "verified-prefix", taskId: "abc", sessionId: "session",
+      steps: [{ nested: { taskId: "wrong" } }] }, null, 2);
+    expect(probeReport(0, 'helm test\n{"sessionId":"someone-else"}\n' + probe + "\nend")).toMatchObject({
+      ok: true, taskId: "abc", sessionId: "session" });
+    expect(probeReport(0, probe + "\n" + probe).ok).toBe(false);
+    expect(probeReport(0, probe.slice(0, -1)).ok).toBe(false);
+    expect(probeReport(1, probe).ok).toBe(false);
   });
 
   it("shows every backup window, stops on an error and never counts time between backups", () => {
     const windows: unknown[] = [];
     const capture = (index: number) => ({ ok: true, backupId: `b${index}`, started: 10 * index, finished: 10 * index + 3 });
-    const sample = () => ({ turnWrites: [8, 26, 31] });
+    const sample = () => ({ turnWrites: [8, 26, 31].map(ts => ({ ts, sessionId: "probe" })) });
     expect(recordBackupWindow(capture, sample, windows).backupId).toBe("b3");
     expect(windows).toMatchObject([{ turnWrites: 0 }, { turnWrites: 0 }, { turnWrites: 1 }]);
     expect(recordBackupWindow(() => ({ ok: false, error: "interrupted" }), sample, windows)).toMatchObject({ ok: false });
@@ -54,7 +76,7 @@ describe("reference deployment operator", () => {
     } };
     expect(retireRestoredOperator(ctx, "other", username)).toBe(false);
     expect(retireRestoredOperator(ctx, "other", username)).toBe(true);
-    expect(calls.flat().join(" ")).toMatch(/cd \/data\/amc\/br1.*user revoke.*user list/);
+    expect(calls.flat().join(" ")).toMatch(/cd \/data\/amc &&.*user revoke.*user list/);
     expect(retireRestoredOperator(ctx, "other", "owner")).toBe(false);
     expect(calls.length).toBe(4);
   });
@@ -226,7 +248,7 @@ describe("receipt verdict", () => {
 
 /**
  * A fake cluster: records every command and stdin, answers 0 with empty output, and fails `helm install` so a check
- * stops right after choosing its image. `kubectl get secret … -o json` returns an empty Secret.
+ * stops right after choosing its image. `kubectl get secret … -o json` returns a Secret with extra credentials.
  */
 function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "head" | "clean" = "refused") {
   const calls: { args: string[]; input: string }[] = [];
@@ -252,7 +274,8 @@ function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warnin
       return { status: 0, stdout: JSON.stringify({ linked: true, integrity: "ok", hashes: [stage === "different" ? "elsewhere" : "seed"] }),
         stderr: "", durationMs: 0 };
     if (cmd === "helm" && args.includes("install")) return { status: 1, stdout: "", stderr: "fake install refused", durationMs: 0 };
-    if (cmd === "kubectl" && args.includes("secret") && args.includes("json")) return { status: 0, stdout: '{"type":"Opaque","data":{}}', stderr: "", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("jsonpath={.data.vaultPassphrase}")) return { status: 0, stdout: "cA==", stderr: "", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("secret") && args.includes("json")) return { status: 0, stdout: '{"type":"Opaque","data":{"vaultPassphrase":"cA==","adminPassword":"YQ==","notaryKey":"aw=="}}', stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("--input-type=module") && args.at(-2) === "create") {
       return { status: 0, stdout: args.at(-1) + "\n" + "x".repeat(32) + "\n", stderr: "", durationMs: 0 };
     }
@@ -303,8 +326,10 @@ describe("which image each check qualifies (H1, H2)", () => {
     const pod = JSON.parse(cluster.calls.find(call => call.input.includes('"kind":"Pod"'))!.input);
     expect(pod.spec.volumes.some((item: { persistentVolumeClaim?: { claimName: string } }) =>
       item.persistentVolumeClaim?.claimName === "amc-rd-upg-amc-state")).toBe(true);
+    expect(pod.spec.containers[0].volumeMounts[0].mountPath).toBe("/data");
+    expect(commands).toContain("--to /data/amc --pubkey");
     expect(commands).toMatch(/cd \/data\/amc .*AMC_EXPECTED_MONITOR_FINGERPRINT=a{64} amc verify --json/);
-    expect(commands).not.toMatch(/--replicas=1|accept-head/);
+    expect(commands).not.toMatch(/--replicas=1|accept-head|mv \.amc/);
     expect(result).toMatchObject({ status: "failed", criteria: expect.arrayContaining([
       expect.objectContaining({ ok: false, detail: expect.objectContaining({ head: "store-shorter", position: 125 }) })
     ]) });
@@ -315,6 +340,8 @@ describe("which image each check qualifies (H1, H2)", () => {
     cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "-----BEGIN PUBLIC KEY-----\n" };
     await silenced(() => backupChecks["BR-3"](cluster.ctx));
     expect(cluster.podImages()).toEqual([B]);
+    const secret = JSON.parse(cluster.calls.find(call => call.input.includes('"kind":"Secret"'))!.input);
+    expect(secret.data).toEqual({ vaultPassphrase: "cA==" });
   });
 
   it("does not count a failed tenant setup or transport failure as a restore refusal", async () => {
@@ -338,10 +365,10 @@ describe("which image each check qualifies (H1, H2)", () => {
     const monitor = "a".repeat(64);
     createBackup(cluster.ctx, "test", monitor);
     const backup = { bytes: Buffer.from("test"), auditorPem: "k", monitor };
-    restoreInPod(cluster.ctx, { pod: "restore", backup, target: "/data/amc/proof" });
+    restoreInPod(cluster.ctx, { pod: "restore", backup, target: "/data/amc" });
     const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
     expect(commands).toContain("amc backup create --workspace /data/amc");
-    expect(commands).toMatch(/amc backup restore [^\n]+--workspace \/data\/amc\/.p206-operator/);
+    expect(commands).toMatch(/amc backup restore [^\n]+--workspace \/data\/\.p206-operator --to \/data\/amc/);
     expect(commands).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT=" + monitor);
   });
 

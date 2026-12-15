@@ -53,7 +53,7 @@ function governedServer(verification: string, seen: string[] = []): Record<strin
       seen.push(`${req.headers["x-amc-native-intent"]}|${req.headers["x-amc-native-csrf"]}|${req.headers.cookie}|${body.provider}|${body.tools}`);
       return { status: 202, body: { ok: true, data: { taskId: "task-00000001" } } };
     },
-    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { state: "idle", revision: 1 } } } }),
+    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { state: "idle", revision: 1, sessionId: "session-probe" } } } }),
     "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { state: "closed", revision: body.expectedRevision, verification,
       verificationScope: verification === "anchored-prefix" ? { scope: "verified-prefix", unfinalizedSessions: ["gw-1"] }
         : verification === "externally-anchored" ? { scope: "complete-ledger", unfinalizedSessions: [] } : null } } })
@@ -87,6 +87,7 @@ describe("governed-turn probe", () => {
     expect(result.status).toBe("verified");
     expect(result.steps.map((s: { id: string; status: string }) => `${s.id}=${s.status}`)).toEqual(
       ["healthz", "readyz", "login", "csrf", "options", "submit", "turn", "verify"].map((id) => `${id}=passed`));
+    expect(result).toMatchObject({ sessionId: "session-probe", taskId: "task-00000001" });
     expect(seen).toEqual([`task-workspace-v1|${csrf}|amc_session=s1|stub|none`]);
   });
 

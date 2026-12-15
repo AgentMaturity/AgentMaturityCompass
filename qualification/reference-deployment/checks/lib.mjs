@@ -94,13 +94,24 @@ export async function withDeploymentOperator(ctx, use) {
     withTestSecret(ctx, name, "operator", { username, password }, () => withPairingCode(ctx, () => use(username))));
 }
 
+/** Accept a single probe report from Helm's log wrapper. Do not copy its free text to the receipt. */
+export function probeReport(exit, output) {
+  const reports = [...output.matchAll(/^\{\s*"kind":\s*"amc\.governed-turn-probe\/1",.*?(?:\}$|\r?\n[\s\S]*?^\}$)/gm)];
+  let report;
+  if (reports.length === 1) {
+    try { report = JSON.parse(reports[0][0]); } catch { /* A partial report has no verdict. */ }
+  }
+  const status = PROBE_PASSES.has(report?.status) ? report.status : null;
+  const id = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,200}$/.test(value) ? value : null;
+  const taskId = id(report?.taskId), sessionId = id(report?.sessionId);
+  return { ok: exit === 0 && !!status && !!taskId, status, taskId, sessionId, exit };
+}
+
 /** One governed synthetic turn through the same Helm hook operators use after installation. */
 export async function governedTurn(ctx) {
   return withDeploymentOperator(ctx, () => {
     const run = helm(ctx, ["test", ctx.release, "--logs", "--timeout", "10m"]);
-    const status = /"kind": "amc\.governed-turn-probe\/1",\s*"status": "([a-z-]+)"/.exec(run.stdout)?.[1] ?? null;
-    const taskId = /"taskId": "([^"]+)"/.exec(run.stdout)?.[1] ?? null;
-    return { ok: run.status === 0 && PROBE_PASSES.has(status), status, taskId, exit: run.status };
+    return probeReport(run.status, run.stdout);
   });
 }
 
@@ -123,7 +134,7 @@ let linked = true;
 for (let i = 1; i < rows.length; i += 1) if (rows[i].prev_event_hash !== rows[i - 1].event_hash) linked = false;
 const migrations = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version);
 const integrity = db.prepare("PRAGMA integrity_check").all().map((row) => Object.values(row)[0]).join(";");
-const turnWrites = rows.filter(row => ["turn/start", "turn/end", "turn/seal", "step/start", "step/end", "request/response"].includes(row.event_type)).map(row => row.ts);
+const turnWrites = rows.filter(row => ["turn/start", "turn/end", "turn/seal", "step/start", "step/end", "request/response"].includes(row.event_type)).map(row => ({ ts: row.ts, sessionId: row.session_id }));
 process.stdout.write(JSON.stringify({ turnWrites, count: rows.length, head: rows.at(-1)?.event_hash ?? null, hashes: rows.map((row) => row.event_hash), sessions: rows.map((row) => row.session_id), linked, migrations, integrity }));
 `;
 
@@ -225,9 +236,9 @@ export function createBackup(ctx, label, monitor) {
     sha256: createHash("sha256").update(bytes.stdout).digest("hex"), createdAt: Date.now() };
 }
 
-const OPERATOR = "/data/amc/.p206-operator";
+const OPERATOR = "/data/.p206-operator";
 
-/** A pod running the release image with `claim` mounted at /data/amc and the bootstrap Secret at /run/secrets. */
+/** A pod running the release image with `claim` mounted at /data and only the vault passphrase at /run/secrets. */
 export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, image, stateClaim }) {
   const pod = { apiVersion: "v1", kind: "Pod", metadata: { name, namespace, labels: { "app.kubernetes.io/component": "p206-tool" } },
     spec: { restartPolicy: "Never", automountServiceAccountToken: false,
@@ -235,7 +246,7 @@ export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, imag
       containers: [{ name: "tool", image, imagePullPolicy: "IfNotPresent", command: ["sleep", "3600"],
         env: [{ name: "AMC_VAULT_PASSPHRASE_FILE", value: "/run/secrets/amc_vault_passphrase" }],
         securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
-        volumeMounts: [{ name: "data", mountPath: "/data/amc" }, { name: "secrets", mountPath: "/run/secrets", readOnly: true }] }],
+        volumeMounts: [{ name: "data", mountPath: "/data" }, { name: "secrets", mountPath: "/run/secrets", readOnly: true }] }],
       volumes: [{ name: "data", persistentVolumeClaim: { claimName: claim } },
         { name: "secrets", secret: { secretName: "amc-bootstrap", items: [{ key: "vaultPassphrase", path: "amc_vault_passphrase" }] } }] } };
   if (stateClaim) {
