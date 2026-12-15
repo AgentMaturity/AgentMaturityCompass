@@ -371,13 +371,56 @@ test("a new revision keeps the active profile usable until a separate vote switc
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
 }, 300_000);
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electronic signatures can be decided only by the signed-in project reviewers", async () => {
+async function storageForVote() {
   const j = await financeProject();
-  const { workspace, alice, bob } = j.t;
+  const { alice } = j.t;
   const gate = await j.approve("adapt", "completion");
   const here = { action: "inspect", jurisdiction: "US" };
   const preview = (await j.p.ok(alice, path, here)).body.data!;
   await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
+  return { j, gate };
+}
+
+test("a change to an operating policy withdraws the plan and stops approval and denial", async () => {
+  const { j, gate } = await storageForVote();
+  const { workspace, alice, bob, owner } = j.t;
+  const id = await j.openEffect("adapt", "completion", gate, []);
+  const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
+  expect((await j.p.get(alice)).body.data!.planStorage).toMatchObject({ approvalRequestId: id, matchesReview: true });
+  const policy = loadOpsPolicy(workspace);
+  policy.opsPolicy.backups.excludePaths.push("a4-projects/example/private");
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+  signOpsPolicy(workspace);
+  const project = (await j.p.get(alice)).body.data!;
+  expect.soft(project.planStorage).toMatchObject({ approvalRequestId: null, matchesReview: false, status: "RESOURCE_DRIFTED" });
+  expect.soft((await j.engineDecide(bob, pending)).body.code).toBe("RESOURCE_DRIFTED");
+  expect.soft((await j.engineDecide(owner, pending, "deny")).body.code).toBe("RESOURCE_DRIFTED");
+  expect(activeControlPlan(workspace)).toBeNull();
+}, 180_000);
+
+test("both accepted and malformed signing bodies discard the credential before leaving the project route", async () => {
+  const { a4Workspace, a4, A4Project } = await import("./a4Harness.js");
+  const { workspace, owner } = a4Workspace();
+  const project = await A4Project.create(workspace, owner);
+  const url = project.path + "/approvals/apprreq_" + "0".repeat(32) + "/approve";
+  const esign = { meaning: "approval", statementSha256: "0".repeat(64), password: "fixture-never-retained" };
+  const data = { esign, reason: "check", expectedRequestDigestSha256: "0".repeat(64) };
+  const raw = vi.spyOn(JSON, "parse");
+  try {
+    expect((await a4(workspace, owner, "POST", url, { ...data, clientRequestId: "not-used" })).status).toBe(400);
+    expect((await a4(workspace, owner, "POST", url, data)).status).toBe(404);
+    const bodies = raw.mock.results.map(row => row.value as { esign?: { password?: unknown; statementSha256?: unknown } })
+      .filter(value => value?.esign?.statementSha256 === esign.statementSha256);
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    expect(bodies.every(body => body.esign?.password === "")).toBe(true);
+  } finally { raw.mockRestore(); }
+}, 60_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] as const)(
+  "a plan requiring electronic signatures can be decided only by the signed-in project reviewers (%s)", async (verb) => {
+  const { j, gate } = await storageForVote();
+  const { workspace, alice, bob } = j.t;
   const operator = await import("../../src/vault/operatorContext.js");
   const { listUsers, createSession } = await import("../../src/auth/authApi.js");
   const { installEsignPolicy } = await import("../../src/esign/esignPolicyAdmin.js");
@@ -396,12 +439,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
   const approvalId = await j.openEffect("adapt", "completion", gate, []);
   const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
   const agent = String((await j.p.get(alice)).body.data!.agentId);
-  const unsigned = await j.engineDecide(bob, pending);
-  expect(unsigned.status).toBe(409);
-  expect(JSON.stringify(unsigned.body)).toMatch(/signature/i);
+  const events = vi.spyOn(await import("../../src/ops/audit.js"), "appendOpsAuditEvent");
+  const people = vi.spyOn(await import("../../src/auth/humanLog.js"), "appendHumanActionEvent");
+  try {
+    const unsigned = await j.engineDecide(bob, pending);
+    expect(unsigned.status).toBe(409);
+    expect(JSON.stringify(unsigned.body)).toMatch(/signature/i);
+    expect.soft(events.mock.calls.map(([e]) => e.auditType).filter(type => type.includes("APPROVAL"))).toEqual([]);
+    expect.soft(people.mock.calls.filter(([e]) => e.type === "HUMAN_APPROVAL_DECISION")).toHaveLength(0);
+  } finally { events.mockRestore(); people.mockRestore(); }
   const verify = () => checkApprovalSignatures(workspace, agent, approvalId);
   expect(verify().signatures).toHaveLength(0);
-  for (const login of ["bob", "a4-owner"] as const) {
+  const signers = verb === "deny" ? ["bob"] as const : ["bob", "a4-owner"] as const;
+  for (const login of signers) {
     await studioProject(j, "activation", async (page, check) => {
       const card = page.locator('[data-card="activation"]');
       const button = card.getByRole("button", { name: "Sign decision" });
@@ -409,6 +459,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
       await button.click();
       const sign = page.getByRole("form", { name: "Sign this decision" });
       expect(await sign.locator('select[name="decision"] option').allTextContents()).toEqual(["Approve", "Deny"]);
+      if (verb === "deny") await sign.locator('select[name="decision"]').selectOption("DENY");
       await sign.locator('input[name="reason"]').fill("I checked the storage location and this plan.");
       await sign.getByRole("button", { name: "Show what I will sign" }).click();
       const password = sign.locator('input[type="password"]');
@@ -416,7 +467,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
       const submit = sign.getByRole("button", { name: "Sign and record the decision" });
       const vote = async (value: string) => {
         await password.fill(value);
-        const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/approvals/" + approvalId + "/approve"));
+        const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/approvals/" + approvalId + "/" + verb));
         await submit.click();
         const response = await sent;
         const parsed = response.request().postDataJSON();
@@ -425,7 +476,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
         expect((await response.text()).includes(value)).toBe(false);
         return response.status();
       };
-      if (login === "bob") {
+      if (login === "bob" && verb === "approve") {
         expect(await vote("not-the-right-password")).toBe(403);
         await check(password).toHaveValue("");
         expect(verify().signatures).toHaveLength(0);
@@ -448,6 +499,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
       await check(page.getByText(/Signed and recorded/).first()).toBeVisible();
     }, login);
   }
+  if (verb === "deny") {
+    expect(verify().signatures).toHaveLength(1);
+    expect(esignReport([verify()]).exitCode).toBe(0);
+    const { approvalStatusPayload } = await import("../../src/approvals/approvalEngine.js");
+    expect(approvalStatusPayload({ workspace, agentId: agent, approvalId }).status).toBe("DENIED");
+    expect((await j.complete("adapt", gate)).status).toBeGreaterThanOrEqual(400);
+    expect(activeControlPlan(workspace)).toBeNull();
+    return;
+  }
   expect(verify().signatures).toHaveLength(2);
   expect(esignReport([verify()]).exitCode).toBe(0);
   await j.complete("adapt", gate);
@@ -455,12 +515,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a plan requiring electron
 }, 240_000);
 
 test("a changed membership withdraws the old plan request before either decision", async () => {
-  const j = await financeProject();
+  const { j, gate } = await storageForVote();
   const { workspace, alice, bob, owner } = j.t;
-  const gate = await j.approve("adapt", "completion");
-  const here = { action: "inspect", jurisdiction: "US" };
-  const preview = (await j.p.ok(alice, path, here)).body.data!;
-  await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
   const id = await j.openEffect("adapt", "completion", gate, []);
   const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
   const project = async () => (await j.p.get(alice)).body.data!;

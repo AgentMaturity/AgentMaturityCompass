@@ -196,6 +196,10 @@ describe("decide with esign", () => {
   test("a LAN client over plain HTTP gets 403; HTTPS from a trusted proxy is accepted", async () => {
     const request = await requiredRequest();
     const lan = { local: "10.0.0.1", client: "10.0.0.7" };
+    const preview = await call({ method: "GET", path: statementPath(request), transport: lan, query: { meaning: "approval" } });
+    expect(preview.status).toBe(403);
+    expect(preview.body.statement).toBeUndefined();
+    expect(preview.body.error).toContain("needs TLS");
     const plain = await signedDecide(request, { extra: { transport: lan } });
     expect(plain.status).toBe(403);
     expect(plain.body.error).toContain("needs TLS");

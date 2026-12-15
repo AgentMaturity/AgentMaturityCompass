@@ -19,7 +19,7 @@ import { requestManualResolution, resolveManually } from "../actions/reconcile.j
 import { apiSuccess } from "../api/apiHelpers.js";
 import { approvalRequestBindingDigest, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { appendHumanActionEvent } from "../auth/humanLog.js";
-import { ApprovalStudioError, decideApprovalInStudio, studioApprovalDecisionInputSchema, type StudioDecisionSigner } from "../approvals/approvalStudioService.js";
+import { ApprovalStudioError, clearDecisionPassword, decideApprovalInStudio, studioApprovalDecisionInputSchema, type StudioDecisionSigner } from "../approvals/approvalStudioService.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -224,7 +224,7 @@ async function resolveResolution(route: A4Route, projectId: string, executionId:
  * engine records the decision; A4 records no transition, and an effect's counted decisions are re-checked at consumption.
  */
 async function decideEngineRequest(route: A4Route, projectId: string, approvalRequestId: string, verb: "approve" | "deny"): Promise<true> {
-  const { body, request } = await readJson(route, decideSchema);
+  const { body, request } = await readJson(route, decideSchema, clearDecisionPassword);
   const esign = "esign" in body ? body.esign : undefined;
   try {
     if (request) livePrincipal(route.store, callOf(route));
@@ -301,7 +301,7 @@ function checkedDecision(route: A4Route, projectId: string, approvalRequestId: s
       : "builder_not_approver: a principal who built at Assemble or owns its build session cannot approve this resolution.");
   }
   if (opened?.body.effect === ACTIVATE_PLAN_EFFECT_ID) {
-    assertCurrentStorageVote(route.workspace, state, readiness.gates.completion, approvalRequestId);
+    assertCurrentStorageVote(route.workspace, state, readiness.gates.completion, query.live.driftedSlots, approvalRequestId);
   }
   if (verb === "approve" && opened !== undefined) {
     assertEffectVoteAllowed(route.workspace, state, gateRowOf(state, String(opened.body.gateId)), approvalRequestId,

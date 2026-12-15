@@ -15,9 +15,16 @@ import { approvalStatusPayload, decideApprovalForIntent, SUBJECT_ERASURE_APPROVA
 import { getApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
 import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKind, type ApprovalRequestRecord } from "./approvalSchemas.js";
+import { assertSignatureRequirement, EsignRequiredError } from "../esign/esignEnforce.js";
 import type { EsignAttachment } from "../esign/esignSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+
+/** Drop the parsed password reference on both valid and invalid inputs. JS strings cannot be erased. */
+export function clearDecisionPassword(body: unknown): void {
+  const raw = body !== null && typeof body === "object" ? (body as { esign?: unknown }).esign : undefined;
+  if (raw !== null && typeof raw === "object") (raw as { password?: unknown }).password = "";
+}
 
 export const studioApprovalDecisionInputSchema = z.object({
   mode: z.enum(["SIMULATE", "EXECUTE"]).optional(),
@@ -264,6 +271,12 @@ export async function decideApprovalInStudio(params: {
     throw new ApprovalStudioError(409, "distinct approver required; same user cannot approve twice");
   }
 
+  try {
+    assertSignatureRequirement(params.workspace, inbox.request, decision, params.sign !== undefined);
+  } catch (error) {
+    if (error instanceof EsignRequiredError) throw new ApprovalStudioError(409, error.message);
+    throw error;
+  }
   const reason = studioDecisionReason(decision, params.input.reason);
   const signed = params.sign ? await params.sign({
     request: loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true }),

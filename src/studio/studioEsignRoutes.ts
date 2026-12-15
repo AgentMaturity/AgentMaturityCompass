@@ -12,6 +12,7 @@ import {
   decideApprovalInStudio,
   studioApprovalDecisionInputSchema,
   studioDecisionReason,
+  clearDecisionPassword,
   type StudioDecisionSigner
 } from "../approvals/approvalStudioService.js";
 import { assertSignableApproval } from "../esign/esignApproval.js";
@@ -167,6 +168,8 @@ async function signingStatementRoute(ctx: StudioEsignContext, agentId: string, a
   if (!ctx.requireRouteRoles(DECIDER_ROLES)) return;
   const signer = sessionSigner(ctx);
   if (signer === null) return refuseUnsignedDecision(ctx);
+  const transport = transportRefusal(ctx);
+  if (transport) { ctx.json(ctx.res, 403, { error: transport }); return; }
   const decisionParam = ctx.query.get("decision") ?? "APPROVE_EXECUTE";
   const reasonParam = ctx.query.get("reason")?.trim();
   const meaning = ctx.query.get("meaning") ?? "";
@@ -238,8 +241,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
   } finally {
     // JavaScript strings cannot be wiped; drop every reference this module holds so nothing passes the password on.
     if (esign !== undefined) esign.password = "";
-    const raw = body !== null && typeof body === "object" ? (body as { esign?: unknown }).esign : undefined;
-    if (raw !== null && typeof raw === "object") (raw as { password?: unknown }).password = "";
+    clearDecisionPassword(body);
   }
 }
 

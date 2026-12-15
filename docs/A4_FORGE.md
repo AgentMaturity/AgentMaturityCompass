@@ -512,7 +512,7 @@ read, supersedes).
 ## Resources, the catalog lock and the compiled-plan lockout
 
 A gate binds the digests of the signed configs and resources its revision depends on. Decide, complete and every
-effect recompute them; a moved digest is `RESOURCE_DRIFTED`. The catalog lock changes with every register or overlay
+effect recompute them. A changed digest returns `RESOURCE_DRIFTED`. Studio withdraws the plan request from the project and blocks both approval and denial when a bound policy changes. Review the new settings and propose the current version again. The catalog lock changes with every register or overlay
 merge, so across projects a lock change renders as `scope_changed` ("catalog lock changed"), never as a fault: re-propose
 and re-approve.
 

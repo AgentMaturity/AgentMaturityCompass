@@ -93,6 +93,7 @@ export function registerFirstStorage() {
 
 export function declaredStorageHtml(view) {
   if (!view) return "";
+  if (view.status === "RESOURCE_DRIFTED") return '<p class="status-bad">A policy or resource changed. Check the new settings and get a fresh review in Adapt.</p>';
   if (!view.registrySha256) return `<p class="status-bad">The storage destination could not be verified. Ask the workspace owner to check the settings.</p>`;
   const why = view.matchesReview ? "These settings match the review request." :
     view.needsNewVote ? "The previous activation failed. Open a fresh review of this version before trying again." :

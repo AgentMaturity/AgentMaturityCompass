@@ -8,7 +8,7 @@ export function planStep(ctx) {
   const retry = storage?.retryGateId;
   const wrongLink = Boolean(ctx.inboxReviewId && (ctx.inboxReviewId !== id || id !== storage?.approvalRequestId));
   const held = Boolean(ctx.project?.residencyHeld || (ctx.project?.destinationRegistry && ctx.project.destinationRegistry !== "verified")
-    || ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status));
+    || ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE", "RESOURCE_DRIFTED"].includes(storage?.status));
   const current = !held && !wrongLink && Boolean(id && storage?.matchesReview && storage.approvalRequestId === id);
   const denied = status === "DENIED" && !storage?.canRenew;
   const needsReview = !denied && (storage?.canRenew || storage?.needsNewVote || storage?.status === "REVIEW_CHANGED" || ["EXPIRED", "CANCELLED"].includes(status));
@@ -21,6 +21,10 @@ export function retryMove(ctx) {
   const { project, stage } = ctx;
   if (project.hold || !project.planStorage) return null;
   const link = `./a4Project?project=${encodeURIComponent(project.projectId)}&stage=adapt&card=activation`;
+  if (project.planStorage.status === "RESOURCE_DRIFTED") return {
+    now: "A policy or resource changed. Review the current settings in Adapt before deciding.",
+    act: stage === "adapt" ? { label: "Check what changed", focus: '[data-card="activation"]' } : { label: "Check the plan", href: link }
+  };
   if (project.planStorage.status === "REVISION_CHANGED") return {
     now: "The project changed after the failed activation. A workspace owner needs to reopen Adapt and have the new version reviewed.",
     act: stage === "adapt" ? { label: "Check what changed", focus: '[data-card="activation"]' } : { label: "Check the plan", href: link }

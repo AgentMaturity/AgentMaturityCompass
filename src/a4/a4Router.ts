@@ -154,7 +154,8 @@ function readBody(req: IncomingMessage): Promise<string> {
  * The parsed body and, for a mutation, its request key. A body naming an identity or trust field is 400, whatever the
  * schema says; `bodyHash` binds the method, the path (which names the project) and the exact bytes.
  */
-export async function readJson<S extends z.ZodType>(route: A4Route, schema: S): Promise<{ body: z.output<S>; text: string; request: A4RequestKey | undefined }> {
+export async function readJson<S extends z.ZodType>(route: A4Route, schema: S,
+  clearRaw?: (input: unknown) => void): Promise<{ body: z.output<S>; text: string; request: A4RequestKey | undefined }> {
   const text = await readBody(route.req);
   let value: unknown;
   try {
@@ -162,16 +163,20 @@ export async function readJson<S extends z.ZodType>(route: A4Route, schema: S): 
   } catch {
     throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
-  const named = IDENTITY_FIELDS.find((field) => Object.hasOwn(value as object, field));
-  if (named !== undefined) throw a4Fail(400, "IDENTITY_FIELD_REFUSED", `"${named}" is refused: identity comes only from your signed-in session.`);
-  const trust = requestTrustOverride(value);
-  if (trust !== null) throw a4Fail(400, "TRUST_FIELD_REFUSED", trust);
-  const body = parseInput(schema, value);
-  const clientRequestId = (body as { clientRequestId?: unknown }).clientRequestId;
-  const request = typeof clientRequestId === "string" && route.principal !== null
-    ? { principalKey: route.principal.key, clientRequestId, bodyHash: sha256Hex(`${route.method} ${route.pathname}\n${text}`) } : undefined;
-  return { body, text, request };
+  try {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
+    const named = IDENTITY_FIELDS.find((field) => Object.hasOwn(value as object, field));
+    if (named !== undefined) throw a4Fail(400, "IDENTITY_FIELD_REFUSED", `"${named}" is refused: identity comes only from your signed-in session.`);
+    const trust = requestTrustOverride(value);
+    if (trust !== null) throw a4Fail(400, "TRUST_FIELD_REFUSED", trust);
+    const body = parseInput(schema, value);
+    const clientRequestId = (body as { clientRequestId?: unknown }).clientRequestId;
+    const request = typeof clientRequestId === "string" && route.principal !== null
+      ? { principalKey: route.principal.key, clientRequestId, bodyHash: sha256Hex(`${route.method} ${route.pathname}\n${text}`) } : undefined;
+    return { body, text: clearRaw ? "" : text, request };
+  } finally {
+    clearRaw?.(value);
+  }
 }
 
 /** Free text a writer stores inline is scanned with the release detectors first (design §16 rule 11). */
@@ -510,7 +515,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   const readinessAt = (stage: A4Stage) => viewerReadiness(evaluatedAt(stage), state, route.native, route.workspace);
   if (rest === "") {
     assertQuery(params, []);
-    const readiness = evaluatedAt(headStage(state.project)).readiness; // returns no allowed/nextGate: one build-session read (buildRefusal)
+    const { readiness, query } = evaluatedAt(headStage(state.project)); // returns no allowed/nextGate: one build-session read (buildRefusal)
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
       aspireAnswersDigest: answersDigestOf(aspireSpecOf(state).answers),
@@ -518,7 +523,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
-      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, readiness.gates.completion, route.principal, store),
+      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, readiness.gates.completion, query.live.driftedSlots, route.principal, store),
       buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
     return true;
   }

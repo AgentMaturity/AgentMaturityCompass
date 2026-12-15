@@ -48,11 +48,11 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
     submit.disabled = true;
     status.className = "muted";
     status.textContent = "Signing…";
+    const input = {
+      decision: choice.decision, reason: choice.reason, expectedRequestDigestSha256: reviewedDigest,
+      esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
+    };
     try {
-      const input = {
-        decision: choice.decision, reason: choice.reason, expectedRequestDigestSha256: reviewedDigest,
-        esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
-      };
       const out = await (projectVote ? projectVote(choice.approvalId, input) : apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, input));
       status.className = "status-ok";
       status.textContent = out?.signature?.manifestation ? `Signed and recorded: ${visible(out.signature.manifestation)}` : "The decision was recorded.";
@@ -63,6 +63,7 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
       status.textContent = `${refusalText(error)}${error?.status === 409 ? " Show the statement again before you sign." : ""}`;
       submit.disabled = false;
     } finally {
+      input.esign.password = "";
       password.value = "";
     }
   };
@@ -104,6 +105,14 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
   cancel.addEventListener("click", () => { form.remove(); (returnFocus ?? anchor).focus?.(); onClose?.(); });
   form.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); cancel.click(); } });
   show.addEventListener("click", async () => {
+    // Never ask for a password on a network HTTP page, even if an intermediary offers a statement.
+    const local = location.protocol === "http:" && (/^127(?:\.\d{1,3}){3}$/.test(location.hostname)
+      || ["localhost", "[::1]"].includes(location.hostname));
+    if (!globalThis.isSecureContext || !(location.protocol === "https:" || local)) {
+      status.className = "status-bad";
+      status.textContent = "Use HTTPS or open Studio on this computer to sign a decision.";
+      return;
+    }
     const choice = choiceOf();
     if (!choice.reason) { status.className = "status-bad"; status.textContent = "Write the reason first: it is part of what you sign."; form.elements.reason.focus(); return; }
     if (choice.org && !ORG_MEANING.test(choice.org)) { status.className = "status-bad"; status.textContent = "An organisation meaning looks like org:qa-release."; form.elements.orgMeaning.focus(); return; }

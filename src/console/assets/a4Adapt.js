@@ -110,7 +110,8 @@ function renderActivation(ctx) {
     ${view.actionButton("Reopen Adapt", "reopen-adapt", ctx.allowed.reopen)}`;
   const step = planStep(ctx);
   const currentRequest = request && step.current && step.status === "PENDING";
-  const openable = step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
+  const openable = storage?.status === "RESOURCE_DRIFTED" ? view.held("Review the changed settings in Adapt") :
+    step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
     step.denied ? view.held("A reviewer declined. Revise the plan first.") :
     step.current && !step.needsReview ? view.held("The current request is already open.") :
     step.retry || completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval needs enough votes first");

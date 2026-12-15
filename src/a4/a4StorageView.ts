@@ -24,11 +24,15 @@ function canInspectRoutes(state: A4ReadinessState, viewer: A4Principal | null | 
 
 type Completion = A4ReadinessV1["gates"]["completion"];
 
-export function planStorageView(workspace: string, state: A4ReadinessState, completion: Completion, viewer?: A4Principal | null, store?: A4Store) {
+export function planStorageView(workspace: string, state: A4ReadinessState, completion: Completion,
+  driftedSlots: readonly string[] | null, viewer?: A4Principal | null, store?: A4Store) {
   const retry = failedActivationGate(state);
   if (state.project.stage !== "adapt" && !retry) return undefined;
   if (retry && retry.gate.revision_no !== state.project.revision_no) {
     return { status: "REVISION_CHANGED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
+  }
+  if (!driftedSlots || driftedSlots.length > 0) {
+    return { status: "RESOURCE_DRIFTED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
   }
   const revision = state.project.revision_no;
   const opened = retry?.opened ?? [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
@@ -68,8 +72,12 @@ export function planStorageView(workspace: string, state: A4ReadinessState, comp
   }
 }
 
-export function assertCurrentStorageVote(workspace: string, state: A4ReadinessState, completion: Completion, approvalId: string): void {
-  const view = planStorageView(workspace, state, completion);
+export function assertCurrentStorageVote(workspace: string, state: A4ReadinessState, completion: Completion,
+  driftedSlots: readonly string[] | null, approvalId: string): void {
+  const view = planStorageView(workspace, state, completion, driftedSlots);
+  if (view?.status === "RESOURCE_DRIFTED") {
+    throw new A4StoreError(409, "RESOURCE_DRIFTED", "A policy or resource changed. Review the current settings in Adapt before deciding.");
+  }
   if (!view?.matchesReview || !("approvalRequestId" in view) || view.approvalRequestId !== approvalId) {
     throw new A4StoreError(409, "A4_PLAN_STORAGE_HELD", "Storage settings changed. Check them and open a new plan review.");
   }
