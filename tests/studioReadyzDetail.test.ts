@@ -1,5 +1,5 @@
 import { fixtureLogin } from "./helpers/ownerFactor.js";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -46,5 +46,7 @@ describe("Studio readiness detail", () => {
     const agent = await fetch(`${api.url}/readyz`, { headers: { "x-amc-agent-token": issueAgentToken(workspace, "default").token } });
     expect(agent.status).toBe(503);
     expect(await agent.json()).not.toHaveProperty("checks");
+    const probes = readdirSync(join(workspace, ".amc", "studio", "tmp")).filter(path => path.endsWith(".probe"));
+    expect(probes).toEqual(["readyz.probe"]);
   }, 60_000);
 });

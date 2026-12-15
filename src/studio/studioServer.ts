@@ -489,7 +489,7 @@ function workspaceWritable(workspace: string): boolean {
   try {
     const dir = join(workspace, ".amc", "studio", "tmp");
     ensureDir(dir);
-    const probe = join(dir, `readyz-${Date.now()}.probe`);
+    const probe = join(dir, "readyz.probe");
     writeFileAtomic(probe, "ok", 0o600);
     return true;
   } catch {

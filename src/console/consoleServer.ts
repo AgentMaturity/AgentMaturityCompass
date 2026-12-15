@@ -53,7 +53,7 @@ function contentType(path: string): string {
 function resolveConsolePath(pathname: string): string | null {
   const clean = pathname.replace(/^\/console/, "");
   // A stylesheet copied into a document (e.g. by an accessibility reader) resolves @import against the page.
-  if (clean === "/motion.css") return join(moduleDir(), "assets", "motion.css");
+  if (clean === "/motion.css" || clean === "/a4Trial.css") return join(moduleDir(), "assets", clean.slice(1));
   if (clean === "/assets/tokens.css" || clean === "/tokens.css") {
     const bundled = join(moduleDir(), "assets", "tokens.css");
     return pathExists(bundled) ? bundled : join(moduleDir(), "../../website/tokens.css");
@@ -120,6 +120,14 @@ export function serveConsolePath(pathname: string, res: ServerResponse, consoleB
   res.setHeader("content-type", contentType(file));
   if (file.endsWith(join("assets", "sw.js"))) {
     res.setHeader("Service-Worker-Allowed", `${consoleBasePath}/`);
+  }
+  // Screen readers and accessibility tools can copy the stylesheet into a temporary document, where an
+  // asynchronous @import resolves against a different base and may be cancelled as the document is removed.
+  if (file.endsWith(join("assets", "styles.css")) || file.endsWith(join("assets", "a4.css"))) {
+    const css = readFileSync(file, "utf8").replace(/@import url\("\.\/(tokens|motion|a4Trial)\.css"\);/g, (_, sheet) =>
+      readFileSync(resolveConsolePath(`/console/assets/${sheet}.css`)!, "utf8"));
+    res.end(css);
+    return true;
   }
   // Bytes, not text: the PNG icons would be corrupted by a UTF-8 read.
   res.end(readFileSync(file));

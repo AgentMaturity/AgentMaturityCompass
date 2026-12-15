@@ -7,11 +7,12 @@ import { serveConsolePath } from "../src/console/consoleServer.js";
 const POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
   + "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-function serve(pathname: string, agent?: string): { status: number; headers: Record<string, string> } {
+function serve(pathname: string, agent?: string): { status: number; headers: Record<string, string>; body: string } {
   const headers: Record<string, string> = {};
-  const res = { statusCode: 0, setHeader: (name: string, value: string) => { headers[name.toLowerCase()] = value; }, end: () => {} };
+  let body = "";
+  const res = { statusCode: 0, setHeader: (name: string, value: string) => { headers[name.toLowerCase()] = value; }, end: (value?: string | Buffer) => { body = String(value ?? ""); } };
   expect(serveConsolePath(pathname, res as unknown as ServerResponse, "/console", agent)).toBe(true);
-  return { status: res.statusCode, headers };
+  return { status: res.statusCode, headers, body };
 }
 
 test("console pages, assets and misses carry the security headers", () => {
@@ -51,4 +52,26 @@ test("/console redirects to /console/ so the pages' relative asset links resolve
   const { status, headers } = serve("/console");
   expect(status).toBe(308);
   expect(headers.location).toBe("console/");
+});
+
+test("a reader that copies a Studio stylesheet can still load each of its relative imports", () => {
+  for (const file of readdirSync("src/console/assets").filter(name => name.endsWith(".css"))) {
+    const sheet = readFileSync(`src/console/assets/${file}`, "utf8");
+    for (const [, child] of sheet.matchAll(/@import\s+url\(["']\.\/([^"'()]+\.css)["']\)/g)) {
+      for (const url of [`/console/assets/${child}`, `/console/${child}`]) {
+        expect(serve(url), url).toMatchObject({ status: 200, headers: { "content-type": "text/css; charset=utf-8" } });
+      }
+    }
+  }
+  expect(serve("/console/missing.css").status).toBe(404);
+});
+
+test.each(["styles.css", "a4.css"])("serves %s with the theme included even when a reader copies the sheet", file => {
+  const path = `/console/assets/${file}`;
+  const response = serve(path);
+  const original = readFileSync(`src/console/assets/${file}`, "utf8");
+  const expected = original.replace(/@import url\("\.\/([a-zA-Z0-9]+\.css)"\);/g, (_line, name) =>
+    serve(`/console/assets/${name}`).body);
+  expect(response.body).not.toMatch(/@import\s/);
+  expect(response.body === expected).toBe(true);
 });
