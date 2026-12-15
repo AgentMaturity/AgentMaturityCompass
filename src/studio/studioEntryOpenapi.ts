@@ -1,0 +1,68 @@
+import { jsonContent, type Paths, text } from "./protectedOpenapi.js";
+import type { OpenApiOperation } from "./openapiTypes.js";
+
+const redirect = (summary: string): OpenApiOperation => ({
+  summary, security: [], tags: ["Console"], responses: { "308": { description: "Follow the relative Location header." } }
+});
+
+function otlp(signal: "traces" | "metrics" | "logs", field: string): OpenApiOperation {
+  const encoding = signal === "traces" ? { "application/x-protobuf": { schema: { type: "string", format: "binary" } } } : {};
+  const content = { ...jsonContent({ type: "object", properties: {
+    [field]: { type: "array", items: { type: "object" } }
+  } }), ...encoding };
+  return {
+    summary: "Receive OpenTelemetry " + signal, tags: ["Watch"], security: [{ leaseToken: [] }],
+    description: "Use an OTLP/HTTP exporter with a hook:observe lease allowing /hooks/otlp/v1/" + signal +
+      ". AMC records an application report. Use JSON up to 1 MiB, plain or gzip. " +
+      (signal === "traces" ? "Trace receivers also accept protobuf outside JSON-only enrollments. Remote traces need explicit enablement and a dedicated project lease valid for at most ten minutes." :
+        "This signal is local only."),
+    requestBody: { required: true, content },
+    responses: {
+      "200": { description: "Export accepted in the request encoding.", content: { ...jsonContent({ type: "object" }), ...encoding } },
+      "400": { description: "Invalid export." }, "401": { description: "A valid observation lease is required." },
+      "403": { description: "The connection, project or region is outside this enrollment." },
+      "413": { description: "Reduce the batch size." }, "415": { description: "Check the protocol and content encoding." },
+      "429": { description: "Receiver or lease budget reached." }, "503": { description: "Recording unavailable." }
+    }
+  };
+}
+
+export function studioEntryOperations(): Paths {
+  const setup = "Use this endpoint directly on the same computer as Studio, with no forwarding proxy.";
+  return {
+    "/console": { get: redirect("Go to the Studio home page") },
+    "/console/": { get: {
+      summary: "Open Studio", tags: ["Console"], security: [],
+      description: "The page loads before sign-in. Reading workspace data still requires access.",
+      responses: { "200": { description: "Console home page.", content: { "text/html": { schema: text } } } }
+    } },
+    "/console/dashboard": { get: redirect("Open the current Studio dashboard") },
+    "/console/dashboard.html": { get: redirect("Open the current Studio dashboard") },
+    "/console/score": { get: redirect("Review scores on the agent page") },
+    "/health": { get: {
+      summary: "Check Studio liveness", tags: ["Studio"], security: [],
+      responses: { "200": { description: "Studio is responding." }, "429": { description: "Slow down the probe." } }
+    } },
+    "/auth/first-owner": {
+      get: { summary: "Check first account setup", tags: ["Sign in"], security: [], description: setup,
+        responses: { "200": { description: "How to create the first account, if available.", content: jsonContent({
+          type: "object", required: ["setup"], properties: { setup: { enum: ["terminal-code", "command", "closed"] } }
+        }) } }
+      },
+      post: { summary: "Create the first workspace owner with a one-time code", tags: ["Sign in"], security: [],
+        description: setup + " Use the code printed in the Studio terminal and a new password. Studio must be in owner mode with no users.",
+        parameters: [{ in: "header", name: "Origin", required: true, schema: text, description: "Same local HTTP origin as the Studio listener." }],
+        requestBody: { required: true, content: jsonContent({
+          type: "object", required: ["code", "username", "password"], additionalProperties: false,
+          properties: { username: { ...text, minLength: 1, maxLength: 128 }, code: { ...text, maxLength: 256, writeOnly: true },
+            password: { ...text, format: "password", minLength: 12, maxLength: 1024, writeOnly: true } }
+        }) },
+        responses: { "201": { description: "Owner created. Sign in to continue." },
+          "400": { description: "Check the username and password policy." }, "403": { description: "Setup is closed or the code or origin is invalid." } }
+      }
+    },
+    "/v1/traces": { post: otlp("traces", "resourceSpans") },
+    "/v1/logs": { post: otlp("logs", "resourceLogs") },
+    "/v1/metrics": { post: otlp("metrics", "resourceMetrics") }
+  };
+}

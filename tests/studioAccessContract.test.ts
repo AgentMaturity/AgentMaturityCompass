@@ -77,6 +77,54 @@ it("describes responses on standalone paths without an invented API prefix", asy
   }
 }, 30_000);
 
+it("distinguishes owner setup, public pages and a human-only lifecycle change from a token read", async () => {
+  for (const page of ["/console", "/console/dashboard", "/console/dashboard.html", "/console/score"]) {
+    const response = await fetch(server.url + page, { redirect: "manual" });
+    expect(response.status, page).toBe(308);
+    expect(spec.paths[page]?.get).toMatchObject({ security: [], responses: { "308": {} } });
+  }
+  for (const page of ["/console/", "/health", "/auth/first-owner"]) {
+    expect((await request(page, undefined, false)).status, page).toBe(200);
+    expect(spec.paths[page]?.get).toMatchObject({ security: [], responses: { "200": {} } });
+  }
+  expect((await request("/auth/first-owner", {}, false)).status).toBe(403);
+  expect(spec.paths["/auth/first-owner"]?.post).toMatchObject({ requestBody: { required: true }, responses: { "403": {} } });
+  const path = "/api/v1/lifecycle/agents/default";
+  await fromContract(path, undefined, "/api/v1/lifecycle/agents/{agentId}");
+  expect((await request(path + "/transition", { to: "suspended", note: "Local authorization test" })).status).toBe(403);
+  expect(spec.paths["/api/v1/lifecycle/agents/{agentId}/transition"]?.post).toMatchObject({
+    security: [{ sessionCookie: [] }], "x-amc-roles": ["OWNER"], requestBody: { required: true }, responses: { "201": {}, "403": {} }
+  });
+});
+
+it("describes local OTLP formats and verifies the receiver refuses unauthenticated submissions", async () => {
+  for (const signal of ["logs", "metrics", "traces"]) {
+    const path = "/v1/" + signal;
+    const response = await request(path, {}, false);
+    expect(response.status, path).toBe(401);
+    const post = spec.paths[path]?.post as { requestBody: { content: object } };
+    expect(post).toMatchObject({ security: [{ leaseToken: [] }], requestBody: { required: true } });
+    expect(Object.keys(post.requestBody.content).sort()).toEqual(signal === "traces" ?
+      ["application/json", "application/x-protobuf"] : ["application/json"]);
+  }
+});
+
+it("protects vault read responses from caches and looks up catalog ratings by name", async () => {
+  const key = "test-reference-" + randomUUID();
+  const saved = await request("/api/v1/vault/secret/set", { key, value: randomUUID() });
+  expect(saved.status).toBe(200);
+  await fromContract("/api/v1/vault/secret/" + key, undefined, "/api/v1/vault/secret/{key}");
+  const value = await request("/api/v1/vault/secret/" + key);
+  expect(value.status).toBe(200);
+  expect(value.headers.get("cache-control")).toContain("no-store");
+  expect(spec.paths["/api/v1/vault/secret/{key}"]?.get).toMatchObject({ "x-amc-roles": ["OWNER"] });
+  for (const tail of ["catalog", "search?limit=1&order=asc", "packs/example/ratings"]) {
+    const path = "/api/v1/marketplace/" + tail;
+    expect((await request(path, undefined, false)).status).toBe(401);
+    await fromContract(path, undefined, tail.includes("ratings") ? "/api/v1/marketplace/packs/{name}/ratings" : undefined);
+  }
+}, 30_000);
+
 const exact = { ttl: "5m", scopes: "gateway:inference", routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 };
 it.each(["/leases/issue", "/agents/default/lease"])("only grants one model and returns a working revocation ID on %s", async path => {
   const input = path === "/leases/issue" ? { ...exact, agentId: "default" } : exact;

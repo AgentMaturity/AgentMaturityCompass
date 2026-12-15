@@ -6,6 +6,7 @@ import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRout
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
+import { concreteOperations } from "./helpers/routeOperations.js";
 import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
 
 const routeList = "tests/fixtures/undocumentedRoutes.txt";
@@ -118,7 +119,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(routes).toEqual(expect.arrayContaining([
       "GET /bridge/health", "POST /bridge/lease/verify", "POST /bridge/hooks/acs/v0.1", "POST /bridge/hooks/codex/v1",
       "POST /bridge/hooks/aep/0.1/events", "POST /bridge/gemini/v1beta/models/{}:generateContent", "POST /bridge/openai/v1/batches",
-      "* /host/events", "* /host/healthz", "* /host/readyz",
+      "GET /host/events", "GET /host/healthz", "GET /host/readyz",
       "GET /api/v1/health", "POST /api/v1/runtime/kill-switch/release", "GET /api/v1/incidents/{}/clocks",
       "POST /api/v1/incidents/{}/oversight", "POST /api/v1/a4/projects/{}/stages/assemble/connect",
       "POST /api/v1/a4/projects/{}/releases/{}/rollback", "POST /approvals/requests/{}/decide",
@@ -141,6 +142,27 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     }`))).toThrow(/Bridge permission/);
     expect(() => bridgeNames(source.replace('requiredScope: "hook:control"', 'requiredScope: "hook:observe"')))
       .toThrow(/Bridge permission/);
+  });
+
+  test("checks explicit methods even when a path is shared, delegated or nested under a prefix", () => {
+    expect(routes.filter(n => n.includes("*") || n.includes("@"))).toEqual([]);
+    expect(routes).toEqual(expect.arrayContaining([
+      "GET /console", "GET /console/", "GET /console/snapshot", "GET /health", "GET /healthz", "GET /host/events",
+      "GET /auth/first-owner", "POST /auth/first-owner", "POST /v1/logs", "POST /v1/metrics", "POST /v1/traces",
+      "GET /api/v1/marketplace/packs/{}", "GET /api/v1/marketplace/packs/{}/",
+      "GET /api/v1/marketplace/packs/{}/ratings", "POST /api/v1/marketplace/packs/{}/ratings",
+      "GET /api/v1/crypto/receipts-chain/{}", "GET /api/v1/vault/secret/{}",
+      "GET /api/v1/lifecycle/agents/{}", "POST /api/v1/lifecycle/agents/{}/transition",
+      "GET /api/v1/incidents/{}", "PATCH /api/v1/incidents/{}", "GET /api/v1/native-tasks/{}/timeline",
+      "POST /api/v1/native-tasks/{}/turn", "GET /api/v1/agents/{}/timeline", "GET /api/v1/observe/timeline"
+    ]));
+    expect(routes).toContain("POST /api/v1/triggers/{}");
+    expect(() => concreteOperations(new Set(["* /new/*", "GET /new/nested"]))).toThrow(/Unclassified/);
+    expect(() => concreteOperations(new Set(["GET /api/v1/vault/*"]))).toThrow(/Unclassified/);
+    expect(() => concreteOperations(new Set(["* /api/v1/tools/*"]))).toThrow(/Empty route group/);
+    const only = routes.filter(n => n.endsWith(" /api/v1/incidents/{}"));
+    const drift = compareDescriptions(only, ["GET /api/v1/incidents/{}"], []);
+    expect(drift.missing).toEqual(["PATCH /api/v1/incidents/{}"]);
   });
 
   test("accounts separately for redirects to the default workspace", () => {
@@ -208,6 +230,6 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
     expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
     expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(438);
+    expect(recorded.length).toBeLessThanOrEqual(393);
   });
 });

@@ -1,0 +1,66 @@
+import { resolveApiRolePolicy } from "../api/accessPolicy.js";
+import type { OpenApiOperation } from "./openapiTypes.js";
+
+export type Paths = Record<string, Record<string, OpenApiOperation>>;
+export const text = { type: "string" };
+export const flag = { type: "boolean" };
+export const number = { type: "number" };
+export const jsonContent = (schema: object) => ({ "application/json": { schema } });
+
+export interface Endpoint {
+  path: string;
+  method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
+  summary: string;
+  description?: string;
+  sessionOnly?: boolean;
+  query?: Record<string, object>;
+  requiredQuery?: string[];
+  parameters?: Record<string, object>;
+  body?: object;
+  bodyOptional?: boolean;
+  data?: object;
+  status?: number;
+  responses?: Record<string, { description: string }>;
+}
+
+function parametersFor({ path, parameters, query, requiredQuery }: Endpoint): Record<string, unknown>[] {
+  const result: Record<string, unknown>[] = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1]!;
+    result.push({ in: "path", name, required: true, schema: parameters?.[name] ?? text });
+  }
+  for (const [name, schema] of Object.entries(query ?? {})) {
+    result.push({ in: "query", name, required: requiredQuery?.includes(name) ?? false, schema });
+  }
+  return result;
+}
+
+/** Descriptions of protected JSON operations only. Permission is enforced by
+ * Studio's dispatcher and each handler. The reference reads the same role policy. */
+export function protectedEndpoints(tag: string, definitions: Endpoint[]): Paths {
+  const paths: Paths = {};
+  for (const endpoint of definitions) {
+    const path = "/api/v1" + endpoint.path;
+    const verb = endpoint.method.toLowerCase();
+    const { roles } = resolveApiRolePolicy(path.replace(/\{[^}]+\}/g, "example"), endpoint.method);
+    const parameters = parametersFor(endpoint);
+    const success = { type: "object", required: ["ok", "data"],
+      properties: { ok: { const: true }, data: endpoint.data ?? {} } };
+    const entry = paths[path] ??= {};
+    if (entry[verb]) throw new Error("Duplicate operation " + endpoint.method + " " + path);
+    entry[verb] = {
+      summary: endpoint.summary, tags: [tag], "x-amc-roles": roles,
+      security: endpoint.sessionOnly ? [{ sessionCookie: [] }] : [{ sessionCookie: [] }, { adminToken: [] }],
+      ...(endpoint.description ? { description: endpoint.description } : {}),
+      ...(parameters.length ? { parameters } : {}),
+      ...(endpoint.body ? { requestBody: { required: !endpoint.bodyOptional, content: jsonContent(endpoint.body) } } : {}),
+      responses: {
+        [endpoint.status ?? 200]: { description: endpoint.summary, content: jsonContent(success) },
+        "401": { description: "Sign in to this workspace." },
+        "403": { description: "The current identity does not have permission." },
+        ...endpoint.responses
+      }
+    };
+  }
+  return paths;
+}

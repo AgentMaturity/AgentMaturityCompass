@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import ts from "typescript";
 import { BRIDGE_MODEL_ENDPOINTS } from "../../src/bridge/bridgeModelRouter.js";
 import { leasedHookPaths } from "../../src/bridge/leasedHookRoutes.js";
+import { concreteOperations } from "./routeOperations.js";
 import { routeNames, routeRegex, scanDispatch, type Exceptions, type Inventory } from "./routeInventory.js";
 
 /** These routes run before Studio's shared gate, perform a scoped read or establish a host session.
@@ -194,7 +195,8 @@ export function dispatchNames(data: Inventory): string[] {
     },
     "@isOtlpPath": () => {
       const signals = /const SIGNALS: .+ = \{([^}]+)\};/.exec(read("src/watch/otlpReceiver.ts"))?.[1];
-      return [...(signals ?? "").matchAll(/"(\/[^"]+)":/g)].map(m => "* " + m[1]);
+      if (!read("src/watch/otlpReceiver.ts").includes('.toUpperCase() !== "POST") return refuse(405,')) throw new Error("Check OTLP dispatch");
+      return [...(signals ?? "").matchAll(/"(\/[^"]+)":/g)].map(m => "POST " + m[1]);
     }
   };
   // Redirects to the default workspace have their own access and description assertions.
@@ -208,5 +210,12 @@ export function dispatchNames(data: Inventory): string[] {
     if (!targets?.length) throw new Error("Check Studio delegate " + name);
     for (const operation of targets) paths.add(operation);
   }
-  return [...paths].sort();
+  const delegation = studio("apiDelegation");
+  if (!delegation.includes("const trigger = /^\\/api\\/v1\\/triggers\\/") ||
+      !delegation.includes('if (params.method !== "POST")') || !delegation.includes('carrier.leaseCarrier !== "x-amc-lease"') ||
+      !delegation.includes("triggerWorkflow(trigger[1]!, carrier.leaseToken)")) {
+    throw new Error("Review workflow-specific admission");
+  }
+  paths.add("POST /api/v1/triggers/{}");
+  return concreteOperations(paths);
 }
