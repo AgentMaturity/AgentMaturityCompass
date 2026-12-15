@@ -102,6 +102,28 @@ describe("unversioned Studio and host operations", () => {
     expect(payload(route("/governor/check", "post"))({ actionClass: "UNKNOWN" })).toBe(false);
   });
 
+  test("describes unresolved outcomes, independent prompt approval and both hosted trace sessions", () => {
+    const execute = route("/toolhub/execute", "post");
+    const reply = execute.responses?.["200"] as { content: Record<string, { schema: object }> };
+    const accepts = ajv.compile(reply.content["application/json"]!.schema);
+    const pending = {
+      executionId: "one", agentId: "default", allowed: true, effectiveMode: "EXECUTE", reasons: [],
+      result: { outcomeUnknown: true }, action: { executionId: "one", state: "outcome_unknown", evidenceComplete: false }
+    };
+    expect(accepts(pending)).toBe(true);
+    expect(accepts({ ...pending, action: { executionId: "one", state: "completed", evidenceComplete: false } })).toBe(true);
+    expect(accepts({ ...pending, action: { ...pending.action, state: "made_up" } })).toBe(false);
+    expect(accepts({ ...pending, action: { state: "completed" } })).toBe(false);
+    expect(execute.description).toContain("action.evidenceComplete");
+    expect(execute.description).toContain("result.outcomeUnknown");
+    for (const path of ["/trace-investigation", "/trace-metrics"]) {
+      expect(route(path).description).toContain("matching live host and workspace sessions");
+      expect(route(path).description).toContain("workspace membership");
+    }
+    expect(route("/prompt-stages", "post").description).toMatch(/independent.*approval/i);
+    expect(route("/prompt-stages", "post").description).toContain("workspace-wide");
+  });
+
   test("uses the stage and review inputs accepted by the browser controls", () => {
     const read = route("/prompt-stages");
     expect(read.security).toEqual([{ sessionCookie: [] }]);
@@ -146,8 +168,9 @@ describe("unversioned Studio and host operations", () => {
     for (const path of ["/auth/owner-check", "/host/api/owner-check"]) {
       const response = route(path).responses?.["200"] as { content: Record<string, { schema: object }> };
       const view = ajv.compile(response.content["application/json"]!.schema);
-      expect(view(null)).toBe(true);
-      expect(view({})).toBe(false);
+      expect(view(null)).toBe(false);
+      expect(view({})).toBe(true);
+      expect(view({ step: "different" })).toBe(false);
       expect(view({ step: "code", username: "member" })).toBe(true);
       expect(view({ step: "enroll", username: "member" })).toBe(false);
       expect(view({ step: "enroll", username: "member", manualKey: "sample", qr: ["01"], recoveryCodes: Array(8).fill("example") })).toBe(true);

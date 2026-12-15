@@ -4,7 +4,7 @@ import { flag, integer, object, text, type Paths } from "./protectedOpenapi.js";
 const secret = { ...text, format: "password", writeOnly: true, minLength: 1 };
 const challengeView = {
   oneOf: [
-    { type: "null" },
+    { type: "object", maxProperties: 0 },
     object({ step: { ...text, enum: ["code", "link"] }, username: text }, ["step", "username"]),
     object({ step: { const: "enroll" }, username: text, manualKey: { ...text, readOnly: true },
       qr: { type: "array", items: { ...text, pattern: "^[01]+$" } },
@@ -38,7 +38,7 @@ function passwordFlow(host: boolean): Control[] {
     login(prefix + "/auth/login"), logout(prefix + "/auth/logout"),
     ...(host ? [login(prefix + "/login"), logout(prefix + "/logout")] : []),
     { method: "GET", path: challenge, access: "public", summary: "Read the pending sign-in step for " + where,
-      description: "Returns null without a pending check. Enrollment contains a private authenticator key, QR rows and eight recovery codes. Never log or share the response.",
+      description: "Returns an empty object without a pending check. Enrollment contains a private authenticator key, QR rows and eight recovery codes. Never log or share the response.",
       data: challengeView, responses: refused },
     { method: "POST", path: challenge, access: "pending", summary: "Continue an owner check for " + where,
       description: "Use the code for the current step in the same browser. Pairing or recovery can request a further confirmation.",

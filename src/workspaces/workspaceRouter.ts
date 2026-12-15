@@ -1,7 +1,7 @@
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { archiveHostWorkspace, WorkspaceArchiveError } from "./hostArchive.js";
+import { archiveHostWorkspace, checkWorkspaceArchive, hostLifecycleLock, WorkspaceArchiveError } from "./hostArchive.js";
 import { URL } from "node:url";
 import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
@@ -431,7 +431,18 @@ function verifyWorkspaceSession(
   }
 }
 
-export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions): Promise<HostRuntime> {
+export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions, prepare?: () => Promise<void>): Promise<HostRuntime> {
+  const release = hostLifecycleLock(options.hostDir);
+  try {
+    await prepare?.();
+    return await startOwnedWorkspaceRouter(options, release);
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, release: () => void): Promise<HostRuntime> {
   if (options.allowLocalDemoWorkspace === true && !isLoopbackHost(options.host)) {
     throw new Error("Local demo workspace requires a loopback host (127.0.0.1, ::1, or localhost).");
   }
@@ -505,16 +516,18 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
   /** A host user's workspace session and its cookie; refused (401, revoked) when the host authority changed while it was signed. */
   const mintHostUserWorkspaceSession = async (res: ServerResponse, workspaceId: string, user: { userId: string; username: string },
     roles: SessionPayload["roles"], trustedHttps: boolean, proof: HostProof | undefined): Promise<boolean> => {
-    if (!proof) { writeControlError(res, 401, "sign in again"); return false; }
-    const workspaceDir = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
-    const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
-    if (!workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, issued.payload)) {
-      revokeSessionByToken({ workspace: workspaceDir, token: issued.token });
-      writeControlError(res, 401, "workspace session authority changed");
-      return false;
-    }
-    setWorkspaceSessionCookie(res, workspaceId, issued.token, Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000), trustedHttps);
-    return true;
+    return workspaceApis.withSessionWrite(workspaceId, async () => {
+      if (!proof) { writeControlError(res, 401, "sign in again"); return false; }
+      const workspaceDir = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
+      const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
+      if (workspaceApis.blocked(workspaceId) || !workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, issued.payload)) {
+        revokeSessionByToken({ workspace: workspaceDir, token: issued.token });
+        writeControlError(res, 401, "workspace session authority changed");
+        return false;
+      }
+      setWorkspaceSessionCookie(res, workspaceId, issued.token, Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000), trustedHttps);
+      return true;
+    });
   };
 
   const server = createServer(async (req, res) => {
@@ -1037,6 +1050,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           return current.ok && current.userId === auth.userId && current.username === auth.username;
         };
         if (!liveAdmin()) { writeControlError(res, 403, "host administrator access changed"); return; }
+        checkWorkspaceArchive(options.hostDir, workspaceId);
         const to = await workspaceApis.withStoppedWorkspace(workspaceId, () => {
           manager.closeWorkspace(workspaceId);
           if (!liveAdmin()) return null;
@@ -1166,6 +1180,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         return;
       }
       const urlWorkspaceId = normalizeWorkspaceId(wsMatch[1] ?? "");
+      if (workspaceApis.blocked(urlWorkspaceId)) throw new WorkspaceRuntimeClosingError();
       const rest = wsMatch[2] ?? "/";
       const workspacePath = rest === "/api/v1" || rest.startsWith("/api/v1/")
         ? rest
@@ -1232,7 +1247,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 404, "workspace not found");
           return;
         }
-        await ensureWorkspaceApi(urlWorkspaceId).catch(() => null);
+        await ensureWorkspaceApi(urlWorkspaceId);
         if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId, username }, roles, trustedHttps, proof)) return;
         appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", username, { route: `/w/${urlWorkspaceId}/login`, method: proof.authentication });
         json(res, 200, { ok: true, workspaceId: urlWorkspaceId, user: { userId, username, roles } });
@@ -1314,22 +1329,28 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           }
         } else if (allowLocalDemoAccess) {
           if (!workspaceSessionValid) {
-            const issued = await createTrackedSessionAsync({
-              workspace: manager.withWorkspace(urlWorkspaceId, (context) => context.workspaceDir),
-              userId: "local-demo",
-              username: "demo",
-              roles: ["OWNER", "OPERATOR", "AUDITOR", "APPROVER", "VIEWER"],
-              ttlMs: 8 * 60 * 60_000,
-              authSource: "WORKSPACE_ROUTER"
+            await workspaceApis.withSessionWrite(urlWorkspaceId, async () => {
+              const issued = await createTrackedSessionAsync({
+                workspace: manager.withWorkspace(urlWorkspaceId, (context) => context.workspaceDir),
+                userId: "local-demo",
+                username: "demo",
+                roles: ["OWNER", "OPERATOR", "AUDITOR", "APPROVER", "VIEWER"],
+                ttlMs: 8 * 60 * 60_000,
+                authSource: "WORKSPACE_ROUTER"
+              });
+              if (workspaceApis.blocked(urlWorkspaceId)) {
+                revokeSessionByToken({ workspace: manager.existingWorkspaceDir(urlWorkspaceId), token: issued.token });
+                throw new WorkspaceRuntimeClosingError();
+              }
+              setWorkspaceSessionCookie(
+                res,
+                urlWorkspaceId,
+                issued.token,
+                Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000),
+                trustedHttps
+              );
+              req.headers.cookie = replaceSessionCookie(req.headers.cookie, issued.token);
             });
-            setWorkspaceSessionCookie(
-              res,
-              urlWorkspaceId,
-              issued.token,
-              Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000),
-              trustedHttps
-            );
-            req.headers.cookie = replaceSessionCookie(req.headers.cookie, issued.token);
           }
         } else if (!workspaceSessionValid) {
           if (req.method === "GET" && rest === workspacePath &&
@@ -1389,6 +1410,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       const runtimesClosing = workspaceApis.close();
       shutdown = Promise.allSettled([runtimesClosing, new Promise<void>(done => server.close(() => done()))]).then(results => {
         if (results.some(result => result.status === "rejected")) throw new Error("Workspace router shutdown did not complete cleanly.");
+        release();
       });
       return shutdown;
     }

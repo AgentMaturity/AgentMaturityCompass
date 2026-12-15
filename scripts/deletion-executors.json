@@ -2842,7 +2842,7 @@
     {
       "siteId": "src/workspaces/hostCli.ts:rmSync:d1f3d4260747981c:1",
       "path": "src/workspaces/hostCli.ts",
-      "line": 83,
+      "line": 91,
       "call": "rmSync",
       "source": "rmSync(retained, { recursive: true });",
       "status": "blocked-pending",

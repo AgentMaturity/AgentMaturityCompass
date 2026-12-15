@@ -1248,6 +1248,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   }, 60_000);
 
   let inFlightRequests = 0;
+  let handlersFinished: (() => void) | undefined;
   const openSockets = new Set<Socket>();
 
   const server = createServer(async (req, res) => {
@@ -1258,16 +1259,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     }
 
     inFlightRequests += 1;
-    let requestReleased = false;
-    const releaseRequest = () => {
-      if (requestReleased) {
-        return;
-      }
-      requestReleased = true;
-      inFlightRequests = Math.max(0, inFlightRequests - 1);
-    };
-    res.once("finish", releaseRequest);
-    res.once("close", releaseRequest);
+
 
     const requestStartedAt = Date.now();
     let metricRoute = "/unknown";
@@ -8348,10 +8340,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       const refusal = studioInputError(new URL(req.url ?? "/", "http://studio").pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
       console.error(`[studio] ${req.method} ${(req.url ?? "").split("?")[0]} failed:`, error); json(res, 500, { error: "internal server error" });
+    } finally {
+      // A disconnected client may still have a tool or a signer writing evidence.
+      if (--inFlightRequests === 0) handlersFinished?.();
     }
   });
 
   server.on("connection", (socket: Socket) => {
+
     openSockets.add(socket);
     socket.on("close", () => {
       openSockets.delete(socket);
@@ -8396,11 +8392,19 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           resolvePromise();
         });
       });
-      const waitUntil = Date.now() + 2_000;
-      while (inFlightRequests > 0 && Date.now() < waitUntil) {
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
-      }
-      while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent(); closeScoreSessionStores(options.workspace);
+      const settled = inFlightRequests === 0 ? Promise.resolve() : new Promise<void>(done => { handlersFinished = done; });
+      const release = settled.then(async () => {
+        while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent();
+        closeScoreSessionStores(options.workspace);
+        toolhub.close();
+      });
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([release, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Workspace writers are still running. Leave the workspace in place.")), 2_000);
+        })]);
+      } finally { if (timer) clearTimeout(timer); }
+
       if (nativeCleanupError) throw nativeCleanupError;
     }
   };

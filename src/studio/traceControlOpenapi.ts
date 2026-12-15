@@ -2,7 +2,7 @@ import { z } from "zod";
 import { reviewSubmission, traceCaseDraftInput } from "../casebooks/traceCaseInputs.js";
 import { controlPaths, operators } from "./controlOpenapi.js";
 import { mutationHeaders } from "./nativeTaskOpenapi.js";
-import { traceFilterSchemas } from "./projectTraceOpenapi.js";
+import { projectTraceReadScope, traceFilterSchemas } from "./projectTraceOpenapi.js";
 import { flag, integer, jsonContent, object, text, type Paths } from "./protectedOpenapi.js";
 import { playgroundInput, stageAction, stageName } from "./tracePromptInputs.js";
 
@@ -17,7 +17,7 @@ const scope = { agent: text, project: traceFilterSchemas.project! };
 const member = {
   access: ["OWNER", "VIEWER", "AUDITOR", "OPERATOR"] as const, sessionOnly: true, download: page
 };
-const readScope = "Requires a current human session. Hosted readers and local non-owners need a grant for the exact agent and project. ";
+const readScope = projectTraceReadScope + " For a hosted request send the configured host identity cookie together with the amc_session workspace cookie. ";
 const editor = { access: operators, sessionOnly: true };
 const editScope = "A local operator needs a project grant. A local owner can also use this page. ";
 const prompt = { ...editor, query: { ...scope, lease: text, event: text }, requiredQuery: ["agent", "project", "lease", "event"] };
@@ -43,7 +43,7 @@ export function traceControls(): Paths {
     { method: "GET", path: "/prompt-stages", summary: "Read prompt history and candidate snapshots", ...stage,
       description: editScope, download: page },
     { method: "POST", path: "/prompt-stages", summary: "Review, edit, test or apply a prompt", ...stage,
-      description: editScope + "Prepare a change before applying it. Send the reviewed subject digest and the same expected head. A stream request sends the test prompt to the configured local model and records the conversation.",
+      description: editScope + "Applying a prompt is workspace-wide. Prepare the change and obtain independent human approval for that exact transition. Approval must still be current at publication. Send the reviewed subject digest and the same expected head. A stream request sends the test prompt to the configured local model and records the conversation.",
       headers, body: input(stageAction), download: { ...jsonContent(object({})), "application/x-ndjson": { schema: text } } },
     { method: "GET", path: "/trace-reviews", summary: "Open my review assignments or one case", access: "session",
       description: "Use a tracked local human session. Omit both fields for the first page. Use either case or after for a subsequent read.",

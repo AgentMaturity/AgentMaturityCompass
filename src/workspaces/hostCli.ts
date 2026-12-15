@@ -1,6 +1,6 @@
 import { cpSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { archiveHostWorkspace, verifiedArchivedDirectory } from "./hostArchive.js";
+import { hostLifecycleLock, archiveHostWorkspace, verifiedArchivedDirectory } from "./hostArchive.js";
 import { withLegalHoldLock, holdVerdict } from "../residency/legalHoldRegistry.js";
 import { initWorkspace } from "../workspace.js";
 import { pathExists } from "../utils/fs.js";
@@ -62,10 +62,18 @@ export function hostWorkspaceCreateCli(params: {
 }
 
 export function hostWorkspaceDeleteCli(hostDir: string, workspaceId: string, options: { resume?: boolean } = {}): string {
-  return archiveHostWorkspace(hostDir, workspaceId, null, options.resume);
+  const release = hostLifecycleLock(hostDir);
+  try { return archiveHostWorkspace(hostDir, workspaceId, null, options.resume); }
+  finally { release(); }
 }
 
 export function hostWorkspacePurgeCli(hostDir: string, workspaceId: string): void {
+  const release = hostLifecycleLock(hostDir);
+  try { purgeWhileStopped(hostDir, workspaceId); }
+  finally { release(); }
+}
+
+function purgeWhileStopped(hostDir: string, workspaceId: string): void {
   const id = normalizeWorkspaceId(workspaceId);
   const retained = verifiedArchivedDirectory(hostDir, id);
   withLegalHoldLock(retained, () => {

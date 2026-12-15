@@ -333,21 +333,24 @@ export async function runStudioForeground(params: {
     }
     const defaultWorkspaceId = params.defaultWorkspaceId ?? "default";
     initHostDb(hostDir);
-    const existing = getWorkspaceRecord(hostDir, defaultWorkspaceId);
-    if (!existing) {
-      createWorkspaceRecord({
-        hostDir,
-        workspaceId: defaultWorkspaceId,
-        name: "Default Workspace"
-      });
-    }
-    const defaultWorkspaceDir = hostWorkspaceDir(hostDir, defaultWorkspaceId);
-    if (!existsSync(join(defaultWorkspaceDir, ".amc", "amc.config.yaml"))) {
-      await initWorkspaceAsync({
-        workspacePath: defaultWorkspaceDir,
-        trustBoundaryMode: "isolated"
-      });
-    }
+    const prepare = async () => {
+      const existing = getWorkspaceRecord(hostDir, defaultWorkspaceId);
+      if (existing && existing.status !== "ACTIVE") return;
+      if (!existing) {
+        createWorkspaceRecord({
+          hostDir,
+          workspaceId: defaultWorkspaceId,
+          name: "Default Workspace"
+        });
+      }
+      const defaultWorkspaceDir = hostWorkspaceDir(hostDir, defaultWorkspaceId);
+      if (!existsSync(join(defaultWorkspaceDir, ".amc", "amc.config.yaml"))) {
+        await initWorkspaceAsync({
+          workspacePath: defaultWorkspaceDir,
+          trustBoundaryMode: "isolated"
+        });
+      }
+    };
     const startRouter = (port: number) => startWorkspaceRouter({
       hostDir,
       host: listen.apiHost,
@@ -359,7 +362,7 @@ export async function runStudioForeground(params: {
       trustedProxyCidrs: listen.trustedProxyCidrs,
       maxRequestBytes: params.maxRequestBytes,
       corsAllowedOrigins: params.corsAllowedOrigins
-    });
+    }, prepare);
     // A host server never moves off its port; the demo falls back from a busy default only.
     const router = demo ? await listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource, start: startRouter })
       : await startRouter(listen.apiPort);

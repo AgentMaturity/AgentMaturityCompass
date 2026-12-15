@@ -1,3 +1,4 @@
+import { RECEIPT_STATES } from "../actions/receiptStates.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { controlPaths, readers } from "./controlOpenapi.js";
 import { flag, integer, number, object, stringList, text, type Paths } from "./protectedOpenapi.js";
@@ -9,7 +10,9 @@ const check = { allowed: flag, effectiveMode: mode, reasons: stringList };
 const approval = { approvalId: text, approvalRequestId: text };
 const intent = object({ intentId: text, expiresTs: number, requiredExecTicket: flag,
   approvalRequired: flag, approvalStatus: text, ...approval, ...check });
-const execution = { executionId: text, agentId: text, result: object({}), ...check };
+const action = object({ executionId: text, state: { ...text, enum: [...RECEIPT_STATES] }, evidenceComplete: flag },
+  ["executionId", "state", "evidenceComplete"]);
+const execution = { executionId: text, agentId: text, result: object({ outcomeUnknown: flag }), ...check };
 const receipt = object({ ok: flag, payload: { type: ["object", "null"] }, error: text });
 
 export function toolControls(): Paths {
@@ -30,9 +33,9 @@ export function toolControls(): Paths {
       description: "Requires toolhub:execute for the agent on this request. Checking can record expiry.",
       data: object({ status: text, approvalDelivery: object({}) }), responses: { "404": { description: "Unknown approval." } } },
     { method: "POST", path: "/toolhub/execute", summary: "Submit an intent for a governed tool call", access: "lease",
-      description: "Requires toolhub:execute on the same agent and an allowed action class. Include the required approval or ticket for this intent. Inspect allowed and effectiveMode before reporting an outcome.",
+      description: "Requires toolhub:execute on the same agent and an allowed action class. Include the required approval or ticket for this intent. Check allowed and effectiveMode for authorization. For journaled actions retain action.executionId. If action.state is outcome_unknown or result.outcomeUnknown is true, check the external effect before retrying. A false action.evidenceComplete means the evidence is incomplete even if the action finished.",
       body: object({ intentId: text, execTicket: text, ...approval }, ["intentId"]),
-      data: object({ ...execution, actionReceipt: text, resultReceipt: text, approvalDelivery: object({}) }),
+      data: object({ ...execution, action, actionReceipt: text, resultReceipt: text, approvalDelivery: object({}) }),
       responses: { "404": { description: "Unknown intent." } } },
     { method: "GET", path: "/toolhub/executions/{executionId}", summary: "Read a tool execution record", access: "agentOrAdmin",
       description: "Use an admin token or the executing agent's toolhub:execute or toolhub:intent permission.",

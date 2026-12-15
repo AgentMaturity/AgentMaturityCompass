@@ -45,6 +45,7 @@ const error = (description: string) => json(description, ref("Error"));
 const session = [{ sessionCookie: [] }];
 const scope =
   "Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current signed grant for this exact project and agent. A host reader needs a current workspace membership, its matching live host and workspace sessions and a separate expiring host identity grant for the exact scope. Access is rechecked before returning data.";
+export { scope as projectTraceReadScope };
 const grantScope = {
   subjectUserId: { ...string, maxLength: 255 },
   projectId: project,

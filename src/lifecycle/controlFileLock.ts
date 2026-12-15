@@ -176,18 +176,24 @@ function releaseLock(attempt: HeldLockAttempt): void {
   try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }
 }
 
+/** For a service lifetime that ends in a separate shutdown call. */
+export function acquireControlFileLock(input: { root: string; name: string; timeoutMs?: number }): () => void {
+  const attempt = enterLockQueue(input);
+  while (!tryAcquire(attempt)) sleep(15);
+  return () => releaseLock(attempt);
+}
+
 export function withControlFileLock<T>(input: {
   root: string;
   name: string;
   operation: () => T;
   timeoutMs?: number;
 }): T {
-  const attempt = enterLockQueue(input);
-  while (!tryAcquire(attempt)) sleep(15);
+  const release = acquireControlFileLock(input);
   try {
     return input.operation();
   } finally {
-    releaseLock(attempt);
+    release();
   }
 }
 

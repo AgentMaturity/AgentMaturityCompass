@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { holdVerdict } from "../residency/legalHoldRegistry.js";
+import { acquireControlFileLock } from "../lifecycle/controlFileLock.js";
+import { holdVerdict, withHostedHoldTransition } from "../residency/legalHoldRegistry.js";
 import { getWorkspaceRecord, openHostDb, recordWorkspaceArchive } from "./hostDb.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
 import { hostDeletedWorkspacesDir, hostWorkspaceDir } from "./workspacePaths.js";
@@ -52,9 +53,34 @@ function recorded(hostDir: string, workspaceId: string, status: "SUSPENDED" | "D
   } finally { handle.close(); }
 }
 
+/** Hold across startup, request handling and the last completed writer. */
+export function hostLifecycleLock(host: string): () => void {
+  return acquireControlFileLock({ root: realpathSync(host), name: "host-workspaces", timeoutMs: 0 });
+}
+
+/** Check before shutting down the active runtime. The final check is under the writer lock. */
+export function checkWorkspaceArchive(host: string, id: string): void {
+  try {
+    const hostDir = realpathSync(host);
+    const source = hostWorkspaceDir(hostDir, normalizeWorkspaceId(id));
+    if (getWorkspaceRecord(hostDir, id)?.status !== "ACTIVE" ||
+        directory(source).dev !== directory(hostDeletedWorkspacesDir(hostDir)).dev) throw new WorkspaceArchiveError("ARCHIVE_UNAVAILABLE");
+    directory(join(source, ".amc"));
+    if (holdVerdict({ workspace: source }).verdict !== "clear") throw new WorkspaceArchiveError("ARCHIVE_HOLD");
+  } catch (error) {
+    if (error instanceof WorkspaceArchiveError) throw error;
+    throw new WorkspaceArchiveError("ARCHIVE_UNAVAILABLE");
+  }
+}
+
 /** Move a stopped workspace, or finish an interrupted transaction during offline recovery. */
 export function archiveHostWorkspace(host: string, id: string, actor: string | null, resume = false): string {
   const workspaceId = normalizeWorkspaceId(id);
+  const source = hostWorkspaceDir(realpathSync(host), workspaceId);
+  return withHostedHoldTransition(source, () => moveWorkspace(host, workspaceId, actor, resume), 0);
+}
+
+function moveWorkspace(host: string, workspaceId: string, actor: string | null, resume: boolean): string {
   let started = false;
   try {
     const hostDir = realpathSync(host);
