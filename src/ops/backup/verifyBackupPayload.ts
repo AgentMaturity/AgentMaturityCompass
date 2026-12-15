@@ -1,6 +1,7 @@
 import { verifyArchivedJournal, type SignedControlKind } from "../../lifecycle/signedControlJournal.js";
 import type { readTarGzipFiles } from "../../security/safeTarArchive.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
 import type { BackupManifest } from "./backupSchema.js";
 
 export function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {
@@ -35,7 +36,17 @@ const journals = new Map<string, SignedControlKind>([
 
 export function verifyControlCheckpoints(files: ReturnType<typeof readTarGzipFiles>, workspace?: string): string[] {
   const groups = new Map<SignedControlKind, Map<number, Uint8Array>>();
+  const destinationId = workspace && workspaceIdFromDirectory(workspace);
   for (const [path, file] of files) {
+    // The manifest has authenticated these bytes. Check their address before a restore can publish anything.
+    // The ledger verifier still checks signatures, sequence, links and evidence on the staged database.
+    if (destinationId && /^\.amc\/time\/checkpoints\/[1-9][0-9]*\.json$/.test(path)) {
+      try {
+        if (file.bytes.length > 64 * 1024 || JSON.parse(Buffer.from(file.bytes).toString("utf8"))?.checkpoint?.workspaceId !== destinationId) {
+          return ["The ledger checkpoint workspace ID does not match the recovery path. Use the original workspace ID."];
+        }
+      } catch { return ["The ledger checkpoint workspace ID could not be read."]; }
+    }
     const match = /^\.amc\/(.+)\/(\d{12})\.json$/.exec(path);
     if (!match) continue;
     const scoped = /^observability-checkpoints\/((?:incident|research)-control-[a-f0-9]{64})$/.exec(match[1]!);

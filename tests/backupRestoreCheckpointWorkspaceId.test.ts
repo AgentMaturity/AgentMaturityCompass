@@ -1,7 +1,7 @@
 /**
  * A restore verifies its staged copy before it lands. A signed ledger checkpoint names the workspace id that the folder
- * path names (the folder after the last `workspaces` segment, or the default id). A restore stages its copy inside the
- * operator workspace, so these restores are run from a folder that names the same id as the backed-up workspace.
+ * path names (the folder after the last `workspaces` segment, or the default id). The destination owns this ID,
+ * independent of the operator folder. Offline inspection checks the original path supplied by the operator.
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,4 +131,24 @@ test("allowing unpinned material does not create a trusted local reference point
   expect(restore.report.trusted).toBe(false);
   expect(readPathIdentity(target)).toBeNull();
   expect(otherAnchoredPaths(target)).toEqual([]);
+});
+
+test("a signed checkpoint from another workspace ID stops publication even if the operator's ID matches", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  const operator = operatorAt(folder("operator"));
+  const target = join(folder("workspaces"), "alpha");
+  await expect(backUpAndRestore(source, operator, target)).rejects.toThrow(/workspace (?:mismatch|id)/i);
+  expect(existsSync(target)).toBe(false);
+  expect(readPathIdentity(target)).toBeNull();
+  expect(otherAnchoredPaths(source)).toEqual([]);
+});
+
+test("a plain recovery operator can restore signed records to their correct named workspace", async () => {
+  const source = await checkpointedWorkspace(roots, folder("workspaces", "alpha"));
+  const operator = operatorAt(folder("operator"));
+  const target = join(folder("workspaces"), "alpha");
+  const restored = await backUpAndRestore(source, operator, target);
+  expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
+  const checked = verifyLedgerIntegrity(target, { trust: workspaceKeyTrust(source), headAnchor: true });
+  expect(checked).toMatchObject({ ok: true, headAnchor: { checked: true, status: "matched" } });
 });

@@ -16,7 +16,7 @@ import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerI
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
-import { commitRestore } from "./restoreCommit.js";
+import { commitRestore, restoreStage } from "./restoreCommit.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
 import { backupManifestSchema, backupManifestSigSchema, type BackupManifest, type BackupManifestSig } from "./backupSchema.js";
 import { decryptBackupPayload, encryptBackupPayload, type BackupEncryptionEnvelope } from "./backupCrypto.js";
@@ -681,9 +681,10 @@ export async function restoreBackup(params: {
     || physicalPathWithMissingSuffix(params.inspectionSource) === target)) {
     throw new Error("Offline inspection requires a separate new directory and the original workspace path. Do not use --force.");
   }
+  const checkpointWorkspace = inspection ? physicalPathWithMissingSuffix(params.inspectionSource!) : target;
   const { verification: verify, files } = inspectBackup({
     backupFile: params.backupFile,
-    checkpointWorkspace: inspection ? physicalPathWithMissingSuffix(params.inspectionSource!) : target,
+    checkpointWorkspace,
     passphrase: params.passphrase,
     pubkeyPath: params.pubkeyPath,
     trust: params.trust
@@ -697,7 +698,8 @@ export async function restoreBackup(params: {
     throw new Error(`restore target already exists: ${target} (use --force)`);
   }
   assertStorageAdmission(target);
-  const stage = makeScratch(operator, "backup.restore-scratch-admit");
+  const scratch = makeScratch(operator, "backup.restore-scratch-admit");
+  const stage = restoreStage(scratch, checkpointWorkspace);
   let failure: { cause: unknown } | undefined;
   try {
     for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);
@@ -720,7 +722,7 @@ export async function restoreBackup(params: {
       if (!existed) ensureDir(dirname(target));
       const result = commitRestore(stage, target, existed);
       if (!inspection && verify.report.trusted && ledger.ok && warnings.every(isInfo)) publishHead();
-      if (existed) rmSync(stage, { recursive: true, force: true });
+      if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
       return result;
     });
     return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, ledger, report: verify.report };
@@ -728,7 +730,7 @@ export async function restoreBackup(params: {
     failure = { cause };
     throw cause;
   } finally {
-    cleanupScratch(operator, stage, "backup.restore-scratch", failure);
+    cleanupScratch(operator, scratch, "backup.restore-scratch", failure);
   }
 }
 

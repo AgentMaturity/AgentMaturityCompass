@@ -1,5 +1,13 @@
 import { lstatSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
+
+/** The operator signs admissions. Checkpoints and key revocations belong to the recovered workspace. */
+export function restoreStage(scratch: string, destination: string): string {
+  const id = workspaceIdFromDirectory(destination);
+  // id is a validated workspace name or the fixed default. Only the random outer folder is cleaned up.
+  return workspaceIdFromDirectory(scratch) === id ? scratch : join(scratch, "workspaces", id, basename(scratch));
+}
 
 /**
  * Moves the staged workspace into place. A new target is one rename. Over an existing one (--force, the same workspace),

@@ -1873,11 +1873,11 @@
       "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and both hold kinds."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:rmSync:c35261e6ad27b39e:1",
+      "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 723,
+      "line": 725,
       "call": "rmSync",
-      "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
+      "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",
       "gate": "withDeletionGate via withBackupDeletion (backup.restore-scratch)",
       "reason": "Committed restore removes emptied staging in the same operator workspace gate."
