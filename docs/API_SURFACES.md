@@ -30,7 +30,7 @@ Auth and stability:
 - unsupported HTTP methods require `OWNER` before normal route handling, and unknown state-changing routes default to `OPERATOR`/`OWNER`
 - only the explicit public compatibility paths in `PUBLIC_API_V1_PATHS` bypass Studio auth
 - treat the surface as internal and keep Studio network-restricted
-- API keys are not supported: a protected `/api/v1` route accepts only a console session (the `amc_session` cookie) or the `x-amc-admin-token` header, and some routes accept only a console session. The `amc api key create`, `amc api key list`, and `amc api key revoke` commands remain for an existing local key store, and no Studio route checks their keys
+- Studio does not accept an API key from the legacy local store. A protected `/api/v1` route requires a console session (`amc_session`) or, where permitted, an `x-amc-admin-token` header. The local commands remain available to existing scripts and are hidden from normal help. A model connection can use the provider’s own key. Keep it separate from Studio access.
 
 Response envelope:
 - most `/api/v1` routes return success as `{ "ok": true, "data": ... }`

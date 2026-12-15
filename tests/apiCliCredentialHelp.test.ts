@@ -169,8 +169,12 @@ describe("the api key commands say that Studio accepts no such key", () => {
     expect(listApiKeysForCli({ workspace: dir }).keys[0]!.status).toBe("revoked");
   });
 
-  test("the four api key command paths are still in the inventory", () => {
-    expect(apiPaths().filter((path) => path.startsWith("api key"))).toEqual(
+  test("ordinary API help omits the unsupported local store and preserves explicit compatibility paths", () => {
+    const api = apiProgram().commands.find(command => command.name() === "api")!;
+    expect(api.helpInformation()).not.toMatch(/^\s+key\b/m);
+    expect(apiPaths().filter(path => path.startsWith("api key"))).toEqual([]);
+    const internal = buildCommandInventory(apiProgram(), { includeInternal: true });
+    expect(internal.map(item => item.path).filter(path => path.startsWith("api key"))).toEqual(
       ["api key", "api key create", "api key list", "api key revoke"]
     );
   });

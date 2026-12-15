@@ -107,7 +107,7 @@ Key rotation is supported via `amc vault rotate-keys`, which maintains key histo
 - For a password-based OWNER account, pair an authenticator in Studio. Run `amc user protect <username>` from that workspace to start pairing for an existing owner. Host accounts use `amc host user protect <username>`. Treat setup and recovery codes as secrets. An installed authenticator does not prove that every sign-in path requires a second factor.
 - Keep `.amc/studio/admin.token` private. The Studio admin token can authorize reads and certain administrative changes. It cannot create, revoke or change the roles of console accounts. It cannot approve and does not count as a second approver. It can still deny. Approvals the token recorded before this rule existed still count until their request closes. Deny or cancel a pending request to void them. Use `amc studio rotate-admin-token` to replace the token. Check each approval under a named account.
 - OIDC and AMC's compact signed-JSON sign-in are host-scope and unqualified: no identity-provider interoperability has been recorded, and the compact sign-in, which is not SAML 2.0, accepts only AMC's own JSON assertion ([SSO_OIDC.md](SSO_OIDC.md), [SSO_SAML.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SSO_SAML.md)). SCIM is host-scope too ([SCIM.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SCIM.md)).
-- Keys from `amc api key create` are a hashed local store; no Studio HTTP route accepts them today ([API_SURFACES.md](API_SURFACES.md)).
+- Studio does not accept legacy local API keys for HTTP access. The local store keeps hashes. See [API authentication](API_SURFACES.md) before configuring a client.
 
 ## Network Security
 

@@ -113,7 +113,8 @@ export function registerApiCommands(program: Command): void {
       console.log("");
     });
 
-  const keyCmd = apiCmd.command("key").description("Manage a local API key store. Studio does not accept these keys.");
+  // Keep explicit local store commands available to existing scripts. No HTTP route accepts these keys.
+  const keyCmd = apiCmd.command("key", { hidden: true }).description("Manage a local API key store. Studio does not accept these keys.");
 
   keyCmd
     .command("create")
