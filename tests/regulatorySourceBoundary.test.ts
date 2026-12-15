@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from "vitest";
+import { RegulatoryMonitor, DEFAULT_REGULATORY_FEEDS, type FeedFetch } from "../src/compliance/regulatoryAutomation.js";
+import * as egress from "../src/residency/checkEgress.js";
+
+const rss = DEFAULT_REGULATORY_FEEDS.find(f => f.type === "rss")!;
+const api = DEFAULT_REGULATORY_FEEDS.find(f => f.enabled && f.type === "api")!;
+const item = "<item><title>AI guidance</title></item>";
+const sample = "<rss><channel>" + item + "</channel></rss>";
+
+describe("automatic source admission", () => {
+  it("checks the same workspace and address before transport and preserves egress denials", async () => {
+    const error = new Error("STOP BY POLICY");
+    const fetchImpl = vi.fn<FeedFetch>();
+    const gate = vi.spyOn(egress, "checkScopedEgress").mockImplementation(() => { throw error; });
+    try {
+      await expect(new RegulatoryMonitor({ workspace: "/test/owned", fetchImpl }).checkFeed({ ...rss })).rejects.toBe(error);
+      expect(gate).toHaveBeenCalledWith("/test/owned", "network-tool", rss.url);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally { gate.mockRestore(); }
+  });
+
+  it("keeps a valid hash when documents are missing, oversized, incomplete or malformed", async () => {
+    const invalid = [
+      "", "<html>Maintenance</html>", "<rss></rss>", "<rss><channel></channel></rss>",
+      "<!DOCTYPE rss>" + sample, sample + sample, sample.slice(0, -3), sample.replace("AI", "&unknown;"),
+      sample.replace("AI", "A".repeat(1_048_577)), sample.replace(item, item.repeat(260)),
+      sample.replace(item, "<tag>".repeat(40) + item + "</tag>".repeat(40))
+    ];
+    for (const [original, bodies] of [[rss, invalid], [api, ["{", "{}", "[]", '{"results":[{}]}', '{"results":true}']]] as const) {
+      for (const body of bodies) {
+        const feed = { ...original, lastContentHash: "old" };
+        const monitor = new RegulatoryMonitor({ fetchImpl: async () => new Response(body) });
+        await expect(monitor.checkFeed(feed), body.slice(0, 30)).rejects.toThrow();
+        expect(feed.lastContentHash).toBe("old");
+      }
+    }
+  });
+
+  it("limits decompressed bytes while reading the stream and cancels it on overflow", async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) { c.enqueue(new Uint8Array(262144)); }, cancel
+    });
+    const monitor = new RegulatoryMonitor({ fetchImpl: async () => ({
+      ok: true, status: 200, body: stream, text: async () => { throw new Error("unbounded read"); }
+    }) });
+    await expect(monitor.checkFeed({ ...rss })).rejects.toThrow(/size|limit/i);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it("handles escaped titles without making every incidental 'ai' a match", async () => {
+    const body = sample.replace(item, "<item><title>They said hello</title></item><item><title>AI &amp; policy</title></item>");
+    const monitor = new RegulatoryMonitor({ fetchImpl: async () => new Response(body) });
+    const result = await monitor.checkFeed({ ...rss, lastContentHash: "old" });
+    expect(result.changes.map(c => c.title)).toEqual(["AI & policy"]);
+  });
+
+  it("retains the FCA publication day without supplying an unstated time zone", async () => {
+    const feed = DEFAULT_REGULATORY_FEEDS.find(f => f.id === "fca-ai-guidance")!;
+    const body = sample.replace("</item>", "<pubDate>Tuesday, December 15, 2026 - 07:01</pubDate></item>");
+    const monitor = new RegulatoryMonitor({ fetchImpl: async () => new Response(body) });
+    const result = await monitor.checkFeed({ ...feed, lastContentHash: "old" });
+    expect(result.changes[0]).toMatchObject({ publishedDate: Date.UTC(2026, 11, 15), publishedDateEstimated: false });
+  });
+
+  it("never requests a source marked for manual review or silently follows a different origin", async () => {
+    const fetchImpl = vi.fn<FeedFetch>(async () => new Response(null, { status: 302 }));
+    const monitor = new RegulatoryMonitor({ fetchImpl });
+    await expect(monitor.checkFeed({ ...DEFAULT_REGULATORY_FEEDS.find(f => !f.enabled)! })).rejects.toThrow(/manual/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(monitor.checkFeed({ ...rss })).rejects.toThrow(/302/);
+    expect(fetchImpl).toHaveBeenCalledWith(rss.url, expect.objectContaining({ redirect: "error" }));
+  });
+});

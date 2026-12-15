@@ -273,12 +273,12 @@
     {
       "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:9a50f342776df3da:1",
       "path": "src/compliance/regulatoryAutomation.ts",
-      "line": 362,
+      "line": 358,
       "call": "fetchImpl",
       "source": "const response = await fetchImpl(feed.url, {",
-      "status": "blocked-pending",
-      "targetPR": "R2a",
-      "reason": "The regulatory monitor selects the configured feed URL and passes it to the default/injected fetch with a fixed monitor User-Agent. The feed configuration does not supply verified workspace or redirect admission."
+      "status": "gated",
+      "gate": "checkEgress via checkScopedEgress",
+      "reason": "The regulator feed reader checks network-tool access for the captured workspace and exact URL immediately before transport. It passes redirect error with a fixed User-Agent, refuses non-200 responses and limits decoded bytes. An SDK client supplied by a caller must honor its fetch options."
     },
     {
       "siteId": "src/console/assets/api.js:fetch:b0e4a559c790bea9:1",
