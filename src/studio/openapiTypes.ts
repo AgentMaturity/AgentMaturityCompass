@@ -6,6 +6,7 @@ export interface OpenApiOperation {
   "x-amc-host-admin"?: boolean;
   description?: string;
   tags?: string[];
+  servers?: Array<{ url: string }>;
   security?: Array<Record<string, unknown[]>>;
   parameters?: Array<Record<string, unknown>>;
   requestBody?: Record<string, unknown>;

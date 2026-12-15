@@ -213,7 +213,8 @@ describe("full OpenAPI contract", () => {
     expect(spec.paths).toHaveProperty("/bridge/openai/v1/chat/completions"); // bridge
     expect(spec.paths).toHaveProperty("/api/readyz"); // studio
     expect(spec.paths).toHaveProperty("/runs/{runId}/report"); // diagnostic report readiness
-    expect(spec.paths).toHaveProperty("/gateway/{provider}/{path}"); // gateway
+    expect(spec.paths).toHaveProperty("/openai/v1/chat/completions"); // Gateway listener
+    expect(spec.paths).not.toHaveProperty("/gateway/{provider}/{path}");
   });
 
   test("standalone Studio paths are explicit and host aliases declare the workspace base", () => {

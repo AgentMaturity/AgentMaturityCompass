@@ -185,6 +185,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
         responses: {
           "200": jsonResponse("Assurance run results", "#/components/schemas/StudioAssuranceResult"),
+          "423": errJson("Unlock the vault to sign a result."),
           "400": errJson("Invalid request"),
         },
       },
@@ -1951,33 +1952,27 @@ function studioSchemas(): Record<string, unknown> {
 
 function gatewayEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   return {
-    "/gateway/{provider}/{path}": {
+    "/openai/v1/chat/completions": {
       post: {
-        summary: "Proxy request through AMC Gateway to provider",
+        summary: "Send a chat completion through the default OpenAI Gateway route",
         tags: ["Gateway"],
-        parameters: [
-          { name: "provider", in: "path", required: true, schema: { type: "string" } },
-          { name: "path", in: "path", required: true, schema: { type: "string" } },
-        ],
-        security: [{ leaseToken: [] }],
+        description: "Use the Gateway listener. Its port, provider prefix and upstream can change in your workspace configuration. " +
+          "A live request can incur provider charges. Use a scoped AMC lease and keep provider credentials on the server.",
+        servers: [{ url: "http://127.0.0.1:3210" }],
+        parameters: [{ name: "x-amc-agent-id", in: "header", required: false, schema: { type: "string" } }],
+        security: [{ gatewayLease: [] }, { leaseToken: [] }],
         requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                description: "Provider-specific payload forwarded by gateway.",
-              },
-            },
-          },
+          required: true,
+          content: { "application/json": { schema: {
+            type: "object", required: ["model", "messages"], properties: {
+              model: { type: "string" }, messages: { type: "array", items: { type: "object" } }
+            }
+          } } }
         },
         responses: {
-          "200": {
-            description: "Proxied provider response",
-            content: { "application/json": { schema: { type: "object" } } },
-          },
+          "200": { description: "Proxied provider response", content: { "application/json": { schema: { type: "object" } } } },
           "401": errJson("Invalid or missing lease"),
-          "403": errJson("Scope/route denied"),
+          "403": errJson("Scope or route denied"),
         },
       },
     },
@@ -2172,6 +2167,8 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           name: "amc_session",
           description: "Console session cookie (RBAC)",
         },
+        gatewayLease: { type: "apiKey", in: "header", name: "x-amc-lease",
+          description: "AMC lease for the selected agent, model and Gateway route." },
         workflowLease: { type: "apiKey", in: "header", name: "x-amc-lease",
           description: "Dedicated event permission bound to one signed workflow." },
         leaseToken: {

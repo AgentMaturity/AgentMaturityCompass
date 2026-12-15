@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
+import { defaultGatewayConfig } from "../src/gateway/config.js";
 import YAML from "yaml";
 import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRoute } from "../src/api/index.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
-import { scanDispatch, missingDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
+import { scanDispatch, undispatchedDescriptions, missingDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
 import { incidentMethods, methodAgnosticDispatch } from "./helpers/delegatedMethods.js";
 import { concreteOperations } from "./helpers/routeOperations.js";
 import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
@@ -253,6 +254,30 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(describedRoutes({ paths: {
       "/api/agents": { get: {} }, "/api/leases/issue": { post: {} }, "/api/v1/test": { get: {} }, "/v1/other": { post: {} }
     } })).toEqual(["GET /api/agents", "GET /api/v1/test", "POST /api/leases/issue", "POST /v1/other"]);
+  });
+
+  test("keeps example paths on the server and verb that actually handles them", () => {
+    const gateway = defaultGatewayConfig();
+    const prefix = gateway.routes.find(route => route.upstream === "openai" && route.stripPrefix)?.prefix;
+    expect(prefix).toBe("/openai");
+    const gatewayRoute = prefix + "/v1/chat/completions";
+    const studio = generateFullOpenApiSpec();
+    const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+    const handlers = new Set([...routes, "POST " + gatewayRoute]);
+    expect([...undispatchedDescriptions(published, handlers), ...undispatchedDescriptions(studio, handlers)]).toEqual([]);
+    expect(studio.paths[gatewayRoute]?.post).toMatchObject({
+      servers: [{ url: "http://" + gateway.listen.host + ":" + gateway.listen.port }]
+    });
+  });
+
+  test("rejects an invented literal, server prefix or enum variant in the reference", () => {
+    const dispatch = new Set(["GET /reports/{}", "POST /check/on", "POST /check/off"]);
+    const doc = { paths: {
+      "/reports/absent": { get: {} },
+      "/reports/{id}": { get: { servers: [{ url: "/api" }] } },
+      "/check/{mode}": { post: { parameters: [{ in: "path", name: "mode", schema: { enum: ["on", "off", "other"] } }] } }
+    } };
+    expect(undispatchedDescriptions(doc, dispatch)).toEqual(["GET /api/reports/{}", "GET /reports/absent", "POST /check/{}"]);
   });
 
   test("requires an OpenAPI description for every dispatched operation", () => {

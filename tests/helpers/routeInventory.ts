@@ -424,32 +424,59 @@ export function scanDispatch(surface: Surface, file: string, text: string,
 type Servers = readonly { url: string }[];
 type Paths = Record<string, Record<string, unknown>>;
 
-/** Respect operation and path overrides. A missing server means the published path itself.
- * The workspace router can rewrite an incoming URL, but does not create a standalone listener. */
-export function describedRoutes(doc: { paths: Paths; servers?: Servers }): string[] {
-  const names = new Set<string>();
+type Reference = { paths: Paths; servers?: Servers };
+
+function describedOperations(doc: Reference) {
+  const operations: Array<{ method: string; path: string; alternatives: string[][] }> = [];
   for (const [path, item] of Object.entries(doc.paths)) {
     for (const [verb, operation] of Object.entries(item)) {
       const method = verb.toUpperCase();
       if (!verbs.test(method)) continue;
       const servers = (operation as { servers?: Servers }).servers ?? (item.servers as Servers | undefined) ?? doc.servers;
-      const bases = servers?.length ? servers.map(s => new URL(s.url, "https://example.invalid").pathname.replace(/\/$/, "")) :
-        [""];
-      const variants = [path];
-      const operationParameters = (operation as { parameters?: unknown[] }).parameters ?? [];
-      for (const param of [...(Array.isArray(item.parameters) ? item.parameters : []), ...operationParameters]) {
-        if (param?.in !== "path" || !Array.isArray(param.schema?.enum)) continue;
-        for (const value of param.schema.enum) {
-          if (typeof value === "string") variants.push(path.replace("{" + param.name + "}", value));
+      const bases = servers?.length ? servers.map(s => new URL(s.url, "https://example.invalid").pathname.replace(/\/$/, "")) : [""];
+      const parameters = [...(Array.isArray(item.parameters) ? item.parameters : []),
+        ...((operation as { parameters?: unknown[] }).parameters ?? [])];
+      for (const base of bases) {
+        const alternatives: string[][] = [];
+        for (const param of parameters) {
+          if (param?.in !== "path" || !Array.isArray(param.schema?.enum)) continue;
+          const values: unknown[] = param.schema.enum;
+          alternatives.push(values.filter((value): value is string => typeof value === "string")
+            .map(value => pathShape(base + path.replace("{" + param.name + "}", value))));
         }
-      }
-      for (const base of bases) for (const variant of variants) {
-        const normalized = pathShape(base + variant);
-        names.add(method + " " + normalized);
+        operations.push({ method, path: pathShape(base + path), alternatives });
       }
     }
   }
+  return operations;
+}
+
+export function describedRoutes(doc: Reference): string[] {
+  const names = new Set<string>();
+  for (const { method, path, alternatives } of describedOperations(doc)) {
+    for (const route of [path, ...alternatives.flat()]) names.add(method + " " + route);
+  }
   return [...names].sort();
+}
+
+/** Reverse check. A literal such as /runs must not pass merely because it also
+ * fits /{runId}. Only paths declared as enums may represent several handlers.
+ * Hosted aliases follow the workspace router's explicit /api rewrite. */
+export function undispatchedDescriptions(doc: Reference, dispatch: ReadonlySet<string>): string[] {
+  const missing = new Set<string>();
+  for (const { method, path, alternatives } of describedOperations(doc)) {
+    const serves = (route: string) => {
+      const hosted = "/w/%7BworkspaceId%7D";
+      let actual = route;
+      if (route.startsWith(hosted + "/")) {
+        actual = route.slice(hosted.length);
+        if (actual.startsWith("/api/") && actual !== "/api/v1" && !actual.startsWith("/api/v1/")) actual = actual.slice("/api".length);
+      }
+      return dispatch.has(method + " " + actual);
+    };
+    if (!serves(path) && !alternatives.some(options => options.length > 0 && options.every(serves))) missing.add(method + " " + path);
+  }
+  return [...missing].sort();
 }
 
 export function publicInventory(paths: Iterable<string>, registry: readonly { prefixes: readonly string[]; auth: string }[]) {

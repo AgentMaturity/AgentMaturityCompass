@@ -7990,6 +7990,14 @@ paths:
         Internal managed-hook lookup for providers without a stable tool-call ID. Accepts only
         provider and a SHA-256 correlation digest. Zero or multiple unmatched requests fail closed;
         raw provider input is neither accepted nor retained.
+      servers:
+        - url: http://127.0.0.1:3212
+          description: Local AMC Bridge
+        - url: https://{host}
+          description: Self-hosted AMC Bridge
+          variables:
+            host:
+              default: amc.example.com
       security:
         - leaseToken: []
       requestBody:
@@ -11594,36 +11602,81 @@ paths:
         '200':
           description: Pack details
 
-  /v1/assurance/run:
+  /assurance/run:
     post:
       tags: [assurance]
-      summary: Run assurance pack
+      summary: Run assurance checks in Studio
+      description: An owner or operator can run a pack with the vault unlocked.
+      servers:
+        - url: http://127.0.0.1:3212
+          description: Local AMC Studio
+        - url: https://{host}
+          description: Self-hosted AMC Studio
+          variables:
+            host:
+              default: amc.example.com
+      x-amc-roles: [OWNER, OPERATOR]
       requestBody:
         content:
           application/json:
             schema:
               type: object
               properties:
-                scopeType:
-                  type: string
-                  enum: [WORKSPACE, NODE, AGENT]
                 scope:
+                  type: string
+                  enum: [workspace, node, agent]
+                  default: workspace
+                id:
                   type: string
                 pack:
                   type: string
+                  default: all
                 windowDays:
-                  type: integer
+                  type: number
       responses:
         '200':
           description: Assurance run result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run]
+                properties:
+                  run:
+                    type: object
+        '400':
+          description: Check the scope or pack.
+        '403':
+          description: The caller cannot run these checks.
+        '423':
+          description: Unlock the vault to sign a result.
 
-  /v1/assurance/runs:
+  /assurance/runs:
     get:
       tags: [assurance]
-      summary: List assurance runs
+      summary: List assurance runs in Studio
+      servers:
+        - url: http://127.0.0.1:3212
+          description: Local AMC Studio
+        - url: https://{host}
+          description: Self-hosted AMC Studio
+          variables:
+            host:
+              default: amc.example.com
+      x-amc-roles: [VIEWER, OPERATOR, APPROVER, AUDITOR, OWNER]
       responses:
         '200':
           description: Run history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs]
+                properties:
+                  runs:
+                    type: array
+                    items:
+                      type: object
 
   /v1/assurance/init:
     post:
