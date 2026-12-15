@@ -112,17 +112,29 @@ export function showSecondPeople(root) {
   }).catch(() => root?.querySelector(`[data-a4-second="${CSS.escape(id)}"] [data-a4-second-fallback]`)?.removeAttribute("hidden"));
 }
 
+/** A signed settings edit can change the project review without adding a project event or an engine vote. */
+export async function planStillPending(projectId, id) {
+  const [project, detail] = await Promise.all([
+    apiNativeRequest(API + "/" + encodeURIComponent(projectId)),
+    apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`)
+  ]);
+  const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
+  const review = project?.planStorage;
+  return status === "PENDING" && !project?.hold && review?.matchesReview === true && review.approvalRequestId === id;
+}
+
 /** Password-bearing decisions go straight to the reviewed project, never to the generic inbox or the retry cache. */
 export function bindProjectSigners(root, project, me, done) {
-  bindSignButtons(root, (message, id) => {
-    rememberDecided(id, me?.username);
-    done(message);
-  }, undefined, (id, input) => {
+  const submit = (id, input) => {
     if (!project?.planStorage?.matchesReview || project.planStorage.approvalRequestId !== id ||
       !["APPROVE_EXECUTE", "DENY"].includes(input.decision)) throw new Error("Open the current plan review before signing.");
     const signed = engineDecision(project.projectId, id, input.decision === "DENY" ? "deny" : "approve", input.reason, input.expectedRequestDigestSha256);
     return apiNativeRequest(signed.path, { method: "POST", body: { ...signed.body, esign: input.esign }, nativeCsrfToken: me?.nativeCsrfToken });
-  });
+  };
+  bindSignButtons(root, (message, id) => {
+    rememberDecided(id, me?.username);
+    done(message);
+  }, undefined, { pending: id => planStillPending(project.projectId, id), submit });
 }
 
 /**

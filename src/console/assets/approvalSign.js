@@ -53,7 +53,7 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
       esign: { meaning: choice.meaning, statementSha256: statement.statementSha256, password: password.value }
     };
     try {
-      const out = await (projectVote ? projectVote(choice.approvalId, input) : apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, input));
+      const out = await (projectVote ? projectVote.submit(choice.approvalId, input) : apiPost(`/approvals/requests/${encodeURIComponent(choice.approvalId)}/decide`, input));
       status.className = "status-ok";
       status.textContent = out?.signature?.manifestation ? `Signed and recorded: ${visible(out.signature.manifestation)}` : "The decision was recorded.";
       form.querySelectorAll("input, select, button").forEach((control) => { control.disabled = true; });
@@ -126,6 +126,8 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
         throw new Error("Studio returned a statement this page cannot read. Nothing was signed.");
       }
       if (projectVote && reviewedDigest !== statement.requestBindingDigest) throw new Error("The plan request changed. Open the current review before signing.");
+      if (projectVote && !(await projectVote.pending(approvalId))) throw new Error("The review changed. Open the current plan before signing.");
+      if (!form.isConnected) return;
       if (JSON.stringify(choice) !== JSON.stringify(choiceOf())) throw new Error("Your decision changed. Check the new statement before signing.");
       statementBox.replaceChildren(
         el("p", { text: "You are signing exactly this statement:" }),

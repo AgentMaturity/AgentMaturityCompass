@@ -381,19 +381,64 @@ async function storageForVote() {
   return { j, gate };
 }
 
+async function movePolicy(workspace: string) {
+  const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
+  const policy = loadOpsPolicy(workspace);
+  policy.opsPolicy.backups.excludePaths.push("a4-projects/example/private");
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+  signOpsPolicy(workspace);
+}
+
+test("before opening a review a policy change still leads to editing the Adapt answers", async () => {
+  const { j } = await storageForVote();
+  const { workspace, alice } = j.t;
+  await movePolicy(workspace);
+  const project = (await j.p.get(alice)).body.data!;
+  const readiness = (await j.p.get(alice, "/readiness?stage=adapt")).body.data!;
+  const { nextMove } = await import("../../src/console/assets/a4Start.js");
+  const move = nextMove({ project, readiness, stage: "adapt", me: { roles: ["OWNER"], username: "alice" } } as never);
+  expect.soft(project.planStorage).not.toMatchObject({ status: "RESOURCE_DRIFTED" });
+  expect(move).toMatchObject({ act: { label: "Change an answer" } });
+}, 180_000);
+
 test("a change to an operating policy withdraws the plan and stops approval and denial", async () => {
   const { j, gate } = await storageForVote();
   const { workspace, alice, bob, owner } = j.t;
   const id = await j.openEffect("adapt", "completion", gate, []);
   const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
-  const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
   expect((await j.p.get(alice)).body.data!.planStorage).toMatchObject({ approvalRequestId: id, matchesReview: true });
-  const policy = loadOpsPolicy(workspace);
-  policy.opsPolicy.backups.excludePaths.push("a4-projects/example/private");
-  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
-  signOpsPolicy(workspace);
+  if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+    const { studioProject } = await import("./studioProject.js");
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      const offer = card.getByRole("button", { name: "Sign decision" });
+      await offer.click();
+      const form = page.getByRole("form", { name: "Sign this decision" });
+      await form.locator('input[name="reason"]').fill("I checked the signed settings.");
+      let passwordOffered = false;
+      await page.exposeFunction("recordPasswordStep", () => { passwordOffered = true; });
+      await page.evaluate(() => {
+        const added = new MutationObserver(() => {
+          if (document.querySelector('[name="esign-password"]')) void (window as unknown as { recordPasswordStep(): void }).recordPasswordStep();
+        });
+        added.observe(document.body, { childList: true, subtree: true });
+      });
+      // The policy changes while the reviewer holds the original signed statement.
+      await page.route("**/signing-statement?*", async route => {
+        const original = await route.fetch();
+        await movePolicy(workspace);
+        await route.fulfill({ response: original });
+      });
+      await form.getByRole("button", { name: "Show what I will sign" }).click();
+      await check(card).toContainText("A policy or resource changed", { timeout: 12_000 });
+      await check(offer).toHaveCount(0);
+      expect(passwordOffered).toBe(false);
+    }, "bob");
+  } else await movePolicy(workspace);
   const project = (await j.p.get(alice)).body.data!;
   expect.soft(project.planStorage).toMatchObject({ approvalRequestId: null, matchesReview: false, status: "RESOURCE_DRIFTED" });
+  const readiness = (await j.p.get(alice, "/readiness?stage=adapt")).body.data!;
+  expect.soft(readiness.items).toContainEqual(expect.objectContaining({ id: "plan_review_opened", reasonCodes: ["RESOURCE_DRIFTED"] }));
   expect.soft((await j.engineDecide(bob, pending)).body.code).toBe("RESOURCE_DRIFTED");
   expect.soft((await j.engineDecide(owner, pending, "deny")).body.code).toBe("RESOURCE_DRIFTED");
   expect(activeControlPlan(workspace)).toBeNull();
@@ -497,6 +542,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] a
       }
       expect(await vote(login === "bob" ? "p235-bob-password" : "p235-owner-password")).toBe(201);
       await check(page.getByText(/Signed and recorded/).first()).toBeVisible();
+      if (verb === "deny") await check(card).toContainText("A reviewer declined this plan", { timeout: 10_000 });
     }, login);
   }
   if (verb === "deny") {
@@ -504,7 +550,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] a
     expect(esignReport([verify()]).exitCode).toBe(0);
     const { approvalStatusPayload } = await import("../../src/approvals/approvalEngine.js");
     expect(approvalStatusPayload({ workspace, agentId: agent, approvalId }).status).toBe("DENIED");
-    expect((await j.complete("adapt", gate)).status).toBeGreaterThanOrEqual(400);
+    const stopped = await j.complete("adapt", gate);
+    expect(stopped.status, JSON.stringify(stopped.body).slice(0, 240)).toBe(409);
+    expect(stopped.body.code).toBe("EFFECT_QUORUM_INSUFFICIENT");
     expect(activeControlPlan(workspace)).toBeNull();
     return;
   }

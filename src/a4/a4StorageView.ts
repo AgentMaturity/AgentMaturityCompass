@@ -31,13 +31,13 @@ export function planStorageView(workspace: string, state: A4ReadinessState, comp
   if (retry && retry.gate.revision_no !== state.project.revision_no) {
     return { status: "REVISION_CHANGED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
   }
-  if (!driftedSlots || driftedSlots.length > 0) {
-    return { status: "RESOURCE_DRIFTED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
-  }
   const revision = state.project.revision_no;
   const opened = retry?.opened ?? [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
     completion?.status === "QUORUM_MET" && row.body.gateId === completion.gateId &&
     row.revisionNo === revision && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
+  if ((opened || retry) && (!driftedSlots || driftedSlots.length > 0)) {
+    return { status: "RESOURCE_DRIFTED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
+  }
   const binding = { approvalRequestId: opened?.body.approvalRequestId ?? null,
     retryGateId: retry?.gate.gate_id ?? null, needsNewVote: retry?.needsNewVote ?? false };
   const unavailable = { ...binding, status: "SETTINGS_UNAVAILABLE" as const, matchesReview: false };

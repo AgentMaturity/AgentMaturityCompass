@@ -104,13 +104,13 @@ function renderActivation(ctx) {
   const [request] = coded(item, "APPROVAL_REQUEST");
   const completion = ctx.readiness?.gates?.completion;
   const storage = ctx.project.planStorage;
-  if (storage?.status === "REVISION_CHANGED") return `<p class="status-bad">The project changed after the failed activation.</p>
+  const step = planStep(ctx);
+  if (step.reopen) return `<p class="status-bad">${step.drifted ? "A policy or resource changed after the failed activation." : "The project changed after the failed activation."}</p>
     <p>Earlier votes cannot apply this version. Reopen Adapt to update the plan. You will need new approvals before returning to Activate.</p>
     <label>Reason for reopening Adapt<textarea name="reopen-reason" rows="2" maxlength="1000"></textarea></label>
     ${view.actionButton("Reopen Adapt", "reopen-adapt", ctx.allowed.reopen)}`;
-  const step = planStep(ctx);
   const currentRequest = request && step.current && step.status === "PENDING";
-  const openable = storage?.status === "RESOURCE_DRIFTED" ? view.held("Review the changed settings in Adapt") :
+  const openable = step.drifted ? view.held("Review the changed settings in Adapt") :
     step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
     step.denied ? view.held("A reviewer declined. Revise the plan first.") :
     step.current && !step.needsReview ? view.held("The current request is already open.") :
@@ -136,7 +136,7 @@ function renderActivation(ctx) {
     ${step.wrongLink ? '<p class="status-bad">This link is for an earlier request. Open the current request in the inbox.</p>' : ""}
     ${step.denied ? '<p class="status-bad">A reviewer declined this plan. Check the reason and revise the project.</p>' : ""}
     ${registryHoldHtml(ctx)}
-    ${declaredStorageHtml(storage)}
+    ${step.drifted ? '<p class="status-bad">A policy or resource changed. Check the new settings and get a fresh review in Adapt.</p>' : declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
       ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",

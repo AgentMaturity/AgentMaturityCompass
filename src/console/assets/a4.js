@@ -21,7 +21,7 @@ import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
 import { mountProjectReview } from "./a4DraftReview.js";
-import { bindProjectSigners, showSecondPeople } from "./a4Approvals.js";
+import { bindProjectSigners, planStillPending, showSecondPeople } from "./a4Approvals.js";
 const WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 
 const page = document.body.dataset.page;
@@ -685,7 +685,7 @@ function mountProject(projectId, options) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, apiGet)) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planStillPending)) await load();
     } catch (error) {
       if (isA4StorageHold(error)) {
         holding = true;

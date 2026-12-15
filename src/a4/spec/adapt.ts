@@ -434,7 +434,10 @@ function signingItems(state: A4ReadinessState, query: A4ReadinessQuery, spec: Re
       : item("conformance_statement", "READY", { reasonCodes: ["pass", "fail", "not_evaluated", "not_applicable", "unresolved"]
         .map((key) => `${key.toUpperCase()}:${Number(counts[key]) || 0}`) }),
     // Opened: the engine request's own status as Studio read it (APPROVAL_STATUS, as Assemble's effect_gate), REVIEW_STATUS_NOT_READ when unread.
-    displayed !== undefined && typeof displayed.body.requestDigestSha256 === "string"
+    displayed && !finished && (query.live.driftedSlots?.length ?? 1) !== 0
+      ? item("plan_review_opened", "BLOCKED", { kind: "scope_changed", section: "governance", mandatory: false,
+        reasonCodes: ["RESOURCE_DRIFTED"], nextAction: { label: "Check the changed settings and request a new review in Adapt." } })
+      : displayed !== undefined && typeof displayed.body.requestDigestSha256 === "string"
       ? item("plan_review_opened", "READY", { section: "governance", mandatory: false, reasonCodes: ["EFFECT_GATE_OPENED",
         query.live.engineRequests?.[String(displayed.body.approvalRequestId)] ? `APPROVAL_STATUS:${query.live.engineRequests[String(displayed.body.approvalRequestId)]}` : "REVIEW_STATUS_NOT_READ",
         `APPROVAL_REQUEST:${String(displayed.body.approvalRequestId)}:${displayed.body.requestDigestSha256}`, `GATE:${String(displayed.body.gateId)}`] })
