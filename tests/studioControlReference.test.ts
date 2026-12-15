@@ -129,6 +129,40 @@ describe("unversioned Studio and host operations", () => {
     expect(tryPrompt({ baseline: "", candidate: "Hello", variables: { value: 123 } })).toBe(false);
   });
 
+  test("names the browser correlation cookie and distinguishes the legacy compact exchange", () => {
+    const base = "/host/api/auth/";
+    expect(route(base + "oidc/{providerId}/login", "get", "302").description).toContain("amc_oidc_state");
+    expect(route(base + "oidc/{providerId}/callback", "get", "302").security).toEqual([{ oidcState: [] }]);
+    expect(spec.components.securitySchemes?.oidcState).toMatchObject({ in: "cookie", name: "amc_oidc_state" });
+    for (const [path, method, status] of [["login", "get", "302"], ["metadata", "get", "200"], ["acs", "post", "302"]] as const) {
+      const saml = route(base + "saml/{providerId}/" + path, method, status);
+      expect(saml.summary).toMatch(/legacy/i);
+      expect(saml.description).toMatch(/signed JSON/);
+      expect(saml.description).toMatch(/XML/);
+    }
+  });
+
+  test("distinguishes enrollment, an ordinary challenge and a completed pairing", () => {
+    for (const path of ["/auth/owner-check", "/host/api/owner-check"]) {
+      const response = route(path).responses?.["200"] as { content: Record<string, { schema: object }> };
+      const view = ajv.compile(response.content["application/json"]!.schema);
+      expect(view(null)).toBe(true);
+      expect(view({})).toBe(false);
+      expect(view({ step: "code", username: "member" })).toBe(true);
+      expect(view({ step: "enroll", username: "member" })).toBe(false);
+      expect(view({ step: "enroll", username: "member", manualKey: "sample", qr: ["01"], recoveryCodes: Array(8).fill("example") })).toBe(true);
+    }
+    const pair = route("/pair/claim", "post");
+    expect(pair.description).toContain("amc_pairing");
+    expect(pair.description).toContain("/auth/login");
+    expect(payload(route("/users/roles", "post"))({ username: "me", roles: [] })).toBe(false);
+    expect(payload(route("/host/api/users/add", "post", "201"))({ username: "me", password: "1234567" })).toBe(false);
+    expect(route("/runs/{runId}/report.md").description).toMatch(/regulated.*lease/i);
+    const archive = route("/host/api/workspaces/delete", "post");
+    expect(archive.responses).toHaveProperty("409");
+    expect(archive.description).toMatch(/verify/i);
+  });
+
   test("separates an owner challenge from a Studio or host session", () => {
     for (const base of ["", "/host/api"]) {
       const path = base ? base + "/owner-check" : "/auth/owner-check";

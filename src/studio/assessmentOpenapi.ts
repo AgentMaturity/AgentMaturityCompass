@@ -23,7 +23,7 @@ export function assessmentControls(): Paths {
     { method: "GET", path: "/status", summary: "Read Studio availability and trust checks", access: readers,
       data: object({ vaultLocked: flag, usersSignatureValid: flag, approvalPolicySignatureValid: flag, plugins: object({ ok: flag }) }) },
     { method: "GET", path: "/runs/{runId}/report.md", summary: "Download a run in Markdown", access: "anyPrincipal",
-      description: "An agent can only read its own report.", download: { "text/markdown": { schema: text } } },
+      description: "An agent can only read its own report. A regulated profile requires a lease and rejects static agent tokens, including when sent with a lease.", download: { "text/markdown": { schema: text } } },
     { method: "GET", path: "/agents/{agentId}/targets", summary: "Compare measured, target and effective levels", access: readers,
       data: object({ ...agent, targetId: { type: ["string", "null"] },
         questions: { type: "array", items: object({ questionId: text, title: text, current: integer, target: integer, effective: integer, levels: list }) } }) },

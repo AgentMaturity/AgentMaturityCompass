@@ -2,6 +2,17 @@ import { controlPaths, type Control } from "./controlOpenapi.js";
 import { flag, integer, object, text, type Paths } from "./protectedOpenapi.js";
 
 const secret = { ...text, format: "password", writeOnly: true, minLength: 1 };
+const challengeView = {
+  oneOf: [
+    { type: "null" },
+    object({ step: { ...text, enum: ["code", "link"] }, username: text }, ["step", "username"]),
+    object({ step: { const: "enroll" }, username: text, manualKey: { ...text, readOnly: true },
+      qr: { type: "array", items: { ...text, pattern: "^[01]+$" } },
+      recoveryCodes: { type: "array", minItems: 8, maxItems: 8, items: text }
+    }, ["step", "username", "manualKey", "qr", "recoveryCodes"])
+  ]
+};
+const compact = "These legacy SAML-named URLs use AMC's compact exchange. The response carries base64-encoded signed JSON. Standard SAML XML assertions are unsupported.";
 const credentials = object({ username: text, password: secret, oneTimeCode: secret }, ["username", "password"]);
 const proof = { ...object({ ownerSetup: secret, oneTimeCode: secret, recoveryCode: secret }),
   oneOf: [{ required: ["ownerSetup"] }, { required: ["oneTimeCode"] }, { required: ["recoveryCode"] }] };
@@ -27,8 +38,8 @@ function passwordFlow(host: boolean): Control[] {
     login(prefix + "/auth/login"), logout(prefix + "/auth/logout"),
     ...(host ? [login(prefix + "/login"), logout(prefix + "/logout")] : []),
     { method: "GET", path: challenge, access: "public", summary: "Read the pending sign-in step for " + where,
-      description: "Returns an empty object without a pending check. Keep any setup details private.",
-      data: object({ step: { ...text, enum: ["code", "enroll", "link"] }, username: text }), responses: refused },
+      description: "Returns null without a pending check. Enrollment contains a private authenticator key, QR rows and eight recovery codes. Never log or share the response.",
+      data: challengeView, responses: refused },
     { method: "POST", path: challenge, access: "pending", summary: "Continue an owner check for " + where,
       description: "Use the code for the current step in the same browser. Pairing or recovery can request a further confirmation.",
       body: proof, responses: loginResponses },
@@ -41,9 +52,11 @@ function passwordFlow(host: boolean): Control[] {
 }
 
 export function signInOperations(): Paths {
-  const start = (protocol: string): Control => ({
+  const start = (protocol: "oidc" | "saml"): Control => ({
     method: "GET", path: "/host/api/auth/" + protocol + "/{providerId}/login", access: "public",
-    summary: "Redirect to the " + protocol.toUpperCase() + " sign-in page", status: 302, responses: refused
+    summary: protocol === "saml" ? "Start legacy compact sign-in" : "Start OpenID Connect sign-in",
+    description: protocol === "saml" ? compact : "Sets the amc_oidc_state callback cookie. Complete sign-in in this browser.",
+    status: 302, responses: refused
   });
   return controlPaths("Sign-in", [
     ...passwordFlow(false),
@@ -52,13 +65,14 @@ export function signInOperations(): Paths {
       data: object({ providers: { type: "array", items: object({ id: text, type: text, displayName: text }) },
         localAuth: object({ enabled: flag, passwordLoginEnabled: flag }), identitySignatureValid: flag }) },
     start("oidc"), start("saml"),
-    { method: "GET", path: "/host/api/auth/oidc/{providerId}/callback", access: "public", status: 302,
+    { method: "GET", path: "/host/api/auth/oidc/{providerId}/callback", access: "oidcState", status: 302,
+      description: "Requires the initiating browser’s matching amc_oidc_state cookie. Missing or mismatched state returns HTTP 400.",
       summary: "Complete OpenID Connect sign-in and return to the host console", responses: refused,
       query: { code: secret, state: secret }, requiredQuery: ["code", "state"] },
     { method: "GET", path: "/host/api/auth/saml/{providerId}/metadata", access: "public",
-      summary: "Read SAML metadata for the host", download: { "application/samlmetadata+xml": { schema: text } } },
+      summary: "Read XML metadata for the legacy compact connection", description: compact, download: { "application/samlmetadata+xml": { schema: text } } },
     { method: "POST", path: "/host/api/auth/saml/{providerId}/acs", access: "public", status: 302,
-      summary: "Complete SAML sign-in and return to the host console", responses: refused,
+      summary: "Complete legacy compact sign-in and return to the host console", description: compact, responses: refused,
       form: object({ SAMLResponse: secret, RelayState: secret }, ["SAMLResponse", "RelayState"]) }
   ]);
 }

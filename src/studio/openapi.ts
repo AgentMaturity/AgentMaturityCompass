@@ -2127,7 +2127,11 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           type: "apiKey",
           in: "header",
           name: "x-amc-agent-token",
-          description: "Agent-specific access token",
+          description: "Agent-specific access token. A regulated profile requires a lease and rejects a static token even when paired with a lease.",
+        },
+        oidcState: {
+          type: "apiKey", in: "cookie", name: "amc_oidc_state",
+          description: "Short-lived cookie that binds the identity response to the initiating browser."
         },
         ownerChallenge: {
           type: "apiKey", in: "cookie", name: "amc_owner_check",

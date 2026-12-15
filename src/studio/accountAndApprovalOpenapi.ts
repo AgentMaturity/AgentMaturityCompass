@@ -36,7 +36,7 @@ const access = {
   }
 };
 const authority = "A named reviewer must approve. The admin token can only deny. An electronic signature requires a local user session and the reviewed request digest.";
-const roles = { type: "array", items: { ...text, enum: [...USER_ROLES] } };
+const roles = { type: "array", minItems: 1, items: { ...text, enum: [...USER_ROLES] } };
 const account = object({ userId: text, username: text, roles, status: text, createdTs: number });
 const owner = { access: owners, sessionOnly: true, data: object({ user: account }) };
 
