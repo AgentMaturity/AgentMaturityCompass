@@ -7,6 +7,7 @@
  *   CLI:   amc openapi-generate --out openapi.yaml
  *   HTTP:  GET /openapi.yaml from Studio server
  */
+import { addWorkspaceAliases, studioLeaseEndpoints } from "./studioWorkspaceOpenapi.js";
 import { experimentRunEndpoints } from "./trialCoordinationOpenapi.js";
 import { studioExtensionPaths, studioExtensionSchemas } from "./openapiExtensions.js";
 import { generateBridgeOpenApiSpec, type OpenApiSpec } from "../setup/integrationScaffold.js";
@@ -50,16 +51,13 @@ function errJson(description = "Request failed"): Record<string, unknown> {
 
 function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   return {
-    "/api/readyz": {
+    "/readyz": {
       get: {
         summary: "Readiness probe",
         tags: ["Studio"],
         responses: {
-          "200": jsonResponse("Workspace readiness status (reason messages and checks for signed-in callers only)", "#/components/schemas/ReadinessResponse", {
-            status: "READY",
-            reasons: [],
-            checks: { workspace: "ok", db: "ok" },
-          }),
+          "200": jsonResponse("Workspace ready", "#/components/schemas/ReadinessResponse"),
+          "503": jsonResponse("Workspace is not ready", "#/components/schemas/ReadinessResponse"),
         },
       },
     },
@@ -79,25 +77,18 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/agents": {
+    "/agents": {
       get: {
         summary: "List registered agents",
         tags: ["Studio", "Fleet"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": {
-            description: "Agent list",
-            content: {
-              "application/json": {
-                schema: { type: "array", items: { $ref: "#/components/schemas/AgentSummary" } },
-              },
-            },
-          },
+          "200": jsonResponse("Agent list", "#/components/schemas/StudioAgentList"),
           "401": errJson("Unauthorized"),
         },
       },
     },
-    "/api/agents/{agentId}/status": {
+    "/agents/{agentId}/status": {
       get: {
         summary: "Get agent latest status",
         tags: ["Studio", "Fleet"],
@@ -110,17 +101,15 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/diagnostic/run": {
+    "/diagnostic/run": {
       post: {
         summary: "Run diagnostic for an agent",
         tags: ["Studio", "Diagnostic"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        requestBody: {
-          required: true,
-          content: { "application/json": { schema: { $ref: "#/components/schemas/DiagnosticRunRequest" } } },
-        },
+        parameters: [{ name: "agentId", in: "query", schema: { type: "string" } }],
+        description: "An operator or owner runs the automatic diagnostic and creates a plan for the selected agent.",
         responses: {
-          "200": jsonResponse("Diagnostic run result", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("Diagnostic run result", "#/components/schemas/StudioDiagnosticResult"),
           "400": errJson("Invalid request"),
         },
       },
@@ -153,22 +142,22 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/assurance/run": {
+    "/assurance/run": {
       post: {
         summary: "Run assurance pack(s)",
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         requestBody: {
-          required: true,
+          required: false,
           content: { "application/json": { schema: { $ref: "#/components/schemas/AssuranceRunRequest" } } },
         },
         responses: {
-          "200": jsonResponse("Assurance run results", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("Assurance run results", "#/components/schemas/StudioAssuranceResult"),
           "400": errJson("Invalid request"),
         },
       },
     },
-    "/api/assurance/runs": {
+    "/assurance/runs": {
       get: {
         summary: "List assurance run history",
         tags: ["Studio", "Assurance"],
@@ -178,19 +167,27 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/cgx/build": {
+    "/cgx/build": {
       post: {
         summary: "Build Context Graph (CGX)",
+        description: "An operator or owner can rebuild the workspace or agent graph.",
+        requestBody: { content: { "application/json": { schema: { type: "object", properties: {
+          scope: { type: "string", enum: ["workspace", "agent"] }, targetId: { type: ["string", "null"] }
+        } } } } },
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": jsonResponse("CGX build result", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("CGX build result", "#/components/schemas/StudioGraphBuild"),
         },
       },
     },
-    "/api/cgx/graph": {
+    "/cgx/graph/latest": {
       get: {
         summary: "Get latest CGX graph",
+        parameters: [
+          { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent"] } },
+          { name: "targetId", in: "query", schema: { type: "string" } }
+        ],
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
@@ -198,50 +195,8 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/leases/issue": {
-      post: {
-        summary: "Issue a lease token",
-        tags: ["Studio", "Leases"],
-        security: [{ adminToken: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: {
-                  agentId: { type: "string" },
-                  scopes: { type: "array", items: { type: "string" } },
-                  durationSec: { type: "integer", minimum: 1 },
-                },
-                required: ["agentId", "scopes"],
-              },
-            },
-          },
-        },
-        responses: { "200": jsonResponse("Issued lease token", "#/components/schemas/LeaseToken") },
-      },
-    },
-    "/api/leases/revoke": {
-      post: {
-        summary: "Revoke a lease",
-        tags: ["Studio", "Leases"],
-        security: [{ adminToken: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: { leaseId: { type: "string" } },
-                required: ["leaseId"],
-              },
-            },
-          },
-        },
-        responses: { "200": jsonResponse("Lease revoked", "#/components/schemas/LeaseRevocationResponse") },
-      },
-    },
+    ...studioLeaseEndpoints(),
+
     "/toolhub/tools": {
       get: {
         summary: "List signed ToolHub tools grouped by declared provider context",
@@ -616,7 +571,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/api/plugins": {
+    "/plugins/installed": {
       get: {
         summary: "List installed plugins",
         tags: ["Studio", "Plugins"],
@@ -624,23 +579,33 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         responses: { "200": jsonResponse("Installed plugin list", "#/components/schemas/PluginListResponse") },
       },
     },
-    "/api/forecast/latest": {
+    "/forecast/latest": {
       get: {
         summary: "Get latest forecast",
+        parameters: [
+          { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent", "node"] } },
+          { name: "targetId", in: "query", schema: { type: "string" } },
+          { name: "format", in: "query", schema: { type: "string", enum: ["json", "md"] } }
+        ],
         tags: ["Studio", "Forecast"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        responses: { "200": jsonResponse("Latest forecast data", "#/components/schemas/ForecastResponse") },
+        responses: { "200": { description: "Latest forecast data", content: {
+          "application/json": { schema: { $ref: "#/components/schemas/ForecastResponse" } },
+          "text/markdown": { schema: { type: "string" } }
+        } } },
       },
     },
     "/openapi.yaml": {
       get: {
-        summary: "Serve OpenAPI spec",
+        summary: "Download the Studio API reference",
+        security: [{ adminToken: [] }, { sessionCookie: [] }],
         tags: ["Meta"],
         responses: {
           "200": {
             description: "OpenAPI 3.1 YAML spec",
             content: { "text/yaml": { schema: { type: "string" } } },
           },
+          "401": errJson("Sign in to Studio"),
         },
       },
     },
@@ -802,8 +767,7 @@ function studioSchemas(): Record<string, unknown> {
       properties: {
         agentId: { type: "string" },
         latestRun: {
-          type: "object",
-          nullable: true,
+          type: ["object", "null"],
           properties: {
             runId: { type: "string" },
             ts: { type: "integer" },
@@ -1677,31 +1641,33 @@ function studioSchemas(): Record<string, unknown> {
       required: ["runId", "agentId", "status", "verificationPassed", "integrityIndex", "trustLabel", "evidenceCoverage", "evidenceReadiness"],
       additionalProperties: true,
     },
-    DiagnosticRunRequest: {
-      type: "object",
+    StudioAgentList: {
+      type: "object", required: ["agents"],
+      properties: { agents: { type: "array", items: { type: "object", required: ["id"],
+        properties: { id: { type: "string" }, agentTokenScopes: { type: "array", items: { type: "string" } } }
+      } } }
+    },
+    StudioDiagnosticResult: {
+      type: "object", required: ["agentId", "runId", "integrityIndex", "trustLabel"],
       properties: {
-        agentId: { type: "string" },
-        questionIds: { type: "array", items: { type: "string" } },
-      },
-      required: ["agentId"],
+        agentId: { type: "string" }, runId: { type: "string" }, measuredScores: { type: "object" },
+        integrityIndex: { type: "number" }, trustLabel: { type: "string" }
+      }
     },
     AssuranceRunRequest: {
       type: "object",
       properties: {
-        agentId: { type: "string" },
-        packIds: { type: "array", items: { type: "string" } },
-        all: { type: "boolean" },
-      },
-      required: ["agentId"],
+        scope: { type: "string", enum: ["agent", "node", "workspace"], default: "workspace" },
+        id: { type: "string" }, pack: { type: "string", default: "all" }, windowDays: { type: "number" }
+      }
     },
-    RunAcceptedResponse: {
-      type: "object",
-      properties: {
-        accepted: { type: "boolean" },
-        runId: { type: "string" },
-      },
-      required: ["accepted"],
+    StudioAssuranceResult: {
+      type: "object", required: ["run"], properties: { run: { type: "object" } }
     },
+    StudioGraphBuild: {
+      type: "object", required: ["graph"], properties: { graph: { $ref: "#/components/schemas/CgxGraphResponse" } }
+    },
+
     ScoreEvidenceDrilldownResponse: {
       type: "object",
       properties: {
@@ -1727,7 +1693,7 @@ function studioSchemas(): Record<string, unknown> {
       required: ["runs"],
     },
     CgxGraphResponse: {
-      type: "object",
+      type: ["object", "null"],
       properties: {
         nodes: { type: "array", items: { type: "object" } },
         edges: { type: "array", items: { type: "object" } },
@@ -1737,22 +1703,20 @@ function studioSchemas(): Record<string, unknown> {
     LeaseToken: {
       type: "object",
       properties: {
-        leaseId: { type: "string" },
-        token: { type: "string" },
-        agentId: { type: "string" },
-        scopes: { type: "array", items: { type: "string" } },
-        expiresAt: { type: "string", format: "date-time" },
+        leaseId: { type: "string", pattern: "^lease_[0-9a-f]{32}$" },
+        lease: { type: "string", description: "Private bearer token" },
+        issuedTs: { type: "integer" }, expiresTs: { type: "integer" },
+        agentId: { type: "string" }
       },
-      required: ["leaseId", "token", "agentId", "scopes", "expiresAt"],
+      required: ["leaseId", "lease", "agentId", "issuedTs", "expiresTs"]
     },
     LeaseRevocationResponse: {
-      type: "object",
-      properties: {
-        revoked: { type: "boolean" },
+      type: "object", properties: {
         leaseId: { type: "string" },
-      },
-      required: ["revoked", "leaseId"],
+        auditWarning: { type: "string", enum: ["RECEIPT_UNAVAILABLE"], description: "Access ended but Studio could not confirm the separate audit receipt." }
+      }, required: ["leaseId"]
     },
+
     ToolContextServer: {
       type: "object",
       additionalProperties: false,
@@ -1961,16 +1925,14 @@ function studioSchemas(): Record<string, unknown> {
     PluginListResponse: {
       type: "object",
       properties: {
-        plugins: { type: "array", items: { type: "object" } },
+        items: { type: "array", items: { type: "object" } }, lockSignatureValid: { type: "boolean" }, loader: { type: "object" }
       },
-      required: ["plugins"],
+      required: ["items", "lockSignatureValid", "loader"]
     },
     ForecastResponse: {
       type: "object",
-      properties: {
-        forecast: { type: "object" },
-      },
-      required: ["forecast"],
+      properties: { v: { const: 1 }, generatedTs: { type: "integer" }, scope: { type: "object" }, status: { type: "string" } },
+      required: ["scope", "generatedTs"]
     },
   };
 }
@@ -2122,7 +2084,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
         "Includes endpoints for diagnostics, assurance, CGX, leases, approvals, " +
         "plugins, forecasting, and provider proxying.",
     },
-    paths: withClaimResponses(withClaimResponses(allPaths, API_RESULT_ROUTES, true, true), STUDIO_RESULT_ROUTES, false),
+    paths: addWorkspaceAliases(withClaimResponses(withClaimResponses(allPaths, API_RESULT_ROUTES, true, true), STUDIO_RESULT_ROUTES, false)),
     components: {
       schemas: allSchemas,
       securitySchemes: {
@@ -2160,7 +2122,13 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
  * Render the spec as YAML.
  */
 export function renderOpenApiYaml(): string {
-  return YAML.stringify(generateFullOpenApiSpec(), { lineWidth: 120 });
+  return YAML.stringify(generateFullOpenApiSpec(), { lineWidth: 120, aliasDuplicateObjects: false });
+}
+
+// The document describes the build. No cookies, tokens or workspace data enter this cache.
+let studioYaml: string | undefined;
+export function studioApiDocument(): string {
+  return studioYaml ??= renderOpenApiYaml();
 }
 
 /**

@@ -2,6 +2,7 @@ import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } 
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetails, recordRows, showResult } from "./pageKit.js";
+import { bindLeaseFields, clearLeaseToken, leaseFields } from "./leaseControls.js";
 import { bindBudgetFields, pageRows, workspaceLinks } from "./workspaceControls.js";
 import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
@@ -3910,6 +3911,7 @@ async function renderWorkOrders() {
 }
 
 async function renderPage() {
+  if (page === "leases") clearLeaseToken();
   decorateShell();
   renderOfflineBanner(!navigator.onLine);
   if (page === "login") {
@@ -3984,13 +3986,22 @@ async function renderPage() {
       return;
     }
     if (page === "leases") {
-      const leaseState = await apiGet("/leases/status");
+      const agent = currentAgent(), leaseState = await apiGet("/leases/status");
       root.innerHTML = card("Leases", `
-        ${jsonDetails(`Revocation list signature: ${leaseState.revocationSignatureValid ? "valid" : `INVALID${leaseState.revocationSignatureReason ? ` (${htmlEscape(leaseState.revocationSignatureReason)})` : ""}`} · ${Number(leaseState.revokedLeaseCount || 0)} revoked lease(s).`, leaseState)}
-        <div class="row">
-          <button id="issueLeaseBtn" data-roles="OWNER">Issue lease for ${htmlEscape(currentAgent())}</button>
+        ${jsonDetails(leaseState.revocationSignatureValid
+          ? `Revocation list signature valid · ${Number(leaseState.revokedLeaseCount)} revoked ${leaseState.revokedLeaseCount === 1 ? "lease" : "leases"}.`
+          : "Revocation list unavailable. Check its signature before granting access.", leaseState)}
+        <h3>Temporary access for ${htmlEscape(agent)}</h3>
+        ${leaseFields()}
+        <div class="row wrap">
+          <button type="button" id="leasePreview" data-roles="OWNER" ${leaseState.revocationSignatureValid ? "" : "disabled"}>Review access</button>
         </div>
-        <div id="leaseOut" aria-live="polite">No lease issued on this page yet. An owner can issue one above.</div>
+        <div id="leaseReview" hidden>
+          <p id="leaseSummary" tabindex="-1"></p>
+          <button id="issueLeaseBtn" data-roles="OWNER" type="button">Grant access to ${htmlEscape(agent)}</button>
+        </div>
+        <div id="leaseOut"></div>
+
         <h3>Revoke a lease</h3>
         <label>Lease ID <input id="leaseRevokeId" data-roles="OWNER" autocomplete="off" maxlength="38"></label>
         <p>Enter the ID only. Keep the token private.</p>
@@ -4005,28 +4016,33 @@ async function renderPage() {
         if (revokeButton.dataset.confirming === "1" && confirmedId !== id) throw new Error("The ID changed. Wait for confirmation to reset.");
         confirmedId = id;
         if (!confirmPress(revokeButton, "revoke " + id)) return;
-        await apiPost("/leases/revoke", { leaseId: id, reason: "Revoked from the console" });
+        const revoked = await apiPost("/leases/revoke", { leaseId: id, reason: "Revoked from the console" });
+        clearLeaseToken();
         document.getElementById("leaseOut").replaceChildren();
         await renderPage();
-        setStatus("Revoked " + id + ".");
+        if (revoked?.auditWarning) {
+          setStatus("Access ended for " + id + ". Studio could not confirm the audit receipt. Check the evidence record.", true);
+        } else {
+          setStatus("Revoked " + id + ".");
+        }
       });
-      onAction(document.getElementById("issueLeaseBtn"), "click", async () => {
-        const issued = await apiPost(`/agents/${encodeURIComponent(currentAgent())}/lease`, {
-          ttl: "60m",
-          scopes: "gateway:llm,toolhub:intent,toolhub:execute,governor:check,receipt:verify",
-          routes: "/openai,/anthropic,/gemini,/grok,/openrouter,/local",
-          models: "*",
-          rpm: 60,
-          tpm: 200000
-        });
-        // C-30: the token in a read-only field with a Copy button; AMC shows it this once.
+      bindLeaseFields(root, agent, apiPost, onAction, setStatus, issued => {
+        // Keep the credential out of page text, URLs, logs and markup.
         const holder = document.getElementById("leaseOut");
-        holder.innerHTML = `<p>Lease issued for one hour. Copy the token now: AMC shows it only this once.</p>
-          <div class="row wrap"><input id="leaseToken" readonly aria-label="Lease token" spellcheck="false" autocomplete="off" />
-          <button type="button" id="leaseCopy" class="secondary">Copy token</button><span id="leaseCopyStatus" class="muted" role="status"></span></div>`;
+        holder.innerHTML = `<h4 tabindex="-1">Access granted</h4><p>Ends ${htmlEscape(new Date(issued.expiresTs).toLocaleString())}. Keep this ID to revoke access.</p>
+          <p>Lease ID <code>${htmlEscape(issued.leaseId)}</code></p>
+          <p class="lease-note">Store the token privately. This is the only time you can copy it.</p>
+          <div class="row wrap"><input id="leaseToken" type="password" readonly aria-label="Lease token" spellcheck="false" autocomplete="off" />
+          <button type="button" id="leaseCopy" class="secondary">Copy token</button>
+          <button type="button" id="leaseHide" class="secondary">Clear token</button>
+          <span id="leaseCopyStatus" class="muted" role="status"></span></div>`;
+        holder.querySelector("h4").focus();
+
         const field = document.getElementById("leaseToken");
-        revokeId.value = issued.leaseId || "";
-        field.value = String(issued.lease ?? "");
+        revokeId.value = issued.leaseId;
+        field.value = issued.lease;
+        onAction(document.getElementById("leaseHide"), "click", clearLeaseToken);
+
         onAction(document.getElementById("leaseCopy"), "click", async () => {
           const said = document.getElementById("leaseCopyStatus");
           try {

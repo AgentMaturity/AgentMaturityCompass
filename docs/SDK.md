@@ -14,12 +14,28 @@ AMC has repo-visible SDK surfaces beyond raw REST calls:
 | Go SDK | `src/sdk/go/` | `NewClientFromEnv`, provider bridge methods, telemetry/reporting helpers, response metadata, hashing, redaction, and tests |
 | OpenAPI contract | `website/openapi.yaml` | REST/API contract for clients, tools, and generated integrations |
 
-OpenAPI server roots:
+The website publishes a curated 3.0.3 reference. Its versioned paths use these roots unless an operation names a different server.
 
 - Local development: `http://localhost:3212/api`
 - Self-hosted production: `https://{host}/api`
 
-External references checked on 2026-06-16:
+For the Studio contract in this build, sign in to Studio and request `GET /openapi.yaml`, or run `amc openapi-generate --out studio.yaml`. The generated document uses OpenAPI 3.1. It includes Studio, Bridge and Gateway operations. Check the service, permissions and path before sending a request.
+
+| What you need | Standalone Studio | Signed-in workspace host |
+| --- | --- | --- |
+| List agents | `GET /agents` | `GET /w/{workspaceId}/api/agents` |
+| Issue a lease as the owner | `POST /leases/issue` | `POST /w/{workspaceId}/api/leases/issue` |
+| End access as the owner | `POST /leases/revoke` | `POST /w/{workspaceId}/api/leases/revoke` |
+
+Keep the full `/api/v1/` prefix for versioned Studio routes. The unversioned standalone routes above start at the server root. The following example uses a fictional model. Replace it with the exact ID served by your gateway.
+
+```json
+{"agentId":"default","ttl":"5m","scopes":"gateway:text","routes":"/local/v1/chat/completions","models":"example-local-model","rpm":2,"tpm":4096}
+```
+
+For `POST /agents/default/lease`, omit `agentId` because it is in the path. Send lists as comma-separated strings. Supply an explicit duration of at least one minute and explicit permissions. Studio rejects misspelled fields, duplicate JSON keys, invalid limits and mixed permissions with `gateway:text`. Check the signed control plan for a shorter maximum. The response includes a private `lease` token, `leaseId`, `agentId`, `issuedTs` and `expiresTs` in milliseconds. Keep tokens out of logs. Send only `leaseId` and an optional reason to revoke. An `auditWarning` means the revocation succeeded but the audit receipt could not be confirmed. [Use the grant with the gateway](LEASES.md).
+
+External references checked on 2026-06-16
 
 - OpenAPI Specification 3.0.3: https://spec.openapis.org/oas/v3.0.3.html
 - Python packaging type information / `py.typed`: https://typing.python.org/en/latest/spec/distributing.html

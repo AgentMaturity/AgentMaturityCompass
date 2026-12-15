@@ -56,6 +56,7 @@ import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAu
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
 import { requestModel } from "./inferenceEndpoint.js";
+import { textRequestHeaders, type TextRequest } from "./textRequest.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
@@ -392,6 +393,7 @@ function verifyLeaseAndMapError(input: {
   leaseToken: string | undefined;
   expectedAgentId: string;
   requiredScope: "gateway:llm" | "proxy:connect"; requestMethod?: string;
+  textRequest?: TextRequest;
   routePath?: string;
   model?: string | null;
   upstreamId?: string; egress?: { host: string; config: GatewayConfig };
@@ -429,7 +431,7 @@ function verifyLeaseAndMapError(input: {
     expectedAgentId: input.expectedAgentId,
     requiredScope: input.requiredScope,
     routePath: input.routePath, requestMethod: input.requestMethod,
-    model: input.model,
+    model: input.model, textRequest: input.textRequest,
     revokedLeaseIds: revoked
   });
   if (verification.ok) {
@@ -1087,7 +1089,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         url: incomingUrl,
         allowQueryCarrier: resolvedConfig.lease.allowQueryCarrier // with the override, as the forward proxy reads it
       });
-      const verifyLease = (model?: string | null) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
+      const verifyLease = (model?: string | null, body?: Buffer) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
+        textRequest: { target: req.url ?? "", contentType: req.headers["content-type"], contentEncoding: req.headers["content-encoding"], body },
         leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", requestMethod: method, routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
       // LIVE-RUNTIME-01: a lease that does not verify (all but its model, which the body names) gets no body read, so a
       // forged one cannot make the gateway buffer; past the cap, 413 (audited for the lease's own agent) and nothing forwarded.
@@ -1100,7 +1103,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       }
       const requestInfo = bestEffortJsonInfo(requestBody, incomingUrl.pathname, route.openaiCompatible);
       requestInfo.model = requestModel(incomingUrl.pathname, requestInfo.model);
-      const leaseVerification = preVerification.ok ? verifyLease(requestInfo.model ?? null) : preVerification;
+      const leaseVerification = preVerification.ok ? verifyLease(requestInfo.model ?? null, requestBody) : preVerification;
       // SR-3: a request no lease vouches for writes its carrier audits within the pre-auth bound.
       const carrierAudited = (auditType: string): boolean => leaseVouched(leaseVerification) || preAuthAudit.shouldAudit(clientIp, auditType);
       if (leaseCarrier.nonLeaseCarrier && carrierAudited("AGENT_PROVIDED_KEY_IGNORED")) {
@@ -1271,7 +1274,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       if (forwardFloorRefused(appendEvidence, logger, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
         headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;
 
-      const outboundHeaders = normalizeResponseHeaders(req.headers);
+      const outboundHeaders = leaseVerification.payload?.scopes.includes("gateway:text")
+        ? textRequestHeaders(incomingUrl.pathname) : normalizeResponseHeaders(req.headers);
       delete outboundHeaders.host;
       delete outboundHeaders["content-length"];
       delete outboundHeaders["x-amc-lease"];

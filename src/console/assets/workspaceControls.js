@@ -114,7 +114,7 @@ export function workspaceLinks(owner) {
     ["integrations", "Connections", "Check agent connections and hooks."],
     ["ops", "Maintenance", "Check readiness, retention and backups."],
     ["budgets", "Budgets", "Review your agent’s limits."],
-    ["leases", "Leases", "Review the revocation list."]
+    ["leases", "Leases", "Grant one model for a short time or revoke access."]
   ];
   return '<p>Use the colour theme control in the menu to change the appearance.</p>' +
     pages.map(([path, label, detail]) => '<section class="card"><h3><a href="./' + path + '">' +

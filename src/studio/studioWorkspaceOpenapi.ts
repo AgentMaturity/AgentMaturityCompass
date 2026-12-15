@@ -1,0 +1,101 @@
+import type { OpenApiOperation } from "./openapiTypes.js";
+
+// workspaceRouter accepts these legacy paths below /w/{workspaceId}/api.
+// Standalone Studio does not strip that prefix. Versioned /api/v1 routes and
+// the signing-statement handler already include their own literal /api.
+const legacy = [
+  "/agents", "/agents/{agentId}/status", "/diagnostic/run", "/assurance/run", "/assurance/runs",
+  "/cgx/build", "/leases/issue", "/leases/revoke", "/forecast/latest", "/readyz"
+];
+
+type Paths = Record<string, Record<string, unknown>>;
+
+/** Copy the final operations, including their claim annotations. No inferred path counts as documentation. */
+export function addWorkspaceAliases(paths: Paths): Paths {
+  const result = { ...paths };
+  for (const path of legacy) {
+    const hosted: Record<string, unknown> = {};
+    for (const [method, value] of Object.entries(paths[path]!)) {
+      const operation = value as OpenApiOperation;
+      const workspace = { url: "/w/{workspaceId}", description: "Workspace host",
+        variables: { workspaceId: { default: "default", description: "Replace with the workspace you signed in to." } } };
+      hosted[method] = {
+        ...operation,
+        summary: "Hosted workspace — " + operation.summary,
+        servers: [workspace],
+        security: [{ sessionCookie: [] }],
+        ...(path === "/readyz" ? {
+          description: "Readiness for a signed-in workspace member. No standalone checks or reason details are returned.",
+          responses: { ...operation.responses, "401": { description: "Sign in as a workspace member." } }
+        } : {})
+      };
+    }
+    result["/api" + path] = hosted;
+  }
+  return result;
+}
+
+const modelList = { type: "string", description: "Comma-separated model IDs. Use one exact model ID with gateway:text or gateway:inference." };
+const routeList = { type: "string", description: "Comma-separated paths. With gateway:text or gateway:inference choose one exact inference endpoint." };
+const agent = { name: "agentId", in: "path", required: true, schema: { type: "string" } };
+const security: OpenApiOperation["security"] = [{ adminToken: [] }, { sessionCookie: [] }];
+const json = (schema: Record<string, unknown>) => ({ "application/json": { schema } });
+const badRequest = { description: "Review the supplied fields. No credential was issued." };
+const unauthorized = { description: "Authentication required" };
+const forbidden = { description: "The current account does not have permission." };
+
+function issueLease(byAgent: boolean): OpenApiOperation {
+  return {
+    summary: "Issue temporary access for one agent",
+    description: "Owner access required. The lease is a private bearer token. Keep it out of logs. Save the lease ID to revoke it.",
+    tags: ["Studio", "Leases"], security,
+    ...(byAgent ? { parameters: [agent] } : {}),
+    requestBody: { required: true, content: json({
+      type: "object", additionalProperties: false,
+      properties: {
+        ...(byAgent ? {} : { agentId: { type: "string", minLength: 1 } }),
+        ttl: { type: "string", description: "At least one minute. Use 5m for five minutes. The active plan can limit it." },
+        scopes: { type: "string", description: "Comma-separated permissions. Use gateway:text by itself for plain text messages to one model. The gateway:inference scope allows additional provider options." },
+        routes: routeList, models: modelList,
+        rpm: { type: "integer", minimum: 1 }, tpm: { type: "integer", minimum: 1 },
+        maxCostUsdPerDay: { type: ["number", "null"], exclusiveMinimum: 0 }, workOrderId: { type: "string", minLength: 1 }
+      },
+      required: [...(byAgent ? [] : ["agentId"]), "ttl", "scopes"],
+      example: { ...(byAgent ? {} : { agentId: "default" }), ttl: "5m", scopes: "gateway:text",
+        routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 }
+    }) },
+    responses: {
+      "200": { description: "Issued lease and revocation ID", content: json({ $ref: "#/components/schemas/LeaseToken" }) },
+      "400": badRequest, "401": unauthorized, "403": forbidden, "423": { description: "Unlock the signing vault." },
+      "409": { description: "The workspace could not authorize the requested access." }
+    }
+  };
+}
+
+export function studioLeaseEndpoints(): Record<string, Record<string, OpenApiOperation>> {
+  return {
+    "/leases/issue": { post: issueLease(false) },
+    "/agents/{agentId}/lease": { post: issueLease(true) },
+    "/leases/revoke": { post: {
+      summary: "Revoke one lease by its ID", description: "Owner access required. Send the ID, never the token.",
+      tags: ["Studio","Leases"], security,
+      requestBody: { required: true, content: json({ type: "object", additionalProperties: false, required: ["leaseId"],
+        properties: { leaseId: { type: "string", pattern: "^lease_[0-9a-f]{32}$" }, reason: { type: "string", minLength: 1, maxLength: 512 } } }) },
+      responses: {
+        "200": { description: "Revoked lease ID", content: json({ $ref: "#/components/schemas/LeaseRevocationResponse" }) },
+        "400": { description: "Invalid revocation request" }, "401": unauthorized, "403": forbidden, "423": { description: "Unlock the signing vault." }
+      }
+    } },
+    "/leases/status": { get: {
+      summary: "Check the lease revocation list", tags: ["Studio","Leases"], security,
+      description: "Available to viewers, operators, auditors and owners. An unverified list has no trusted count or update time.",
+      responses: {
+        "200": { description: "Revocation list status", content: json({ type: "object",
+          properties: { revocationSignatureValid: { type: "boolean" }, revocationSignatureReason: { type: ["string","null"] },
+            revokedLeaseCount: { type: ["integer","null"] }, updatedTs: { type: ["integer","null"] } },
+          required: ["revocationSignatureValid","revocationSignatureReason","revokedLeaseCount","updatedTs"]
+        }) }, "401": unauthorized, "403": forbidden
+      }
+    } }
+  };
+}

@@ -139,7 +139,6 @@ GET /benchmarks/stats
 GET /budgets
 GET /canon
 GET /canon/verify
-GET /cgx/graph/latest
 GET /cgx/pack/latest
 GET /cgx/policy
 GET /cgx/verify
@@ -180,7 +179,6 @@ GET /industry-packs/checkout
 GET /industry-packs/list
 GET /industry-packs/{}
 GET /integrations/status
-GET /leases/status
 GET /mechanic/gap
 GET /mechanic/plan/latest
 GET /mechanic/profiles
@@ -208,7 +206,6 @@ GET /passport/cache/latest
 GET /passport/exports
 GET /passport/policy
 GET /plugins/approvals/{}
-GET /plugins/installed
 GET /plugins/registries
 GET /plugins/registry/browse
 GET /policy-packs/list
@@ -253,7 +250,6 @@ POST /agents/{}/drift/check
 POST /agents/{}/export/bundle
 POST /agents/{}/export/policy
 POST /agents/{}/full-score
-POST /agents/{}/lease
 POST /agents/{}/run
 POST /agents/{}/targets/apply
 POST /agents/{}/targets/whatif

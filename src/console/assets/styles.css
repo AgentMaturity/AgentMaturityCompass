@@ -2581,3 +2581,27 @@ button.station-tile[aria-pressed="true"] { border-color: var(--accent); box-shad
 body:has(#ownerFields, #loginForm) .shell { grid-template-columns: minmax(0, 1fr); }
 body:has(#ownerFields, #loginForm) nav { display: none; }
 body:has(#ownerFields) #status:empty { display: none; }
+
+/* Review only the access represented by the current form. */
+.lease-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.9rem;
+  max-width: 56rem;
+}
+.lease-fields > * { min-width: 0; }
+.lease-fields input, .lease-fields select { margin-top: 0.35rem; }
+.lease-fields > small, .lease-fields > details { grid-column: 1 / -1; }
+.lease-fields details > label { display: block; max-width: 24rem; margin-bottom: 0.65rem; }
+#leaseReview, #leaseOut:not(:empty) {
+  max-width: 56rem;
+  padding: 1rem;
+  margin-block: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+#leaseSummary { margin-top: 0; }
+#leaseReview button, #leaseOut button { white-space: normal; overflow-wrap: anywhere; }
+#leaseOut input, #leaseRevokeId { min-width: 0; font-family: var(--mono, monospace); }

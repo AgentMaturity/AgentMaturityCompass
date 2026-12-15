@@ -416,8 +416,8 @@ export function scanDispatch(surface: Surface, file: string, text: string,
 type Servers = readonly { url: string }[];
 type Paths = Record<string, Record<string, unknown>>;
 
-/** Respect operation and path overrides. The website includes /api in its server URL.
- * Studio's generated document mixes unprefixed Studio paths and versioned API paths. */
+/** Respect operation and path overrides. A missing server means the published path itself.
+ * The workspace router can rewrite an incoming URL, but does not create a standalone listener. */
 export function describedRoutes(doc: { paths: Paths; servers?: Servers }): string[] {
   const names = new Set<string>();
   for (const [path, item] of Object.entries(doc.paths)) {
@@ -426,7 +426,7 @@ export function describedRoutes(doc: { paths: Paths; servers?: Servers }): strin
       if (!verbs.test(method)) continue;
       const servers = (operation as { servers?: Servers }).servers ?? (item.servers as Servers | undefined) ?? doc.servers;
       const bases = servers?.length ? servers.map(s => new URL(s.url, "https://example.invalid").pathname.replace(/\/$/, "")) :
-        path.startsWith("/v1/") ? ["", "/api"] : [""];
+        [""];
       const variants = [path];
       const operationParameters = (operation as { parameters?: unknown[] }).parameters ?? [];
       for (const param of [...(Array.isArray(item.parameters) ? item.parameters : []), ...operationParameters]) {
@@ -438,7 +438,6 @@ export function describedRoutes(doc: { paths: Paths; servers?: Servers }): strin
       for (const base of bases) for (const variant of variants) {
         const normalized = pathShape(base + variant);
         names.add(method + " " + normalized);
-        if (!servers?.length && normalized.startsWith("/api/")) names.add(method + " " + normalized.slice(4));
       }
     }
   }

@@ -92,8 +92,7 @@ import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import {
   AgentTokenGrantError,
   describeAgentToken,
-  readStudioState,
-  updateStudioLastLease
+  readStudioState
 } from "./studioState.js";
 import { studioAdminAuthority } from "./adminToken.js";
 import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
@@ -107,9 +106,9 @@ import { normalizeActionClass } from "../tickets/execTicketCli.js";
 import type { ActionClass } from "../types.js";
 import { runGovernorCheck } from "../governor/governorCli.js";
 import { studioInputError, studioSetupError } from "./studioInputErrors.js";
-import { issueLeaseForCli } from "../leases/leaseCli.js";
-import { readRevokedLeaseIds, readVerifiedLeaseRevocations, revokeLease } from "../leases/leaseStore.js";
-import { verifyLeaseToken } from "../leases/leaseVerifier.js"; import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
+import { issueStudioLease, revokeStudioLease } from "./studioLeases.js";
+import { readRevokedLeaseIds, readVerifiedLeaseRevocations } from "../leases/leaseStore.js";
+import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { runCoordinatedStudioTrial } from "./trialCoordination.js";
 import { serveConsolePath } from "../console/consoleServer.js";
@@ -286,7 +285,6 @@ import {
 import {
   recordApprovalRequestMetric,
   recordHttpRequestMetric,
-  recordLeaseIssuedMetric,
   recordToolhubExecMetric,
   recordToolhubIntentMetric,
   setBlobMetrics,
@@ -311,7 +309,6 @@ import { loadInstalledPluginAssets } from "../plugins/pluginLoader.js";
 import { checkNotaryTrust, fetchNotaryLogTail, loadTrustConfig, verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { requestTrustOverride } from "../trust/requestTrust.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import {
   ackAdvisoryForAuthority,
   applyForecastPolicyForApiForAuthority,
@@ -5190,6 +5187,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (pathname === "/openapi.yaml" && req.method === "GET") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) return;
+        const { studioApiDocument } = await import("./openapi.js");
+        res.setHeader("content-type", "text/yaml; charset=utf-8");
+        res.end(studioApiDocument());
+        return;
+      }
+
       if (pathname === "/leases/status" && req.method === "GET") {
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "AUDITOR", "OWNER"])) {
           return;
@@ -5252,70 +5257,18 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/leases/issue" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              agentId?: string;
-              ttl?: string;
-              scopes?: string;
-              routes?: string;
-              models?: string;
-              rpm?: number;
-              tpm?: number;
-              maxCostUsdPerDay?: number | null;
-              workOrderId?: string;
-            })
-          : {};
-        const agentId = resolveAgentId(options.workspace, parsed.agentId ?? "default");
-        const workspaceId = workspaceIdFromDirectory(options.workspace);
-        const issued = issueLeaseForCli({
-          workspace: options.workspace,
-          workspaceId,
-          agentId,
-          ttl: parsed.ttl ?? "60m",
-          scopes: parsed.scopes ?? "gateway:llm,proxy:connect,toolhub:intent,toolhub:execute,governor:check,receipt:verify",
-          routes: parsed.routes ?? "/openai,/anthropic,/gemini,/grok,/openrouter,/local,/azure-openai,/groq,/mistral,/cohere,/together,/fireworks,/perplexity,/deepseek,/qwen",
-          models: parsed.models ?? "*",
-          rpm: typeof parsed.rpm === "number" ? parsed.rpm : 60,
-          tpm: typeof parsed.tpm === "number" ? parsed.tpm : 200000,
-          maxCostUsdPerDay: parsed.maxCostUsdPerDay ?? null,
-          workOrderId: parsed.workOrderId
-        });
-        const decoded = verifyLeaseToken({
-          workspace: options.workspace,
-          token: issued.token,
-          expectedWorkspaceId: workspaceId
-        });
-        if (decoded.ok && decoded.payload) {
-          updateStudioLastLease(options.workspace, {
-            agentId: decoded.payload.agentId,
-            leaseId: decoded.payload.leaseId,
-            issuedTs: decoded.payload.issuedTs,
-            expiresTs: decoded.payload.expiresTs
-          });
-        }
-        json(res, 200, {
-          agentId,
-          lease: issued.token
-        });
+        const issued = issueStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish }, body);
+        json(res, issued.status, issued.body);
         return;
       }
 
       if (pathname === "/leases/revoke" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = JSON.parse(body || "{}") as { leaseId?: string; reason?: string };
-        if (!parsed.leaseId) {
-          json(res, 400, { error: "leaseId is required" });
-          return;
-        }
-        revokeLease(options.workspace, parsed.leaseId, parsed.reason ?? "revoked by owner");
-        json(res, 200, { leaseId: parsed.leaseId });
+        const revoked = revokeStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish }, body);
+        json(res, revoked.status, revoked.body);
         return;
       }
 
@@ -5477,53 +5430,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       const agentLeaseMatch = pathname.match(/^\/agents\/([^/]+)\/lease$/);
       if (agentLeaseMatch && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentLeaseMatch[1] ?? ""));
-        const workspaceId = workspaceIdFromDirectory(options.workspace);
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              ttl?: string;
-              scopes?: string;
-              routes?: string;
-              models?: string;
-              rpm?: number;
-              tpm?: number;
-              maxCostUsdPerDay?: number | null;
-              workOrderId?: string;
-            })
-          : {};
-        const issued = issueLeaseForCli({
-          workspace: options.workspace,
-          workspaceId,
-          agentId,
-          ttl: parsed.ttl ?? "60m",
-          scopes: parsed.scopes ?? "gateway:llm,proxy:connect,toolhub:intent,toolhub:execute,governor:check,receipt:verify",
-          routes: parsed.routes ?? "/openai,/anthropic,/gemini,/grok,/openrouter,/local,/azure-openai,/groq,/mistral,/cohere,/together,/fireworks,/perplexity,/deepseek,/qwen",
-          models: parsed.models ?? "*",
-          rpm: typeof parsed.rpm === "number" ? parsed.rpm : 60,
-          tpm: typeof parsed.tpm === "number" ? parsed.tpm : 200000,
-          maxCostUsdPerDay: parsed.maxCostUsdPerDay ?? null,
-          workOrderId: parsed.workOrderId
-        });
-        const decoded = verifyLeaseToken({
-          workspace: options.workspace,
-          token: issued.token,
-          expectedWorkspaceId: workspaceId
-        });
-        if (decoded.ok && decoded.payload) {
-          updateStudioLastLease(options.workspace, {
-            agentId: decoded.payload.agentId,
-            leaseId: decoded.payload.leaseId,
-            issuedTs: decoded.payload.issuedTs,
-            expiresTs: decoded.payload.expiresTs
-          });
-          const routeFamily = decoded.payload.routeAllowlist[0] ?? "unknown";
-          recordLeaseIssuedMetric(decoded.payload.agentId, routeFamily);
-        }
-        json(res, 200, { agentId, lease: issued.token, leaseId: decoded.ok ? decoded.payload?.leaseId : undefined });
+        const issued = issueStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish },
+          body, decodeURIComponent(agentLeaseMatch[1] ?? ""));
+        json(res, issued.status, issued.body);
         return;
       }
 

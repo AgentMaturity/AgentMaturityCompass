@@ -1,0 +1,216 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import { once } from "node:events";
+import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
+import { startGateway } from "../src/gateway/server.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import YAML from "yaml";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import * as audit from "../src/studio/studioAudit.js";
+import { initUsersConfig, usersConfigSigPath } from "../src/auth/authApi.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
+import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
+import { revokedLeaseIdSet } from "../src/leases/leaseStore.js";
+import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
+
+const admin = randomUUID();
+const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-access-contract-")));
+const workspace = join(root, "workspace");
+const spec = generateFullOpenApiSpec();
+let server: Awaited<ReturnType<typeof startStudioApiServer>>;
+
+beforeAll(async () => {
+  vi.stubEnv("AMC_HOME", join(root, "home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace);
+  initUsersConfig({ workspace, username: "test-owner", password: randomUUID() });
+  server = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: admin });
+}, 60_000);
+
+afterAll(async () => {
+  try { await server?.close(); } finally { vi.unstubAllEnvs(); }
+});
+
+function request(path: string, input?: unknown, authenticated = true) {
+  return fetch(server.url + path, {
+    headers: { ...(authenticated ? { "x-amc-admin-token": admin } : {}), "Content-Type": "application/json" },
+    ...(input === undefined ? {} : { method: "POST", body: typeof input === "string" ? input : JSON.stringify(input) })
+  });
+}
+
+async function fromContract(path: string, input?: unknown) {
+  const name = path.replace("/default/", "/{agentId}/");
+  const operation = spec.paths[name]![input === undefined ? "get" : "post"] as {
+    responses: Record<string, { content: Record<string, { schema: object }> }>;
+  };
+  const reply = await request(path, input);
+  expect(reply.status, path).toBe(200);
+  const body = await reply.json();
+  const schema = operation.responses["200"]!.content["application/json"]!.schema;
+  const validate = new Ajv2020({ strict: false, validateFormats: false }).compile({ components: spec.components, ...schema });
+  expect(validate(body), path + " " + JSON.stringify(validate.errors)).toBe(true);
+  return body;
+}
+
+it("delivers the CLI document to an authenticated Studio reader", async () => {
+  expect((await request("/openapi.yaml", undefined, false)).status).toBe(401);
+  const reply = await request("/openapi.yaml");
+  expect(reply.status).toBe(200);
+  expect(reply.headers.get("content-type")).toContain("yaml");
+  expect(YAML.parse(await reply.text())).toEqual(JSON.parse(JSON.stringify(spec)));
+}, 20_000);
+
+it("describes responses on standalone paths without an invented API prefix", async () => {
+  for (const path of ["/agents", "/agents/default/status", "/leases/status", "/assurance/runs", "/cgx/graph/latest", "/plugins/installed"]) {
+    await fromContract(path);
+  }
+}, 30_000);
+
+const exact = { ttl: "5m", scopes: "gateway:inference", routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 };
+it.each(["/leases/issue", "/agents/default/lease"])("only grants one model and returns a working revocation ID on %s", async path => {
+  const input = path === "/leases/issue" ? { ...exact, agentId: "default" } : exact;
+  expect((await request(path, input, false)).status).toBe(401);
+  const { lease, leaseId } = await fromContract(path, input);
+  const validate = () => ({ workspace, token: lease, expectedAgentId: "default", expectedWorkspaceId: workspaceIdFromDirectory(workspace),
+    revokedLeaseIds: revokedLeaseIdSet(workspace) });
+  const inference = { requiredScope: "gateway:llm", requestMethod: "POST", routePath: exact.routes, model: exact.models } as const;
+  const permitted = verifyLeaseToken({ ...validate(), ...inference });
+  expect(permitted.ok, permitted.error).toBe(true);
+  expect(permitted.payload!.expiresTs - permitted.payload!.issuedTs).toBe(300_000);
+  expect(permitted.payload!.leaseId).toBe(leaseId);
+  expect(permitted.payload!.scopes).toEqual(["gateway:inference"]);
+  expect(verifyLeaseToken({ ...validate(), ...inference, model: "other" }).ok).toBe(false);
+  expect(verifyLeaseToken({ ...validate(), ...inference, routePath: "/other" }).ok).toBe(false);
+  for (const requiredScope of ["toolhub:execute", "bridge:report", "proxy:connect"] as const) {
+    expect(verifyLeaseToken({ ...validate(), requiredScope }).ok).toBe(false);
+  }
+  expect((await request("/leases/revoke", { leaseId }, false)).status).toBe(401);
+  expect(await fromContract("/leases/revoke", { leaseId })).toEqual({ leaseId });
+  expect(verifyLeaseToken({ ...validate(), ...inference }).ok).toBe(false);
+  const ledger = openLedger(workspace);
+  try {
+    const records = ledger.getAllEvents().filter(e => e.event_type === "audit" && e.meta_json.includes(leaseId));
+    expect(records.map(r => JSON.parse(r.meta_json))).toEqual([
+      expect.objectContaining({ auditType: "CONSOLE_LEASE_ISSUED", actor: "bootstrap-admin", leaseId, scopes: ["gateway:inference"] }),
+      expect.objectContaining({ auditType: "CONSOLE_LEASE_REVOKED", actor: "bootstrap-admin", leaseId })
+    ]);
+    expect(JSON.stringify(records).includes(lease)).toBe(false);
+  } finally { ledger.close(); }
+});
+
+it("does not turn mistakes or an omitted scope into wider access", async () => {
+  const input = { ...exact, agentId: "default" };
+  for (const fields of [{}, { ...input, durationSec: 90 }, { ...input, ttl: "5s" }, { ...input, scopes: undefined },
+    { ...input, scopes: ["gateway:inference"] }, { ...input, models: "*" }, { ...input, routes: "/local" },
+    { ...input, models: "sk-" + "z".repeat(25) }, { ...input, rpm: "1" }, { ...input, scopes: "gateway:inference,toolhub:execute" },
+    '{"ttl":"5m","ttl":"60m","agentId":"default","scopes":"gateway:llm"}']) {
+    const response = await request("/leases/issue", fields);
+    expect(response.status).toBe(400);
+    expect(await response.json()).not.toHaveProperty("lease");
+  }
+  expect((await request("/agents/default/lease", { ...input, agentId: "other" })).status).toBe(400);
+  expect((await request("/leases/revoke", { leaseId: "not-a-lease-id" })).status).toBe(400);
+  expect((await request("/leases/revoke", { leaseId: "lease_" + "a".repeat(32), reason: "sk-" + "z".repeat(25) })).status).toBe(400);
+});
+
+it("reports a missing revocation receipt without re-enabling the lease", async () => {
+  const { leaseId } = await fromContract("/agents/default/lease", exact);
+  const outage = vi.spyOn(audit, "writeStudioAuditEvent").mockImplementationOnce(() => { throw Error("private cause"); });
+  try {
+    expect(await fromContract("/leases/revoke", { leaseId })).toEqual({ leaseId, auditWarning: "RECEIPT_UNAVAILABLE" });
+    expect(revokedLeaseIdSet(workspace).has(leaseId)).toBe(true);
+  } finally { outage.mockRestore(); }
+});
+
+it("blocks new grants even for the bootstrap admin while the user signature is invalid", async () => {
+  const file = usersConfigSigPath(workspace), sig = readFileSync(file);
+  try {
+    writeFileSync(file, "{}");
+    expect((await request("/agents/default/lease", exact)).status).toBe(403);
+    expect((await request("/leases/issue", { ...exact, agentId: "default" })).status).toBe(403);
+  } finally { writeFileSync(file, sig); }
+});
+
+it("enforces Studio's text-only grant at a running gateway and checks revocation at the next call", async () => {
+  const upstreamCalls: { url: string; headers: IncomingHttpHeaders; body: string }[] = [];
+  const upstream = createServer(async (req, res) => {
+    const pieces: Buffer[] = [];
+    for await (const chunk of req) pieces.push(chunk);
+    upstreamCalls.push({ url: req.url!, headers: req.headers, body: Buffer.concat(pieces).toString() });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ model: exact.models, choices: [{ message: { role: "assistant", content: "local example" } }],
+      usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }));
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
+  try {
+    const addr = upstream.address();
+    if (typeof addr !== "object" || addr === null) throw Error("Loopback fixture did not start");
+    initGatewayConfig(workspace, gatewayConfigSchema.parse({
+      listen: { host: "127.0.0.1", port: 0 },
+      redaction: { headerKeysDenylist: ["authorization"], jsonPathsDenylist: [], textRegexDenylist: [] },
+      upstreams: { local: { baseUrl: `http://127.0.0.1:${addr.port}`, auth: { type: "none" }, allowLocalhost: true } },
+      routes: ["/local", "/openai", "/anthropic", "/gemini"].map(prefix => ({
+        prefix, upstream: "local", stripPrefix: true, openaiCompatible: ["/local", "/openai"].includes(prefix)
+      }))
+    }));
+    gateway = await startGateway({ workspace, logger: { log() {}, error() {} } });
+    const plain = { model: exact.models, messages: [{ role: "user", content: "Hello" }] };
+    const serviceCases = [
+      [exact.routes, plain],
+      ["/openai/v1/chat/completions", { ...plain, max_completion_tokens: 50, stream: false }],
+      ["/anthropic/v1/messages", { ...plain, system: "Reply briefly", max_tokens: 50 }],
+      [`/gemini/v1beta/models/${exact.models}:generateContent`, { contents: [{ parts: [{ text: "Hello" }] }] }]
+    ] as const;
+    for (const [routes, prompt] of serviceCases) {
+      const profile = { ...exact, scopes: "gateway:text", routes, rpm: 15 };
+      const { lease, leaseId } = await fromContract("/agents/default/lease", profile);
+      const send = async (body: unknown, path = routes as string, method = "POST", mime = "application/json") => {
+        const reply = await fetch(`http://127.0.0.1:${gateway!.port}${path}`, { method,
+          headers: { "x-amc-agent-id": "default", "x-amc-lease": lease, "content-type": mime, "x-unreviewed-option": "ignored" },
+          body: typeof body === "string" ? body : JSON.stringify(body) });
+        await reply.text();
+        return reply.status;
+      };
+      const prior = upstreamCalls.length;
+      const context = { workspace, token: lease, requestMethod: "POST", routePath: routes, model: exact.models };
+      for (const requiredScope of [undefined, "gateway:llm", "toolhub:execute", "bridge:report", "gateway:text"] as const) {
+        expect(verifyLeaseToken({ ...context, requiredScope }).ok).toBe(false);
+      }
+      expect(await send({ ...prompt, tools: [{ name: "example" }] })).toBe(403);
+      expect(await send({ ...prompt, model: "another" })).toBe(403);
+      expect(await send(prompt, routes, "PUT")).toBe(403);
+      expect(await send(prompt, routes, "POST", "application/octet-stream")).toBe(403);
+      expect(await send(prompt, routes + "?extra=1")).toBe(403);
+      if (routes === exact.routes) {
+        expect(await send(prompt, "/openai/v1/chat/completions")).toBe(403);
+        expect(await send({ ...prompt, messages: [{ role: "user", content: [{ type: "file", url: "local" }] }] })).toBe(403);
+        expect(await send('{"model":"first",' + JSON.stringify(prompt).slice(1))).toBe(403);
+      }
+      expect(upstreamCalls).toHaveLength(prior);
+      expect(await send(prompt)).toBe(200);
+      expect(upstreamCalls).toHaveLength(prior + 1);
+      const received = upstreamCalls[prior]!;
+      expect(JSON.parse(received.body)).toEqual(prompt);
+      expect(received.headers["x-amc-lease"]).toBeUndefined();
+      expect(received.headers["x-unreviewed-option"]).toBeUndefined();
+      if (routes.startsWith("/anthropic")) expect(received.headers["anthropic-version"]).toBeTruthy();
+      await fromContract("/leases/revoke", { leaseId });
+      expect([401, 403]).toContain(await send(prompt));
+      expect(upstreamCalls).toHaveLength(prior + 1);
+    }
+  } finally {
+    try { await gateway?.close(); }
+    finally { await new Promise<void>(resolve => upstream.close(() => resolve())); }
+  }
+}, 60_000);

@@ -216,6 +216,22 @@ describe("full OpenAPI contract", () => {
     expect(spec.paths).toHaveProperty("/gateway/{provider}/{path}"); // gateway
   });
 
+  test("standalone Studio paths are explicit and host aliases declare the workspace base", () => {
+    const { paths } = generateFullOpenApiSpec();
+    for (const path of ["/agents", "/agents/{agentId}/status", "/assurance/runs", "/forecast/latest", "/readyz",
+      "/cgx/graph/latest", "/plugins/installed", "/leases/status"]) {
+      expect(paths[path], path).toHaveProperty("get");
+    }
+    for (const path of ["/assurance/run", "/cgx/build", "/diagnostic/run", "/leases/issue", "/leases/revoke", "/agents/{agentId}/lease"]) {
+      expect(paths[path], path).toHaveProperty("post");
+    }
+    expect(paths["/api/leases/issue"]).toMatchObject({ post: { servers: [{ url: "/w/{workspaceId}" }] } });
+    expect(paths["/api/readyz"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }] } });
+    expect(paths["/api/cgx/graph"]).toBeUndefined();
+    expect(paths["/api/plugins"]).toBeUndefined();
+    expect(paths["/api/approvals/{agentId}/{approvalId}/signing-statement"]).toHaveProperty("get");
+  });
+
   test("documents schemas for key endpoint responses", () => {
     const spec = generateFullOpenApiSpec();
     const ready = spec.paths["/api/readyz"] as Record<string, any>;

@@ -1,6 +1,9 @@
 import { fixtureLogin } from "../helpers/ownerFactor.js";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { resolvePreset } from "../../src/presets/agentPresets.js";
+import { inspectLeaseToken, verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
+import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
 import { withStudio } from "./withStudio.js";
 import { describe, expect, test } from "vitest";
 import { addUser } from "../../src/auth/authApi.js";
@@ -37,17 +40,74 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
     });
   }, 90000);
   test("an owner can issue and explicitly revoke a lease, and edit a budget without JSON", async () => {
-    await withStudio(async (page, base) => {
+    await withStudio(async (page, base, workspace) => {
+      const grants: string[] = [];
+      page.on("request", request => {
+        if (request.method() === "POST" && request.url().endsWith("/lease")) grants.push(new URL(request.url()).pathname);
+      });
+      await page.setViewportSize({ width: 355, height: 820 });
       await page.goto(base + "/console/leases");
-      await page.locator("#issueLeaseBtn").click();
-      await page.locator("#leaseToken").waitFor();
+      const model = page.getByLabel("Model ID", { exact: true });
+      const review = page.getByRole("button", { name: "Review access", exact: true });
+      await model.fill("*");
+      await review.click();
+      const alert = page.getByRole("alert");
+      await alert.filter({ hasText: "Enter one model ID without spaces or wildcards." }).waitFor();
+      await model.fill("sk-" + "z".repeat(25));
+      await review.click();
+      await alert.filter({ hasText: "Remove the key" }).waitFor({ timeout: 3000 });
+      await model.fill("local-test");
+      await review.click();
+      const grant = page.locator("#issueLeaseBtn");
+      await grant.waitFor();
+      const details = page.locator("#leaseReview");
+      expect(await details.innerText()).toContain("local-test");
+      expect(await details.innerText()).toContain("5 minutes");
+      expect(await details.innerText()).toContain("cannot use tools");
+      await model.fill("local-reviewed");
+      expect(await grant.isVisible()).toBe(false);
+      await page.getByRole("combobox", { name: "Duration", exact: true }).selectOption("10");
+      await review.click();
+      expect(await details.innerText()).toContain("10 minutes");
+      expect(await details.innerText()).toContain("local-reviewed");
+      expect(grants).toHaveLength(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      const shots = process.env.AMC_TRIAL_SHOTS;
+      if (shots) {
+        await page.screenshot({ fullPage: true, path: join(shots, "lease-phone.png") });
+        await page.setViewportSize({ width: 1280, height: 860 });
+        await page.screenshot({ fullPage: true, path: join(shots, "lease-wide.png") });
+        await page.setViewportSize({ width: 355, height: 820 });
+      }
+      await grant.click();
+      const tokenField = page.locator("#leaseToken");
+      await tokenField.waitFor();
+      const token = await tokenField.inputValue();
+      expect(await tokenField.getAttribute("type")).toBe("password");
+      expect(grants).toEqual(["/agents/default/lease"]);
+      expect((await page.content()).includes(token)).toBe(false);
+      if (shots) await page.screenshot({ fullPage: true, path: join(shots, "lease-done.png"), mask: [tokenField] });
+      const info = inspectLeaseToken({ workspace, token });
+      expect(info.ok).toBe(true);
+      expect(info.payload?.scopes).toEqual(["gateway:text"]);
+      expect(info.payload?.modelAllowlist).toEqual(["local-reviewed"]);
+      expect(info.payload?.routeAllowlist).toEqual(["/local/v1/chat/completions"]);
+      expect(info.payload!.expiresTs - info.payload!.issuedTs).toBe(600_000);
+      const authorized = () => verifyLeaseToken({ workspace, token, requiredScope: "gateway:llm", requestMethod: "POST",
+        routePath: "/local/v1/chat/completions", model: "local-reviewed",
+        textRequest: { target: "/local/v1/chat/completions", contentType: "application/json",
+          body: Buffer.from(JSON.stringify({ model: "local-reviewed", messages: [{ role: "user", content: "Hello" }] })) },
+        revokedLeaseIds: revokedLeaseIdSet(workspace) }).ok;
+      expect(authorized()).toBe(true);
       const id = await page.locator("#leaseRevokeId").inputValue();
       expect(id).toMatch(/^lease_[a-f0-9]{32}$/);
       await page.locator("#revokeLeaseBtn").click();
       expect(await page.locator("#leaseToken").count()).toBe(1);
       await page.locator("#revokeLeaseBtn").click();
-      await page.getByText("1 revoked lease(s).", { exact: false }).first().waitFor();
+      await page.getByText("1 revoked lease.", { exact: false }).first().waitFor();
       expect(await page.locator("#leaseToken").count()).toBe(0);
+      expect(authorized()).toBe(false);
+      await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto(base + "/console/budgets");
       const field = page.getByLabel("Daily model requests", { exact: true });
       await field.fill("414");

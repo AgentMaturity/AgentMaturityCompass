@@ -172,9 +172,10 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       }
     };
     expect(describedRoutes(doc)).toEqual(["GET /api/v1/items/{}", "GET /other/{}", "POST /api/gate/direction", "POST /api/gate/{}", "POST /v1/items/{}"]);
-    expect(describedRoutes({ paths: { "/api/readyz": { get: {} }, "/api/leases/issue": { post: {} } } }))
-      .toEqual(["GET /api/readyz", "GET /readyz", "POST /api/leases/issue", "POST /leases/issue"]);
-    expect(describedRoutes({ paths: { "/v1/test": { get: {} } } })).toEqual(["GET /api/v1/test", "GET /v1/test"]);
+    // No server means the literal path. The host's workspace rewrite never documents the standalone listener.
+    expect(describedRoutes({ paths: {
+      "/api/agents": { get: {} }, "/api/leases/issue": { post: {} }, "/api/v1/test": { get: {} }, "/v1/other": { post: {} }
+    } })).toEqual(["GET /api/agents", "GET /api/v1/test", "POST /api/leases/issue", "POST /v1/other"]);
   });
 
   test("requires a matching OpenAPI path or a current, shrinking exception", () => {
@@ -189,6 +190,6 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
     expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
     expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(452);
+    expect(recorded.length).toBeLessThanOrEqual(448);
   });
 });

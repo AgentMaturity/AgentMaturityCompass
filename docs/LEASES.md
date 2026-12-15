@@ -1,12 +1,37 @@
 # Leased Access Tokens
 
-AMC uses short-lived signed leases to authorize agent access to gateway/proxy/toolhub.
+A lease is a signed, temporary permission. It lets another program use your AMC gateway without receiving your provider key. Anyone who has the token can use it within its limits. Keep it private.
 
-## Why
+## Give one agent temporary access
 
-- Prevents unauthorized processes from calling AMC services as an agent.
-- Adds deterministic scope/route/model/rate enforcement.
-- Makes access revocable without rotating long-lived credentials.
+You can run an A4 example without issuing a lease yourself. Use this page when a program outside AMC needs to send messages.
+
+1. In Studio, select the agent and open **Workspace settings → Leases** as an owner. Check the revocation list signature. Stop if AMC cannot verify it.
+2. Choose a service already configured on this workspace's gateway. Enter its exact model ID. A local server must be reachable from the gateway. The Mac preview's private model is separate.
+3. Start with five minutes. **Request limits** starts at six calls and 8,192 tokens per minute. Choose **Review access**. Changing a field cancels the review. No model call has happened yet.
+4. Check the agent, model, time and limits. Choose **Grant access**. Save the **lease ID** so you can end access. Use **Copy token** once and give it to the authorized program through a private secret store. **Clear token** removes it from this page. A copied value may remain on your clipboard.
+5. To end access early, enter the ID under **Revoke a lease**. Check the ID before confirming. AMC checks revocation on the next call. A request already delivered to a provider can still finish. If Studio reports a missing audit receipt, access has ended. Check the signed revocation list and investigate the missing receipt.
+
+The form grants `gateway:text` for one exact model and path. It allows plain text messages. It excludes files, tools, proxy connections and self-reports. It does not constrain what the program can do outside AMC or guarantee the accuracy of a reply. Use a provider you trust. AMC checks recent recorded usage before each call. A long reply or simultaneous calls can exceed the threshold. For a hard spending limit, set one at the provider as well.
+
+## Connect a program to that grant
+
+The gateway normally listens on `http://127.0.0.1:3210`. Check your workspace settings. Send a JSON `POST` with `Content-Type: application/json`, `x-amc-agent-id` set to the selected agent and `x-amc-lease` supplied privately by the program. Include only the path below. Do not put the token or options in a URL.
+
+| Service | Path | Required JSON fields |
+| --- | --- | --- |
+| Local OpenAI-compatible server | `/local/v1/chat/completions` | `model` and `messages` |
+| OpenAI API | `/openai/v1/chat/completions` | `model` and `messages` |
+| Anthropic API | `/anthropic/v1/messages` | `model`, `messages` and `max_tokens` |
+| Gemini API | `/gemini/v1beta/models/{model}:generateContent` | `contents` with text parts. The path names the model. |
+
+For a server with a model called `example-local-model`, this is a complete local request body.
+
+```json
+{"model":"example-local-model","messages":[{"role":"user","content":"Write a welcome note for a fictional library."}]}
+```
+
+Use this permission for small text requests up to 512 KiB of UTF-8 JSON. The gateway checks the allowed fields for each provider. It supplies upstream headers itself. Clients that add provider tools or other request options need a separate review. The `gateway:inference` permission used by [model-only adapters](ADAPTERS.md) allows additional provider options on a single model and path. It excludes AMC tools. The older `gateway:llm` permission can allow multiple paths or models.
 
 ## Token Format
 

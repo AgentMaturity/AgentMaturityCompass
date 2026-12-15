@@ -1,4 +1,5 @@
 import { verify } from "node:crypto";
+import { permitsTextRequest, type TextRequest } from "../gateway/textRequest.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import type { ActionClass } from "../types.js";
 import { agentLeaseRevocationId, leasePayloadSchema, type LeasePayload, type LeaseScope } from "./leaseSchema.js";
@@ -38,6 +39,7 @@ export interface VerifyLeaseOptions {
   requiredScope?: LeaseScope;
   routePath?: string;
   requestMethod?: string;
+  textRequest?: TextRequest;
   model?: string | null;
   revokedLeaseIds?: Set<string>;
   /** The class about to execute; a lease that names `executeActionClasses` must include it (AMC-1546). */
@@ -88,18 +90,19 @@ export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
 }
 
 function limitedProfile(payload: LeasePayload): boolean {
-  return hasScope(payload, "gateway:inference") || hasScope(payload, "bridge:report");
+  return hasScope(payload, "gateway:text") || hasScope(payload, "gateway:inference") || hasScope(payload, "bridge:report");
 }
 
 // These scopes cannot widen a legacy credential. A mixed grant is unusable.
 // Verify the verb and path before reading a body, then compare the exact model.
 function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions): VerifyLeaseResult {
   const denied = (error: string): VerifyLeaseResult => ({ ok: false, payload, error });
-  if (payload.scopes.some(scope => scope !== "gateway:inference" && scope !== "bridge:report")) {
+  const textOnly = hasScope(payload, "gateway:text");
+  if (textOnly ? payload.scopes.length !== 1 : payload.scopes.some(scope => scope !== "gateway:inference" && scope !== "bridge:report")) {
     return denied("lease scope denied: incompatible grants");
   }
   if (input.requiredScope === "bridge:report" && hasScope(payload, "bridge:report")) return { ok: true, payload };
-  if (input.requiredScope !== "gateway:llm" || !hasScope(payload, "gateway:inference")) {
+  if (input.requiredScope !== "gateway:llm" || (!textOnly && !hasScope(payload, "gateway:inference"))) {
     return denied(`lease scope denied: ${input.requiredScope}`);
   }
   const [route] = payload.routeAllowlist, [model] = payload.modelAllowlist;
@@ -109,6 +112,9 @@ function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions):
     if (inferenceEndpoint(route.slice(0, route.indexOf("/", 1)), model) !== route) return denied("lease route denied");
   } catch { return denied("lease route denied"); }
   if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+  if (textOnly && !permitsTextRequest(route, model, input.textRequest, input.model === undefined)) {
+    return denied("lease scope denied: use a JSON text message without tools or extra options");
+  }
   return { ok: true, payload };
 }
 

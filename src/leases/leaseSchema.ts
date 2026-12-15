@@ -6,6 +6,7 @@ export const leaseScopeSchema = z.enum([
   "gateway:llm",
   // Exact inference and self-reports are separate opt-in permissions. Older verifiers reject these scopes.
   "gateway:inference",
+  "gateway:text",
   "bridge:report",
   "proxy:connect",
   "toolhub:intent",
