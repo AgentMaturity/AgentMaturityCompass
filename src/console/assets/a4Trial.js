@@ -64,7 +64,7 @@ export async function mountTrial() {
   function draw(next, html, focus = true) {
     step = next;
     root.innerHTML = html;
-    mountSources(el("trialSources"), pack?.id, catalog.guidance);
+    mountSources(el("trialSources"), pack, catalog.guidance, saveFile);
     if (step === 0) {
       connectPackKeys(el("trialSearch"), el("trialMatches"));
       mountExistingAgent(root.querySelector("#existingAgent"), post);

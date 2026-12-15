@@ -503,6 +503,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [self.window center];
 
   WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+  // Choose a text worksheet in this window. The download policy still checks every file independently.
+  configuration.applicationNameForUserAgent = @"AMCStudio/1";
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = YES;
   self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
   [self.webView setNavigationDelegate:self];

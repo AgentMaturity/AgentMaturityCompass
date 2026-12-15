@@ -136,6 +136,10 @@
 .try-existing input { margin-bottom: 16px; }
 
 #trialSources { border-block: 1px solid var(--line); padding-block: 6px; }
+#trialSources .review-list { margin: 6px 0 12px; }
+#trialSources .review-questions { padding-inline-start: 1.4em; }
+#trialSources .review-questions li { margin-bottom: .6em; }
+#trialSources #trialSheetContents { font-size: .875rem; margin: .55rem 0; }
 #trialSourceResults { max-height: min(56vh, 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
 #trialSourceResults h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--ink); }
 #trialSourceResults details { margin-top: 0; border-top: 1px solid var(--line); padding-block: 3px; }

@@ -1,0 +1,65 @@
+import { expect, it } from "vitest";
+import { industryStarters } from "../../src/a4/industryStarters.js";
+import { packGuidance } from "../../src/a4/packGuidance.js";
+import { esc } from "../../src/console/assets/a4Html.js";
+import { reviewSheet } from "../../src/console/assets/a4Sources.js";
+
+const date = "2026-12-15", starters = industryStarters();
+const directory = packGuidance(starters, undefined, Date.parse(date));
+const health = starters.find(row => row.id === "digital-health-record")!;
+
+it("builds an unsigned review for each pack with the supplied example, limits and only linked source titles", () => {
+  expect(starters).toHaveLength(41);
+  const questions = new Set<string>();
+  for (const pack of starters) {
+    const html = reviewSheet(pack, directory, "", date);
+    for (const literal of [date, pack.name, pack.id, pack.version ?? "Version unavailable", pack.digest, pack.task, pack.never, pack.check])
+      expect(html).toContain(esc(literal));
+    const linked = directory.filter(row => row.packIds.includes(pack.id));
+    const ids = [...html.matchAll(/data-entry="([^"]+)"/g)].map(item => item[1]);
+    expect(ids.sort()).toEqual(linked.map(row => row.id).sort());
+    const question = html.match(/data-station-question>([^<]+)<\/strong>/)?.[1];
+    expect(question).toBeTruthy();
+    questions.add(question!);
+    expect(html).toContain("Unsigned worksheet");
+    expect(html).toContain("Ask a qualified reviewer");
+    expect(html).toContain("Who can stop the agent");
+    expect(html).not.toMatch(/<(?:script|form|object|img|iframe|link)\b/i);
+  }
+  expect(questions.size).toBe(7);
+});
+
+it("keeps wider location research distinct and reports gaps even for a checked entry", () => {
+  const india = reviewSheet(health, directory, "IN", date);
+  expect(india).toContain("India");
+  expect(india).toContain("No direct pack link");
+  expect(india).toContain("Wider register");
+  expect(india).toContain("Digital Personal Data Protection");
+  expect(india).not.toContain('data-entry="eu-ai-act"');
+  const base = directory.find(item => item.id === "eu-ai-act")!;
+  const unavailable = { ...base, verified: true, sources: [{ ...base.sources[0]!, fetched: false }] };
+  const flagged = reviewSheet(health, [unavailable], "", date);
+  expect(flagged).toContain("Source unavailable");
+  expect(flagged).not.toContain("Listed facts checked");
+  const aged = reviewSheet(health, [{ ...unavailable, stale: true, verified: false }], "", date);
+  for (const flag of ["Review overdue", "Needs review", "Source unavailable"]) expect(aged).toContain(flag);
+  expect(reviewSheet(health, [], "", date)).toContain("No titles found");
+});
+
+it("uses inert text and direct HTTPS links in the local file", () => {
+  const item = directory.find(row => row.id === "us-tx-sb1188")!;
+  const marker = '<script>alert(1)</script>';
+  const source = item.sources[0]!;
+  const html = reviewSheet({ ...health, name: marker }, [{
+    ...item, instrument: marker, sources: [{ ...source, title: marker }, ...[
+      "javascript:void(0)", "http://" + source.host, "https://bad.example/", "https://user@" + source.host
+    ].map(url => ({ ...source, url }))]
+  }], "US-TX", date);
+  expect(html).not.toContain(marker);
+  expect(html).toContain(esc(marker));
+  expect([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1])).toEqual([esc(source.url)]);
+  expect(html).toContain('referrerpolicy="no-referrer"');
+  expect(html).toContain("default-src 'none'");
+  expect(html).toContain("form-action 'none'");
+  expect(html).toContain("@media print");
+});

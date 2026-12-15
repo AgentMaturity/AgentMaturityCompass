@@ -15,11 +15,11 @@ test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and J
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"
 int main(void) { @autoreleasepool {
-  for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"report.pdf",
+  for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"amc-review-digital-health-record-linked.txt", @"report.pdf",
       @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml"]) {
     if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
   }
-  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
+  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
     if (AMCBlobFilename(bad) != nil) return 2;
   }
   return 0;
@@ -155,7 +155,7 @@ fi
     const { renameSync } = await import("node:fs");
     renameSync(join(vault, "deny"), join(home, "denied"));
     const { session, pin } = start(true);
-    const page = await browser.newPage({ viewport: { width: 1320, height: 850 }, serviceWorkers: "block" });
+    const page = await browser.newPage({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 AMCStudio/1", viewport: { width: 1320, height: 850 }, serviceWorkers: "block" });
     const snap = async (step: string) => {
       const out = process.env.AMC_PREVIEW_SCREENSHOTS;
       if (out) await page.screenshot({ path: join(out, step + ".png"), fullPage: true });
@@ -186,6 +186,14 @@ fi
     await snap("welcome");
     await page.locator('[data-trial-station="health"]').click();
     await page.locator("#trialPack").selectOption("digital-health-record");
+    await page.locator("#trialSources > summary").click();
+    const [sheet] = await Promise.all([page.waitForEvent("download"), click("Save review sheet")]);
+    expect(sheet.suggestedFilename()).toBe("amc-review-digital-health-record-linked.txt");
+    const textSheet = readFileSync(await sheet.path(), "utf8");
+    for (const text of ["Digital Health Record", "Who can stop the agent", "https://capitol.texas.gov/", "Unsigned worksheet"])
+      expect(textSheet).toContain(text);
+    expect(textSheet).not.toContain("<!doctype");
+    await page.locator("#trialSources > summary").click();
     await click("Use this example");
     await click("Save and choose a model");
     if (process.env.AMC_PREVIEW_TRY_BUNDLED) {

@@ -186,6 +186,39 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialName")).toBeVisible({ timeout: 10_000 });
     await check(page.locator("#trialName")).toHaveValue("Health records desk");
     await page.locator("#trialJob").fill("List missing permission fields. Flag anything unclear for review.");
+    await page.locator("#trialSources > summary").click();
+    await scope.selectOption("IN");
+    await check(results).toContainText("No direct pack link");
+    const questions = page.locator("#trialSources .review-list");
+    await questions.locator("summary").click();
+    await check(questions.getByRole("listitem")).toHaveCount(5);
+    await check(questions).toContainText("care decisions");
+    await see("review-questions");
+    const [sheet] = await Promise.all([page.waitForEvent("download"), click("Save review sheet")]);
+    expect(sheet.suggestedFilename()).toBe("amc-review-digital-health-record-in.html");
+    // Chromium keeps a download under an extensionless temporary ID until saved.
+    const localSheet = (await sheet.path()) + ".html";
+    await sheet.saveAs(localSheet);
+    const copy = await readFile(localSheet, "utf8");
+    expect(copy).not.toContain("Health records desk");
+    expect(copy).not.toContain("Flag anything unclear");
+    expect(copy).toContain("Digital Personal Data Protection");
+    const offline = await browser.newContext({ viewport: { width: 320, height: 700 }, offline: true, javaScriptEnabled: false });
+    try {
+      const review = await offline.newPage();
+      const external: string[] = [];
+      review.on("request", r => { if (!r.url().startsWith("file:")) external.push(r.resourceType()); });
+      await review.goto(pathToFileURL(localSheet).href);
+      await check(review.getByRole("heading", { level: 1 })).toHaveText("Digital Health Record");
+      await check(review.locator("[data-entry]")).toHaveCount(await results.locator("[data-entry]").count());
+      await check(review.getByRole("link").first()).toHaveAttribute("referrerpolicy", "no-referrer");
+      expect(await review.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      if (process.env.AMC_TRIAL_SHOTS) await review.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/review-offline.png", fullPage: true });
+      expect(external).toEqual([]);
+    } finally { await offline.close(); }
+    await page.locator("#trialSources > summary").click();
+    await check(page.locator("#trialJob")).toHaveValue("List missing permission fields. Flag anything unclear for review.");
+
     await see("brief");
     await click("Save and choose a model");
     await check(page.locator("#trialProvider")).toBeVisible({ timeout: 15_000 });

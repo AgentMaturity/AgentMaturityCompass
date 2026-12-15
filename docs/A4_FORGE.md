@@ -69,6 +69,12 @@ When you choose or edit an Industry Pack, open **Find official sources**. Entrie
 
 Select a title to see the publisher, the website and when someone last read or tried to read the source. Opening a link takes you to that site. AMC shows the list from its local register and keeps it out of model requests. **Needs review** means some facts remain open. **Review overdue** means the review date has fallen outside the allowed window. A proposal, a voluntary standard and a current obligation carry different weight.
 
+**Source unavailable** means at least one original link was missing, unreadable or unsuitable to display when the list was prepared. Other links can still work. Confirm the dates and scope with the publisher.
+
+Open **What should I ask a reviewer?** to see five questions about access, decisions, local rules, stopping the agent and keeping evidence. Choose **Save review sheet** to save a file you can print offline. The Mac app saves plain text and the browser saves an HTML page. It contains the pack’s starter example, its limits and expected result, and the sources for the current selection. It leaves out project edits, prompts and run history. Opening the file does not contact the publishers. Following a link does.
+
+This unsigned worksheet cannot approve a launch. The pack identifier and digest let you check which starter you used. A reviewer still needs to examine the actual task, any changes to it and its test results.
+
 The references under **Rules to check with your team** are separate pack notes. Neither list is complete. Ask a qualified reviewer to confirm what applies to the job, location and data before using real information.
 
 ### Check a reply automatically
