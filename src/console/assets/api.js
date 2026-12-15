@@ -9,21 +9,31 @@ import { plainErrorText } from "./plainError.js";
 
 // A cancelled WebKit request can reject just before pagehide. Wait for that event
 // before checking connectivity and group simultaneous failures into one health read.
-let leaving = false, healthProbe;
+let leaving = false, healthProbe, unloadingUntil = 0;
 if (typeof window !== "undefined") {
+  // A reload can cancel pending fetches long before pagehide while the next
+  // document is still loading. A cancelled navigation may never hide this page.
+  window.addEventListener?.("beforeunload", () => {
+    unloadingUntil = Date.now() + 1500;
+    if (healthProbe !== undefined) {
+      clearTimeout(healthProbe);
+      healthProbe = undefined;
+      checkConnectivity();
+    }
+  });
   window.addEventListener?.("pagehide", () => {
     leaving = true;
     clearTimeout(healthProbe);
     healthProbe = undefined;
   });
-  window.addEventListener?.("pageshow", () => { leaving = false; });
+  window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; });
 }
 function checkConnectivity() {
   if (leaving || healthProbe !== undefined) return;
   healthProbe = setTimeout(() => {
     healthProbe = undefined;
     if (!leaving) void reportNoAnswer();
-  }, 150);
+  }, Math.max(150, unloadingUntil - Date.now()));
 }
 
 const state = {

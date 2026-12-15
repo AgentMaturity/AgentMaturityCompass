@@ -41,6 +41,20 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
     await Promise.all([lost(), lost()]);
     await vi.advanceTimersByTimeAsync(500);
     expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    // A reload can cancel API calls while the server is still preparing the next document.
+    page.dispatchEvent(new Event("beforeunload"));
+    await Promise.all([lost(), lost()]);
+    await vi.advanceTimersByTimeAsync(480);
+    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    page.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    page.dispatchEvent(new Event("pageshow"));
+    // If navigation is cancelled, connectivity checks must still recover.
+    page.dispatchEvent(new Event("beforeunload"));
+    await lost();
+    await vi.advanceTimersByTimeAsync(2200);
+    expect(reportNoAnswer).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
 });
 
