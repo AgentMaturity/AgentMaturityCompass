@@ -235,17 +235,30 @@ describe("actual public workspace router HTTP parity", () => {
     const result = await parity(routerUrls, "/w/alpha/api/v1/native-tasks", "POST", "{", { cookie: workspaceCookie, origin: "https://attacker.invalid" });
     expect(result.status).toBe(403); expect(JSON.parse(result.body).code).toBe("NATIVE_ORIGIN_DENIED");
   });
-  it("passes an authenticated native read through both full routers", async () => {
-    const result = await parity(routerUrls, "/w/alpha/api/v1/native-tasks/options?agentId=default", "GET", "", { cookie: workspaceCookie });
+  // The frozen host has no router secret. Since host isolation it can no longer launch
+  // a standalone inner Studio. Compare the two different contracts here and preserve
+  // exact parity everywhere above that boundary, including all pre-proxy refusals.
+  const throughHost = async (path: string, method: string, body: string, headers: Record<string, string>) => {
+    const archived = await wire(routerUrls[0]!, path, method, body, headers);
+    expect(archived).toMatchObject({ status: 500, body: '{"error":"internal server error"}',
+      headers: { "content-type": "application/json" } });
+    const current = await wire(routerUrls[1]!, path, method, body, headers);
+    expect(current.headers).toMatchObject({ "content-type": "application/json", "x-request-id": "<request-id>" });
+    return current;
+  };
+  it("passes an authenticated native read only through the hosting router", async () => {
+    const result = await throughHost("/w/alpha/api/v1/native-tasks/options?agentId=default", "GET", "", { cookie: workspaceCookie });
     expect(result.status).toBe(200);
+    expect(JSON.parse(result.body)).toMatchObject({ ok: true, data: { agentId: "default", demo: false, providers: expect.any(Array) } });
   });
   it("preserves native invalid JSON after actual signed human browser admission", async () => {
-    const responses = [];
-    for (const url of routerUrls) responses.push(await wire(url, "/w/alpha/api/v1/native-tasks", "POST", "{", {
+    const result = await throughHost("/w/alpha/api/v1/native-tasks", "POST", "{", {
       cookie: workspaceCookie, origin: browserOrigin, host: new URL(browserOrigin).host, [NATIVE_CSRF_HEADER]: nativeProof, [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE
-    }));
-    expect(responses[1]).toEqual(responses[0]); expect(responses[1].status).toBe(400);
+    });
+    expect(result.headers).toMatchObject({ "access-control-allow-origin": browserOrigin, "access-control-allow-credentials": "true" });
+    expect(result).toMatchObject({ status: 400, body: '{"ok":false,"error":"Native request body must be JSON.","code":"NATIVE_INPUT_INVALID"}' });
   });
+
   it("refuses a tracked session after its real host membership is revoked", async () => {
     revokeMembershipRole({ hostDir, username: member.username, workspaceId: "alpha", role: "OPERATOR" });
     const result = await parity(routerUrls, "/w/alpha/api/status", "GET", "", { cookie: workspaceCookie });
