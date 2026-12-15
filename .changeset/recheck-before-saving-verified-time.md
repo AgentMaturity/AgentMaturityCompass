@@ -2,4 +2,4 @@
 "agent-maturity-compass": patch
 ---
 
-Recheck the signed history when a timestamp arrives. A pending checkpoint cannot recreate a missing ledger or write to a shortened history.
+Before saving a timestamp, check that the signed checkpoint and the events present when the request began still exist in order. New events can be added while AMC waits. If the history changed, the checkpoint stays pending.

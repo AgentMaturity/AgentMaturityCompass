@@ -114,8 +114,10 @@ test("rows removed while the checkpoint writer reads the ledger are not signed o
   appendSession(root, "later", ["five"]);
   // Everything after the first session goes, so what is left still verifies up to its own head.
   at.writerChecked = () => removeSessions(root, ["covered", "after", "later"]);
-  await checkpointLedger(root);
+  // The file preserves what the writer saw. The recheck before contacting the timestamp service refuses the cut.
+  await expect(checkpointLedger(root)).rejects.toThrow(/stays pending.*no longer holds the head of signed checkpoint 2/);
   expect(at.writerChecked).toBeUndefined();
+  expect(readdirSync(checkpointsDir(root)).sort()).toEqual(["1.json", "2.json"]);
   freshHome(roots);
   const errors = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) }).errors.join("\n");
   expect(errors).toMatch(/the ledger no longer holds the head of signed checkpoint 2/);

@@ -393,7 +393,7 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
     });
   }, 120_000);
 
-  for (const change of ["MISSING", "SHORTER"]) {
+  for (const change of ["MISSING", "SHORTER", "AFTER-CHECKPOINT"]) {
     const caseId = `CHECKPOINT-RETRY-${change}`;
     optionalCheckpointTest(`declines a late grant when the pending ledger is ${change}`, async () => {
       await withGrantFixture(caseId, "/checkpoint-retry", async tsa => {
@@ -404,8 +404,9 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
           closeSqlitePool(pool);
           const previous = fixture.events().map(row => row.event_hash);
           copyFileSync(db, db + ".earlier");
-          fixture.appendSealedAudit("after the earlier copy");
+          if (change !== "AFTER-CHECKPOINT") fixture.appendSealedAudit("after the earlier copy");
           expect(await checkpointLedger(tsa.workspace, fixture.trust)).toMatchObject({ status: "pending" });
+          if (change === "AFTER-CHECKPOINT") fixture.appendSealedAudit("sealed after the signed checkpoint");
           fixture.configure(false, "/checkpoint-retry");
           const issue = authority.timestampDigest;
           let changed = false;
@@ -414,7 +415,7 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
             expect(result.grant).not.toBeNull();
             closeSqlitePool(pool);
             renameSync(db, db + ".preserved");
-            if (change === "SHORTER") renameSync(db + ".earlier", db);
+            if (change !== "MISSING") renameSync(db + ".earlier", db);
             changed = true;
             return result;
           });
@@ -429,6 +430,27 @@ describe("P1-25 real signed ledger checkpoint transitions", () => {
       });
     }, 120_000);
   }
+
+  optionalCheckpointTest("accepts new sealed events after a timestamp request", async () => {
+    const caseId = "CHECKPOINT-APPEND-WHILE-WAITING";
+    await withGrantFixture(caseId, "/checkpoint-retry", async tsa => {
+      await withCheckpointWorkspace(caseId, tsa, async fixture => {
+        fixture.configure(false, "/checkpoint-retry");
+        const issue = authority.timestampDigest;
+        let appended = "";
+        const request = vi.spyOn(authority, "timestampDigest").mockImplementationOnce(async (...args) => {
+          const reply = await issue(...args);
+          appended = fixture.appendSealedAudit("after request");
+          return reply;
+        });
+        try {
+          expect(await checkpointLedger(tsa.workspace, fixture.trust)).toMatchObject({ status: "timestamped" });
+          expect(fixture.events().some(row => row.id === appended)).toBe(true);
+          expect(existsSync(join(checkpointsDir(tsa.workspace), "1.tsr"))).toBe(true);
+        } finally { request.mockRestore(); }
+      });
+    });
+  }, 120_000);
 
   optionalCheckpointTest("completes the same signed pending checkpoint with a genuine query-bound token and ledger event", async () => {
     await withGrantFixture("CHECKPOINT-PENDING-GRANT", "/checkpoint-good", async tsa => {

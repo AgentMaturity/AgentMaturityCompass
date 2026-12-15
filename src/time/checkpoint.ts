@@ -14,7 +14,7 @@ import { loadTrustConfig } from "../trust/trustConfig.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { hashBinaryOrPath, openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
-import { checkpointComparisonErrors, compareLedgerWithCheckpoints, readCheckpointFilesForComparison } from "../ledger/sealRefusals.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints, ledgerHeadPosition, readCheckpointFilesForComparison } from "../ledger/sealRefusals.js";
 import { completeSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
 import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
@@ -141,7 +141,8 @@ export function readLegacyCheckpointPrefixForKeyMigration(workspace: string, cap
   return chain;
 }
 
-function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: number; checkpointSha256: string; tokenSha256: string }): void {
+function appendCheckpointEvent(workspace: string, requested: ReturnType<typeof verifiedLedgerHead>,
+  meta: { checkpointSequence: number; checkpointSha256: string; tokenSha256: string }): void {
   // The time authority may answer long after this checkpoint was issued. The original signed chain and
   // verified prefix must still be present when writing the event, including on a retry after a restart.
   const trust = workspaceSelfTrust(workspace);
@@ -153,6 +154,9 @@ function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: nu
   try {
     ledger.db.transaction(() => {
       verifiedHeadInTransaction(workspace, ledger, trust, { latest: chain.at(-1) });
+      if (ledgerHeadPosition(ledger.db, requested.hash)?.position !== requested.count) {
+        throw new CheckpointRefused("The ledger lost events that were present when the timestamp was requested.");
+      }
       const sessionId = randomUUID();
       ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-time-checkpoint", binarySha256: hashBinaryOrPath("amc-time-checkpoint", "1") });
       ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "time/checkpoint", payload: canonicalize(meta), payloadExt: "json", inline: true, meta });
@@ -211,18 +215,20 @@ class CheckpointRefused extends Error {}
  */
 function assertLedgerHoldsCheckpoints(findings: readonly string[]): void {
   if (findings.length > 0) {
-    throw new CheckpointRefused(`no ledger checkpoint is signed: ${findings.join("; ")}. Either restore the missing rows from a backup, `
+    throw new CheckpointRefused(`no ledger checkpoint is signed over this history. A previously signed checkpoint awaiting a timestamp stays pending. ${findings.join("; ")}. Either restore the missing rows from a backup, `
       + "or run amc verify --repair to archive this ledger together with its checkpoints.");
   }
 }
 
 async function stampCheckpoint(workspace: string, entry: VerifiedCheckpoint, trust?: TrustContext): Promise<CheckpointResult> {
   const { sequence } = entry.checkpoint;
+  // The checkpoint can predate this attempt by days. Bind the wait to all events visible at request time.
+  const requested = verifiedLedgerHead(workspace, workspaceSelfTrust(workspace));
   const { grant, failures } = await timestampDigest(workspace, entry.sha256, trust);
   if (!grant) return { sequence, status: "pending", failures };
   // Event first: if the token file then fails to land, the checkpoint stays pending and a later tick retries; an
   // event naming a token nobody stored only bounds nothing.
-  appendCheckpointEvent(workspace, { checkpointSequence: sequence, checkpointSha256: entry.sha256, tokenSha256: sha256Hex(grant.tokenDer) });
+  appendCheckpointEvent(workspace, requested, { checkpointSequence: sequence, checkpointSha256: entry.sha256, tokenSha256: sha256Hex(grant.tokenDer) });
   writeContained(workspace, `${CHECKPOINT_DIR}/${sequence}.tsr`, grant.tokenDer, 0o644, "create");
   return { sequence, status: "timestamped", failures };
 }
@@ -499,7 +505,7 @@ export async function timeCheckpointTick(workspace: string, now = Date.now()): P
     return { ran: due, anchors: await anchorCheckpoints(workspace, undefined, now) };
   } catch (error) {
     if (error instanceof CheckpointRefused) {
-      // No checkpoint is signed and this tick anchors nothing. A tick with no checkpoint due still anchors the existing ones
+      // No checkpoint covers the altered history. A tick with no checkpoint due still anchors the existing ones
       // without the comparison. The next tick asks again and stays silent while the finding is the same.
       const key = `${workspace}\0${error.message}`;
       if (!reportedRefusals.has(key)) console.error(error.message);
