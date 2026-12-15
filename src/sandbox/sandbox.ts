@@ -60,9 +60,10 @@ function maybeContainerEndpoint(endpoint: string | undefined): string | undefine
 
 /**
  * docker reads a value in the image position as one of its own options when it starts with a dash, so only a plain
- * image reference may stand there: a letter or digit first, then the characters of names, tags, hosts and digests.
+ * image reference may stand there: a letter, a digit or `[` (an IPv6 registry host) first, then the characters of
+ * names, tags, hosts and digests.
  */
-const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
+const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9[][A-Za-z0-9._/:@[\]-]*$/;
 
 /** Named so the API can answer 400 for it alone; the router loads this module lazily and matches the name. */
 class SandboxImageError extends Error {
@@ -72,9 +73,12 @@ class SandboxImageError extends Error {
   }
 }
 
-/** The image to run: the default when none is given, otherwise the caller's value once it is a docker image reference. */
+/**
+ * The image to run: the default when none is given (left out or null), otherwise the caller's value once it is a
+ * docker image reference.
+ */
 function sandboxImage(image: unknown): string {
-  if (image === undefined) return "node:20-alpine";
+  if (image === undefined || image === null) return "node:20-alpine";
   if (typeof image !== "string" || !DOCKER_IMAGE_REFERENCE.test(image)) throw new SandboxImageError();
   return image;
 }

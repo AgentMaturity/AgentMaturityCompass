@@ -88,8 +88,7 @@ const refusedValues: Array<[string, unknown]> = [
   ["a leading slash", "/node"],
   ["a number", 20],
   ["an array", ["node:20"]],
-  ["an object", { name: "node:20" }],
-  ["null", null]
+  ["an object", { name: "node:20" }]
 ];
 
 describe("the sandbox refuses an image value that is not a docker image reference", () => {
@@ -147,6 +146,23 @@ describe("the sandbox refuses an image value that is not a docker image referenc
 describe("image references the repository uses are accepted unchanged", () => {
   test("no image uses the default", () => {
     expect(buildSandboxDockerArgs({ workspace, ...base })).toEqual(expectedArgs("node:20-alpine"));
+  });
+
+  test("a null image means no image: the preview and the builder use the default, and the run route gets as far as docker", async () => {
+    const none: unknown = null;
+    const preview = await post("/api/v1/sandbox/docker-args", { ...base, image: none });
+    expect(preview.status).toBe(200);
+    expect(preview.json.data.dockerArgs).toEqual(expectedArgs("node:20-alpine"));
+    expect(buildSandboxDockerArgs({ workspace, ...base, image: none as string })).toEqual(expectedArgs("node:20-alpine"));
+    const run = await post("/api/v1/sandbox/run", { ...base, image: none });
+    expect(run.status).toBe(500);
+    expect(JSON.stringify(run.json)).not.toContain(REFUSAL);
+    expect(childProcessCalls()).toBeGreaterThan(0);
+  });
+
+  test("a registry host written as an IPv6 address in square brackets is accepted unchanged", () => {
+    const image = "[::1]:5000/team/agent:1.2";
+    expect(buildSandboxDockerArgs({ workspace, ...base, image })).toEqual(expectedArgs(image));
   });
 
   test.each([

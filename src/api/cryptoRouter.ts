@@ -13,6 +13,8 @@ import { KeyRevokedError } from '../keys/keyRevocations.js';
 
 /** Over HTTP the notary routes use the server process's own notary folder; a request may not name one. */
 export const NOTARY_DIR_REFUSED = 'notaryDir is not accepted over HTTP; the server uses its own notary folder';
+/** The crypto notary attestation route attests the workspace the request was made to; a request may not name one. */
+export const NOTARY_WORKSPACE_REFUSED = 'workspace is not accepted over HTTP; the route attests the workspace the request was made to';
 
 /** Answers 400 when the request named a notary folder; the caller returns as soon as this is true. */
 export function refuseNotaryDir(res: ServerResponse, named: boolean): boolean {
@@ -63,10 +65,11 @@ export async function handleCryptoRoute(
     try {
       const body = await bodyJson<{ outFile: string; notaryDir?: string; workspace?: string }>(req);
       if (refuseNotaryDir(res, body.notaryDir !== undefined)) return true;
+      if (body.workspace !== undefined) { apiError(res, 400, NOTARY_WORKSPACE_REFUSED); return true; }
       if (!body.outFile) { apiError(res, 400, 'outFile required'); return true; }
       const { notaryAttestCliAsync } = await import('../notary/notaryCli.js');
       const out = await notaryAttestCliAsync({
-        workspace: body.workspace ?? workspace,
+        workspace,
         outFile: body.outFile
       });
       apiSuccess(res, out, 201);

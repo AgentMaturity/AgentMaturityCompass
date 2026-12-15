@@ -267,6 +267,18 @@ describe("an import id names a manifest inside the imports folder", () => {
     expect(response.status).not.toBe(200);
   });
 
+  test("rollback with an id the manifests folder accepts but the runs folder refuses removes nothing", async () => {
+    const ws = tempDir("amc-record-ids-rollback-runs-");
+    const imported = runNeutralImport({ workspace: ws, inputPath: importInputDir(), agentId: "default", mode: "import", retainOriginals: false });
+    const manifest = JSON.parse(readFileSync(imported.importManifestPath!, "utf8")) as { writtenPaths: string[] };
+    expect(manifest.writtenPaths.length).toBeGreaterThan(0);
+
+    const response = await callApi(ws, `/api/v1/imports/${encodeURIComponent(`../manifests/${imported.importId}`)}/rollback`, { method: "POST" });
+    expect(response.status).not.toBe(200);
+    expect(existsSync(imported.importManifestPath!)).toBe(true);
+    expect(manifest.writtenPaths.filter((path) => !existsSync(path))).toEqual([]);
+  });
+
   test("an honest import is inspected and rolled back", async () => {
     const ws = tempDir("amc-record-ids-honest-import-");
     const imported = runNeutralImport({ workspace: ws, inputPath: importInputDir(), agentId: "default", mode: "import", retainOriginals: false });

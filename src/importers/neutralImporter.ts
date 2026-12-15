@@ -910,6 +910,7 @@ function safeWorkspacePath(workspace: string, path: string): string | null {
 export function rollbackNeutralImport(input: { workspace: string; importId: string }): NeutralImportRollbackResult {
   const workspace = resolve(input.workspace);
   const manifestPath = importManifestPath(workspace, input.importId);
+  const runDir = importRunDir(workspace, input.importId);
   const manifest = loadNeutralImportManifest({ workspace, importId: input.importId });
   const paths = [...new Set([...manifest.writtenPaths, manifestPath])].sort((a, b) => b.length - a.length);
   const removed: NeutralImportRollbackEntry[] = [];
@@ -926,7 +927,6 @@ export function rollbackNeutralImport(input: { workspace: string; importId: stri
     rmSync(full, { force: true, recursive: true });
     removed.push({ path: full, status: "removed" });
   }
-  const runDir = importRunDir(workspace, input.importId);
   if (existsSync(runDir) && readdirSync(runDir).length === 0) {
     rmSync(runDir, { force: true, recursive: true });
   }

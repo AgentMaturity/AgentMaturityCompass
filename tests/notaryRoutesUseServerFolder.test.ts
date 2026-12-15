@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
-import { NOTARY_DIR_REFUSED } from "../src/api/cryptoRouter.js";
+import { NOTARY_DIR_REFUSED, NOTARY_WORKSPACE_REFUSED } from "../src/api/cryptoRouter.js";
 import { notaryInitCli, notaryStatusCliAsync } from "../src/notary/notaryCli.js";
 import { defaultNotaryConfig, saveNotaryConfig } from "../src/notary/notaryConfigStore.js";
 import { verifyNotaryLog } from "../src/notary/notaryLog.js";
@@ -132,6 +132,17 @@ describe("the notary HTTP routes use the server's own notary folder", () => {
     expectRefused(await call(`${f.url}/api/v1/crypto/notary/attest`, f.owner, "POST", { outFile, notaryDir: f.scratch }));
     expect(existsSync(f.marker)).toBe(false);
     expect(existsSync(outFile)).toBe(false);
+  }, 60_000);
+
+  test("an owner's crypto attestation that names a workspace, or sends it as null, is refused and writes no bundle", async () => {
+    const f = await fixture();
+    const outFile = join(f.workspace, "named-workspace.amcattest");
+    for (const workspace of [f.scratch, null]) {
+      const reply = await call(`${f.url}/api/v1/crypto/notary/attest`, f.owner, "POST", { outFile, workspace });
+      expect(reply.status).toBe(400);
+      expect(reply.json.error).toBe(NOTARY_WORKSPACE_REFUSED);
+      expect(existsSync(outFile)).toBe(false);
+    }
   }, 60_000);
 
   test("an operator's export attestation that names a folder is refused and writes no bundle", async () => {
