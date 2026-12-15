@@ -16,6 +16,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import YAML from "yaml";
 import type { OpenApiOperation } from "./openapiTypes.js";
+import { runtimeOperations } from "./runtimeOpenapi.js";
+import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
@@ -2067,6 +2069,9 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
 
   const allPaths = {
     ...bridgeSpec.paths,
+    ...runtimeOperations(),
+    ...evidenceOperations(),
+    ...assuranceOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),

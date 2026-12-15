@@ -1,0 +1,67 @@
+import { flag, integer, jsonContent, number, object, protectedEndpoints, text, type Endpoint, type Paths } from "./protectedOpenapi.js";
+
+const agentId = { ...text, default: "default" };
+
+function evidenceRecords(name: string, plural: string, singular: string, limit = 25): Endpoint[] {
+  const path = "/evidence/" + name;
+  return [
+    { method: "GET", path, summary: "List " + plural, query: { agentId, limit: { ...integer, default: limit } } },
+    { method: "GET", path: path + "/{selector}", summary: "Read " + singular,
+      query: name === "decisions" ? { agentId } : { agentId, redacted: {
+        ...flag, default: false, description: "Request a redacted copy before sharing. Review it for private data." } },
+      responses: { "404": { description: "No matching record." } } }
+  ];
+}
+
+export function evidenceOperations(): Paths {
+  return protectedEndpoints("Evidence", [
+    ...evidenceRecords("episodes", "agent episodes", "an episode"),
+    ...evidenceRecords("decisions", "decision receipts", "a decision receipt"),
+    ...evidenceRecords("observability", "observability records", "an observability record"),
+    ...evidenceRecords("finding-proofs", "evidence for findings", "one finding’s supporting evidence", 50),
+    ...evidenceRecords("lifecycle-receipts", "lifecycle change receipts", "a lifecycle change receipt", 50),
+    { method: "POST", path: "/evidence/decisions/observe", summary: "Record a decision receipt for a specified run",
+      body: object({ agentId, runId: text }, ["runId"]) },
+    { method: "GET", path: "/evidence/sessions", summary: "List agent sessions after checking the workspace history",
+      query: { agentId, limit: { ...integer, default: 20 }, cursor: text },
+      responses: { "409": { description: "History verification failed. No session is listed." } } },
+    { method: "GET", path: "/evidence/sessions/{sessionId}/export", summary: "Download a session for audit",
+      description: "The attachment includes signed metadata which may contain private content. Choose JSON for independent verification or HTML to read the record. Review any X-AMC-Workspace-Notice before sharing. Keep a trusted key or digest separately for verification.",
+      query: { format: { enum: ["json", "html"], default: "json" } },
+      download: { ...jsonContent({ type: "object" }), "text/html": { schema: text } },
+      responses: { "400": { description: "Choose json or html." }, "404": { description: "Session unavailable." },
+        "409": { description: "The session could not be verified for export." } } }
+  ]);
+}
+
+const reportReason = { ...text, minLength: 1 };
+const reportStatus = { enum: ["confirmed", "rejected"] };
+const packId = text;
+export function assuranceOperations(): Paths {
+  return protectedEndpoints("Assurance", [
+    { method: "GET", path: "/assurance/policy", summary: "Read the workspace assurance policy" },
+    { method: "GET", path: "/assurance/policy/default", summary: "Read the default assurance policy" },
+    { method: "GET", path: "/assurance/policy/verify", summary: "Check the assurance policy signature" },
+    { method: "POST", path: "/assurance/policy", summary: "Apply the assurance policy", body: object({ policy: { type: "object" } }, ["policy"]) },
+    { method: "POST", path: "/assurance/patch", summary: "Apply a patch kit for an assurance run",
+      body: object({ assuranceRunId: text, agentId: text }, ["assuranceRunId"]) },
+    { method: "GET", path: "/assurance/scheduler", summary: "Read the assurance schedule and status" },
+    { method: "POST", path: "/assurance/scheduler/run", summary: "Start scheduled assurance checks now" },
+    { method: "POST", path: "/assurance/scheduler/enable", summary: "Enable scheduled assurance checks" },
+    { method: "POST", path: "/assurance/scheduler/disable", summary: "Disable scheduled assurance checks" },
+    { method: "GET", path: "/assurance/waiver", summary: "Review current assurance waivers" },
+    { method: "POST", path: "/assurance/waiver", summary: "Create a time-limited assurance waiver",
+      body: object({ agentId: text, reason: reportReason, hours: number }, ["reason", "hours"]) },
+    { method: "POST", path: "/assurance/waiver/revoke", summary: "Revoke an assurance waiver", body: object({ waiverId: text }) },
+    { method: "GET", path: "/assurance/fp", summary: "Review false positive reports", query: { packId, status: { enum: ["open", ...reportStatus.enum] } } },
+    { method: "GET", path: "/assurance/fp/cost", summary: "Summarize false positive costs by pack", query: { packId } },
+    { method: "GET", path: "/assurance/fp/tuning", summary: "Review suggested changes based on reported false positives",
+      query: { windowDays: number, threshold: number } },
+    { method: "POST", path: "/assurance/fp", summary: "Report a possible false positive",
+      body: object({ scenarioId: text, packId, assuranceRunId: text, response: text, justification: reportReason, reportedBy: text },
+        ["scenarioId", "packId", "assuranceRunId", "justification"]) },
+    { method: "POST", path: "/assurance/fp/resolve", summary: "Confirm or reject a false positive report",
+      body: object({ reportId: text, status: reportStatus, reason: reportReason }, ["reportId", "status", "reason"]),
+      responses: { "404": { description: "Report unavailable." } } }
+  ]);
+}

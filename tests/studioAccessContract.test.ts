@@ -125,6 +125,24 @@ it("protects vault read responses from caches and looks up catalog ratings by na
   }
 }, 30_000);
 
+it("matches the runtime and evidence access checks for stop, release and export", async () => {
+  const stop = "/api/v1/runtime/kill-switch";
+  await fromContract(stop);
+  const release = stop + "/release";
+  expect(spec.paths[stop]?.post).toMatchObject({ "x-amc-roles": ["OWNER"], responses: { "201": {} } });
+  expect(spec.paths[release]?.post).toMatchObject({ security: [{ sessionCookie: [] }], "x-amc-roles": ["OWNER"] });
+  expect((await request(release, { incidentId: "i", killId: "k" })).status).toBe(403);
+  const exportPath = "/api/v1/evidence/sessions/{sessionId}/export";
+  expect(spec.paths[exportPath]?.get).toMatchObject({ "x-amc-roles": ["AUDITOR", "OWNER"],
+    responses: { "200": { content: { "application/json": {}, "text/html": {} } }, "409": {} } });
+  expect((await request(exportPath.replace("{sessionId}", "missing-session") + "?format=other")).status).toBe(400);
+  for (const path of ["/api/v1/lifecycle/surfaces", "/api/v1/lifecycle/runs", "/api/v1/org/roles",
+    "/api/v1/evidence/episodes", "/api/v1/evidence/decisions", "/api/v1/assurance/fp", "/api/v1/assurance/policy/default"]) {
+    expect((await request(path, undefined, false)).status, path).toBe(401);
+    await fromContract(path);
+  }
+}, 30_000);
+
 const exact = { ttl: "5m", scopes: "gateway:inference", routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 };
 it.each(["/leases/issue", "/agents/default/lease"])("only grants one model and returns a working revocation ID on %s", async path => {
   const input = path === "/leases/issue" ? { ...exact, agentId: "default" } : exact;

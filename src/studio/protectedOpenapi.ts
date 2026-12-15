@@ -5,6 +5,11 @@ export type Paths = Record<string, Record<string, OpenApiOperation>>;
 export const text = { type: "string" };
 export const flag = { type: "boolean" };
 export const number = { type: "number" };
+export const integer = { type: "integer" };
+export const stringList = { type: "array", items: text };
+export const object = (properties: Record<string, object>, required: string[] = []) => ({
+  type: "object", properties, ...(required.length ? { required } : {})
+});
 export const jsonContent = (schema: object) => ({ "application/json": { schema } });
 
 export interface Endpoint {
@@ -19,6 +24,8 @@ export interface Endpoint {
   body?: object;
   bodyOptional?: boolean;
   data?: object;
+  download?: Record<string, object>;
+  successContent?: Record<string, object>;
   status?: number;
   responses?: Record<string, { description: string }>;
 }
@@ -46,6 +53,7 @@ export function protectedEndpoints(tag: string, definitions: Endpoint[]): Paths 
     const parameters = parametersFor(endpoint);
     const success = { type: "object", required: ["ok", "data"],
       properties: { ok: { const: true }, data: endpoint.data ?? {} } };
+    const content = endpoint.download ?? { ...jsonContent(success), ...endpoint.successContent };
     const entry = paths[path] ??= {};
     if (entry[verb]) throw new Error("Duplicate operation " + endpoint.method + " " + path);
     entry[verb] = {
@@ -55,7 +63,7 @@ export function protectedEndpoints(tag: string, definitions: Endpoint[]): Paths 
       ...(parameters.length ? { parameters } : {}),
       ...(endpoint.body ? { requestBody: { required: !endpoint.bodyOptional, content: jsonContent(endpoint.body) } } : {}),
       responses: {
-        [endpoint.status ?? 200]: { description: endpoint.summary, content: jsonContent(success) },
+        [endpoint.status ?? 200]: { description: endpoint.summary, content },
         "401": { description: "Sign in to this workspace." },
         "403": { description: "The current identity does not have permission." },
         ...endpoint.responses
