@@ -1,4 +1,8 @@
 import ts from "typescript";
+import { USER_ROLES } from "../../src/auth/roles.js";
+import { CLI_BRIDGE_ROLES } from "../../src/studio/cliBridge.js";
+import { defaultGatewayConfig } from "../../src/gateway/config.js";
+import { resolveListenPolicy } from "../../src/studio/listenPolicy.js";
 
 export type Surface = "studio" | "host" | "api";
 export type Access = "before" | "after" | "host" | "guarded" | "api";
@@ -223,11 +227,49 @@ function stops(statement: ts.Statement): boolean {
   return ts.isReturnStatement(statement) || ts.isThrowStatement(statement);
 }
 
+/** Resolve only a literal, the route's fresh const, or Studio's reviewed CLI import. */
+function guardRoleList(call: ts.CallExpression, previous?: ts.Statement): string[] {
+  let list: ts.Expression | undefined = call.arguments[0];
+  const invalid = () => new Error("Empty or unresolved Studio roles in " + call.getText());
+  if (!list) throw invalid();
+  if (call.expression.getText() === "requireRoles") {
+    if (!ts.isObjectLiteralExpression(list) || list.properties.some(p => ts.isSpreadAssignment(p) || ts.isComputedPropertyName(p.name))) throw invalid();
+    const entries = list.properties.filter(p => p.name?.getText() === "roles");
+    const field = entries[0];
+    if (entries.length !== 1 || !field) throw invalid();
+    if (ts.isPropertyAssignment(field)) list = field.initializer;
+    else if (ts.isShorthandPropertyAssignment(field)) list = field.name;
+    else throw invalid();
+  }
+  if (ts.isIdentifier(list) && previous && ts.isVariableStatement(previous) &&
+      (previous.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+    const [decl] = previous.declarationList.declarations;
+    if (decl?.name.getText() === list.text && previous.declarationList.declarations.length === 1) list = decl.initializer;
+  }
+  if (!list || !ts.isArrayLiteralExpression(list)) throw invalid();
+  const values: string[] = [];
+  for (const value of list.elements) {
+    if (ts.isStringLiteral(value)) values.push(value.text);
+    else if (ts.isSpreadElement(value) && value.expression.getText() === "CLI_BRIDGE_ROLES" &&
+      call.getSourceFile().fileName === "src/studio/studioServer.ts" &&
+      call.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) &&
+        node.moduleSpecifier.text === "./cliBridge.js" && node.importClause?.namedBindings &&
+        ts.isNamedImports(node.importClause.namedBindings) &&
+        node.importClause.namedBindings.elements.some(spec => !spec.propertyName && spec.name.text === "CLI_BRIDGE_ROLES"))) {
+      values.push(...CLI_BRIDGE_ROLES);
+    } else throw invalid();
+  }
+  if (!values.length || values.some(role => !USER_ROLES.some(known => known === role))) throw invalid();
+  return values;
+}
+
 /** Direct denial branches in the handler. Discarded predicates and checks inside callbacks do not count. */
 function accessCalls(body: ts.Statement, surface: Surface, path: string, roles?: string[]): string[] {
   const checks = new Set<string>();
   const assignments = new Map<string, string>();
-  for (const statement of ts.isBlock(body) ? body.statements : [body]) {
+  const statements = ts.isBlock(body) ? body.statements : [body];
+  for (const [index, statement] of statements.entries()) {
+    const previous = statements[index - 1];
     if (stops(statement) || (ts.isIfStatement(statement) && statement.expression.kind === K.TrueKeyword && stops(statement.thenStatement))) break;
     if (ts.isVariableStatement(statement)) for (const { name, initializer } of statement.declarationList.declarations) {
       if (!initializer) continue;
@@ -246,6 +288,13 @@ function accessCalls(body: ts.Statement, surface: Surface, path: string, roles?:
           expr.getText().includes("requireRoles")) checks.add("handleStudioPassportBadge");
     }
     if (!ts.isIfStatement(statement) || !stops(statement.thenStatement)) continue;
+    // Pairing has two separate grants. The named-agent branch returns before the LAN login guard.
+    if (path === "/pair/create" && statement.expression.getText() === "wantsAgentPair") {
+      const bridge: string[] = [];
+      accessCalls(statement.thenStatement, surface, path + "/agent", bridge);
+      if (bridge.slice().sort().join(",") !== "OPERATOR,OWNER") throw new Error("Review the agent pairing role guard");
+      roles?.push(...bridge);
+    }
     const test = unwrap(statement.expression);
     const condition = test.getText();
     if (surface === "host") {
@@ -254,15 +303,18 @@ function accessCalls(body: ts.Statement, surface: Surface, path: string, roles?:
     }
     if (ts.isPrefixUnaryExpression(test) && test.operator === K.ExclamationToken && ts.isCallExpression(test.operand)) {
       const fn = test.operand.expression.getText();
-      if (["requireRouteRoles", "requireRoles", "hasScope"].includes(fn)) checks.add(fn);
-      const arg = test.operand.arguments[0];
-      if (roles && fn === "requireRouteRoles" && arg && ts.isArrayLiteralExpression(arg)) {
-        for (const item of arg.elements) {
-          if (!ts.isStringLiteral(item)) throw new Error("Unresolved Studio role " + item.getText());
-          roles.push(item.text);
-        }
+      if (fn === "requireRouteRoles" || fn === "requireRoles") {
+        const selected = guardRoleList(test.operand, previous);
+        if (path === "/pair/create" && (selected.join(",") !== "OWNER" || !roles?.length)) throw new Error("Review the LAN pairing owner guard");
+        roles?.push(...selected);
+        checks.add(fn);
+      }
+      if (fn === "hasScope") {
+        const [principal, name] = test.operand.arguments;
+        if (principal?.getText() === "auth" && name && ts.isStringLiteral(name) && /^[\w:-]+$/.test(name.text)) checks.add(fn);
       }
     }
+
     if (/^(?:!hasScope\(auth, "[\w:-]+"\)\s*&&\s*)+!hasAnyRole\(\[\.\.\.auth\.roles\], \["[A-Z, "]+"]\)$/.test(condition)) checks.add("hasScope");
     if (condition === "query === null" && assignments.get("query") === "valueReadQuery") checks.add("valueReadQuery");
     if (condition === "!leaseCheck.ok" && assignments.get("leaseCheck") === "verifyLeaseForScope") checks.add("verifyLeaseForScope");
@@ -272,6 +324,7 @@ function accessCalls(body: ts.Statement, surface: Surface, path: string, roles?:
     if (path === "/runs/{}/report.md" && condition === "!auth.isAdmin && auth.agentId && report.agentId !== auth.agentId" &&
         statement.thenStatement.getText().includes("403")) checks.add("report.agentId");
   }
+  if (path === "/pair/create" && !checks.has("requireRoles")) throw new Error("Missing LAN pairing owner guard");
   return [...checks];
 }
 
@@ -405,7 +458,7 @@ export function scanDispatch(surface: Surface, file: string, text: string,
             node.thenStatement.getText().includes('res.statusCode = 307;') && node.thenStatement.getText().includes('res.setHeader("location", `/w/') &&
             stops(node.thenStatement);
           result.routes.push({ method: branch.method ?? ctx.method ?? "*", path: pathShape(path), where: where(node), access, checks, redirect,
-            ...(guardedRoles.length ? { guardedRoles } : {}) });
+            ...(guardedRoles.length ? { guardedRoles: [...new Set(guardedRoles)] } : {}) });
         }
       } catch (error) {
         result.problems.push(where(node) + " " + String(error));
@@ -426,17 +479,38 @@ type Paths = Record<string, Record<string, unknown>>;
 
 type Reference = { paths: Paths; servers?: Servers };
 
+type Listener = "studio" | "gateway";
+type Handlers = Record<Listener, ReadonlySet<string>>;
+const studioPort = resolveListenPolicy({ env: {}, hostMode: false }).apiPort;
+const gatewayPort = defaultGatewayConfig().listen.port;
+
+/** The Bridge is served by Studio. The separate model gateway has a different listener. */
+function referenceServer(url: string): { listener: Listener; base: string } {
+  const parsed = new URL(url, "https://studio.invalid");
+  const base = parsed.pathname.replace(/\/$/, "");
+  if (!parsed.username && !parsed.password && !parsed.search && !parsed.hash) {
+    if ((url.startsWith("/") && parsed.origin === "https://studio.invalid") || parsed.origin === "https://{host}") {
+      return { listener: "studio", base };
+    }
+    if (parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname)) {
+      if (parsed.port === String(studioPort)) return { listener: "studio", base };
+      if (parsed.port === String(gatewayPort)) return { listener: "gateway", base };
+    }
+  }
+  throw new Error("Unrecognized API listener " + url);
+}
+
 function describedOperations(doc: Reference) {
-  const operations: Array<{ method: string; path: string; alternatives: string[][] }> = [];
+  const operations: Array<{ listener: Listener; method: string; path: string; alternatives: string[][] }> = [];
   for (const [path, item] of Object.entries(doc.paths)) {
     for (const [verb, operation] of Object.entries(item)) {
       const method = verb.toUpperCase();
       if (!verbs.test(method)) continue;
       const servers = (operation as { servers?: Servers }).servers ?? (item.servers as Servers | undefined) ?? doc.servers;
-      const bases = servers?.length ? servers.map(s => new URL(s.url, "https://example.invalid").pathname.replace(/\/$/, "")) : [""];
+      const bases = servers?.length ? servers.map(s => referenceServer(s.url)) : [referenceServer("/")];
       const parameters = [...(Array.isArray(item.parameters) ? item.parameters : []),
         ...((operation as { parameters?: unknown[] }).parameters ?? [])];
-      for (const base of bases) {
+      for (const { listener, base } of bases) {
         const alternatives: string[][] = [];
         for (const param of parameters) {
           if (param?.in !== "path" || !Array.isArray(param.schema?.enum)) continue;
@@ -444,16 +518,17 @@ function describedOperations(doc: Reference) {
           alternatives.push(values.filter((value): value is string => typeof value === "string")
             .map(value => pathShape(base + path.replace("{" + param.name + "}", value))));
         }
-        operations.push({ method, path: pathShape(base + path), alternatives });
+        operations.push({ listener, method, path: pathShape(base + path), alternatives });
       }
     }
   }
   return operations;
 }
 
-export function describedRoutes(doc: Reference): string[] {
+export function describedRoutes(doc: Reference, target: Listener = "studio"): string[] {
   const names = new Set<string>();
-  for (const { method, path, alternatives } of describedOperations(doc)) {
+  for (const { listener, method, path, alternatives } of describedOperations(doc)) {
+    if (listener !== target) continue;
     for (const route of [path, ...alternatives.flat()]) names.add(method + " " + route);
   }
   return [...names].sort();
@@ -462,19 +537,19 @@ export function describedRoutes(doc: Reference): string[] {
 /** Reverse check. A literal such as /runs must not pass merely because it also
  * fits /{runId}. Only paths declared as enums may represent several handlers.
  * Hosted aliases follow the workspace router's explicit /api rewrite. */
-export function undispatchedDescriptions(doc: Reference, dispatch: ReadonlySet<string>): string[] {
+export function undispatchedDescriptions(doc: Reference, dispatch: Handlers): string[] {
   const missing = new Set<string>();
-  for (const { method, path, alternatives } of describedOperations(doc)) {
+  for (const { listener, method, path, alternatives } of describedOperations(doc)) {
     const serves = (route: string) => {
       const hosted = "/w/%7BworkspaceId%7D";
       let actual = route;
-      if (route.startsWith(hosted + "/")) {
+      if (listener === "studio" && route.startsWith(hosted + "/")) {
         actual = route.slice(hosted.length);
         if (actual.startsWith("/api/") && actual !== "/api/v1" && !actual.startsWith("/api/v1/")) actual = actual.slice("/api".length);
       }
-      return dispatch.has(method + " " + actual);
+      return dispatch[listener].has(method + " " + actual);
     };
-    if (!serves(path) && !alternatives.some(options => options.length > 0 && options.every(serves))) missing.add(method + " " + path);
+    if (!serves(path) && !alternatives.some(options => options.length > 0 && options.every(serves))) missing.add(listener + " " + method + " " + path);
   }
   return [...missing].sort();
 }

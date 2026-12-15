@@ -23,7 +23,7 @@ export const reviewedAccess: Exceptions = {
   "before * @isOtlpPath": "Telemetry receiver applies its own ingress credentials",
   "before * /bridge/*": "Bridge checks its own lease and scope",
   "before * /auth/first-owner": "One-time local owner setup",
-  "before POST /pair/create": "Checks the current owner before pairing",
+  "before POST /pair/create": "The owner or operator may pair an agent. LAN login pairing requires the owner.",
   "before POST /pair/redeem": "Consumes a pairing code",
   "before POST /pair/claim": "Completes an existing pairing challenge",
   "before POST /auth/login": "Establishes the caller's session",

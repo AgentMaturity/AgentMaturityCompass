@@ -60,11 +60,39 @@ describe("request inventory", () => {
     }
     const reviewed = { "after * /reviewed": "The handler binds the caller" };
     expect(compareAccess(scan('if (pathname === "/reviewed") run();'), reviewed)).toEqual([]);
-    expect(compareAccess(scan('if (pathname === "/reviewed") { if (!requireRouteRoles([])) return; run(); }'), reviewed))
+    expect(compareAccess(scan('if (pathname === "/reviewed") { if (!requireRouteRoles(["OWNER"])) return; run(); }'), reviewed))
       .toEqual(["Remove unused access exception after * /reviewed"]);
     expect(compareAccess(scan(""), reviewed)).toHaveLength(1);
     expect(compareAccess(scanDispatch("host", "host.ts",
       'if (pathname === "/host/api/example") { requireHostAccess(req, dir); run(); }'), {})).toHaveLength(1);
+  });
+
+  test("never counts an empty, unresolved or invalid role list as a route guard", () => {
+    for (const guard of [
+      "requireRouteRoles([])", "requireRouteRoles(dynamicRoles)", "requireRouteRoles(['MISSING'])",
+      "requireRouteRoles(['OWNER', ...extra])", "requireRoles({ auth, roles: [] })",
+      "requireRoles({ auth, roles: requested })", "requireRoles({ auth, roles: ['OWNER'], ...request })",
+      "hasScope(auth, '')"
+    ]) {
+      const data = scan('if (pathname === "/unguarded" && method === "POST") { if (!' + guard + ') return; run(); }');
+      expect(compareAccess(data, {}), guard).not.toEqual([]);
+      expect(data.routes.some(r => r.access === "guarded"), guard).toBe(false);
+    }
+    const local = scan(`if (pathname === "/test" && method === "GET") {
+      const roles = ["VIEWER", "OWNER"]; if (!requireRouteRoles(roles)) return; run();
+    }`);
+    expect(local.problems).toEqual([]);
+    expect(local.routes[0]?.guardedRoles).toEqual(["VIEWER", "OWNER"]);
+  });
+
+  test("pairing has a named-agent grant and a separate owner-only sign-in grant", () => {
+    const branch = 'if (wantsAgentPair) { if (!requireRoles({roles:["OPERATOR","OWNER"]})) return; create(); return; }';
+    const fallback = 'if (!requireRoles({roles:["OWNER"]})) return;';
+    const pair = (source: string) => scan('if (pathname === "/pair/create" && method === "POST") { ' + source + " login(); }");
+    expect(pair(branch + fallback).problems).toEqual([]);
+    for (const broken of [branch, fallback, branch + fallback.replace('"OWNER"', '"OPERATOR"')]) {
+      expect(pair(broken).problems.length).toBeGreaterThan(0);
+    }
   });
 
   test("detects indirect route checks, dynamic shapes and unchecked conditions", () => {
@@ -242,7 +270,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
 
   test("normalizes path parameters and honors operation and path server overrides", () => {
     const doc = {
-      servers: [{ url: "https://example.invalid/api/" }],
+      servers: [{ url: "https://{host}/api/" }],
       paths: {
         "/v1/items/{item}": { get: {}, post: { servers: [{ url: "/" }] } },
         "/other/:id": { servers: [{ url: "/" }], get: {} },
@@ -263,21 +291,37 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     const gatewayRoute = prefix + "/v1/chat/completions";
     const studio = generateFullOpenApiSpec();
     const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
-    const handlers = new Set([...routes, "POST " + gatewayRoute]);
+    const handlers = { studio: new Set(routes), gateway: new Set(["POST " + gatewayRoute]) };
     expect([...undispatchedDescriptions(published, handlers), ...undispatchedDescriptions(studio, handlers)]).toEqual([]);
     expect(studio.paths[gatewayRoute]?.post).toMatchObject({
       servers: [{ url: "http://" + gateway.listen.host + ":" + gateway.listen.port }]
     });
   });
 
+  test("keeps identical paths on different listeners distinct in both directions", () => {
+    const { host, port } = defaultGatewayConfig().listen;
+    const gateway = { url: "http://" + host + ":" + port };
+    const dispatch = { studio: new Set(["GET /check"]), gateway: new Set(["POST /check"]) };
+    const wrong = { paths: { "/check": {
+      get: { servers: [gateway] }, post: { servers: [{ url: "http://localhost:3212" }] }
+    } } };
+    expect(undispatchedDescriptions(wrong, dispatch)).toEqual(["gateway GET /check", "studio POST /check"]);
+    expect(describedRoutes(wrong)).toEqual(["POST /check"]);
+    expect(describedRoutes(wrong, "gateway")).toEqual(["GET /check"]);
+    const both = { paths: { "/check": { get: {}, post: { servers: [gateway] } } } };
+    expect(undispatchedDescriptions(both, dispatch)).toEqual([]);
+    expect(undispatchedDescriptions({ ...both, servers: [gateway] }, dispatch)).toEqual(["gateway GET /check"]);
+    expect(() => describedRoutes({ ...both, servers: [{ url: "http://localhost:8999" }] })).toThrow(/listener/);
+  });
+
   test("rejects an invented literal, server prefix or enum variant in the reference", () => {
-    const dispatch = new Set(["GET /reports/{}", "POST /check/on", "POST /check/off"]);
+    const dispatch = { studio: new Set(["GET /reports/{}", "POST /check/on", "POST /check/off"]), gateway: new Set<string>() };
     const doc = { paths: {
       "/reports/absent": { get: {} },
       "/reports/{id}": { get: { servers: [{ url: "/api" }] } },
       "/check/{mode}": { post: { parameters: [{ in: "path", name: "mode", schema: { enum: ["on", "off", "other"] } }] } }
     } };
-    expect(undispatchedDescriptions(doc, dispatch)).toEqual(["GET /api/reports/{}", "GET /reports/absent", "POST /check/{}"]);
+    expect(undispatchedDescriptions(doc, dispatch)).toEqual(["studio GET /api/reports/{}", "studio GET /reports/absent", "studio POST /check/{}"]);
   });
 
   test("requires an OpenAPI description for every dispatched operation", () => {
