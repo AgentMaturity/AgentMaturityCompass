@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
-import { disableHostUser, grantMembership, revokeMembershipRole, workspaceRolesForUser, createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, openHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
+import { applyMembershipRolesFromSource, revokeMembershipRolesFromSource, disableHostUser, grantMembership, revokeMembershipRole, workspaceRolesForUser, createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, openHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import {
@@ -309,14 +309,17 @@ function buildCompactSamlResponse(params: {
   return Buffer.from(JSON.stringify(assertion), "utf8").toString("base64");
 }
 
-async function repeatOidcLogin(routerPort: number, providerId: string) {
-  const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/login`, method: "GET" });
+async function repeatOidcLogin(routerPort: number, providerId: string, previous = "") {
+  const sessionCookie = previous.split(";")[0] ?? "";
+  const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/login`,
+    method: "GET", headers: { cookie: sessionCookie } });
   expect(login.status).toBe(302);
   const authorizeUrl = String(login.headers.location ?? "");
   const authorize = await httpCall({ url: authorizeUrl, method: "GET" });
-  const callback = await httpCall({ url: String(authorize.headers.location ?? ""), method: "GET",
-    headers: { cookie: parseSetCookie(login.headers).split(";")[0] ?? "" } });
-  return { acrValues: new URL(authorizeUrl).searchParams.get("acr_values"), status: callback.status, body: callback.body,
+  const retry = () => httpCall({ url: String(authorize.headers.location ?? ""), method: "GET",
+    headers: { cookie: [sessionCookie, parseSetCookie(login.headers).split(";")[0]].filter(Boolean).join("; ") } });
+  const callback = await retry();
+  return { retry, acrValues: new URL(authorizeUrl).searchParams.get("acr_values"), status: callback.status, body: callback.body,
     cookie: parseSetCookie(callback.headers), session: parseSetCookie(callback.headers).includes("amc_session=") };
 }
 
@@ -342,9 +345,9 @@ async function mappingHost() {
   return {
     target,
     roles: () => workspaceRolesForUser(target),
-    login(groups: string[], fields: Record<string, unknown> = {}) {
+    login(groups: string[], fields: Record<string, unknown> = {}, previous = "") {
       claims = { groups, ...fields };
-      return repeatOidcLogin(routerPort, "roles");
+      return repeatOidcLogin(routerPort, "roles", previous);
     },
     workspaces(cookie: string) {
       return httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/workspaces`, method: "GET", headers: { cookie } });
@@ -394,6 +397,61 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       expect(attempt.session).toBe(false);
       expect((await f.workspaces(first.cookie)).status).toBe(401);
       expect(f.roles()).toEqual([]);
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test.each(["session", "audit"])("a failed %s write after mapping rolls back all new privileges", async fault => {
+    const f = await mappingHost();
+    try {
+      const first = await f.login([]);
+      expect(first.status).toBe(302);
+      const handle = openHostDb(f.target.hostDir);
+      try {
+        const insertion = fault === "session" ? "host_sessions" : "host_audit WHEN NEW.event_type = 'OIDC_LOGIN_COMPLETED'";
+        handle.db.exec(`CREATE TRIGGER fail_commit BEFORE INSERT ON ${insertion}
+          BEGIN SELECT RAISE(ABORT, 'test identity write failure'); END`);
+      } finally { handle.close(); }
+      const refused = await f.login(["editors", "admins"], {}, first.cookie);
+      expect(refused.status).toBe(401);
+      expect(refused.session).toBe(false);
+      expect((await refused.retry()).status).toBe(400);
+      expect(f.roles()).toEqual([]);
+      const prior = await f.workspaces(first.cookie);
+      expect(prior.status).toBe(200);
+      expect(prior.body).not.toContain('"workspaceId":"default"');
+      const rows = openHostDb(f.target.hostDir);
+      try {
+        expect(rows.db.prepare("SELECT COUNT(*) AS n FROM host_sessions WHERE revoked = 0").get()).toEqual({ n: 1 });
+      } finally { rows.close(); }
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("refresh removes old noncanonical sign-in sources without displacing directory or direct roles", async () => {
+    const f = await mappingHost();
+    try {
+      expect((await f.login(["editors"])).status).toBe(302);
+      const { hostDir, workspaceId } = f.target;
+      const handle = openHostDb(hostDir);
+      let userId: string;
+      try {
+        userId = (handle.db.prepare("SELECT user_id FROM users WHERE username_lc = ?").get(f.target.username) as {user_id:string}).user_id;
+        // Previously AMC trimmed the user binding while retaining the raw source text.
+        handle.db.prepare("UPDATE membership_sources SET source_id = ? WHERE user_id = ? AND source_type = 'SSO_GROUP'")
+          .run("roles: oidc-user-1 ", userId);
+      } finally { handle.close(); }
+      grantMembership({ ...f.target, role: "VIEWER" });
+      const directory = { hostDir, userId, sourceId: "finance", sourceType: "SCIM_GROUP" as const };
+      applyMembershipRolesFromSource({ ...directory, workspaceId, roles: ["AUDITOR"] });
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual(["AUDITOR", "VIEWER"]);
+      revokeMembershipRolesFromSource(directory);
+      expect(f.roles()).toEqual(["VIEWER"]);
+      applyMembershipRolesFromSource({ ...directory, workspaceId, roles: ["AUDITOR"] });
+      expect((await f.login(["editors"])).status).toBe(302);
+      revokeMembershipRolesFromSource(directory);
+      expect(f.roles()).toEqual(["AUDITOR", "OPERATOR", "VIEWER"]);
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual(["VIEWER"]);
     } finally { await f.close(); }
   }, 40_000);
 

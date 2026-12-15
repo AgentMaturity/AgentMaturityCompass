@@ -7,6 +7,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { hostMembershipSchema, hostUserSchema, hostUserRoleSchema, hostWorkspaceSchema, type HostUserRole } from "./hostSchema.js";
 import { hashHostPassword, verifyHostPassword } from "./hostAuth.js";
 import { ensureHostDirLayout, hostDbPath } from "./workspacePaths.js";
+import type { MappingGrant } from "../identity/roleMapping.js";
+import { issueIdentitySessionToken } from "../identity/session.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
 
 export interface HostDbHandle {
@@ -228,23 +230,22 @@ export function initHostDb(hostDir: string): void {
 }
 
 export function appendHostAudit(hostDir: string, eventType: string, actorUsername: string | null, meta: Record<string, unknown>): void {
-  const handle = openHostDb(hostDir);
-  try {
-    handle.db
-      .prepare(
-        `INSERT INTO host_audit(event_id, ts, event_type, actor_username, meta_json)
-         VALUES(@eventId, @ts, @eventType, @actorUsername, @metaJson)`
-      )
-      .run({
-        eventId: `hostevt_${randomUUID().replace(/-/g, "")}`,
-        ts: Date.now(),
-        eventType,
-        actorUsername,
-        metaJson: JSON.stringify(meta)
-      });
-  } finally {
-    handle.close();
-  }
+  hostWrite(hostDir, db => storeHostAudit(db, eventType, actorUsername, meta));
+}
+
+function storeHostAudit(db: Database.Database, eventType: string, actorUsername: string | null, meta: Record<string, unknown>): void {
+  db
+    .prepare(
+      `INSERT INTO host_audit(event_id, ts, event_type, actor_username, meta_json)
+       VALUES(@eventId, @ts, @eventType, @actorUsername, @metaJson)`
+    )
+    .run({
+      eventId: `hostevt_${randomUUID().replace(/-/g, "")}`,
+      ts: Date.now(),
+      eventType,
+      actorUsername,
+      metaJson: JSON.stringify(meta)
+    });
 }
 
 export function createHostUser(params: {
@@ -300,24 +301,56 @@ type IdentityWrite = {
   externalId?: string | null;
   disabled?: boolean;
   isHostAdmin?: boolean;
-  workspaceGrants?: ReadonlyArray<WorkspaceGrant & { sourceId: string }>;
 };
 
-export function upsertIdentityUser(params: IdentityWrite): {
-  userId: string; username: string; email: string; isHostAdmin: boolean; disabled: boolean;
-} {
-  return hostWrite(params.hostDir, db => {
-    const user = saveIdentity(db, params);
-    if (params.workspaceGrants !== undefined) {
-      if (params.authType !== "OIDC" && params.authType !== "SAML") throw new Error("Expected a signed sign-in");
-      const source: Source = { userId: user.userId, sourceType: "SSO_GROUP", sourceId: `${params.providerId}:${params.subject}` };
-      withdrawSource(db, source);
-      for (const grant of params.workspaceGrants) {
-        if (grant.sourceId !== source.sourceId) throw new Error("Mismatched sign-in grant");
-        addSourceRoles(db, { ...grant, ...source });
-      }
+export function upsertIdentityUser(params: IdentityWrite) {
+  return hostWrite(params.hostDir, db => saveIdentity(db, params));
+}
+
+type VerifiedSignIn = {
+  hostDir: string;
+  authType: "OIDC" | "SAML";
+  email: string;
+  displayName: string | null;
+  providerId: string;
+  subject: string;
+  grants: MappingGrant;
+  ttlMinutes: number;
+  priorSessionIds?: Array<string | null | undefined>;
+  acr?: string | null;
+  amr?: string[] | null;
+};
+
+/** Only call after verifying the assertion. One commit covers the account, grants, session and audit.
+ * The single-use provider challenge is consumed separately and stays consumed on any failure. */
+export function completeFederatedSignIn(signIn: VerifiedSignIn) {
+  return hostWrite(signIn.hostDir, db => {
+    const { hostDir, authType, providerId, subject, email, displayName, grants, ttlMinutes } = signIn;
+    const user = saveIdentity(db, { hostDir, authType, providerId, subject, username: email,
+      email, displayName, isHostAdmin: grants.hostAdmin });
+    // Each account has one bound provider and subject. Prior versions trimmed the user binding but
+    // retained the raw subject in the grant source. Reconcile all prior SSO grants for this user.
+    const prior = db.prepare("SELECT DISTINCT source_id FROM membership_sources WHERE user_id = ? AND source_type = 'SSO_GROUP'")
+      .all(user.userId) as Array<{ source_id: string }>;
+    for (const row of prior) withdrawSource(db, { userId: user.userId, sourceType: "SSO_GROUP", sourceId: row.source_id });
+    for (const grant of grants.workspaceGrants) {
+      if (grant.sourceId !== `${providerId}:${subject}`) throw new Error("Mismatched sign-in grant");
+      addSourceRoles(db, { ...grant, userId: user.userId, sourceType: "SSO_GROUP" });
     }
-    return user;
+
+    const { token, payload } = issueIdentitySessionToken({ hostDir, userId: user.userId, authType, providerId, ttlMinutes });
+    storeSession(db, payload);
+    const revokedPriorSessionIds = [...new Set((signIn.priorSessionIds ?? []).filter(
+      (id): id is string => typeof id === "string" && id.length > 0 && id !== payload.sessionId
+    ))];
+    for (const id of revokedPriorSessionIds) revokeSession(db, id);
+    const details = { providerId, workspaceGrantCount: grants.workspaceGrants.length };
+    if (authType === "OIDC") {
+      storeHostAudit(db, "OIDC_LOGIN_COMPLETED", user.username, {
+        ...details, revokedPriorSessionCount: revokedPriorSessionIds.length, acr: signIn.acr, amr: signIn.amr,
+      });
+    } else storeHostAudit(db, "SAML_LOGIN_COMPLETED", user.username, details);
+    return { token, sessionId: payload.sessionId, userId: user.userId, username: user.username, revokedPriorSessionIds };
   });
 }
 
@@ -934,27 +967,26 @@ export function createHostSessionRow(params: {
   issuedTs: number;
   expTs: number;
 }): void {
-  const handle = openHostDb(params.hostDir);
-  try {
-    handle.db
-      .prepare(
-        `INSERT INTO host_sessions(
-          session_id, user_id, csrf_token, auth_type, provider_id, issued_ts, exp_ts, last_seen_ts, revoked
-        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0)`
-      )
-      .run(
-        params.sessionId,
-        params.userId,
-        params.csrfToken,
-        params.authType,
-        params.providerId ?? null,
-        params.issuedTs,
-        params.expTs,
-        params.issuedTs
-      );
-  } finally {
-    handle.close();
-  }
+  hostWrite(params.hostDir, db => storeSession(db, params));
+}
+
+function storeSession(db: Database.Database, params: Omit<Parameters<typeof createHostSessionRow>[0], 'hostDir'>): void {
+  db
+    .prepare(
+      `INSERT INTO host_sessions(
+        session_id, user_id, csrf_token, auth_type, provider_id, issued_ts, exp_ts, last_seen_ts, revoked
+      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0)`
+    )
+    .run(
+      params.sessionId,
+      params.userId,
+      params.csrfToken,
+      params.authType,
+      params.providerId ?? null,
+      params.issuedTs,
+      params.expTs,
+      params.issuedTs
+    );
 }
 
 export function getHostSessionRow(hostDir: string, sessionId: string): {
@@ -1020,12 +1052,11 @@ export function touchHostSession(hostDir: string, sessionId: string): void {
 }
 
 export function revokeHostSessionRow(hostDir: string, sessionId: string): void {
-  const handle = openHostDb(hostDir);
-  try {
-    handle.db.prepare(`UPDATE host_sessions SET revoked = 1 WHERE session_id = ?`).run(sessionId);
-  } finally {
-    handle.close();
-  }
+  hostWrite(hostDir, db => revokeSession(db, sessionId));
+}
+
+function revokeSession(db: Database.Database, sessionId: string): void {
+  db.prepare(`UPDATE host_sessions SET revoked = 1 WHERE session_id = ?`).run(sessionId);
 }
 
 export function applyMembershipRolesFromSource(params: { hostDir: string } & Source & WorkspaceGrant): void {

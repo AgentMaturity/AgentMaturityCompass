@@ -2852,7 +2852,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:ON DELETE CASCADE:edee67ddff05704e:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 27,
+      "line": 29,
       "call": "ON DELETE CASCADE",
       "source": "db.exec(`",
       "status": "blocked-pending",
@@ -2862,7 +2862,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:cd8777135d3578a6:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 698,
+      "line": 731,
       "call": "DELETE FROM",
       "source": "db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(userId, workspaceId);",
       "status": "blocked-pending",
@@ -2872,7 +2872,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:940bb1256abf3afe:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 729,
+      "line": 762,
       "call": "DELETE FROM",
       "source": "db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND source_type = ? AND source_id = ?`)",
       "status": "blocked-pending",
@@ -2882,7 +2882,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:06f669c1d3605bea:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 756,
+      "line": 789,
       "call": "DELETE FROM",
       "source": "db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND workspace_id = ? AND role = ?`)",
       "status": "blocked-pending",
@@ -2892,7 +2892,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:6403804a09a31a38:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1085,
+      "line": 1116,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_group_members WHERE group_id = ?`).run(params.groupId);",
       "status": "blocked-pending",
@@ -2902,7 +2902,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:6403804a09a31a38:2",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1112,
+      "line": 1143,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_group_members WHERE group_id = ?`).run(groupId);",
       "status": "blocked-pending",
@@ -2912,7 +2912,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:d9a28dfd75822746:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1113,
+      "line": 1144,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_groups WHERE group_id = ?`).run(groupId);",
       "status": "blocked-pending",

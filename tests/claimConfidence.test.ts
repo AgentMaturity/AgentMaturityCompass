@@ -178,12 +178,22 @@ describe("computeCitationQuality", () => {
 // Confidence assessment
 // ---------------------------------------------------------------------------
 describe("assessClaimConfidence", () => {
+  test("direct SDK citation scoring rejects examples and counts each same-agent event once", () => {
+    const claim = makeClaim({ evidenceRefs: ["a", "b", "c"] });
+    const observed = makeEvidenceEvent({ id: "a" });
+    const example = makeEvidenceEvent({ id: "b", meta_json: '{"agentId":"agent-1","claimKind":"synthetic_example"}' });
+    const other = makeEvidenceEvent({ id: "c", meta_json: '{"agentId":"agent-2"}' });
+    expect(computeCitationQuality(claim, [example, other])).toMatchObject({ evidenceCount: 0, qualityScore: 0 });
+    expect(computeCitationQuality(claim, [observed, observed, example, other]).evidenceCount).toBe(1);
+  });
+
   test("applies NO_CITATION penalty for zero evidence", () => {
     const claim = makeClaim({ evidenceRefs: [], confidence: 0.8 });
     const assessment = assessClaimConfidence(claim, []);
 
     expect(assessment.penalties.some((p) => p.type === "NO_CITATION")).toBe(true);
-    expect(assessment.adjustedConfidence).toBeLessThan(0.8);
+    expect(assessment.adjustedConfidence).toBeNull();
+    expect(assessment.outcome).toBe("not_evaluated");
   });
 
   test("applies HYPOTHESIS_PENALTY for hypothesis claims", () => {
@@ -370,6 +380,7 @@ describe("checkConfidenceGate", () => {
     const result = checkConfidenceGate(db, "agent-1", ["AMC-3.1"], []);
     expect(result.pass).toBe(false);
     expect(result.failingClaims.length).toBe(1);
+    expect(result.failingClaims[0]?.adjustedConfidence).toBeNull();
     expect(result.reasons.length).toBe(1);
     db.close();
   });
@@ -404,6 +415,9 @@ describe("buildConfidenceHistograms", () => {
       citationQuality: { evidenceCount: 1, sessionCount: 1, highestTrustTier: "OBSERVED",
         observedRatio: 1, hasAttestedEvidence: false, qualityScore: 1 },
     }));
+    const { outcome, ...legacy } = assessments[0]!;
+    expect(outcome).toEqual("measured");
+    expect(buildConfidenceHistograms([legacy as ClaimConfidenceAssessment])).toEqual([]);
     expect(buildConfidenceHistograms(assessments)[0]).toMatchObject({
       totalClaims: 4, avgConfidence: 0.5, medianConfidence: 0.5,
     });
@@ -411,9 +425,9 @@ describe("buildConfidenceHistograms", () => {
 
   test("builds histograms by domain", () => {
     const assessments = [
-      { domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.7, claimId: "c1", passesThreshold: true },
-      { domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.3, claimId: "c2", passesThreshold: false },
-      { domain: "RISK" as ConfidenceDomain, adjustedConfidence: 0.8, claimId: "c3", passesThreshold: true },
+      { outcome: "measured", domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.7, claimId: "c1", passesThreshold: true },
+      { outcome: "measured", domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.3, claimId: "c2", passesThreshold: false },
+      { outcome: "measured", domain: "RISK" as ConfidenceDomain, adjustedConfidence: 0.8, claimId: "c3", passesThreshold: true },
     ] as any[];
 
     const histograms = buildConfidenceHistograms(assessments, 5);

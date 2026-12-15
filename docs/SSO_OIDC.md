@@ -78,7 +78,7 @@ Host mode returns 404 for the workspace identity configuration API. In single-wo
 
 ## When someone changes teams
 
-At the next successful sign-in, AMC replaces the person's group grants with the roles from the current signed rules. This includes an empty group list. A direct grant or a separate directory grant can still give that person access. A disabled host account stays disabled. An invalid grant rolls back the account and membership update together.
+At the next successful sign-in, AMC replaces the person's group grants with the roles from the current signed rules. This includes an empty group list. A direct grant or a separate directory grant can still give that person access. A disabled host account stays disabled. Account, role, session, prior-session revocation and completion audit changes commit together. If a write fails, the sign-in challenge stays consumed. Start a fresh sign-in.
 
 AMC does not poll your provider for changes. For urgent removal, use `amc host user disable --dir /path/to/amc-host --username analyst@example.com` and check active sessions. Removing someone from a provider group alone leaves their old grants in effect until AMC receives another sign-in or a separate revocation. An explicit host role revocation removes that role now. Remove the upstream rule too if a later sign-in would grant it again.
 

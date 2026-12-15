@@ -4,8 +4,7 @@ import { verifyJwtIdToken, validateOidcUrl } from "./jwtVerify.js";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
-import { appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
-import { createIdentitySession, revokeIdentitySession } from "../sessionStore.js";
+import { appendHostAudit, completeFederatedSignIn } from "../../workspaces/hostDb.js";
 import { consumePendingOidcLogin, savePendingOidcLogin } from "../pendingLoginStore.js";
 
 type OidcProvider = Extract<IdentityProvider, { type: "OIDC" }>;
@@ -121,50 +120,14 @@ export async function completeOidcCallback(params: {
       email,
       groups
     });
-    const user = upsertIdentityUser({
-      hostDir: params.hostDir,
-      username: email,
-      email,
-      displayName: name,
-      authType: "OIDC",
-      providerId: provider.id,
-      subject,
-      isHostAdmin: grants.hostAdmin,
-      workspaceGrants: grants.workspaceGrants
+    return completeFederatedSignIn({
+      hostDir: params.hostDir, email, displayName: name, authType: "OIDC", providerId: provider.id, subject, grants,
+      ttlMinutes: params.config.identity.session.ttlMinutes,
+      priorSessionIds: [pending.priorSessionId, params.currentSessionId],
+      acr: typeof claims.acr === "string" ? claims.acr : null,
+      amr: authenticationMethods(claims.amr),
     });
 
-    const session = createIdentitySession({
-      hostDir: params.hostDir,
-      userId: user.userId,
-      authType: "OIDC",
-      providerId: provider.id,
-      ttlMinutes: params.config.identity.session.ttlMinutes
-    });
-    const priorSessionIds = Array.from(
-      new Set(
-        [pending.priorSessionId, params.currentSessionId ?? null].filter(
-          (id): id is string => typeof id === "string" && id.length > 0 && id !== session.payload.sessionId
-        )
-      )
-    );
-    for (const priorSessionId of priorSessionIds) {
-      revokeIdentitySession(params.hostDir, priorSessionId);
-    }
-    appendHostAudit(params.hostDir, "OIDC_LOGIN_COMPLETED", user.username, {
-      providerId: provider.id,
-      workspaceGrantCount: grants.workspaceGrants.length,
-      revokedPriorSessionCount: priorSessionIds.length,
-      // The level the verified ID token stated, so the session's authentication level can be shown later.
-      acr: typeof claims.acr === "string" ? claims.acr : null,
-      amr: authenticationMethods(claims.amr)
-    });
-    return {
-      token: session.token,
-      sessionId: session.payload.sessionId,
-      userId: user.userId,
-      username: user.username,
-      revokedPriorSessionIds: priorSessionIds
-    };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (["OIDC state mismatch", "OIDC state expired", "OIDC nonce mismatch", "OIDC signature invalid", "OIDC id_token missing email",

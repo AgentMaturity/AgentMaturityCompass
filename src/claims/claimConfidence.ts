@@ -57,7 +57,7 @@ export interface ClaimConfidenceAssessment {
   /** Citation quality score */
   citationQuality: CitationQualityScore;
   /** Adjusted confidence after penalties */
-  adjustedConfidence: number;
+  adjustedConfidence: number | null;
   /** Penalties applied */
   penalties: ConfidencePenalty[];
   /** Exclude ineligible records from thresholds, summary statistics and charts. */
@@ -189,8 +189,12 @@ export function computeCitationQuality(
   claim: Claim,
   evidenceEvents: EvidenceEvent[],
 ): CitationQualityScore {
+  return qualityFromCitations(claim, agentCitations(evidenceEvents, claim.agentId));
+}
+
+function qualityFromCitations(claim: Claim, citations: ReadonlyMap<string, EvidenceEvent>): CitationQualityScore {
   const claimEvidenceIds = new Set(Array.isArray(claim.evidenceRefs) ? claim.evidenceRefs : []);
-  const relevantEvents = evidenceEvents.filter((e) => claimEvidenceIds.has(e.id));
+  const relevantEvents = [...claimEvidenceIds].flatMap(id => citations.get(id) ?? []);
 
   const evidenceCount = relevantEvents.length;
   const uniqueSessions = new Set(relevantEvents.map((e) => e.session_id));
@@ -275,8 +279,7 @@ function assessUsingCitations(
   const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
   const domain = classifyConfidenceDomain(claim.questionId);
   const references = new Set(Array.isArray(claim.evidenceRefs) ? claim.evidenceRefs : []);
-  const available = [...references].flatMap(id => citations.get(id) ?? []);
-  const citationQuality = computeCitationQuality(claim, available);
+  const citationQuality = qualityFromCitations(claim, citations);
   const rawConfidence = claim.confidence;
 
   // Compute penalties
@@ -339,7 +342,7 @@ function assessUsingCitations(
     Number.isSafeInteger(claim.lastVerifiedTs) && claim.lastVerifiedTs >= 0 && claim.lastVerifiedTs <= now &&
     (claim.expiryTs === null || (Number.isSafeInteger(claim.expiryTs) && claim.expiryTs > now)) &&
     !isClaimStale(claim, now) && Number.isFinite(rawConfidence) && rawConfidence >= 0 && rawConfidence <= 1 &&
-    references.size > 0 && references.size === available.length;
+    references.size > 0 && references.size === citationQuality.evidenceCount;
   const passesThreshold = measured && adjustedConfidence >= threshold;
 
   return {
@@ -349,7 +352,7 @@ function assessUsingCitations(
     domain,
     rawConfidence,
     citationQuality,
-    adjustedConfidence,
+    adjustedConfidence: measured ? adjustedConfidence : null,
     penalties,
     outcome: measured ? "measured" : "not_evaluated",
     passesThreshold,
@@ -470,6 +473,12 @@ function buildHistogramBins(numBins: number): ConfidenceHistogramBin[] {
 /**
  * Build confidence histograms grouped by domain.
  */
+type MeasuredClaim = ClaimConfidenceAssessment & { outcome: "measured"; adjustedConfidence: number };
+
+function isMeasured(assessment: ClaimConfidenceAssessment): assessment is MeasuredClaim {
+  return assessment.outcome === "measured" && Number.isFinite(assessment.adjustedConfidence);
+}
+
 export function buildConfidenceHistograms(
   assessments: ClaimConfidenceAssessment[],
   numBins: number = 10,
@@ -478,9 +487,10 @@ export function buildConfidenceHistograms(
   const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
   const domains: ConfidenceDomain[] = ["FACTS", "POLICY", "RISK", "EXECUTION", "GENERAL"];
   const histograms: ConfidenceHistogram[] = [];
+  const measured = assessments.filter(isMeasured);
 
   for (const domain of domains) {
-    const domainAssessments = assessments.filter((a) => a.domain === domain && a.outcome !== "not_evaluated");
+    const domainAssessments = measured.filter(a => a.domain === domain);
     if (domainAssessments.length === 0) continue;
 
     const bins = buildHistogramBins(numBins);
@@ -530,12 +540,12 @@ export function generateClaimConfidenceReport(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): ClaimConfidenceReport {
   const assessments = assessAgentClaimConfidence(db, agentId, evidenceEvents, policy);
-  const measured = assessments.filter(a => a.outcome === "measured");
+  const measured = assessments.filter(isMeasured);
   const histograms = buildConfidenceHistograms(measured, 10, policy);
   const totalClaims = assessments.length;
   const measuredClaims = measured.length;
   const belowThresholdCount = measured.filter(a => !a.passesThreshold).length;
-  const average = (value: (row: ClaimConfidenceAssessment) => number) =>
+  const average = (value: (row: MeasuredClaim) => number) =>
     measuredClaims ? Number(statsMean(measured.map(value)).toFixed(4)) : null;
 
   // Penalty breakdown
@@ -642,7 +652,7 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
 
   // Top failing claims
   const failing = report.assessments
-    .filter((a) => a.outcome === "measured" && !a.passesThreshold)
+    .filter(isMeasured).filter(a => !a.passesThreshold)
     .sort((a, b) => a.adjustedConfidence - b.adjustedConfidence)
     .slice(0, 10);
 

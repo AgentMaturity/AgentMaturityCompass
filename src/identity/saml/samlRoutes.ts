@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
-import { appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
-import { createIdentitySession } from "../sessionStore.js";
+import { appendHostAudit, completeFederatedSignIn } from "../../workspaces/hostDb.js";
 import { MAX_COMPACT_ASSERTION_LIFETIME_MS, parseCompactSamlResponse, verifyCompactSamlAssertion } from "./samlVerify.js";
 
 interface PendingSamlRequest {
@@ -117,33 +116,9 @@ export function completeSamlAcs(params: {
     email,
     groups
   });
-  const user = upsertIdentityUser({
-    hostDir: params.hostDir,
-    username: email,
-    email,
-    displayName: assertion.name ?? null,
-    authType: "SAML",
-    providerId: provider.id,
-    subject,
-    isHostAdmin: grants.hostAdmin,
-    workspaceGrants: grants.workspaceGrants
+  const { token, sessionId, userId, username } = completeFederatedSignIn({
+    hostDir: params.hostDir, email, displayName: assertion.name ?? null, authType: "SAML",
+    providerId: provider.id, subject, grants, ttlMinutes: params.config.identity.session.ttlMinutes,
   });
-
-  const session = createIdentitySession({
-    hostDir: params.hostDir,
-    userId: user.userId,
-    authType: "SAML",
-    providerId: provider.id,
-    ttlMinutes: params.config.identity.session.ttlMinutes
-  });
-  appendHostAudit(params.hostDir, "SAML_LOGIN_COMPLETED", user.username, {
-    providerId: provider.id,
-    workspaceGrantCount: grants.workspaceGrants.length
-  });
-  return {
-    token: session.token,
-    sessionId: session.payload.sessionId,
-    userId: user.userId,
-    username: user.username
-  };
+  return { token, sessionId, userId, username };
 }
