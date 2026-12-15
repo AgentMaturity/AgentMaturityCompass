@@ -214,6 +214,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   const manifestPath = join(bundleRoot, "manifest.json");
   writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);
   const digest = sha256Hex(readFileSync(manifestPath));
+  checkBackupSources(params.workspace, files, snapshots, sourceWorkspaces);
   const signed = signDigestWithPolicy({
     workspace: params.workspace,
     kind: "BACKUP_MANIFEST",
@@ -478,16 +479,20 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       }
       const published = withControlFileLock({ root: lockRoot, name, operation: () => {
         assertPreparing(signed); // All consumed inputs/aliases first; original authority then the last original output CAS.
-        progress.archiveWriteAttempted = true;
         try {
           replaceBackup(workspace, outFile, passphrase, output.before !== null, () => {
+            checkBackupSources(workspace, files, snapshots, sourceWorkspaces);
             output.assertOriginal();
+            progress.archiveWriteAttempted = true;
             writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;
           });
           const acknowledged = backupFileState(outFile);
           if (acknowledged === null || acknowledged.mode !== mode || !acknowledged.bytes.equals(archiveBytes)) throw new Error("backup returned archive differs from the exact prepared bytes or mode");
           return acknowledged; // Retain own stable identity only after exact expected bytes/mode validation.
-        } catch (cause) { throw new BackupArchivePublicationError(publication, archiveSha256, progress.archiveWriteReturned, cause); }
+        } catch (cause) {
+          if (!progress.archiveWriteAttempted) throw cause;
+          throw new BackupArchivePublicationError(publication, archiveSha256, progress.archiveWriteReturned, cause);
+        }
       } });
       // Own archive/audit/log progress must not be tested against the old whole-workspace input snapshot.
       const assertPublished = () => {

@@ -28,6 +28,8 @@ import { rebuildTransparencyMerkle } from "../../src/transparency/merkleIndexSto
 import { TransparencyMerkleLagError } from "../../src/transparency/merkleIndexState.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { ownedAsyncWorkspaceLogNotary } from "../helpers/ownedAsyncWorkspaceLogNotary.js";
+import * as auditEvents from "../../src/ops/audit.js";
+import * as signing from "../../src/crypto/signing/signer.js";
 import * as files from "../../src/utils/fs.js";
 import { transparencyLogPath, transparencySealPath, transparencySealSigPath, verifyTransparencyLog } from "../../src/transparency/logChain.js";
 import { enableNotaryTrust, loadTrustConfig, resolveNotaryAuthSecret, trustConfigPath, trustConfigSigPath, trustConfigSchema, verifyTrustConfigSignature, type TrustConfig } from "../../src/trust/trustConfig.js";
@@ -450,6 +452,39 @@ test.skipIf(process.platform === "win32")("a new normalized path collision canno
   await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow("backup inputs changed while preparing");
   expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
   expect(boundary.calls).toHaveLength(1);
+});
+
+test.each(["sign", "replace"])("a changed SQLite source stops backup immediately before %s", async point => {
+  const f = fixture();
+  const source = join(f.workspace, "backup-source", "report.sqlite");
+  const replace = () => writeFileAtomic(source, readFileSync(source), 0o600);
+  writeFileAtomic(source, readFileSync(join(f.workspace, ".amc", "evidence.sqlite")), 0o600);
+  if (point === "sign") {
+    const sign = vi.spyOn(signing, "signDigestWithPolicy");
+    const write = files.writeFileAtomic;
+    vi.spyOn(files, "writeFileAtomic").mockImplementation((path, bytes, mode) => {
+      write(path, bytes, mode);
+      if (basename(path) === "manifest.json") replace();
+    });
+    expect(() => createBackup(f.params)).toThrow("backup SQLite source changed");
+    expect(sign.mock.calls.some(([args]) => args.kind === "BACKUP_MANIFEST")).toBe(false);
+    return;
+  }
+  const original = await createBackupAsync(f.params);
+  const before = readFileSync(original.outFile);
+  const append = auditEvents.appendOpsAuditEvent;
+  let swapped = false;
+  vi.spyOn(auditEvents, "appendOpsAuditEvent").mockImplementation(params => {
+    const result = append(params);
+    if (!swapped && params.auditType === "DELETION_ALLOWED" && params.payload?.executor === "backup.replace") {
+      swapped = true;
+      replace();
+    }
+    return result;
+  });
+  await expect(createBackupAsync(f.params)).rejects.toThrow("backup SQLite source changed");
+  expect(swapped).toBe(true);
+  expect(readFileSync(original.outFile)).toEqual(before);
 });
 
 test.each([true, false])("backup refuses a replacement SQLite file during signing (concurrent Studio update %s)", async studio => {
