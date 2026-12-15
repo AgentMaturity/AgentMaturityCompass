@@ -8,7 +8,7 @@ import { loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile } from "..
 import { OFFLINE_REHEARSAL } from "../residency/types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import type { A4Principal } from "./a4Schema.js";
+import type { A4Principal, A4ReadinessV1 } from "./a4Schema.js";
 import { assertMember } from "./a4Identity.js";
 import { canRenewPlan, failedActivationGate } from "./a4Effects.js";
 import type { A4ReadinessState } from "./a4Readiness.js";
@@ -22,7 +22,9 @@ function canInspectRoutes(state: A4ReadinessState, viewer: A4Principal | null | 
   catch { return false; }
 }
 
-export function planStorageView(workspace: string, state: A4ReadinessState, viewer?: A4Principal | null, store?: A4Store) {
+type Completion = A4ReadinessV1["gates"]["completion"];
+
+export function planStorageView(workspace: string, state: A4ReadinessState, completion: Completion, viewer?: A4Principal | null, store?: A4Store) {
   const retry = failedActivationGate(state);
   if (state.project.stage !== "adapt" && !retry) return undefined;
   if (retry && retry.gate.revision_no !== state.project.revision_no) {
@@ -30,6 +32,7 @@ export function planStorageView(workspace: string, state: A4ReadinessState, view
   }
   const revision = state.project.revision_no;
   const opened = retry?.opened ?? [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
+    completion?.status === "QUORUM_MET" && row.body.gateId === completion.gateId &&
     row.revisionNo === revision && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
   const binding = { approvalRequestId: opened?.body.approvalRequestId ?? null,
     retryGateId: retry?.gate.gate_id ?? null, needsNewVote: retry?.needsNewVote ?? false };
@@ -65,8 +68,8 @@ export function planStorageView(workspace: string, state: A4ReadinessState, view
   }
 }
 
-export function assertCurrentStorageVote(workspace: string, state: A4ReadinessState, approvalId: string): void {
-  const view = planStorageView(workspace, state);
+export function assertCurrentStorageVote(workspace: string, state: A4ReadinessState, completion: Completion, approvalId: string): void {
+  const view = planStorageView(workspace, state, completion);
   if (!view?.matchesReview || !("approvalRequestId" in view) || view.approvalRequestId !== approvalId) {
     throw new A4StoreError(409, "A4_PLAN_STORAGE_HELD", "Storage settings changed. Check them and open a new plan review.");
   }

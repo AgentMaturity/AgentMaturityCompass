@@ -162,7 +162,7 @@ function act(route: A4Route, input: Input) {
     decideApprovalForIntent({ workspace, agentId, approvalId, decision: input.action === "approve" ? "APPROVED" : "DENIED",
       mode: "EXECUTE", reason: `Catalog ${view.before} to ${view.after}, comparison ${view.reviewDigest}`,
       userId: principal.userId, username: principal.username, userRoles: [...principal.roles],
-      expectedRequestDigestSha256: input.requestDigest, reviewerAuthentication: "authenticated" });
+      expectedRequestDigestSha256: input.requestDigest, reviewerAuthentication: "authenticated", reviewedProjectPlan: true });
   }
   return comparison(route).view;
 }

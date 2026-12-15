@@ -12,7 +12,8 @@ export function planStep(ctx) {
   const current = !held && !wrongLink && Boolean(id && storage?.matchesReview && storage.approvalRequestId === id);
   const denied = status === "DENIED" && !storage?.canRenew;
   const needsReview = !denied && (storage?.canRenew || storage?.needsNewVote || storage?.status === "REVIEW_CHANGED" || ["EXPIRED", "CANCELLED"].includes(status));
-  return { wrongLink, held, current, retry, status, denied, needsReview };
+  const canRetry = Boolean(retry && current && !needsReview && status === "QUORUM_MET");
+  return { wrongLink, held, current, retry, status, denied, needsReview, canRetry };
 }
 
 /** An interrupted activation belongs to its original Adapt gate even though the project has advanced to Activate. */
@@ -33,7 +34,7 @@ export function retryMove(ctx) {
   if (step.held) return { now: "The owner needs to check storage before trying again.", act: { label: "Check storage settings", focus: '[data-card="activation"]' } };
   if (step.needsReview) return { now: "The plan could not be applied. An owner can ask for a fresh review and keep the earlier completion on record.",
     act: { label: "Re-open the plan review", press: "open-effect" } };
-  if (!step.needsReview && step.current && step.status === "QUORUM_MET" && ctx.allowed?.openEffect?.allowed) return {
+  if (step.canRetry && ctx.allowed?.openEffect?.allowed) return {
     now: "The new review is approved. The owner can try applying this plan again.", act: { label: "Retry activation", press: "retry-activation" } };
   return { now: "Check the renewed plan request and its storage declaration.", act: { label: "Check the plan review", focus: '[data-card="activation"]' } };
 }

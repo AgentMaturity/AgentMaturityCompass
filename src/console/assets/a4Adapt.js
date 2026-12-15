@@ -138,7 +138,7 @@ function renderActivation(ctx) {
     ${declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
-      ${step.retry && step.current && !step.needsReview && step.status === "QUORUM_MET" ? view.actionButton("Retry activation", "retry-activation",
+      ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",
         ctx.allowed.openEffect, `data-gate="${esc(step.retry)}"`) : ""}</div>
     ${currentRequest ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}

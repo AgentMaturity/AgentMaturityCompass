@@ -218,7 +218,7 @@ async function resolveResolution(route: A4Route, projectId: string, executionId:
  * outcome_unknown resolution it requested), decided by a live project approver or owner, bound to the request digest
  * they reviewed. A regulated project takes decisions from live-checked (users.yaml) identities only; neither the operator
  * nor Assemble's builders or build-session owners approve a resolution; an APPROVE on an effect gate's request is refused when consumption would refuse it (A4's
- * SoD and membership, the gate's exclusions and the revision's builders). A DENY is always recordable by a member. The
+ * SoD and membership, the gate's exclusions and the revision's builders). Both plan decisions require the current review. The
  * engine records the decision; A4 records no transition, and an effect's counted decisions are re-checked at consumption.
  */
 async function decideEngineRequest(route: A4Route, projectId: string, approvalRequestId: string, verb: "approve" | "deny"): Promise<true> {
@@ -246,8 +246,10 @@ async function decideEngineRequest(route: A4Route, projectId: string, approvalRe
     throw a4Fail(400, "SOD_VIOLATION", resolution.body.operatorKey === principal.key ? "requester_not_approver: the operator who stated this resolution cannot approve it."
       : "builder_not_approver: a principal who built at Assemble or owns its build session cannot approve this resolution.");
   }
+  if (opened?.body.effect === ACTIVATE_PLAN_EFFECT_ID) {
+    assertCurrentStorageVote(route.workspace, state, readiness.gates.completion, approvalRequestId);
+  }
   if (verb === "approve" && opened !== undefined) {
-    if (opened.body.effect === ACTIVATE_PLAN_EFFECT_ID) assertCurrentStorageVote(route.workspace, state, approvalRequestId);
     assertEffectVoteAllowed(route.workspace, state, gateRowOf(state, String(opened.body.gateId)), approvalRequestId,
       { userId: principal.userId, username: principal.username, roles: [...principal.roles] }, regulated);
   }

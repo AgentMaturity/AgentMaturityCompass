@@ -371,6 +371,27 @@ test("a new revision keeps the active profile usable until a separate vote switc
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
 }, 300_000);
 
+test("a changed membership withdraws the old plan request before either decision", async () => {
+  const j = await financeProject();
+  const { workspace, alice, bob, owner } = j.t;
+  const gate = await j.approve("adapt", "completion");
+  const here = { action: "inspect", jurisdiction: "US" };
+  const preview = (await j.p.ok(alice, path, here)).body.data!;
+  await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
+  const id = await j.openEffect("adapt", "completion", gate, []);
+  const pending = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  const project = async () => (await j.p.get(alice)).body.data!;
+  expect((await project()).planStorage).toMatchObject({ approvalRequestId: id, matchesReview: true });
+  const { addUser } = await import("../../src/auth/authApi.js");
+  const member = addUser({ workspace, username: "new-reader", roles: ["AUDITOR"], password: "test-reader-password" });
+  await j.p.addMember(alice, member, ["reviewer"]);
+  expect((await project()).gates).toMatchObject({ completion: { status: "STALE" } });
+  expect((await project()).planStorage).toMatchObject({ approvalRequestId: null, matchesReview: false });
+  expect((await j.engineDecide(bob, pending)).body.code).toBe("A4_PLAN_STORAGE_HELD");
+  expect((await j.engineDecide(owner, pending, "deny")).body.code).toBe("A4_PLAN_STORAGE_HELD");
+  expect(activeControlPlan(workspace)).toBeNull();
+}, 180_000);
+
 test("a storage edit between votes needs a new review but cannot erase a memberâ€™s denial", async () => {
   const j = await financeProject();
   const { workspace, alice, owner, bob } = j.t;
@@ -399,10 +420,16 @@ test("a storage edit between votes needs a new review but cannot erase a memberâ
   expect(() => decideApprovalForIntent({ ...intent, ...identity, approvalId: id, decision: "APPROVED", mode: "EXECUTE",
     reason: "Reviewed the inbox", userRoles: ["OWNER"], reviewerAuthentication: "authenticated", expectedRequestDigestSha256
   })).toThrow(/plan and storage/i);
+  const { approvalEsignFields } = await import("../../src/esign/esignApproval.js");
+  await expect(approvalEsignFields({ ...intent, approvalId: id, reviewer: { ...identity, authentication: "authenticated",
+    boundDigest: expectedRequestDigestSha256 }, decision: "APPROVE_EXECUTE", reason: "Reviewed the inbox",
+    sessionTokenFile: "must-never-be-opened", sign: "approval" })).rejects.toThrow(/plan and storage/i);
   update("rechecked");
   expect((await j.engineDecide(owner, pending)).body.code).toBe("A4_PLAN_STORAGE_HELD");
+  expect((await j.engineDecide(owner, pending, "deny")).body.code).toBe("A4_PLAN_STORAGE_HELD");
   const freshId = await j.openEffect("adapt", "completion", gate, []);
   expect(freshId).not.toBe(id);
+  expect((await j.engineDecide(owner, pending, "deny")).body.code).toBe("A4_PLAN_STORAGE_HELD");
   expect((await j.engineDecide(bob, await opened(), "deny")).status).toBeLessThan(300);
   expect((await j.p.get(alice)).body.data!.planStorage).toMatchObject({ canRenew: false });
   update("same-place");
