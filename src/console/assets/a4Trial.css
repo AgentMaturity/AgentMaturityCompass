@@ -140,6 +140,15 @@
 #trialSources .review-questions { padding-inline-start: 1.4em; }
 #trialSources .review-questions li { margin-bottom: .6em; }
 #trialSources #trialSheetContents { font-size: .875rem; margin: .55rem 0; }
+#trialUpdates { margin: 6px 0 14px; overflow-wrap: anywhere; }
+#trialUpdates[open] { padding: 0 12px 10px; border-radius: 10px; background: var(--accent-soft); }
+#trialUpdates p, #trialUpdates li span { display: block; font-size: .9rem; line-height: 1.5; margin: .4em 0; }
+#trialUpdates [role=status] { font-weight: 650; }
+#trialUpdates button { margin: .5rem 0; max-width: 100%; white-space: normal; }
+#trialUpdates ul { list-style: none; margin: 0; padding: 0; }
+#trialUpdates li { padding-block: .6em; border-bottom: 1px solid var(--line); }
+#trialUpdates a { text-decoration: underline; text-underline-offset: .15em; }
+#trialUpdates code { white-space: normal; overflow-wrap: anywhere; }
 #trialSourceResults { max-height: min(56vh, 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
 #trialSourceResults h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--ink); }
 #trialSourceResults details { margin-top: 0; border-top: 1px solid var(--line); padding-block: 3px; }

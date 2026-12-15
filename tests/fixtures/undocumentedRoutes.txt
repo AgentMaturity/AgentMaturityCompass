@@ -3,8 +3,6 @@ GET /agent/approvals/{}/status
 GET /agents/{}/targets
 GET /agents/{}/transform/latest
 GET /api/v1/adapters/env
-GET /api/v1/compliance/regulatory/changes
-GET /api/v1/compliance/regulatory/feeds
 GET /api/v1/console/esign
 GET /api/v1/console/evolve/runs
 GET /api/v1/console/evolve/runs/{}

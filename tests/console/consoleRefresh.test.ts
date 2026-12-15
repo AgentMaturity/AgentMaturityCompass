@@ -19,6 +19,31 @@ const bodyOf = (source: string, signature: string, indent = ""): string => {
   return source.slice(start, source.indexOf(end, start) + end.length);
 };
 
+test("a genuine outage triggers one shared probe but navigation cancellation starts none", async () => {
+  vi.useFakeTimers();
+  try {
+    const page = new EventTarget();
+    const reportNoAnswer = vi.fn();
+    const context = vm.createContext({
+      window: page, setTimeout, clearTimeout, reportNoAnswer,
+      fetch: vi.fn().mockRejectedValue(new TypeError("Load failed")),
+      withBase: (path: string) => path, buildHeaders: () => ({})
+    });
+    vm.runInContext(api.slice(api.indexOf("let leaving ="), api.indexOf("const state =")) +
+      bodyOf(api, "async function requestOnce("), context);
+    const lost = () => expect(context.requestOnce("/auth/me")).rejects.toThrow("Load failed");
+    await lost();
+    await vi.advanceTimersByTimeAsync(10);
+    page.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reportNoAnswer).not.toHaveBeenCalled();
+    page.dispatchEvent(new Event("pageshow"));
+    await Promise.all([lost(), lost()]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
 describe("org event stream", () => {
   function stream() {
     const listeners = new Map<string, (event: { data: string }) => void>();

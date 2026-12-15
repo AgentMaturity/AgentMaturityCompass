@@ -572,13 +572,11 @@ vi.mock("../src/compliance/complianceCli.js", () => ({
   complianceFleetReportCli: m.complianceFleetReportCli,
   complianceDiffCli: m.complianceDiffCli
 }));
-vi.mock("../src/compliance/regulatoryAutomation.js", () => ({
-  DEFAULT_REGULATORY_FEEDS: [{ id: "eu-feed" }],
-  RegulatoryMonitor: class {
-    checkAllFeeds = m.checkAllFeeds;
-  },
-  getRegulatoryChanges: m.getRegulatoryChanges
+vi.mock("../src/compliance/regulatory/feeds.js", () => ({ sourceCatalog: () => [{ id: "eu-feed" }] }));
+vi.mock("../src/compliance/regulatory/workspaceWatch.js", () => ({
+  checkSources: m.checkAllFeeds, readSourceHistory: m.getRegulatoryChanges, WatchError: class extends Error {}
 }));
+
 vi.mock("../src/governor/actionPolicyEngine.js", () => ({
   initActionPolicy: m.initActionPolicy,
   verifyActionPolicySignature: m.verifyActionPolicySignature
@@ -1497,7 +1495,7 @@ describe("AMC API routers", () => {
       ["/api/v1/compliance/diff", "POST", { reportA: "report-a.json", reportB: "report-b.json" }, undefined, 200],
       ["/api/v1/compliance/regulatory/feeds", "GET", undefined, undefined, 200],
       ["/api/v1/compliance/regulatory/check", "POST", undefined, undefined, 200],
-      ["/api/v1/compliance/regulatory/changes", "GET", undefined, "/api/v1/compliance/regulatory/changes?framework=EU&severity=high", 200],
+      ["/api/v1/compliance/regulatory/changes", "GET", undefined, "/api/v1/compliance/regulatory/changes?framework=EU_AI_ACT&severity=high", 200],
       ["/api/v1/policy/controls", "GET", undefined, undefined, 200],
       ["/api/v1/policy/simulate", "POST", { controlId: "approval:DEPLOY" }, undefined, 200],
       ["/api/v1/policy/action/init", "POST", undefined, undefined, 201],

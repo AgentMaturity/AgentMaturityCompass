@@ -21512,69 +21512,26 @@ compliance
 
 compliance
   .command("regulatory-check")
-  .description("Check for regulatory changes from configured feeds")
+  .description("Contact due official sources and save a signed comparison")
   .option("--framework <name>", "Filter by framework name (e.g. EU_AI_ACT, NIST_AI_RMF)")
   .option("--json", "Output as JSON")
   .action(async (opts: { framework?: string; json?: boolean }) => {
     try {
-      const { RegulatoryMonitor, DEFAULT_REGULATORY_FEEDS } = await import("./compliance/regulatoryAutomation.js");
-      const feeds = opts.framework
-        ? DEFAULT_REGULATORY_FEEDS.filter((f) => f.framework === opts.framework)
-        : DEFAULT_REGULATORY_FEEDS;
-      const monitor = new RegulatoryMonitor({ feeds, checkIntervalMs: 9999999, autoAnalyze: false });
-      console.log(chalk.bold.cyan("\n📋  Regulatory Check"));
-      if (opts.framework) console.log(chalk.gray("Framework filter:"), opts.framework);
-      console.log(chalk.gray("Checking feeds:"), feeds.length);
-      console.log(chalk.yellow("Running feed check (this may take a moment)..."));
-      const results = await monitor.checkAllFeeds();
-      if (opts.json) { console.log(JSON.stringify(results, null, 2)); return; }
-      let totalChanges = 0;
-      for (const result of results) {
-        const feed = feeds.find((f) => f.id === result.feedId);
-        const statusColor = result.status === "error" ? chalk.red : result.status === "changed" || result.status === "new_content" ? chalk.yellow : chalk.green;
-        console.log(`  ${statusColor(result.status)} ${feed?.name ?? result.feedId} — ${result.changes.length} changes`);
-        totalChanges += result.changes.length;
-        for (const change of result.changes) {
-          console.log(chalk.yellow(`    ⚠ [${change.severity}] ${change.title}`));
-        }
-      }
-      console.log(chalk.bold("\nTotal new changes:"), totalChanges > 0 ? chalk.yellow(totalChanges.toString()) : chalk.green("0"));
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+      const { sourceReviewCli } = await import("./compliance/regulatory/watchCli.js");
+      await sourceReviewCli(process.cwd(), true, opts);
+    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exitCode = 1; }
   });
 
 compliance
   .command("regulatory-gap")
-  .description("Run gap analysis against current AMC configuration")
+  .description("Review saved source matches and missing coverage offline")
   .option("--framework <name>", "Filter by framework name")
   .option("--json", "Output as JSON")
   .action(async (opts: { framework?: string; json?: boolean }) => {
     try {
-      const { RegulatoryMonitor, DEFAULT_REGULATORY_FEEDS } = await import("./compliance/regulatoryAutomation.js");
-      const feeds = opts.framework
-        ? DEFAULT_REGULATORY_FEEDS.filter((f) => f.framework === opts.framework)
-        : DEFAULT_REGULATORY_FEEDS;
-      const monitor = new RegulatoryMonitor({ feeds, checkIntervalMs: 9999999, autoAnalyze: true });
-      console.log(chalk.bold.cyan("\n📋  Regulatory Gap Analysis"));
-      if (opts.framework) console.log(chalk.gray("Framework:"), opts.framework);
-      console.log(chalk.yellow("Running gap analysis..."));
-      const results = await monitor.checkAllFeeds();
-      const allChanges = results.flatMap((r) => r.changes);
-      if (opts.json) {
-        const analyzeGapFn = (monitor as unknown as { analyzeGap?: (c: unknown) => unknown }).analyzeGap;
-        const gaps = analyzeGapFn ? allChanges.map((c) => analyzeGapFn.call(monitor, c)) : allChanges;
-        console.log(JSON.stringify(gaps, null, 2)); return;
-      }
-      if (allChanges.length === 0) {
-        console.log(chalk.green("No regulatory changes detected — no gaps identified."));
-      } else {
-        console.log(chalk.gray("Changes requiring review:"), allChanges.length);
-        for (const change of allChanges) {
-          console.log(`\n  ${chalk.bold(change.title ?? change.id)}`);
-          console.log(chalk.gray(`    Framework: ${change.framework} | Severity: ${change.severity}`));
-          if (change.description) console.log(chalk.gray(`    ${change.description.slice(0, 120)}...`));
-        }
-      }
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+      const { sourceReviewCli } = await import("./compliance/regulatory/watchCli.js");
+      await sourceReviewCli(process.cwd(), false, opts);
+    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exitCode = 1; }
   });
 
 // ── Passport Trust Interchange ─────────────────────────────────────────────────

@@ -64,7 +64,9 @@ export async function mountTrial() {
   function draw(next, html, focus = true) {
     step = next;
     root.innerHTML = html;
-    mountSources(el("trialSources"), pack, catalog.guidance, saveFile);
+    mountSources(el("trialSources"), pack, catalog.guidance, saveFile,
+      () => apiNativeRequest("/api/v1/compliance/regulatory/changes"),
+      () => post("/api/v1/compliance/regulatory/check", {}));
     if (step === 0) {
       connectPackKeys(el("trialSearch"), el("trialMatches"));
       mountExistingAgent(root.querySelector("#existingAgent"), post);

@@ -7,6 +7,25 @@ import { reloadWhenRestored } from "./consoleRefresh.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainErrorText } from "./plainError.js";
 
+// A cancelled WebKit request can reject just before pagehide. Wait for that event
+// before checking connectivity and group simultaneous failures into one health read.
+let leaving = false, healthProbe;
+if (typeof window !== "undefined") {
+  window.addEventListener?.("pagehide", () => {
+    leaving = true;
+    clearTimeout(healthProbe);
+    healthProbe = undefined;
+  });
+  window.addEventListener?.("pageshow", () => { leaving = false; });
+}
+function checkConnectivity() {
+  if (leaving || healthProbe !== undefined) return;
+  healthProbe = setTimeout(() => {
+    healthProbe = undefined;
+    if (!leaving) void reportNoAnswer();
+  }, 150);
+}
+
 const state = {
   adminToken: null,
   me: null
@@ -144,7 +163,7 @@ async function requestOnce(path, options) {
   } catch (error) {
     // No answer at all. One shared notice (C-06) says what is true: the health read tells a lost request from AMC having
     // stopped. The caller still sees the error.
-    if (error?.name !== "AbortError") void reportNoAnswer();
+    if (error?.name !== "AbortError") checkConnectivity();
     throw error;
   }
   // A session that ended mid-visit: one sign-in prompt instead of each page's own error (C-11). /auth/me asks on purpose.
@@ -305,14 +324,16 @@ export function forgetPendingCount() {
 }
 
 async function countPending(agent) {
+  if (leaving || healthProbe !== undefined) return null;
   const projects = await apiNativeRequest("/api/v1/a4/projects").catch(() => null);
+  if (leaving || healthProbe !== undefined) return null;
   const rows = Array.isArray(projects?.projects) ? projects.projects : Array.isArray(projects) ? projects : [];
   // ponytail: one read per project agent, kept a minute; batch them in one route if workspaces grow to many projects.
   const others = [...new Set(rows.map((row) => row?.agentId).filter((id) => typeof id === "string" && id && id !== agent))];
   const open = (found) => (found?.requests || []).filter((row) => row?.status === "PENDING").length;
   const query = (id) => apiGet(`/approvals/requests?agentId=${encodeURIComponent(id)}&status=PENDING&limit=${OPEN_LIMIT}`);
   const own = await query(agent);
-  if (own?.integrity?.valid !== true) return null;
+  if (leaving || healthProbe !== undefined || own?.integrity?.valid !== true) return null;
   // As in the inbox, another agent's requests count only where its approval log verifies.
   const theirs = await Promise.all(others.map((id) => query(id).then((found) => (found?.integrity?.valid === true ? open(found) : 0), () => 0)));
   return theirs.reduce((sum, count) => sum + count, open(own));
@@ -327,7 +348,9 @@ export async function apiGet(path, options) {
 export async function apiNativeRequest(path, options = {}) {
   const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
   const presetReview = options.method === "POST" && path === "/api/v1/agents/proposals";
-  if (!memoryRemoval && !presetReview && !/^\/api\/v1\/(?:native-tasks|a4)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
+    || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
+  if (!memoryRemoval && !presetReview && !sources && !/^\/api\/v1\/(?:native-tasks|a4)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   const headers = {};
   if (method !== "GET") {

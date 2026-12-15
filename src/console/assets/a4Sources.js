@@ -1,3 +1,4 @@
+import { mountUpdates } from "./a4Updates.js";
 import { esc } from "./a4Html.js";
 
 const regions = {
@@ -143,11 +144,17 @@ function textCopy(html) {
 }
 
 // Browsing a jurisdiction never changes the brief or its market selection.
-export function mountSources(panel, pack, directory, saveFile) {
+export function mountSources(panel, pack, directory, saveFile, read, check) {
   if (!panel || !pack?.id || !Array.isArray(directory)) return;
   const names = [...new Set(directory.map(item => item.jurisdiction))].sort((a, b) => region(a).localeCompare(region(b), "en"));
   panel.innerHTML = `<summary>Find official sources</summary>
     <p>${caution}</p>
+    <details id="trialUpdates"><summary>Check for publisher updates</summary>
+      <p id="trialScope">Across all packs, AMC can check six public feeds in the EU, UK and US. The publishers can see your server’s network address. Your draft and keys stay here.</p>
+      <p role="status" aria-live="polite"></p>
+      <button type="button" class="secondary" aria-describedby="trialScope" hidden>Load saved checks</button>
+      <div data-readings></div>
+    </details>
     <label for="trialSourceArea">Browse official sources</label>
     <select id="trialSourceArea"><option value="">Linked to this pack</option>
       <optgroup label="Across the register">${names.map(id => `<option value="${esc(id)}">${esc(region(id))}</option>`).join("")}</optgroup></select>
@@ -155,6 +162,7 @@ export function mountSources(panel, pack, directory, saveFile) {
     <button type="button" id="trialSourceSave" aria-describedby="trialSheetContents">Save review sheet</button>
     <p id="trialSheetContents">Print the starter example, five questions and the sources shown below. Your edits stay out of the file. Links open another site.</p>
     <div id="trialSourceResults"></div>`;
+  mountUpdates(panel.querySelector("#trialUpdates"), read, check);
   const select = panel.querySelector("select");
   let shownOn;
   const render = () => {

@@ -309,9 +309,9 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 290 | `amc compliance fleet` | Generate fleet compliance summary |
 | 291 | `amc compliance init` | Create and sign compliance-maps.yaml |
 | 292 | `amc compliance matrix` | Generate multi-framework compliance coverage matrix with gap analysis |
-| 293 | `amc compliance regulatory-check` | Check for regulatory changes from configured feeds |
+| 293 | `amc compliance regulatory-check` | Contact due official sources and save a signed comparison |
 | 294 | `amc compliance regulatory-feeds` | List all configured regulatory feed sources |
-| 295 | `amc compliance regulatory-gap` | Run gap analysis against current AMC configuration |
+| 295 | `amc compliance regulatory-gap` | Review saved source matches and missing coverage offline |
 | 296 | `amc compliance report` | Generate evidence-linked compliance report |
 | 297 | `amc compliance risk-classify` | Classify agent into EU AI Act risk tiers (UNACCEPTABLE / HIGH / LIMITED / MINIMAL) |
 | 298 | `amc compliance roadmap` | Generate step-by-step compliance plan for a framework |
@@ -3931,7 +3931,7 @@ Alias: `amc comply matrix`
 
 #### `amc compliance regulatory-check`
 
-Check for regulatory changes from configured feeds
+Contact due official sources and save a signed comparison
 
 Alias: `amc comply regulatory-check`
 
@@ -3952,7 +3952,7 @@ Alias: `amc comply regulatory-feeds`
 
 #### `amc compliance regulatory-gap`
 
-Run gap analysis against current AMC configuration
+Review saved source matches and missing coverage offline
 
 Alias: `amc comply regulatory-gap`
 

@@ -18,6 +18,7 @@ import YAML from "yaml";
 import type { OpenApiOperation } from "./openapiTypes.js";
 import { runtimeOperations } from "./runtimeOpenapi.js";
 import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
+import { sourceOperations } from "./sourceOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
@@ -2072,6 +2073,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...runtimeOperations(),
     ...evidenceOperations(),
     ...assuranceOperations(),
+    ...sourceOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),

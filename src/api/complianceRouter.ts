@@ -8,7 +8,7 @@ import * as policyPacks from "../policyPacks/packCli.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ComplianceFramework } from '../compliance/frameworks.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
-import { bodyJson, bodyJsonSchema, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { bodyJson, bodyJsonSchema, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -97,6 +97,12 @@ function scopeTemplateHttpMessage(error: unknown): string {
   if (code && error instanceof Error) return `${code}: ${error.message}`;
   if (isRequestBodyError(error) && error.statusCode === 413) return error.message;
   return isRequestBodyError(error) ? 'INVALID_REQUEST: Invalid scope template request.' : 'APPLY_FAILED: Scope template operation failed.';
+}
+
+async function sourceError(res: ServerResponse, error: unknown) {
+  const { WatchError } = await import('../compliance/regulatory/workspaceWatch.js');
+  if (error instanceof WatchError) apiError(res, error.status, error.message);
+  else apiRequestError(res, error, 'The source check could not be completed.');
 }
 
 export async function handleComplianceRoute(
@@ -211,8 +217,9 @@ export async function handleComplianceRoute(
     // GET /api/v1/compliance/regulatory/feeds — list configured regulatory feeds
     if (pathname === '/api/v1/compliance/regulatory/feeds' && method === 'GET') {
       try {
-        const { DEFAULT_REGULATORY_FEEDS } = await import('../compliance/regulatoryAutomation.js');
-        apiSuccess(res, { feeds: DEFAULT_REGULATORY_FEEDS, count: DEFAULT_REGULATORY_FEEDS.length });
+        const { sourceCatalog } = await import('../compliance/regulatory/feeds.js');
+        const feeds = sourceCatalog();
+        apiSuccess(res, { feeds, count: feeds.length });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Failed to list regulatory feeds');
       }
@@ -222,12 +229,14 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/regulatory/check — check all feeds for regulatory changes
     if (pathname === '/api/v1/compliance/regulatory/check' && method === 'POST') {
       try {
-        const { RegulatoryMonitor } = await import('../compliance/regulatoryAutomation.js');
-        const monitor = new RegulatoryMonitor();
-        const results = await monitor.checkAllFeeds();
-        apiSuccess(res, { results, checkedAt: new Date().toISOString() });
+        const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+        if (query.size > 0) {
+          apiError(res, 400, 'Use the request body to choose a framework.'); return true;
+        }
+        const { checkSources } = await import('../compliance/regulatory/workspaceWatch.js');
+        apiSuccess(res, await checkSources(workspace, await bodyJson(req), revalidateAuthority));
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Regulatory check failed');
+        if (!res.writableEnded) await sourceError(res, err);
       }
       return true;
     }
@@ -235,14 +244,15 @@ export async function handleComplianceRoute(
     // GET /api/v1/compliance/regulatory/changes — get recent regulatory changes
     if (pathname === '/api/v1/compliance/regulatory/changes' && method === 'GET') {
       try {
-        const { getRegulatoryChanges } = await import('../compliance/regulatoryAutomation.js');
-        const url = new URL(req.url ?? pathname, 'http://localhost');
-        const framework = url.searchParams.get('framework') ?? undefined;
-        const severity = url.searchParams.get('severity') ?? undefined;
-        const changes = getRegulatoryChanges([], { framework, severity });
-        apiSuccess(res, { changes, count: changes.length });
+        const { readSourceHistory } = await import('../compliance/regulatory/workspaceWatch.js');
+        const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+        if (query.size !== new Set(query.keys()).size) {
+          apiError(res, 400, 'Send each source filter once.'); return true;
+        }
+        if (revalidateAuthority?.() === false) return true;
+        apiSuccess(res, readSourceHistory(workspace, Object.fromEntries(query)));
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Failed to get regulatory changes');
+        if (!res.writableEnded) await sourceError(res, err);
       }
       return true;
     }

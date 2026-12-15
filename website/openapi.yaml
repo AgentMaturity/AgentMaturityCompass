@@ -23868,16 +23868,341 @@ paths:
                 $ref: "#/components/schemas/ClaimResult"
   /v1/compliance/regulatory/check:
     post:
-      summary: POST /api/v1/compliance/regulatory/check
-      description: Claim-labelled result route. Its request and full response schemas are not documented yet; the
-        claim fields are.
+      summary: Contact due sources and sign a comparison in this workspace
+      tags:
+        - Official sources
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: Only configured public URLs can be checked. Cookie requests require the Studio origin and the
+        session proof. The first successful reading sets a baseline. Changes are unreviewed leads. A successful
+        response can report unavailable sources and never establishes legal compliance.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                framework:
+                  type: string
+                  enum:
+                    - EU_AI_ACT
+                    - GDPR
+                    - NIST_AI_RMF
+                    - US_FEDERAL
+                    - FCA_AI
+                    - ISO_42001
+                    - OWASP_LLM
+                    - MITRE_ATLAS
+                    - SG_AI_VERIFY
+                    - CN_TC260
+              additionalProperties: false
       responses:
         "200":
-          description: The result with its claim fields
+          description: Contact due sources and sign a comparison in this workspace
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClaimResult"
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          state:
+                            type: string
+                            enum:
+                              - unobserved
+                              - manual-only
+                              - baseline
+                              - mixed
+                              - partial
+                              - unavailable
+                              - compared
+                          historyHash:
+                            type: string
+                            pattern: ^[a-f0-9]{64}$
+                            nullable: true
+                          checkedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                          dueCount:
+                            type: integer
+                          attempted:
+                            type: integer
+                          liveCount:
+                            type: integer
+                          manualCount:
+                            type: integer
+                          failedCount:
+                            type: integer
+                          newCount:
+                            type: integer
+                          count:
+                            type: integer
+                          truncated:
+                            type: boolean
+                          reviewRequired:
+                            type: boolean
+                            enum:
+                              - true
+                          changes:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                feedId:
+                                  type: string
+                                framework:
+                                  type: string
+                                  enum:
+                                    - EU_AI_ACT
+                                    - GDPR
+                                    - NIST_AI_RMF
+                                    - US_FEDERAL
+                                    - FCA_AI
+                                    - ISO_42001
+                                    - OWASP_LLM
+                                    - MITRE_ATLAS
+                                    - SG_AI_VERIFY
+                                    - CN_TC260
+                                contentHash:
+                                  type: string
+                                title:
+                                  type: string
+                                source:
+                                  type: string
+                                observedAt:
+                                  type: integer
+                                severity:
+                                  type: string
+                                  enum:
+                                    - low
+                                    - medium
+                                    - high
+                                    - critical
+                                  description: Keyword-based review priority.
+                                effectiveDate:
+                                  type: integer
+                                  description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                  nullable: true
+                                publishedDate:
+                                  type: integer
+                                  description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                  nullable: true
+                                humanReviewed:
+                                  type: boolean
+                                  enum:
+                                    - false
+                              required:
+                                - id
+                                - feedId
+                                - framework
+                                - contentHash
+                                - title
+                                - source
+                                - observedAt
+                                - severity
+                                - effectiveDate
+                                - publishedDate
+                                - humanReviewed
+                          observations:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                framework:
+                                  type: string
+                                  enum:
+                                    - EU_AI_ACT
+                                    - GDPR
+                                    - NIST_AI_RMF
+                                    - US_FEDERAL
+                                    - FCA_AI
+                                    - ISO_42001
+                                    - OWASP_LLM
+                                    - MITRE_ATLAS
+                                    - SG_AI_VERIFY
+                                    - CN_TC260
+                                url:
+                                  type: string
+                                feedId:
+                                  type: string
+                                matches:
+                                  type: integer
+                                checkedAt:
+                                  type: integer
+                                  description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                  nullable: true
+                                nextCheckAt:
+                                  type: integer
+                                  description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                  nullable: true
+                                lastSuccessfulAt:
+                                  type: integer
+                                  description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                  nullable: true
+                                contentHash:
+                                  type: string
+                                  pattern: ^[a-f0-9]{64}$
+                                  nullable: true
+                                status:
+                                  type: string
+                                  enum:
+                                    - manual-only
+                                    - unobserved
+                                    - baseline
+                                    - error
+                                    - unchanged
+                                    - changed
+                              required:
+                                - name
+                                - framework
+                                - url
+                                - feedId
+                                - matches
+                                - checkedAt
+                                - nextCheckAt
+                                - lastSuccessfulAt
+                                - contentHash
+                                - status
+                          results:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                feedId:
+                                  type: string
+                                timestamp:
+                                  type: integer
+                                status:
+                                  type: string
+                                  enum:
+                                    - new_content
+                                    - changed
+                                    - unchanged
+                                    - error
+                                changes:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      id:
+                                        type: string
+                                      feedId:
+                                        type: string
+                                      framework:
+                                        type: string
+                                        enum:
+                                          - EU_AI_ACT
+                                          - GDPR
+                                          - NIST_AI_RMF
+                                          - US_FEDERAL
+                                          - FCA_AI
+                                          - ISO_42001
+                                          - OWASP_LLM
+                                          - MITRE_ATLAS
+                                          - SG_AI_VERIFY
+                                          - CN_TC260
+                                      contentHash:
+                                        type: string
+                                      title:
+                                        type: string
+                                      source:
+                                        type: string
+                                      observedAt:
+                                        type: integer
+                                      severity:
+                                        type: string
+                                        enum:
+                                          - low
+                                          - medium
+                                          - high
+                                          - critical
+                                        description: Keyword-based review priority.
+                                      effectiveDate:
+                                        type: integer
+                                        description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                        nullable: true
+                                      publishedDate:
+                                        type: integer
+                                        description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                        nullable: true
+                                      humanReviewed:
+                                        type: boolean
+                                        enum:
+                                          - false
+                                    required:
+                                      - id
+                                      - feedId
+                                      - framework
+                                      - contentHash
+                                      - title
+                                      - source
+                                      - observedAt
+                                      - severity
+                                      - effectiveDate
+                                      - publishedDate
+                                      - humanReviewed
+                              required:
+                                - feedId
+                                - timestamp
+                                - status
+                                - changes
+                        required:
+                          - state
+                          - historyHash
+                          - checkedAt
+                          - dueCount
+                          - attempted
+                          - liveCount
+                          - manualCount
+                          - failedCount
+                          - newCount
+                          - count
+                          - truncated
+                          - reviewRequired
+                          - changes
+                          - observations
+                          - results
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Unsupported or repeated filter.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Busy, unable to sign, or unable to verify the saved record.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: false
+          schema:
+            type: string
   /v1/incidents/{id}/clocks:
     get:
       summary: GET /api/v1/incidents/:id/clocks
@@ -23896,6 +24221,419 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClaimResult"
+  /v1/compliance/regulatory/feeds:
+    get:
+      summary: List available publishers and sources for manual review
+      tags:
+        - Official sources
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: The catalogue contains historical reachability notes. Use the saved observations for this
+        workspace’s last reading.
+      responses:
+        "200":
+          description: List available publishers and sources for manual review
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                      feeds:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            url:
+                              type: string
+                            framework:
+                              type: string
+                              enum:
+                                - EU_AI_ACT
+                                - GDPR
+                                - NIST_AI_RMF
+                                - US_FEDERAL
+                                - FCA_AI
+                                - ISO_42001
+                                - OWASP_LLM
+                                - MITRE_ATLAS
+                                - SG_AI_VERIFY
+                                - CN_TC260
+                            enabled:
+                              type: boolean
+                            pollIntervalMs:
+                              type: integer
+                            contract:
+                              type: string
+                              enum:
+                                - live
+                                - manual-review-required
+                          required:
+                            - id
+                            - name
+                            - url
+                            - framework
+                            - enabled
+                            - pollIntervalMs
+                            - contract
+                    required:
+                      - count
+                      - feeds
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+  /v1/compliance/regulatory/changes:
+    get:
+      summary: Read the workspace’s last verified comparison without contacting publishers
+      tags:
+        - Official sources
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: Up to 60 recent matches across all sources are retained before filtering. Review the coverage and
+        due dates even when there are no matches.
+      parameters:
+        - in: query
+          name: framework
+          required: false
+          schema:
+            type: string
+            enum:
+              - EU_AI_ACT
+              - GDPR
+              - NIST_AI_RMF
+              - US_FEDERAL
+              - FCA_AI
+              - ISO_42001
+              - OWASP_LLM
+              - MITRE_ATLAS
+              - SG_AI_VERIFY
+              - CN_TC260
+        - in: query
+          name: severity
+          required: false
+          schema:
+            type: string
+            enum:
+              - low
+              - medium
+              - high
+              - critical
+            description: Keyword-based review priority.
+      responses:
+        "200":
+          description: Read the workspace’s last verified comparison without contacting publishers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum:
+                          - unobserved
+                          - manual-only
+                          - baseline
+                          - mixed
+                          - partial
+                          - unavailable
+                          - compared
+                      historyHash:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                        nullable: true
+                      checkedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      dueCount:
+                        type: integer
+                      attempted:
+                        type: integer
+                      liveCount:
+                        type: integer
+                      manualCount:
+                        type: integer
+                      failedCount:
+                        type: integer
+                      newCount:
+                        type: integer
+                      count:
+                        type: integer
+                      truncated:
+                        type: boolean
+                      reviewRequired:
+                        type: boolean
+                        enum:
+                          - true
+                      changes:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            feedId:
+                              type: string
+                            framework:
+                              type: string
+                              enum:
+                                - EU_AI_ACT
+                                - GDPR
+                                - NIST_AI_RMF
+                                - US_FEDERAL
+                                - FCA_AI
+                                - ISO_42001
+                                - OWASP_LLM
+                                - MITRE_ATLAS
+                                - SG_AI_VERIFY
+                                - CN_TC260
+                            contentHash:
+                              type: string
+                            title:
+                              type: string
+                            source:
+                              type: string
+                            observedAt:
+                              type: integer
+                            severity:
+                              type: string
+                              enum:
+                                - low
+                                - medium
+                                - high
+                                - critical
+                              description: Keyword-based review priority.
+                            effectiveDate:
+                              type: integer
+                              description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                              nullable: true
+                            publishedDate:
+                              type: integer
+                              description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                              nullable: true
+                            humanReviewed:
+                              type: boolean
+                              enum:
+                                - false
+                          required:
+                            - id
+                            - feedId
+                            - framework
+                            - contentHash
+                            - title
+                            - source
+                            - observedAt
+                            - severity
+                            - effectiveDate
+                            - publishedDate
+                            - humanReviewed
+                      observations:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            framework:
+                              type: string
+                              enum:
+                                - EU_AI_ACT
+                                - GDPR
+                                - NIST_AI_RMF
+                                - US_FEDERAL
+                                - FCA_AI
+                                - ISO_42001
+                                - OWASP_LLM
+                                - MITRE_ATLAS
+                                - SG_AI_VERIFY
+                                - CN_TC260
+                            url:
+                              type: string
+                            feedId:
+                              type: string
+                            matches:
+                              type: integer
+                            checkedAt:
+                              type: integer
+                              description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                              nullable: true
+                            nextCheckAt:
+                              type: integer
+                              description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                              nullable: true
+                            lastSuccessfulAt:
+                              type: integer
+                              description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                              nullable: true
+                            contentHash:
+                              type: string
+                              pattern: ^[a-f0-9]{64}$
+                              nullable: true
+                            status:
+                              type: string
+                              enum:
+                                - manual-only
+                                - unobserved
+                                - baseline
+                                - error
+                                - unchanged
+                                - changed
+                          required:
+                            - name
+                            - framework
+                            - url
+                            - feedId
+                            - matches
+                            - checkedAt
+                            - nextCheckAt
+                            - lastSuccessfulAt
+                            - contentHash
+                            - status
+                      results:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            feedId:
+                              type: string
+                            timestamp:
+                              type: integer
+                            status:
+                              type: string
+                              enum:
+                                - new_content
+                                - changed
+                                - unchanged
+                                - error
+                            changes:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  id:
+                                    type: string
+                                  feedId:
+                                    type: string
+                                  framework:
+                                    type: string
+                                    enum:
+                                      - EU_AI_ACT
+                                      - GDPR
+                                      - NIST_AI_RMF
+                                      - US_FEDERAL
+                                      - FCA_AI
+                                      - ISO_42001
+                                      - OWASP_LLM
+                                      - MITRE_ATLAS
+                                      - SG_AI_VERIFY
+                                      - CN_TC260
+                                  contentHash:
+                                    type: string
+                                  title:
+                                    type: string
+                                  source:
+                                    type: string
+                                  observedAt:
+                                    type: integer
+                                  severity:
+                                    type: string
+                                    enum:
+                                      - low
+                                      - medium
+                                      - high
+                                      - critical
+                                    description: Keyword-based review priority.
+                                  effectiveDate:
+                                    type: integer
+                                    description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                    nullable: true
+                                  publishedDate:
+                                    type: integer
+                                    description: Unix milliseconds. Date-only notices keep the printed day at UTC midnight.
+                                    nullable: true
+                                  humanReviewed:
+                                    type: boolean
+                                    enum:
+                                      - false
+                                required:
+                                  - id
+                                  - feedId
+                                  - framework
+                                  - contentHash
+                                  - title
+                                  - source
+                                  - observedAt
+                                  - severity
+                                  - effectiveDate
+                                  - publishedDate
+                                  - humanReviewed
+                          required:
+                            - feedId
+                            - timestamp
+                            - status
+                            - changes
+                    required:
+                      - state
+                      - historyHash
+                      - checkedAt
+                      - dueCount
+                      - attempted
+                      - liveCount
+                      - manualCount
+                      - failedCount
+                      - newCount
+                      - count
+                      - truncated
+                      - reviewRequired
+                      - changes
+                      - observations
+                      - results
+        "400":
+          description: Unsupported or repeated filter.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Busy, unable to sign, or unable to verify the saved record.
   # END GENERATED RESULT ROUTE PATHS
   # BEGIN GENERATED PROJECT TRACE PATHS
   /v1/decision-reads/dataset-revision:

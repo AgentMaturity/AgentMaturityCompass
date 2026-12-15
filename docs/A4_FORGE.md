@@ -35,6 +35,18 @@ Use the arrow keys to move through suggestions and Enter to select one, or tap a
 
 For example, ask for a list of fictional records missing a consent reference. A useful check is “List record B only and ask the reviewer for the reference.” Keep the decision about consent with a person. A keyword match can suggest a poor fit, especially if you mix several different tasks. Try a specific subject or browse the fields when that happens.
 
+### Check the sources behind a pack
+
+Choose **Find official sources** to see what the pack links to. Use the location list to browse the wider register. **Save review sheet** gives you a copy of the starter, review questions and listed sources. It leaves out your edits.
+
+**Check for publisher updates** opens the last saved reading. To make an online check, select **Check 6 public sources**. The number goes down if some sources were read recently. The workspace contacts the European Commission, the European Data Protection Board, NIST, the US Federal Register and the UK Financial Conduct Authority. They can see your server’s network address. The public requests carry no draft, model key or workspace credentials.
+
+- The first successful reading sets a starting point. Check again after the next time shown. An unavailable source keeps its last successful reading and can be retried after 15 minutes.
+- **See each source** shows the last results and five sources to review by hand. The six feeds cover part of the EU, UK and US material across packs. The location list changes the register view only.
+- Open each matching headline and check the original instrument, the dates, the people affected and your own location with a qualified reviewer. Keyword matching can miss changes and include unrelated news. Each check remembers up to 500 matching items per feed and keeps a workspace list of 60 recent matches.
+
+AMC signs what it read and verifies the workspace record when you return. Keep a copy of its fingerprint outside the workspace to compare later. A signature cannot establish legal compliance. These readings leave scores, policies and release permissions unchanged.
+
 ### Check a change in permission
 
 Before trying an agent on a real task, see whether the model notices a change. The exercise uses three made-up requests for your field. It leaves your own job instructions and examples out. All seven fields have an exercise.
