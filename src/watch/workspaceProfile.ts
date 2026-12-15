@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { getMode } from "../mode/mode.js";
 import { signedWorkspaceHistory } from "../storage/signedWorkspaceHistory.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
@@ -27,11 +28,13 @@ export function readProfile(workspace: string, agent: unknown) {
 
 async function update(workspace: string, agentId: string, events: ProfileSample[],
     level?: ProfileHistory["sensitivity"], revalidate?: () => boolean) {
+  const root = resolve(workspace);
   const guard = () => {
+    if (getMode(root) === "agent") throw new ProfileError(403, "Switch to owner mode before signing observations.");
     if (revalidate?.() === false) throw new ProfileError(403, "Permission to record samples changed.");
   };
   guard();
-  const store = history(resolve(workspace), agentId);
+  const store = history(root, agentId);
   const snapshot = store.read(), prior = snapshot.value;
   const now = Date.now(), accepted = prior?.accepted ?? 0;
   if (prior && prior.updatedAt > now) throw new ProfileError(409, "Check the workspace clock before adding samples.");

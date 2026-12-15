@@ -104,6 +104,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     // HP-06: restoring files from a session's checkpoints is the person's act, never an agent's.
     "session rewind",
     "watch profiler-start",
+    "compliance regulatory-check",
     "target set",
     "vault init",
     "vault unlock",

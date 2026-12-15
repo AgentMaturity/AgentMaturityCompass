@@ -178,3 +178,18 @@ it("retains full-history online sample moments and a 1000-value percentile windo
   // The periodic profile rebuild at event 1100 includes the first 100 high values in its time window.
   expect(profiler.getProfile("online-stats")?.p95LatencyMs).toBe(1000);
 });
+
+it("reading the latest profile leaves the next sequence alert unchanged", () => {
+  function nextAlert(withRead: boolean) {
+    const profiler = new BehavioralProfiler();
+    for (let i = 0; i < 50; i++) profiler.ingest(makeEvent("observations"));
+    for (const toolName of ["list", "read", "list", "read"]) {
+      profiler.ingest(makeEvent("observations", { toolName }));
+    }
+    if (withRead) expect(profiler.getProfile("observations")?.totalEvents).toBe(54);
+    return profiler.ingest(makeEvent("observations", { toolName: "list" })).map(a => a.anomalyType);
+  }
+  const uninterrupted = nextAlert(false);
+  expect(uninterrupted).toContain("novel_sequence");
+  expect(nextAlert(true)).toEqual(uninterrupted);
+});

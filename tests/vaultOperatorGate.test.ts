@@ -248,11 +248,12 @@ function lockedWorkspace(): string {
 }
 
 describe("a signing command asks an interactive operator for the passphrase instead of refusing", () => {
-  it("asks once on stderr, masked, and leaves the vault unlocked in this process only", async () => {
+  it.each(["firewall enable", "watch profiler-start", "compliance regulatory-check"])(
+    "%s asks once on stderr, masked, and leaves the vault unlocked in this process only", async (command) => {
     const workspace = lockedWorkspace();
     setTTY(process.stdin, true);
     prompt.mockResolvedValue({ passphrase: PASS });
-    await askToUnlockForSigning(workspace, "firewall enable");
+    await askToUnlockForSigning(workspace, command);
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(prompt.mock.calls[0]![0][0]).toMatchObject({ type: "password", mask: "*" });
     expect(promptModules.at(-1)).toMatchObject({ output: process.stderr });
@@ -297,7 +298,8 @@ describe("a signing command asks an interactive operator for the passphrase inst
     await askToUnlockForSigning(workspace, "firewall enable");
     setTTY(process.stdin, true);
     for (const name of AGENT_ENV_MARKERS) await askToUnlockForSigning(workspace, "firewall enable", { ...process.env, [name]: "1" });
-    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init", "trust pin-monitor"]) await askToUnlockForSigning(workspace, path);
+    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init", "trust pin-monitor",
+      "watch profiler-status", "watch profiler-anomalies", "compliance regulatory-gap"]) await askToUnlockForSigning(workspace, path);
     expect(prompt).not.toHaveBeenCalled();
     expect(vaultStatus(workspace).unlocked).toBe(false);
   });

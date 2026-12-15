@@ -225,7 +225,7 @@ export class BehavioralProfiler extends EventEmitter {
 
     // Rebuild profile periodically
     if (buffer.length >= this.config.minEventsForProfile && buffer.length % 10 === 0) {
-      this.rebuildProfile(agentId, buffer);
+      this.profiles.set(agentId, this.buildProfile(agentId, buffer));
     }
 
     // Emit anomalies
@@ -301,11 +301,10 @@ export class BehavioralProfiler extends EventEmitter {
     // A read between periodic rebuilds must include the most recent sample.
     const rows = this.eventBuffer.get(agentId);
     if (!rows || rows.length < this.config.minEventsForProfile) return undefined;
-    this.rebuildProfile(agentId, rows);
-    return this.profiles.get(agentId);
+    return this.buildProfile(agentId, rows);
   }
 
-  private rebuildProfile(agentId: string, events: BehavioralEvent[]): void {
+  private buildProfile(agentId: string, events: BehavioralEvent[]): BehavioralProfile {
     const toolUsage = new Map<string, number>();
     const toolSeq = new Map<string, number>();
     const decisions = new Map<string, number>();
@@ -337,7 +336,7 @@ export class BehavioralProfiler extends EventEmitter {
 
     latencies.sort((a, b) => a - b);
 
-    this.profiles.set(agentId, {
+    return {
       agentId,
       windowStart: events[0]?.timestamp ?? 0,
       windowEnd: events[events.length - 1]?.timestamp ?? 0,
@@ -350,6 +349,6 @@ export class BehavioralProfiler extends EventEmitter {
       errorRate: events.length > 0 ? errors / events.length : 0,
       escalationRate: events.length > 0 ? escalations / events.length : 0,
       totalEvents: events.length,
-    });
+    };
   }
 }

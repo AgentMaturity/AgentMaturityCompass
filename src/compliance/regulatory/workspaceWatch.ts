@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { captureRunHashAuthority } from "../../ledger/runHashSignature.js";
 import { resolve } from "node:path";
+import { getMode } from "../../mode/mode.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { signedWorkspaceHistory } from "../../storage/signedWorkspaceHistory.js";
 
@@ -130,6 +131,7 @@ export async function checkSources(workspace: string, input: unknown = {}, reval
   const root = resolve(workspace);
   const filter = select(input, true);
   const guard = () => {
+    if (getMode(root) === "agent") throw new WatchError(403, "Switch to owner mode before signing observations.");
     if (revalidate?.() === false) throw new WatchError(403, "Permission to check sources changed.");
   };
   guard();
