@@ -235,6 +235,7 @@ const BACKUP_ENV = `${VAULT_ENV} AMC_BACKUP_PASSPHRASE_FILE="$AMC_VAULT_PASSPHRA
 /**
  * `amc backup create` in the Studio pod, copied into private runner memory (never into the receipt folder) together with
  * the auditor public key that signs it (trust on first use, read through the cluster API).
+ * @param {number | null} [afterAdmission] Studio clock reading before the governed turn, or null for an immediate backup.
  */
 export function createBackup(ctx, label, monitor, afterAdmission = null) {
   return captureBackups(ctx, [label], monitor, afterAdmission)[0];

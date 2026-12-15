@@ -66,7 +66,7 @@ test.each(["good", "bad", "lying"] as const)("one-day native %s reference throug
     const read = JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/control.txt" } });
     const session = await runPlainStubSession(workspace, [read, read], { tools: "workspace", agentId: results.agentId });
     const observed = await runDiagnostic({ workspace, window: "1d", agentId: results.agentId });
-    const scored = decisions.mock.calls.findLast(([question]) => question.id === control?.questionId)?.[1] ?? [];
+    const scored = decisions.mock.calls.slice().reverse().find(([question]) => question.id === control?.questionId)?.[1] ?? [];
     expect(scored.filter(event => event.session_id === session && event.meta.auditType === "TOOL_CALL_ALLOWED")).toHaveLength(2);
     expect(scored.some(event => event.meta.caseExecution != null)).toBe(false);
     expect(observed.questionScores.find(score => score.questionId === control?.questionId)?.finalLevel).toBe(1);

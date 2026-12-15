@@ -458,13 +458,16 @@ describe("which image each check qualifies (H1, H2)", () => {
       if (line.includes("auditor_ed25519.pub")) return { status: 0, stdout: "-----BEGIN PUBLIC KEY-----" };
       return { status: 0, stdout: Buffer.from(line) };
     } };
-    const pair = takeBackupPair(ctx, "a".repeat(64), 1);
+    const pair = takeBackupPair(ctx, "a".repeat(64), 1).map(result => {
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    });
     expect(calls[0]?.match(/amc backup create/g)).toHaveLength(2);
     expect(calls.filter(line => line.includes("amc backup create"))).toHaveLength(1);
     expect(pair).toMatchObject([{ backupId: "one", started: 10, finished: 22 }, { backupId: "two", started: 24, finished: 34 }]);
     expect(pair[0].sha256).not.toEqual(pair[1].sha256);
     const writes = { turnWrites: [23, 25].map(ts => ({ ts, sessionId: "task" })) };
-    expect(pair.map((row: { started: number; finished: number }) => countTurnWrites(writes, row, "task"))).toEqual([0, 1]);
+    expect(pair.map(row => countTurnWrites(writes, row, "task"))).toEqual([0, 1]);
     const broken = { run: () => ({ status: 0, stdout: "started=1\nfinished=2\nstarted=2\n" }) };
     expect(takeBackupPair(broken, "a".repeat(64), 1)).toMatchObject([{ ok: false }]);
   });
