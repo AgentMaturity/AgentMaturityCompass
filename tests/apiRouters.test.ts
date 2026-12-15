@@ -359,7 +359,7 @@ const m = vi.hoisted(() => ({
   guardCheck: vi.fn(() => ({ allowed: true })),
   runAssurance: vi.fn(async () => ({ ok: true })),
   runDoctorCli: vi.fn(async () => ({ ok: true, checks: [] })),
-  behavioralIngest: vi.fn(() => [{ type: "anomaly" }]),
+  behavioralIngest: vi.fn(() => ({ recorded: true, eventsAccepted: 1 })),
   behavioralGetProfile: vi.fn(() => ({ agentId: "agent-1", events: 1 })),
 
   createWorkOrder: vi.fn(() => ({ workOrder: { workOrderId: "wo-1" }, filePath: "wo.json", sigPath: "wo.sig" })),
@@ -814,11 +814,9 @@ vi.mock("../src/targets/targetProfile.js", () => ({ loadTargetProfile: m.loadTar
 vi.mock("../src/guardrails/guardEngine.js", () => ({ guardCheck: m.guardCheck }));
 vi.mock("../src/assurance/assuranceRunner.js", () => ({ runAssurance: m.runAssurance }));
 vi.mock("../src/doctor/doctorCli.js", () => ({ runDoctorCli: m.runDoctorCli }));
-vi.mock("../src/watch/behavioralProfiler.js", () => ({
-  BehavioralProfiler: class {
-    ingest = m.behavioralIngest;
-    getProfile = m.behavioralGetProfile;
-  }
+vi.mock("../src/watch/workspaceProfile.js", () => ({
+  recordSamples: m.behavioralIngest,
+  readProfile: m.behavioralGetProfile
 }));
 
 vi.mock("../src/workorders/workorderEngine.js", () => ({

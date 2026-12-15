@@ -63,6 +63,8 @@ const V1 = "/api/v1/";
 
 export const API_RESULT_ROUTES: readonly ResultRoute[] = [
   ...resultFamily("api", V1, "runtime_observation", [
+    ["POST", "watch/profiler/event", SELF_ANSWERS], ["GET", "watch/profiler/profile/:agentId", SELF_ANSWERS],
+    ["GET", "watch/profiler/anomalies/:agentId", SELF_ANSWERS],
     ["GET", "score/latest", DIAGNOSTIC], ["GET", "score/history", { items: "runs" }], ["GET", "score/runs"],
     ["POST", "score/run", DIAGNOSTIC], ["GET", "score/run/:runId", DIAGNOSTIC], ["GET", "score/report", DIAGNOSTIC],
     ["GET", "score/report/:runId", DIAGNOSTIC], ["GET", "score/result/:sessionId", SELF_ANSWERS],

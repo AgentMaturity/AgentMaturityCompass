@@ -537,6 +537,32 @@ SSE reconnect contract:
 - The org stream sends `retry: 15000`, emits events with `id: <summaryHash>`, and uses named event types such as `ORG_SCORECARD_UPDATED`.
 - `/events/org` is a live-update stream, not a replay log. `Last-Event-ID` may be sent by clients for their own continuity logging, but missed org events are not replayed from that header today; reconnecting clients should refresh current state from a snapshot/read route.
 
+### Reported activity
+
+Use this when an operator wants to review observations from another system. A workspace signature protects what AMC saved. A caller can omit or misstate events. This report never raises a maturity score, grants a permission or clears an A4 release gate. Native A4 run receipts and live drift checks remain separate.
+
+1. In an initialized workspace, use `amc watch profiler-start --agent example --sensitivity medium` to save a preference. The command starts no background process. This step is optional. Low, medium and high sensitivity use thresholds of 3.5, 2.5 and 1.5 standard deviations.
+2. Submit observations to `POST /api/v1/watch/profiler/event`. Use a writable owner session or the admin token. The `x-amc-native-intent` header must contain `task-workspace-v1`. A cookie request also needs the Studio origin and the current session’s `x-amc-native-csrf` proof. The server assigns receipt times. Send only short, non-sensitive labels. Keep names, private prompts, personal data, credentials and records about real people out of the samples. The old metadata field on single events is ignored.
+3. Read the result with `amc watch profiler-status --agent example` and `amc watch profiler-anomalies --agent example --limit 20`. Add `--json` for scripts. The same report is available at `GET /api/v1/watch/profiler/profile/example` and `GET /api/v1/watch/profiler/anomalies/example`. A read leaves the observations unchanged. Any human reader with workspace access can inspect the report.
+
+A small batch in a test workspace can look like this.
+
+```json
+{
+  "agentId": "example",
+  "events": [
+    { "eventType": "tool_call", "toolName": "list", "latencyMs": 24 },
+    { "eventType": "decision", "decision": "held" }
+  ]
+}
+```
+
+This batch leaves the summary in `collecting`. It takes 50 samples in one hour to build a profile. Compare latency only with 50 timed samples. A zero millisecond value with `latencySamples` equal to zero means no measurement. An empty alert list never establishes safety.
+
+The report includes at most 256 samples from the past hour. A full window can still be incomplete. Check `sampleCount`, `latencySamples`, `truncated` and `state` before interpreting `profile`. The read commands exit with 2 when the summary is unavailable or truncated, 1 on errors and 0 for a complete read. Inspect `anomaliesDetected` even on exit 0. The newest alerts come first.
+
+The time window limits analysis. Signed revisions remain in the workspace under `.amc/watch/reported`. Plan storage and retention before sending events. Batch infrequent observations for review. The endpoint is unsuitable for continuous high-rate telemetry. An unverified record, lost history or a conflicting writer can cause a 409. Read the latest `historyHash` and reconcile the submitted batch before retrying. A duplicate submission counts again. Keep independent backups and hashes if you need to detect replacement of the whole workspace.
+
 ## 2) Studio Control Plane API (`/*`)
 
 Scope:

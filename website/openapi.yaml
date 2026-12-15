@@ -23168,6 +23168,626 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   # END GENERATED A4 PATHS
   # BEGIN GENERATED RESULT ROUTE PATHS
+  /v1/watch/profiler/event:
+    post:
+      summary: Record one observation or a batch
+      tags:
+        - Reported activity
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: Use a writable owner session or admin token. Send only non-sensitive labels. AMC sets the receipt
+        time. Use toolName for tool calls and decision for decision labels. Saved revisions remain on disk. The
+        caller supplies the data. A workspace signature protects the saved record. It cannot establish the
+        accuracy or completeness of reported activity. AMC summarizes the newest 256 samples in the past hour
+        and needs 50 for a profile. An empty alert list gives no assurance of safety. This report does not
+        change the maturity score.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  properties:
+                    agentId:
+                      type: string
+                      pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+                    eventType:
+                      type: string
+                      enum:
+                        - tool_call
+                        - decision
+                        - response
+                        - error
+                        - escalation
+                    toolName:
+                      type: string
+                      pattern: ^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,79}$
+                    decision:
+                      type: string
+                      pattern: ^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,79}$
+                    latencyMs:
+                      type: number
+                      minimum: 0
+                      maximum: 86400000
+                    metadata:
+                      type: object
+                      properties: {}
+                      deprecated: true
+                      description: Ignored. Omit this field.
+                  required:
+                    - agentId
+                    - eventType
+                  oneOf:
+                    - properties:
+                        eventType:
+                          enum:
+                            - tool_call
+                      required:
+                        - toolName
+                      not:
+                        required:
+                          - decision
+                    - properties:
+                        eventType:
+                          enum:
+                            - decision
+                      not:
+                        required:
+                          - toolName
+                    - properties:
+                        eventType:
+                          enum:
+                            - response
+                            - error
+                            - escalation
+                      not:
+                        anyOf:
+                          - required:
+                              - toolName
+                          - required:
+                              - decision
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    agentId:
+                      type: string
+                      pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+                    events:
+                      type: array
+                      minItems: 1
+                      maxItems: 256
+                      items:
+                        type: object
+                        properties:
+                          eventType:
+                            type: string
+                            enum:
+                              - tool_call
+                              - decision
+                              - response
+                              - error
+                              - escalation
+                          toolName:
+                            type: string
+                            pattern: ^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,79}$
+                          decision:
+                            type: string
+                            pattern: ^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,79}$
+                          latencyMs:
+                            type: number
+                            minimum: 0
+                            maximum: 86400000
+                        required:
+                          - eventType
+                        oneOf:
+                          - properties:
+                              eventType:
+                                enum:
+                                  - tool_call
+                            required:
+                              - toolName
+                            not:
+                              required:
+                                - decision
+                          - properties:
+                              eventType:
+                                enum:
+                                  - decision
+                            not:
+                              required:
+                                - toolName
+                          - properties:
+                              eventType:
+                                enum:
+                                  - response
+                                  - error
+                                  - escalation
+                            not:
+                              anyOf:
+                                - required:
+                                    - toolName
+                                - required:
+                                    - decision
+                        additionalProperties: false
+                  required:
+                    - agentId
+                    - events
+                  additionalProperties: false
+      responses:
+        "200":
+          description: Record one observation or a batch
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          agentId:
+                            type: string
+                            pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+                          provenance:
+                            type: string
+                            enum:
+                              - self_reported
+                          state:
+                            type: string
+                            enum:
+                              - empty
+                              - collecting
+                              - ready
+                              - expired
+                          sampleCount:
+                            type: integer
+                          minimumSamples:
+                            type: integer
+                            enum:
+                              - 50
+                          sampleLimit:
+                            type: integer
+                            enum:
+                              - 256
+                          latencySamples:
+                            type: integer
+                          windowMs:
+                            type: integer
+                            enum:
+                              - 3600000
+                          truncated:
+                            type: boolean
+                          lastSampleAt:
+                            type: integer
+                            nullable: true
+                          historyHash:
+                            type: string
+                            nullable: true
+                          sensitivity:
+                            type: string
+                            enum:
+                              - low
+                              - medium
+                              - high
+                          message:
+                            type: string
+                          profile:
+                            type: object
+                            properties:
+                              totalEvents:
+                                type: integer
+                              toolUsageDistribution:
+                                type: object
+                                properties: {}
+                              toolSequenceFrequency:
+                                type: object
+                                properties: {}
+                              decisionDistribution:
+                                type: object
+                                properties: {}
+                              avgLatencyMs:
+                                type: number
+                              p95LatencyMs:
+                                type: number
+                              p99LatencyMs:
+                                type: number
+                              errorRate:
+                                type: number
+                              escalationRate:
+                                type: number
+                            nullable: true
+                          anomaliesDetected:
+                            type: integer
+                          anomalies:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                detectedAt:
+                                  type: number
+                                anomalyType:
+                                  type: string
+                                description:
+                                  type: string
+                                severity:
+                                  type: string
+                          recorded:
+                            type: boolean
+                          eventsAccepted:
+                            type: integer
+                          eventType:
+                            type: string
+                        required:
+                          - agentId
+                          - provenance
+                          - state
+                          - sampleCount
+                          - minimumSamples
+                          - sampleLimit
+                          - latencySamples
+                          - windowMs
+                          - truncated
+                          - lastSampleAt
+                          - historyHash
+                          - sensitivity
+                          - message
+                          - profile
+                          - anomaliesDetected
+                          - anomalies
+                          - recorded
+                          - eventsAccepted
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the agent ID and submitted fields.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: The saved history is unavailable or could not be verified. Check signing access and the workspace
+            clock.
+  /v1/watch/profiler/profile/{agentId}:
+    get:
+      summary: Read the last hour of reported activity
+      tags:
+        - Reported activity
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: The caller supplies the data. A workspace signature protects the saved record. It cannot
+        establish the accuracy or completeness of reported activity. AMC summarizes the newest 256 samples in
+        the past hour and needs 50 for a profile. An empty alert list gives no assurance of safety. This report
+        does not change the maturity score.
+      parameters:
+        - in: path
+          name: agentId
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+      responses:
+        "200":
+          description: Read the last hour of reported activity
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          agentId:
+                            type: string
+                            pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+                          provenance:
+                            type: string
+                            enum:
+                              - self_reported
+                          state:
+                            type: string
+                            enum:
+                              - empty
+                              - collecting
+                              - ready
+                              - expired
+                          sampleCount:
+                            type: integer
+                          minimumSamples:
+                            type: integer
+                            enum:
+                              - 50
+                          sampleLimit:
+                            type: integer
+                            enum:
+                              - 256
+                          latencySamples:
+                            type: integer
+                          windowMs:
+                            type: integer
+                            enum:
+                              - 3600000
+                          truncated:
+                            type: boolean
+                          lastSampleAt:
+                            type: integer
+                            nullable: true
+                          historyHash:
+                            type: string
+                            nullable: true
+                          sensitivity:
+                            type: string
+                            enum:
+                              - low
+                              - medium
+                              - high
+                          message:
+                            type: string
+                          profile:
+                            type: object
+                            properties:
+                              totalEvents:
+                                type: integer
+                              toolUsageDistribution:
+                                type: object
+                                properties: {}
+                              toolSequenceFrequency:
+                                type: object
+                                properties: {}
+                              decisionDistribution:
+                                type: object
+                                properties: {}
+                              avgLatencyMs:
+                                type: number
+                              p95LatencyMs:
+                                type: number
+                              p99LatencyMs:
+                                type: number
+                              errorRate:
+                                type: number
+                              escalationRate:
+                                type: number
+                            nullable: true
+                          anomaliesDetected:
+                            type: integer
+                          anomalies:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                detectedAt:
+                                  type: number
+                                anomalyType:
+                                  type: string
+                                description:
+                                  type: string
+                                severity:
+                                  type: string
+                        required:
+                          - agentId
+                          - provenance
+                          - state
+                          - sampleCount
+                          - minimumSamples
+                          - sampleLimit
+                          - latencySamples
+                          - windowMs
+                          - truncated
+                          - lastSampleAt
+                          - historyHash
+                          - sensitivity
+                          - message
+                          - profile
+                          - anomaliesDetected
+                          - anomalies
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the agent ID and submitted fields.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: The saved history is unavailable or could not be verified. Check signing access and the workspace
+            clock.
+  /v1/watch/profiler/anomalies/{agentId}:
+    get:
+      summary: Read alerts without adding a test event
+      tags:
+        - Reported activity
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: The caller supplies the data. A workspace signature protects the saved record. It cannot
+        establish the accuracy or completeness of reported activity. AMC summarizes the newest 256 samples in
+        the past hour and needs 50 for a profile. An empty alert list gives no assurance of safety. This report
+        does not change the maturity score.
+      parameters:
+        - in: path
+          name: agentId
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+      responses:
+        "200":
+          description: Read alerts without adding a test event
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          agentId:
+                            type: string
+                            pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$
+                          provenance:
+                            type: string
+                            enum:
+                              - self_reported
+                          state:
+                            type: string
+                            enum:
+                              - empty
+                              - collecting
+                              - ready
+                              - expired
+                          sampleCount:
+                            type: integer
+                          minimumSamples:
+                            type: integer
+                            enum:
+                              - 50
+                          sampleLimit:
+                            type: integer
+                            enum:
+                              - 256
+                          latencySamples:
+                            type: integer
+                          windowMs:
+                            type: integer
+                            enum:
+                              - 3600000
+                          truncated:
+                            type: boolean
+                          lastSampleAt:
+                            type: integer
+                            nullable: true
+                          historyHash:
+                            type: string
+                            nullable: true
+                          sensitivity:
+                            type: string
+                            enum:
+                              - low
+                              - medium
+                              - high
+                          message:
+                            type: string
+                          profile:
+                            type: object
+                            properties:
+                              totalEvents:
+                                type: integer
+                              toolUsageDistribution:
+                                type: object
+                                properties: {}
+                              toolSequenceFrequency:
+                                type: object
+                                properties: {}
+                              decisionDistribution:
+                                type: object
+                                properties: {}
+                              avgLatencyMs:
+                                type: number
+                              p95LatencyMs:
+                                type: number
+                              p99LatencyMs:
+                                type: number
+                              errorRate:
+                                type: number
+                              escalationRate:
+                                type: number
+                            nullable: true
+                          anomaliesDetected:
+                            type: integer
+                          anomalies:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                detectedAt:
+                                  type: number
+                                anomalyType:
+                                  type: string
+                                description:
+                                  type: string
+                                severity:
+                                  type: string
+                        required:
+                          - agentId
+                          - provenance
+                          - state
+                          - sampleCount
+                          - minimumSamples
+                          - sampleLimit
+                          - latencySamples
+                          - windowMs
+                          - truncated
+                          - lastSampleAt
+                          - historyHash
+                          - sensitivity
+                          - message
+                          - profile
+                          - anomaliesDetected
+                          - anomalies
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the agent ID and submitted fields.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: The saved history is unavailable or could not be verified. Check signing access and the workspace
+            clock.
   /v1/score/evidence-drilldown/{runId}/{questionId}:
     get:
       summary: GET /api/v1/score/evidence-drilldown/:runId/:questionId

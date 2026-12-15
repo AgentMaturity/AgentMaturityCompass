@@ -78,6 +78,7 @@ const OWNER_MUTATION_PATHS = new Set([
   "/api/v1/assurance/waiver/revoke",
   "/api/v1/compliance/init",
   "/api/v1/compliance/regulatory/check",
+  "/api/v1/watch/profiler/event",
   "/api/v1/waiver/revoke",
   "/api/v1/adapters/init",
   "/api/v1/adapters/configure",

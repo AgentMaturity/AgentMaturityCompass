@@ -7,8 +7,6 @@ GET /api/v1/plugins/workspace-verify
 GET /api/v1/shield/exploit-confirmation/scopes/{}
 GET /api/v1/shield/red-team/status
 GET /api/v1/shield/score-explainability/{}
-GET /api/v1/watch/profiler/anomalies/{}
-GET /api/v1/watch/profiler/profile/{}
 GET /approvals
 GET /approvals/{}
 GET /assurance/cert/latest
@@ -168,7 +166,6 @@ POST /api/v1/watch/inspect-provider-drift
 POST /api/v1/watch/judge-calibration
 POST /api/v1/watch/live-drift
 POST /api/v1/watch/patronus-provider-drift
-POST /api/v1/watch/profiler/event
 POST /api/v1/watch/promptfoo-provider-drift
 POST /api/v1/watch/provider-drift
 POST /api/v1/watch/replay-corpus

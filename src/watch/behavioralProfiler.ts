@@ -298,6 +298,10 @@ export class BehavioralProfiler extends EventEmitter {
    * Get the current behavioral profile for an agent.
    */
   getProfile(agentId: string): BehavioralProfile | undefined {
+    // A read between periodic rebuilds must include the most recent sample.
+    const rows = this.eventBuffer.get(agentId);
+    if (!rows || rows.length < this.config.minEventsForProfile) return undefined;
+    this.rebuildProfile(agentId, rows);
     return this.profiles.get(agentId);
   }
 

@@ -9,6 +9,7 @@ import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTas
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
+import { profileOperations } from "../dist/studio/profileOpenapi.js";
 import { sourceOperations } from "../dist/studio/sourceOpenapi.js";
 import { API_RESULT_ROUTES, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
 
@@ -133,8 +134,8 @@ const described = new Set(Object.keys(document.paths).filter(key => !Object.hasO
 const missingResultRoutes = API_RESULT_ROUTES.filter(route => !described.has(shapeOf(route.path)));
 const resultPaths = Object.fromEntries(Object.entries(withClaimResponses({}, missingResultRoutes, true, true))
   .map(([path, methods]) => [path.replace(/^\/api\//, "/"), schema30(methods)]));
-// Keep the complete source check, admission headers and read-only history together in both documents.
-Object.assign(resultPaths, publicPaths(withClaimResponses(sourceOperations(), API_RESULT_ROUTES, true)));
+// Keep the signed observation inputs and read-only history together in both documents.
+Object.assign(resultPaths, publicPaths(withClaimResponses({ ...sourceOperations(), ...profileOperations() }, API_RESULT_ROUTES, true)));
 output = publishBlock(output, "PATHS", resultPaths, 2, appendPaths, RESULT_LABEL);
 const proofHeaders = paths["/v1/native-tasks"].post.parameters.filter(parameter => parameter.in === "header");
 for (const action of ["decide", "cancel"]) {

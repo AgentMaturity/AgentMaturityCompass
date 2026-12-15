@@ -2,11 +2,8 @@ import { z } from "zod";
 import { captureRunHashAuthority } from "../../ledger/runHashSignature.js";
 import { resolve } from "node:path";
 import { sha256Hex } from "../../utils/hash.js";
-import { workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
-import {
-  captureWorkspaceRecordPredecessor, prepareWorkspaceRecordAsync, readTrustedWorkspaceRecords,
-  withWorkspaceRecordPublicationLock, type RecordEnvelope
-} from "../../storage/workspaceRecordStore.js";
+import { signedWorkspaceHistory } from "../../storage/signedWorkspaceHistory.js";
+
 import { isEgressRefusal } from "../../residency/checkEgress.js";
 import { RegulatoryMonitor, type RegulatoryFeed, type RegulatoryChange } from "../regulatoryAutomation.js";
 import { sourceCatalog } from "./feeds.js";
@@ -54,21 +51,8 @@ function select(input: unknown, writing: boolean) {
   return { feeds, live, level };
 }
 
-function stored(workspace: string) {
-  try {
-    const prior = captureWorkspaceRecordPredecessor(workspace, location, "watch");
-    const { records, findings } = readTrustedWorkspaceRecords<RecordEnvelope>(workspace, location, { requireEmptyHistoryProof: true });
-    if (findings.length || records.length > 1) throw damaged();
-    const current = records[0];
-    if (!current) {
-      if (prior.target !== null) throw damaged();
-      return { prior, value: null, hash: null };
-    }
-    const value = history.parse(current);
-    if (value.workspaceId !== workspaceIdFromDirectory(workspace) || !prior.target || prior.head !== current.record_hash ||
-        current.signature === "unsigned" || !current.signature) throw damaged();
-    return { prior, value, hash: current.record_hash };
-  } catch { throw damaged(); }
+function sourceHistory(workspace: string) {
+  return signedWorkspaceHistory(workspace, location, "watch", record => history.parse(record), damaged);
 }
 
 function existing(record: History | null, feed: RegulatoryFeed) {
@@ -114,7 +98,7 @@ function view(filter: ReturnType<typeof select>, value: History | null, hash: st
 export function readSourceHistory(workspace: string, input: unknown = {}) {
   const filter = select(input, false);
   if (!filter.live.length) return view(filter, null, null);
-  const { value, hash } = withWorkspaceRecordPublicationLock(workspace, location, () => stored(workspace));
+  const { value, hash } = sourceHistory(workspace).read();
   return view(filter, value, hash);
 }
 
@@ -153,7 +137,9 @@ export async function checkSources(workspace: string, input: unknown = {}, reval
   if (pending.has(root)) throw new WatchError(409, "A source check is already in progress in this workspace.");
   pending.add(root);
   try {
-    const { prior, value, hash } = withWorkspaceRecordPublicationLock(root, location, () => stored(root));
+    const store = sourceHistory(root);
+    const snapshot = store.read();
+    const { value, hash } = snapshot;
     const now = Date.now();
     const feeds = filter.live.filter(feed => due(feed, existing(value, feed)) <= now);
     if (!feeds.length) return view(filter, value, hash);
@@ -181,18 +167,13 @@ export async function checkSources(workspace: string, input: unknown = {}, reval
     const recent = [...new Map([...additions, ...(value?.changes ?? [])].map(change => [change.id, change])).values()];
     const previous = value?.observations.filter(row => !attempted.includes(row.feedId)) ?? [];
     const body = history.parse({
-      id: "watch", format: "amc.regulatory-watch.v1", workspaceId: workspaceIdFromDirectory(root), checkedAt,
+      id: "watch", format: "amc.regulatory-watch.v1", workspaceId: store.workspaceId, checkedAt,
       observations: [...previous, ...checked.map(c => c.observed)], changes: recent.slice(0, noticeLimit),
       truncated: value?.truncated || recent.length > noticeLimit
     });
-    const publication = await prepareWorkspaceRecordAsync(root, location, body.id, body, checkedAt, prior, { beforePublish });
-    return withWorkspaceRecordPublicationLock(root, location, () => {
-      if (stored(root).hash !== hash) throw damaged();
-      const record = publication.publish();
-      const confirmed = stored(root);
-      if (confirmed.hash !== record.record_hash) throw damaged();
-      return view(filter, confirmed.value, confirmed.hash, attempted, additions);
-    });
+    const saved = await store.replace(snapshot, body, checkedAt, beforePublish);
+    return view(filter, saved.value, saved.hash, attempted, additions);
+
   } catch (error) {
     if (error instanceof WatchError) throw error;
     throw new WatchError(409, "Could not save a signed comparison. Check the workspace, signing access and history, then try again.");

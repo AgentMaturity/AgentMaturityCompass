@@ -21419,74 +21419,34 @@ registerLifecycleGovernanceCommands(lifecycle, () => activeAgent(program), audit
 // ── Watch Behavioral Profiler ─────────────────────────────────────────────────
 watch
   .command("profiler-start")
-  .description("Start behavioral profiling for an agent")
+  .description("Save the sensitivity for an agent’s reported activity")
   .requiredOption("--agent <id>", "Agent ID to profile")
   .option("--sensitivity <level>", "Sensitivity: low, medium, or high", "medium")
-  .action(async (opts: { agent: string; sensitivity?: string }) => {
-    try {
-      const { BehavioralProfiler } = await import("./watch/behavioralProfiler.js");
-      const sigmaMap: Record<string, number> = { low: 3.5, medium: 2.5, high: 1.5 };
-      const sigma = sigmaMap[opts.sensitivity ?? "medium"] ?? 2.5;
-      const profiler = new BehavioralProfiler({ anomalyThresholdSigma: sigma, enablePushAlerts: true });
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Behavioral Profiler"));
-      console.log(chalk.gray("Agent:"), opts.agent);
-      console.log(chalk.gray("Sensitivity:"), opts.sensitivity ?? "medium");
-      console.log(chalk.gray("Anomaly threshold:"), `${sigma}σ`);
-      console.log(chalk.gray("Window:"), "1 hour (default)");
-      console.log(chalk.gray("Push alerts:"), chalk.green("enabled"));
-      console.log(chalk.green("\nProfiler initialized. Feed events via the API or watch.profiler-status to check state."));
-      console.log(chalk.gray("Instance ready:"), profiler ? chalk.green("yes") : chalk.red("no"));
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+  .option("--json", "Output as JSON")
+  .action(async (opts: { agent: string; sensitivity?: string; json?: boolean }) => {
+    const { profileCli } = await import("./watch/profileCli.js");
+    await profileCli(process.cwd(), "start", opts);
   });
 
 watch
   .command("profiler-status")
-  .description("Show behavioral profiler status and any recent anomalies")
+  .description("Check the last hour of reported activity and sample coverage")
   .option("--agent <id>", "Filter by agent ID")
-  .action(async (opts: { agent?: string }) => {
-    try {
-      const { BehavioralProfiler } = await import("./watch/behavioralProfiler.js");
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Behavioral Profiler Status"));
-      console.log(chalk.gray("Module:"), "BehavioralProfiler");
-      console.log(chalk.gray("Status:"), chalk.green("available"));
-      if (opts.agent) console.log(chalk.gray("Agent filter:"), opts.agent);
-      console.log(chalk.gray("Capabilities:"), "latency_spike, novel_sequence, error_surge, trust_degradation");
-      console.log(chalk.gray("Config options:"), "windowSizeMs, anomalyThresholdSigma, minEventsForProfile");
-      const profiler = new BehavioralProfiler();
-      console.log(chalk.gray("Instance:"), profiler ? chalk.green("ready") : chalk.red("failed"));
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+  .option("--json", "Output as JSON")
+  .action(async (opts: { agent?: string; json?: boolean }) => {
+    const { profileCli } = await import("./watch/profileCli.js");
+    await profileCli(process.cwd(), "status", { ...opts, agent: opts.agent ?? activeAgent(program) ?? "default" });
   });
 
 watch
   .command("profiler-anomalies")
-  .description("List detected behavioral anomalies for an agent")
+  .description("Read alerts from an agent’s saved activity without adding a sample")
   .requiredOption("--agent <id>", "Agent ID")
   .option("--limit <n>", "Maximum number of anomalies to show", "20")
-  .action(async (opts: { agent: string; limit?: string }) => {
-    try {
-      const { BehavioralProfiler } = await import("./watch/behavioralProfiler.js");
-      const limit = parseInt(opts.limit ?? "20", 10);
-      const profiler = new BehavioralProfiler();
-      // Inject a sample event to demonstrate the profiler
-      const sampleAnomalies = profiler.ingest({
-        agentId: opts.agent,
-        eventType: "tool_call",
-        timestamp: Date.now(),
-        toolName: "demo_tool",
-        latencyMs: 50,
-      });
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Behavioral Anomalies"));
-      console.log(chalk.gray("Agent:"), opts.agent);
-      console.log(chalk.gray("Limit:"), limit);
-      if (sampleAnomalies.length === 0) {
-        console.log(chalk.green("No anomalies detected (insufficient baseline data for new agents)."));
-      } else {
-        for (const a of sampleAnomalies.slice(0, limit)) {
-          const color = a.severity === "critical" ? chalk.red : a.severity === "warn" ? chalk.yellow : chalk.gray;
-          console.log(color(`  [${a.severity.toUpperCase()}] ${a.anomalyType}: ${a.description}`));
-        }
-      }
-    } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
+  .option("--json", "Output as JSON")
+  .action(async (opts: { agent: string; limit?: string; json?: boolean }) => {
+    const { profileCli } = await import("./watch/profileCli.js");
+    await profileCli(process.cwd(), "anomalies", opts);
   });
 
 // ── Compliance Regulatory Monitor ─────────────────────────────────────────────

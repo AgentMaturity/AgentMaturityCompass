@@ -1506,9 +1506,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime | `--provider <provider>`<br>`--endpoint <url>`<br>`--api-key <key>`<br>`--api-key-file <path>`<br>`--secret-key-file <path>`<br>`--project <id>`<br>`--poll-interval <ms>`<br>`--agent <agentId>` | - |
 | `amc watch explain` | Generate explainability packet for an agent run | `--json` | - |
 | `amc watch host-hardening` | Check host hardening status for this AMC deployment | `--json` | - |
-| `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent | `--agent <id>`<br>`--limit <n>` | - |
-| `amc watch profiler-start` | Start behavioral profiling for an agent | `--agent <id>`<br>`--sensitivity <level>` | - |
-| `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies | `--agent <id>` | - |
+| `amc watch profiler-anomalies` | Read alerts from an agent’s saved activity without adding a sample | `--agent <id>`<br>`--limit <n>`<br>`--json` | - |
+| `amc watch profiler-start` | Save the sensitivity for an agent’s reported activity | `--agent <id>`<br>`--sensitivity <level>`<br>`--json` | - |
+| `amc watch profiler-status` | Check the last hour of reported activity and sample coverage | `--agent <id>`<br>`--json` | - |
 | `amc watch providers` | Show connected observability providers and trace stats | `--agent <agentId>` | - |
 | `amc watch safety-test` | Run safety tests for an agent | `--category <category>`<br>`--verbose`<br>`--model <modelId>`<br>`--json` | - |
 | `amc watch start` | Start continuous production monitoring for an agent | `--agent <id>`<br>`--interval <seconds>`<br>`--alert-threshold <score>`<br>`--score-drop-threshold <n>`<br>`--no-webhooks` | - |

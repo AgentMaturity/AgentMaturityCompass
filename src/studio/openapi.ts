@@ -23,6 +23,7 @@ import { adapterOperations, incidentRecordOperations, benchmarkOperations } from
 import { trustClaimOperations, privacyDemoOperations } from "./trustOpenapi.js";
 import { consoleReportOperations } from "./consoleReportsOpenapi.js";
 import { resourceOperations } from "./resourceOpenapi.js";
+import { profileOperations } from "./profileOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
@@ -2085,6 +2086,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...privacyDemoOperations(),
     ...consoleReportOperations(),
     ...resourceOperations(),
+    ...profileOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),

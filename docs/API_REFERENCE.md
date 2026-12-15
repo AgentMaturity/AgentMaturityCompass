@@ -1263,7 +1263,7 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 1244 | `amc session show` | Show a session's projected conversation and its event spine |
 | 1245 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin |
 | 1246 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions |
-| 1247 | `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint |
+| 1247 | `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code |
 | 1248 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint |
 | 1249 | `amc sessions` | View and analyze user sessions |
 | 1250 | `amc sessions list` | List native agent-loop sessions (with resume hints) and observability sessions |
@@ -1519,9 +1519,9 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 1500 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime |
 | 1501 | `amc watch explain` | Generate explainability packet for an agent run |
 | 1502 | `amc watch host-hardening` | Check host hardening status for this AMC deployment |
-| 1503 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent |
-| 1504 | `amc watch profiler-start` | Start behavioral profiling for an agent |
-| 1505 | `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies |
+| 1503 | `amc watch profiler-anomalies` | Read alerts from an agent’s saved activity without adding a sample |
+| 1504 | `amc watch profiler-start` | Save the sensitivity for an agent’s reported activity |
+| 1505 | `amc watch profiler-status` | Check the last hour of reported activity and sample coverage |
 | 1506 | `amc watch providers` | Show connected observability providers and trace stats |
 | 1507 | `amc watch safety-test` | Run safety tests for an agent |
 | 1508 | `amc watch start` | Start continuous production monitoring for an agent |
@@ -9160,6 +9160,7 @@ Write a ten-minute project-scoped trace credential into a new owner-only file
 | `--agent <id>` | - |
 | `--region <code>` | - |
 | `--out <path>` | - |
+| `--link-sessions` | - |
 | `--error-categories` | - |
 | `--structured-retrieval-ranks` | - |
 | `--retrieval-ranks` | - |
@@ -11715,12 +11716,15 @@ Verify the ledger and report open, released, interrupted, closed, and quarantine
 
 #### `amc session verify-export`
 
-Verify an exported session offline against a pinned monitor key fingerprint
+Check a session export offline against an independently saved fingerprint or run code
 
 
 | Option | Description |
 |--------|-------------|
 | `--accept-unverifiable-content` | - |
+| `--expect-artifact <sha256>` | - |
+| `--source-session <id>` | - |
+| `--source-bundle <file>` | - |
 | `--run-code <code>` | - |
 | `--json` | - |
 | `--expect-monitor <sha256>` | - |
@@ -12878,6 +12882,7 @@ Query locally authorized, signed project span projections
 | `--project <id>` | - |
 | `--lease <id>` | - |
 | `--trace <id>` | - |
+| `--conversation <digest>` | - |
 | `--kind <kind>` | - |
 | `--status <status>` | - |
 | `--from <ms>` | - |
@@ -12928,6 +12933,7 @@ Save filter parameters in this workspace
 | `--project <id>` | - |
 | `--lease <id>` | - |
 | `--trace <id>` | - |
+| `--conversation <digest>` | - |
 | `--kind <kind>` | - |
 | `--status <status>` | - |
 | `--from <ms>` | - |
@@ -13720,32 +13726,35 @@ Check host hardening status for this AMC deployment
 
 #### `amc watch profiler-anomalies`
 
-List detected behavioral anomalies for an agent
+Read alerts from an agent’s saved activity without adding a sample
 
 
 | Option | Description |
 |--------|-------------|
 | `--agent <id>` | - |
 | `--limit <n>` | - |
+| `--json` | - |
 
 #### `amc watch profiler-start`
 
-Start behavioral profiling for an agent
+Save the sensitivity for an agent’s reported activity
 
 
 | Option | Description |
 |--------|-------------|
 | `--agent <id>` | - |
 | `--sensitivity <level>` | - |
+| `--json` | - |
 
 #### `amc watch profiler-status`
 
-Show behavioral profiler status and any recent anomalies
+Check the last hour of reported activity and sample coverage
 
 
 | Option | Description |
 |--------|-------------|
 | `--agent <id>` | - |
+| `--json` | - |
 
 #### `amc watch providers`
 

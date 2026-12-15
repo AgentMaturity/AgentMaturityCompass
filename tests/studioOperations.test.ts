@@ -88,6 +88,27 @@ describe("published Studio operations", () => {
     expect(body(path + "/snapshot", "201")({})).toBe(true);
   });
 
+  test("requires signed sample intent, short action labels and a bounded batch", () => {
+    const path = "/watch/profiler/event";
+    const post = operation(path);
+    expect(post["x-amc-roles"]).toEqual(["OWNER"]);
+    expect(post.parameters).toMatchObject([{ name: NATIVE_INTENT_HEADER, required: true },
+      { name: NATIVE_CSRF_HEADER, required: false }]);
+    const valid = body(path), agentId = "example";
+    const single = { eventType: "tool_call", toolName: "list", latencyMs: 35 };
+    expect(valid({ agentId, ...single })).toBe(true);
+    expect(valid({ agentId, eventType: "tool_call" })).toBe(false);
+    expect(valid({ agentId, eventType: "response", decision: "held" })).toBe(false);
+    expect(valid({ agentId, events: [single, { eventType: "decision", decision: "held" }] })).toBe(true);
+    expect(valid({ agentId, events: Array(257).fill(single) })).toBe(false);
+    expect(valid({ agentId, ...single, timestamp: 0 })).toBe(false);
+    for (const read of ["profile", "anomalies"]) {
+      const entry = operation("/watch/profiler/" + read + "/{agentId}", "get");
+      expect(entry.description).toContain("The caller supplies the data");
+      expect(entry["x-amc-roles"]).toContain("VIEWER");
+    }
+  });
+
   test("makes the provenance and limits of claims, scores and demonstrations visible", () => {
     const sign = body("/score/trust/create-claim", "201");
     const fields = { agentId: "a", publicKeyHash: "hash", issuingWorkspace: "w", audience: "receiver" };

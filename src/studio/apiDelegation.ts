@@ -3,7 +3,7 @@ import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
-import { assertNativeBrowserAdmission, isSourceCheck, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
+import { assertNativeBrowserAdmission, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
 export interface StudioApiAuthContext {
@@ -136,11 +136,11 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     principal = principalFromAuth(apiAuth) ?? undefined;
     adminToken = apiAuth.isAdmin;
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
-    const sourceCheck = isSourceCheck(params.pathname, params.method);
+    const signedObservation = isSignedObservation(params.pathname, params.method);
     const proposal = params.pathname === "/api/v1/agents/proposals" && params.method.toUpperCase() === "POST";
     revalidateAuthority = () => {
-      if (sourceCheck && (apiAuth.userId === "local-demo" || !params.nativeExecutionAllowed?.())) {
-        params.json(params.res, 403, { error: "Sign in to a writable workspace before checking sources." });
+      if (signedObservation && (apiAuth.userId === "local-demo" || !params.nativeExecutionAllowed?.())) {
+        params.json(params.res, 403, { error: "Sign in to a writable workspace before recording observations." });
         return false;
       }
       if (proposal && !params.nativeExecutionAllowed?.()) {
@@ -160,7 +160,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
       return params.requireRoles({ auth: current, res: params.res, workspace: params.workspace, roles: nativeDemo ? ["VIEWER"] : accessPolicy.roles });
     };
     const removingMemory = params.pathname === "/api/v1/memory" && params.method.toUpperCase() === "DELETE";
-    if (isNativeStudioPath(params.pathname) || removingMemory || proposal || sourceCheck) {
+    if (isNativeStudioPath(params.pathname) || removingMemory || proposal || signedObservation) {
       const actor = { isAdmin: apiAuth.isAdmin, userId: apiAuth.userId ?? null, nativeCsrfToken: apiAuth.nativeCsrfToken ?? null };
       try {
         assertNativeBrowserAdmission({ req: params.req, actor, allowedOrigins: params.nativeAllowedOrigins ?? [] });
@@ -175,7 +175,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return true;
         }
         browserOwnerId = actor.userId;
-      } else if (!sourceCheck) {
+      } else if (!signedObservation) {
         if (!params.nativeTaskService) {
           params.json(params.res, 503, { error: "Native task service is unavailable." });
           return true;

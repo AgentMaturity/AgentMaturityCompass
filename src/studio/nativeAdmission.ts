@@ -78,12 +78,13 @@ export function isNativeApprovalMutationPath(pathname: string, method: string): 
     && /^\/approvals\/(?:[^/]+\/(?:approve|deny)|requests\/[^/]+\/(?:decide|cancel))$/.test(pathname);
 }
 
-export function isSourceCheck(pathname: string, method: string) {
-  return pathname === "/api/v1/compliance/regulatory/check" && method.toUpperCase() === "POST";
+export function isSignedObservation(pathname: string, method: string) {
+  return method.toUpperCase() === "POST" &&
+    (pathname === "/api/v1/compliance/regulatory/check" || pathname === "/api/v1/watch/profiler/event");
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
-  return isSourceCheck(pathname, method) || isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
+  return isSignedObservation(pathname, method) || isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
     || (pathname === "/api/v1/agents/proposals" && method.toUpperCase() === "POST")
     || (pathname === "/api/v1/memory" && method.toUpperCase() === "DELETE");
 }
