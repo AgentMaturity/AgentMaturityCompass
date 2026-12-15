@@ -1,4 +1,5 @@
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
+import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE, NATIVE_CSRF_HEADER } from "./nativeAdmission.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 export type Paths = Record<string, Record<string, OpenApiOperation>>;
@@ -18,6 +19,7 @@ export interface Endpoint {
   summary: string;
   description?: string;
   sessionOnly?: boolean;
+  nativeIntent?: boolean;
   query?: Record<string, object>;
   requiredQuery?: string[];
   parameters?: Record<string, object>;
@@ -30,7 +32,7 @@ export interface Endpoint {
   responses?: Record<string, { description: string }>;
 }
 
-function parametersFor({ path, parameters, query, requiredQuery }: Endpoint): Record<string, unknown>[] {
+function parametersFor({ path, parameters, query, requiredQuery, nativeIntent, sessionOnly }: Endpoint): Record<string, unknown>[] {
   const result: Record<string, unknown>[] = [];
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1]!;
@@ -38,6 +40,10 @@ function parametersFor({ path, parameters, query, requiredQuery }: Endpoint): Re
   }
   for (const [name, schema] of Object.entries(query ?? {})) {
     result.push({ in: "query", name, required: requiredQuery?.includes(name) ?? false, schema });
+  }
+  if (nativeIntent) {
+    result.push({ name: NATIVE_INTENT_HEADER, in: "header", required: true, schema: { type: "string", enum: [NATIVE_INTENT_VALUE] } },
+      { name: NATIVE_CSRF_HEADER, in: "header", description: "Required for a browser session.", required: !!sessionOnly, schema: text });
   }
   return result;
 }

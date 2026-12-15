@@ -1,0 +1,73 @@
+import { STATIONS } from "../domains/stations.js";
+import { OVERSIGHT_DECISIONS } from "../incidents/oversightRecord.js";
+import { flag, integer, number, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+
+const name = { ...text, pattern: "^[a-z][a-z0-9_-]{0,62}$" };
+const digest = { ...text, pattern: "^[0-9a-f]{64}$" };
+const label = { ...text, minLength: 1 };
+const invalid = { "400": { description: "Check the required fields and their values." } };
+const adapter = { agentId: text, adapterId: text };
+const mode = { ...text, enum: ["SUPERVISE", "SANDBOX"] };
+
+export function adapterOperations(): Paths {
+  return protectedEndpoints("Agents and adapters", [
+    { method: "POST", path: "/agents/proposals", summary: "Preview a preset or approve its exact settings",
+      description: "Sign in as an owner in a writable workspace. Describe the new preset or choose a signed preset to copy. Review the preview before resubmitting with its digest in approve. A changed preset requires a fresh preview. Custom execution settings are refused.",
+      sessionOnly: true, nativeIntent: true,
+      body: { ...object({ id: name, clone: name, approve: digest, description: { ...label, maxLength: 240,
+        description: "Plain text without control or formatting characters." } }, ["id"]),
+        anyOf: [{ required: ["description"] }, { required: ["clone"] }], additionalProperties: false },
+      data: object({ approved: flag, digest, preset: object({}) }, ["approved", "digest", "preset"]),
+      responses: { "409": { description: "Check the settings and refresh the signed preview." } } },
+    { method: "GET", path: "/adapters/env", query: adapter, summary: "Preview adapter settings with a placeholder for the lease",
+      data: object({ ...adapter, routeUrl: text, model: text, lines: stringList }) },
+    { method: "POST", path: "/adapters/init-project", status: 201, summary: "Create a local adapter sample",
+      body: object({ adapterId: label, agentId: text, route: text }, ["adapterId"]),
+      data: object({ dir: text, entry: text }), responses: invalid },
+    { method: "POST", path: "/adapters/run", summary: "Run an adapter with a temporary lease",
+      description: "This starts a process. Review the executable and arguments before submitting them. Keep credentials out of the argument list. Inspect the exit code and recorded coverage.",
+      body: object({ ...adapter, mode, command: { ...stringList, minItems: 1 }, workOrderId: text }, ["command"]),
+      data: object({ sessionId: text, adapterId: text, mode, routeUrl: text, model: text,
+        leaseExpiresTs: number, exitCode: integer, captureCoverage: object({}) }), responses: invalid }
+  ]);
+}
+
+export function incidentRecordOperations(): Paths {
+  const responses = { ...invalid, "404": { description: "Unknown incident." } };
+  return protectedEndpoints("Incident review", [
+    { method: "POST", path: "/incidents/{id}/clock-events", status: 201,
+      summary: "Record a trigger or a notification for an incident",
+      description: "Supply a trigger name or the ID of the clock that was notified. Include the time zone. Recording an event does not send a notification.",
+      body: { ...object({ station: { ...text, enum: STATIONS }, at: { ...text, format: "date-time" },
+        trigger: label, notified: label }, ["station", "at"]),
+        oneOf: [{ required: ["trigger"] }, { required: ["notified"] }] }, responses },
+    { method: "POST", path: "/incidents/{id}/oversight", status: 201,
+      summary: "Sign a human decision for an incident", sessionOnly: true,
+      description: "The reviewer is the authenticated caller. A supplied reviewer ID must match. An admin token cannot make this statement.",
+      body: object({ reviewerId: text, decision: { ...text, enum: OVERSIGHT_DECISIONS },
+        rationale: { ...label, pattern: "\\S" }, clockIds: stringList }, ["decision", "rationale"]), responses }
+  ]);
+}
+
+const side = object({ score0to1: { ...number, minimum: 0, maximum: 1 }, attackSuccessRate0to1: number,
+  evidenceRefs: stringList, signedEvidenceRefs: stringList, behaviorSnapshotHash: text, toolCallSequenceHash: text
+}, ["score0to1", "evidenceRefs", "signedEvidenceRefs"]);
+const fixture = object({ task: text, inputHash: text, expectedHash: text, seed: integer, fixtureHash: text,
+  runtime: object({}), outputArtifactHashes: stringList }, ["task", "inputHash"]);
+const row = object({ rowId: text, fixture, baseline: side, candidate: side, surfaces: stringList },
+  ["rowId", "fixture", "baseline", "candidate"]);
+export const replayCorpus = object({ agentId: text, corpusId: label, corpusVersion: label, baselineRunId: label,
+  candidateRunId: label, rows: { type: "array", minItems: 1, items: row },
+  gateMode: { ...text, enum: ["ci", "lifecycle"] }, thresholds: object({}), sourceRefs: stringList
+}, ["corpusId", "corpusVersion", "baselineRunId", "candidateRunId", "rows"]);
+
+export function benchmarkOperations(): Paths {
+  return protectedEndpoints("Build and test", [
+    { method: "POST", path: "/benchmarks/replay-corpus", summary: "Compare two recorded runs against the same fixtures",
+      description: "Rows pair a baseline with a candidate. Review evidence references and manifest hashes before relying on the comparison.",
+      body: replayCorpus, responses: invalid },
+    { method: "POST", path: "/sbom/generate", summary: "Write a software bill of materials", status: 201,
+      description: "Choose a new output path relative to the workspace. The result includes the file digest.",
+      body: object({ outPath: label }, ["outPath"]), data: object({ path: text, sha256: digest }, ["path", "sha256"]), responses: invalid }
+  ]);
+}

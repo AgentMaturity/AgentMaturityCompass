@@ -1,6 +1,5 @@
 import { flag, integer, object, protectedEndpoints, text, type Paths } from "./protectedOpenapi.js";
 import { sourceCatalog } from "../compliance/regulatory/feeds.js";
-import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE, NATIVE_CSRF_HEADER } from "./nativeAdmission.js";
 
 const all = (fields: Record<string, object>) => object(fields, Object.keys(fields));
 const rows = (items: object) => ({ type: "array", items });
@@ -29,7 +28,7 @@ const responses = {
 
 export function sourceOperations(): Paths {
   const path = "/compliance/regulatory/";
-  const result = protectedEndpoints("Official sources", [
+  return protectedEndpoints("Official sources", [
     { method: "GET", path: path + "feeds", summary: "List available publishers and sources for manual review",
       description: "The catalogue contains historical reachability notes. Use the saved observations for this workspace’s last reading.",
       data: all({ count: integer, feeds: rows(all({ id: text, name: text, url: text, framework, enabled: flag,
@@ -37,13 +36,10 @@ export function sourceOperations(): Paths {
     { method: "GET", path: path + "changes", summary: "Read the workspace’s last verified comparison without contacting publishers",
       description: "Up to 60 recent matches across all sources are retained before filtering. Review the coverage and due dates even when there are no matches.",
       query: { framework, severity }, data: report, responses },
-    { method: "POST", path: path + "check", summary: "Contact due sources and sign a comparison in this workspace",
+    { method: "POST", path: path + "check", nativeIntent: true, summary: "Contact due sources and sign a comparison in this workspace",
       description: "An owner session or the admin token is required for this signing action. Only configured public URLs can be checked. Cookie requests require the Studio origin and the session proof. The first successful reading sets a baseline. Changes are unreviewed leads. A successful response can report unavailable sources and never establishes legal compliance.",
       body: { ...object({ framework }), additionalProperties: false }, bodyOptional: true, data: report, responses }
   ]);
-  result["/api/v1" + path + "check"]!.post!.parameters = [
-    { name: NATIVE_INTENT_HEADER, in: "header", required: true, schema: { type: "string", enum: [NATIVE_INTENT_VALUE] } },
-    { name: NATIVE_CSRF_HEADER, in: "header", description: "Required for a browser session.", required: false, schema: text }
-  ];
-  return result;
+
+
 }

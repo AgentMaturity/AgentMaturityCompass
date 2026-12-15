@@ -23880,6 +23880,20 @@ paths:
         URLs can be checked. Cookie requests require the Studio origin and the session proof. The first
         successful reading sets a baseline. Changes are unreviewed leads. A successful response can report
         unavailable sources and never establishes legal compliance.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: false
+          schema:
+            type: string
       requestBody:
         required: false
         content:
@@ -24189,20 +24203,6 @@ paths:
           description: The current identity does not have permission.
         "409":
           description: Busy, unable to sign, or unable to verify the saved record.
-      parameters:
-        - name: x-amc-native-intent
-          in: header
-          required: true
-          schema:
-            type: string
-            enum:
-              - task-workspace-v1
-        - name: x-amc-native-csrf
-          in: header
-          description: Required for a browser session.
-          required: false
-          schema:
-            type: string
   /v1/incidents/{id}/clocks:
     get:
       summary: GET /api/v1/incidents/:id/clocks

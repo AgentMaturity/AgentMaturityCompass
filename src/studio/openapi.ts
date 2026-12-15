@@ -19,6 +19,10 @@ import type { OpenApiOperation } from "./openapiTypes.js";
 import { runtimeOperations } from "./runtimeOpenapi.js";
 import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
 import { sourceOperations } from "./sourceOpenapi.js";
+import { adapterOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
+import { trustClaimOperations, privacyDemoOperations } from "./trustOpenapi.js";
+import { consoleReportOperations } from "./consoleReportsOpenapi.js";
+import { resourceOperations } from "./resourceOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
@@ -2074,6 +2078,13 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...evidenceOperations(),
     ...assuranceOperations(),
     ...sourceOperations(),
+    ...adapterOperations(),
+    ...incidentRecordOperations(),
+    ...benchmarkOperations(),
+    ...trustClaimOperations(),
+    ...privacyDemoOperations(),
+    ...consoleReportOperations(),
+    ...resourceOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
