@@ -29,12 +29,11 @@ export function compareAccess(data: Inventory, exceptions: Exceptions): string[]
   return problems;
 }
 
-export function compareDescriptions(inventory: string[], documented: string[], baseline: string[]) {
+export function missingDescriptions(inventory: string[], documented: string[]) {
   const methods = new Set(documented);
   const paths = new Set(documented.map(name => name.slice(name.indexOf(" ") + 1)));
-  const old = new Set(baseline);
   const uncovered = new Set(inventory.filter(name => name.startsWith("* ") ? !paths.has(name.slice(2)) : !methods.has(name)));
-  return { missing: [...uncovered].filter(name => !old.has(name)), stale: baseline.filter(name => !uncovered.has(name)) };
+  return [...uncovered];
 }
 
 type Pattern = { path?: string; method?: string; suffix?: string };

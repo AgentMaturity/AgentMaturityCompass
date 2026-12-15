@@ -53,6 +53,82 @@ describe("unversioned Studio and host operations", () => {
     expect(route("/bench/registry/browse").parameters).toContainEqual(expect.objectContaining({ name: "registryId", required: true }));
   });
 
+  test("separates registry approvals, receipt checks and audited maintenance", () => {
+    const install = route("/plugins/install", "post");
+    expect(install["x-amc-roles"]).toEqual(["OWNER"]);
+    expect(payload(install)({ registryId: "default" })).toBe(false);
+    expect(payload(install)({ registryId: "default", pluginRef: "sample@1" })).toBe(true);
+    expect(payload(route("/plugins/execute", "post"))({ requestId: "r" })).toBe(false);
+    expect(route("/plugins/execute", "post").responses).toHaveProperty("409");
+    expect(route("/plugins/registry/browse").parameters).toContainEqual(expect.objectContaining({ name: "id", required: true }));
+    expect(route("/ops/backup/status")["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
+    expect(route("/ops/retention/run", "post").requestBody?.required).toBe(false);
+    expect(route("/budgets")["x-amc-roles"]).not.toContain("APPROVER");
+    expect(payload(route("/integrations/dispatch", "post"))({ eventName: "event" })).toBe(false);
+    expect(payload(route("/integrations/verify-receipt", "post"))({ eventId: "event" })).toBe(true);
+    expect(payload(route("/federation/import", "post"))({ out: "demo.amcfed" })).toBe(false);
+    expect(route("/advisories/{advisoryId}/ack", "post")["x-amc-roles"]).toContain("OPERATOR");
+  });
+
+  test("distinguishes recorded outcomes from independently verified evidence", () => {
+    const feedback = route("/feedback/ingest", "post");
+    expect(feedback.security).toEqual(expect.arrayContaining([{ eventSignature: [] }, { sessionCookie: [] }]));
+    expect(payload(feedback)({ agentId: "demo", rating: 5 })).toBe(true);
+    expect(payload(feedback)({ agentId: "demo", rating: 6 })).toBe(false);
+    const outcome = route("/outcomes/ingest", "post");
+    expect(payload(outcome)({ agentId: "demo", signalId: "review", category: "Functional", value: false })).toBe(true);
+    expect(outcome.responses!["200"]).toHaveProperty(["content", "application/json", "schema", "properties", "trustTier", "const"], "SELF_REPORTED");
+    const csv = payload(route("/value/import/csv", "post"));
+    const item = { csv: "ts,value", kpiId: "retention" };
+    expect(csv(item)).toBe(true);
+    expect(csv({ ...item, attest: false })).toBe(false);
+    const contract = payload(route("/value/contracts/apply", "post"));
+    expect(contract({})).toBe(false);
+    expect(contract({ type: "support-agent", deployment: "single" })).toBe(true);
+    expect(contract({ contract: {} })).toBe(true);
+    expect(route("/value/snapshot/latest").responses).toHaveProperty("404");
+    expect(route("/value/report")["x-amc-roles"]).not.toContain("APPROVER");
+    expect(route("/forecast/scheduler/run-now", "post").responses).toHaveProperty("423");
+    expect(route("/forecast/policy/apply", "post")["x-amc-roles"]).toEqual(["OWNER"]);
+  });
+
+  test("covers organization membership, reports and separate plan and attestation roles", () => {
+    const group = payload(route("/org/nodes", "post"));
+    expect(group({ id: "legal", name: "Legal", type: "TEAM" })).toBe(true);
+    expect(group({ id: "legal", name: "Legal" })).toBe(false);
+    const join = payload(route("/org/assign", "post"));
+    expect(join({ agentId: "a", nodeId: "n", weight: 0 })).toBe(false);
+    expect(join({ agentId: "a", nodeId: "n" })).toBe(true);
+    expect(payload(route("/org/runs", "post", "201"))({ roles: ["REV_QA_LEAD"] })).toBe(true);
+    expect(route("/org/scorecards/latest").responses).toHaveProperty("404");
+    expect(route("/org/nodes/{nodeId}/scorecard").parameters).toContainEqual(expect.objectContaining({ name: "compareTo" }));
+    for (const target of ["/agents/{agentId}", "/org/nodes/{nodeId}"]) {
+      expect(route(target + "/transform/plan", "post")["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
+      const attest = route(target + "/transform/attest", "post");
+      expect(attest["x-amc-roles"]).toEqual(["AUDITOR", "OWNER"]);
+      expect(payload(attest)({ taskId: "task-1" })).toBe(false);
+      expect(payload(attest)({ taskId: "task-1", statement: "Checked." })).toBe(true);
+    }
+  });
+
+  test("keeps experiments and proposed changes distinct from approval and execution", () => {
+    const create = payload(route("/experiments/create", "post"));
+    expect(create({ name: "check" })).toBe(false);
+    expect(create({ name: "check", casebookId: "review" })).toBe(true);
+    expect(payload(route("/experiments/{experimentId}/gate", "post"))({ policyPath: "policy.yaml" })).toBe(true);
+    expect(payload(route("/experiments/{experimentId}/candidate", "post"))({ config: "current" })).toBe(false);
+    expect(route("/experiments/optimizers/{selector}").parameters).toContainEqual(expect.objectContaining({ name: "selector", required: true }));
+    expect(route("/mechanic/gap").responses).toHaveProperty("404");
+    expect(route("/mechanic/plan/diff", "post")["x-amc-roles"]).toContain("VIEWER");
+    expect(route("/mechanic/plan/create", "post")["x-amc-roles"]).toContain("OPERATOR");
+    const execute = route("/mechanic/plan/execute", "post");
+    expect(execute["x-amc-roles"]).toEqual(["OWNER"]);
+    expect(execute.responses).toHaveProperty("423");
+    expect(payload(execute)({})).toBe(false);
+    expect(payload(execute)({ planId: "change-71" })).toBe(true);
+    expect(route("/mechanic/simulate", "post").requestBody?.required).toBe(false);
+  });
+
   test("requires named reviewers and describes the same bounded selections for requests and reports", () => {
     const request = route("/audit/requests/create", "post", "201");
     expect(request.security).toEqual([{ sessionCookie: [] }]);
@@ -79,6 +155,10 @@ describe("unversioned Studio and host operations", () => {
   });
 
   test("distinguishes template providers, read access and workspace proof files", () => {
+    const built = route("/prompt/pack/build", "post").responses!["200"];
+    const properties = ["content", "application/json", "schema", "properties"];
+    expect(built).toHaveProperty([...properties, "pack", "properties", "packId", "type"], "string");
+    expect(built).not.toHaveProperty([...properties, "packId"]);
     const show = route("/prompt/pack/show");
     expect(show["x-amc-roles"]).not.toContain("APPROVER");
     expect(show.parameters).toEqual(expect.arrayContaining([expect.objectContaining({

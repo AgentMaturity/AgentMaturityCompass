@@ -38,6 +38,10 @@ import { complianceReadOperations } from "./complianceReadOpenapi.js";
 import { auditOperations } from "./auditOpenapi.js";
 import { promptAndProofOperations } from "./promptAndProofOpenapi.js";
 import { reportControlOperations } from "./reportControlOpenapi.js";
+import { fleetControlOperations } from "./fleetControlOpenapi.js";
+import { metricControlOperations } from "./metricControlOpenapi.js";
+import { orgControlOperations } from "./orgControlOpenapi.js";
+import { improvementControlOperations } from "./improvementControlOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { readers } from "./controlOpenapi.js";
@@ -2098,6 +2102,10 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...auditOperations(),
     ...promptAndProofOperations(),
     ...reportControlOperations(),
+    ...fleetControlOperations(),
+    ...metricControlOperations(),
+    ...orgControlOperations(),
+    ...improvementControlOperations(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
@@ -2126,6 +2134,10 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     components: {
       schemas: allSchemas,
       securitySchemes: {
+        eventSignature: { type: "apiKey", in: "header", name: "x-amc-signature",
+          description: "HMAC-SHA256 of the request body as 64 hexadecimal digits, optionally prefixed with sha256=." },
+        eventSignatureAlt: { type: "apiKey", in: "header", name: "x-amc-hmac-sha256",
+          description: "Alternate signature header used when x-amc-signature is absent or empty." },
         adminToken: {
           type: "apiKey",
           in: "header",

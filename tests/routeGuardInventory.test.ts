@@ -1,34 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import YAML from "yaml";
 import { API_ROUTE_REGISTRY, PUBLIC_API_V1_PATHS, isPublicApiRoute, matchApiRoute } from "../src/api/index.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
-import { scanDispatch, compareDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
+import { scanDispatch, missingDescriptions, compareAccess, describedRoutes, publicInventory, routeName, routeNames } from "./helpers/routeInventory.js";
 import { incidentMethods, methodAgnosticDispatch } from "./helpers/delegatedMethods.js";
 import { concreteOperations } from "./helpers/routeOperations.js";
 import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
-
-const routeList = "tests/fixtures/undocumentedRoutes.txt";
-const entries = (text: string) => text.split(/\r?\n/).filter(Boolean);
-function addedExceptions(current: string[], prior: string[]) {
-  const allowed = new Set(prior);
-  return current.filter(route => !allowed.has(route));
-}
-
-function previousEntries(): string[] | undefined {
-  // The CI checkout has full history. A source archive can still run the shape and documentation checks.
-  const base = process.env.AMC_ROUTE_BASE;
-  if (base && !/^[a-f0-9]{40}$/.test(base)) throw new Error("AMC_ROUTE_BASE must be a commit SHA");
-  if ((!base && !existsSync(".git")) || base === "0".repeat(40)) return undefined;
-  const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" });
-  const parent = base ? git("merge-base", "HEAD", base).trim() : "HEAD";
-  // One-time introduction, as in the existing source quality baseline.
-  if (!git("ls-tree", "--name-only", parent, "--", routeList).trim()) return undefined;
-  return entries(git("show", parent + ":" + routeList));
-}
 
 describe("request inventory", () => {
   const scan = (body: string) => scanDispatch("studio", "example.ts", `
@@ -110,17 +90,15 @@ describe("request inventory", () => {
     expect(routeNames(result)).toEqual(["* /export/*", "GET /checks/{}", "GET /cli/index", "POST /cli/check", "POST /one", "POST /two"]);
   });
 
-  test("will not trade a resolved omission for a new one", () => {
-    expect(addedExceptions(["GET /keep", "POST /new"], ["GET /old", "GET /keep"])).toEqual(["POST /new"]);
-    expect(addedExceptions(["GET /keep"], ["GET /old", "GET /keep"])).toEqual([]);
+  test("reports every missing operation even if another omission was fixed", () => {
+    expect(missingDescriptions(["GET /keep", "POST /new"], ["GET /old", "GET /keep"])).toEqual(["POST /new"]);
+    expect(missingDescriptions(["GET /keep"], ["GET /old", "GET /keep"])).toEqual([]);
   });
 
-  test("refuses new omissions, a method change and resolved or deleted exceptions", () => {
+  test("catches verb changes and permits a path-only check only when the method is unknown", () => {
     const inventory = ["GET /one", "PUT /two", "* /three", "GET /known"];
     const documented = ["GET /one", "GET /two", "POST /three"];
-    expect(compareDescriptions(inventory, documented, ["GET /known", "GET /old", "GET /one"])).toEqual({
-      missing: ["PUT /two"], stale: ["GET /old", "GET /one"]
-    });
+    expect(missingDescriptions(inventory, documented)).toEqual(["PUT /two", "GET /known"]);
   });
 });
 
@@ -137,10 +115,8 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       ] as const)));
     const roles = inventory.routes.filter(r => r.guardedRoles && r.method !== "*" && !r.path.startsWith("/api/v1/"));
     expect(roles.length).toBeGreaterThanOrEqual(200);
-    const missing = new Set(entries(readFileSync(routeList, "utf8")));
     for (const row of roles) {
       const name = routeName(row);
-      if (missing.has(name)) continue;
       expect(byName.get(name)?.slice().sort(), name + " at " + row.where).toEqual(row.guardedRoles!.slice().sort());
     }
   });
@@ -192,8 +168,8 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(() => concreteOperations(new Set(["GET /api/v1/vault/*"]))).toThrow(/Unclassified/);
     expect(() => concreteOperations(new Set(["* /api/v1/tools/*"]))).toThrow(/Empty route group/);
     const only = routes.filter(n => n.endsWith(" /api/v1/incidents/{}"));
-    const drift = compareDescriptions(only, ["GET /api/v1/incidents/{}"], []);
-    expect(drift.missing).toEqual(["PATCH /api/v1/incidents/{}"]);
+    const drift = missingDescriptions(only, ["GET /api/v1/incidents/{}"]);
+    expect(drift).toEqual(["PATCH /api/v1/incidents/{}"]);
   });
 
   test("requires a declared method and a role even on API paths with a separate dispatch", () => {
@@ -279,18 +255,11 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     } })).toEqual(["GET /api/agents", "GET /api/v1/test", "POST /api/leases/issue", "POST /v1/other"]);
   });
 
-  test("requires a matching OpenAPI path or a current, shrinking exception", () => {
-    const recorded = entries(readFileSync(routeList, "utf8"));
-    const prior = previousEntries();
-    if (prior) expect(addedExceptions(recorded, prior), "New operations must be documented").toEqual([]);
+  test("requires an OpenAPI description for every dispatched operation", () => {
     const documented = [
       ...describedRoutes(YAML.parse(readFileSync("website/openapi.yaml", "utf8"))),
       ...describedRoutes(generateFullOpenApiSpec())
     ];
-    const { missing, stale } = compareDescriptions(routes, documented, recorded);
-    expect(missing, "Document these operations. * means only the path is known.").toEqual([]);
-    expect(stale, "Remove these documented or retired operations from undocumentedRoutes.txt").toEqual([]);
-    expect(recorded).toEqual([...new Set(recorded)].sort());
-    expect(recorded.length).toBeLessThanOrEqual(97);
+    expect(missingDescriptions(routes, documented), "Document all dispatched operations. * means only the path is known.").toEqual([]);
   });
 });

@@ -1,22 +1,14 @@
 import { controlPaths, operators, owners, readers, type Control } from "./controlOpenapi.js";
 import { flag, integer, jsonContent, object, text } from "./protectedOpenapi.js";
 
-const reportReaders = ["VIEWER", "OPERATOR", "AUDITOR", "OWNER"] as const;
-const document = { type: "object" };
-const rows = (items: object) => ({ type: "array", items });
-const maybe = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
-const choice = (...values: string[]) => ({ ...text, enum: values });
-const id = { ...text, pattern: "\\S" };
-const digest = { ...text, minLength: 64, maxLength: 64 };
-const paths = { path: text, sigPath: text };
-const signature = object({ ...paths, valid: flag, reason: maybe(text), signatureExists: flag });
+import { reportReaders, document, rows, maybe, choice, id, digest, paths, signature, invalid } from "./controlSchemas.js";
+
 const policy = object({ policy: document, signature });
 const apply = object({ policy: document }, ["policy"]);
 const approval = { requestId: text, approvalRequestId: text, intentId: text };
 const artifact = { outFile: text, sha256: digest };
 const namedScope = { scopeType: choice("WORKSPACE", "NODE", "AGENT"), scopeId: text };
 const cert = object({ ...artifact, cert: document, transparencyHash: text, latestPath: text, timestampedPath: text, attestation: document });
-const invalid = { "400": { description: "Check the requested inputs." } };
 const scheduler: Control[] = ["enable", "disable"].map(action => ({
   method: "POST", path: "/assurance/scheduler/" + action, access: operators,
   summary: action === "enable" ? "Start scheduled assurance runs" : "Stop scheduled assurance runs",
