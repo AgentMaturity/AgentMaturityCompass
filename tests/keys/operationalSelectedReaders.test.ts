@@ -78,6 +78,27 @@ function append(ledger: Ledger, sessionId: string): EvidenceEvent {
 }
 
 describe("public selected-row readers admit issuer and global authority before projecting bytes", () => {
+  test("portable receipts and their source follow the independently pinned delegated monitor", async () => {
+    const { exportPortableSession, readPortableSource } = await import("../../src/attest/portableSession.js");
+    const { verifyPortableSession } = await import("../../src/attest/portableSessionVerification.js");
+    const { getSigningPublicKeyPem, getPublicKeyPem } = await import("../../src/crypto/keys.js");
+    const f = await fixture(), session = "portable-provider";
+    const { acceptHeadAsPerson } = await import("../helpers/acceptHeadAsPerson.js");
+    await acceptHeadAsPerson(f.workspace, "Test owner confirms the key bound to this disposable workspace");
+    append(f.ledger, session);
+    const monitor = f.description.keyId;
+    const key = sha256Hex(getSigningPublicKeyPem(f.workspace, "artifact-seal"));
+    const local = sha256Hex(getPublicKeyPem(f.workspace, "monitor"));
+    expect(monitor).not.toBe(local);
+    const artifact = exportPortableSession(f.workspace, session, monitor, f.trust);
+    const verified = verifyPortableSession(Buffer.from(JSON.stringify(artifact)), key,
+      () => readPortableSource(f.workspace, session, monitor, f.trust));
+    expect(verified).toMatchObject({ sourceVerified: true, eventCount: 1 });
+    expect(sha256Hex(verified.monitorPem!)).toBe(monitor);
+    expect(() => readPortableSource(f.workspace, session, local, f.trust)).toThrow();
+    expect(() => readPortableSource(f.workspace, session, monitor, f.absent)).toThrow();
+  });
+
   test("diagnostics verify delegated authority for the chain and reject a raw signature after cutover", async () => {
     const f = await fixture(), row = append(f.ledger, "verified-level");
     const verifier = () => createWriterSignatureVerifier(f.workspace, f.ledger, false, f.trust);

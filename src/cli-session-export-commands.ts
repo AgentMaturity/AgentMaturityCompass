@@ -69,9 +69,9 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
       throw new Error("--portable needs a new .json output and accepts no viewer options");
     }
     if (!opts.expectMonitor) throw new Error("--portable requires --expect-monitor");
-    const { exportPortableSession } = await import("./attest/portableSession.js");
+    const { exportPortableSession, portableFileBytes } = await import("./attest/portableSession.js");
     const records = exportPortableSession(workspace, id, opts.expectMonitor, trustFromFlags({ expectMonitor: opts.expectMonitor }, ["ledger-row"]));
-    writeFileSync(outFile, JSON.stringify(records, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    writeFileSync(outFile, portableFileBytes(records), { mode: 0o600, flag: "wx" });
     const summary = { outFile, eventCount: records.eventCount, receiptCount: records.receipts.length, artifactKeyId: records.artifactKeyId };
     console.log(opts.json ? JSON.stringify(summary) : escapeTerminalControls(`Saved a TRACE record and ${records.receipts.length} receipt statements to ${outFile}.\nKeep the signing fingerprint separately to check it later.\n${records.artifactKeyId}`));
     return;
@@ -205,9 +205,9 @@ async function checkPortable(path: string, opts: ReviewOptions) {
   };
   const { verifyPortableSession, readPortableBundle, InvalidPortableSignature } = await import("./attest/portableSessionVerification.js");
   let code = "INVALID_PORTABLE_OPTIONS";
-  let refusal = "Use --expect-artifact with a SHA-256 fingerprint saved separately. To check events, also supply --expect-monitor and either --source-session or --source-bundle.";
+  let refusal = "Use --expect-artifact with a SHA-256 fingerprint saved separately. To check events, also supply a separate --expect-monitor and either --source-session or --source-bundle.";
   try {
-    if (!pin || !/^[0-9a-f]{64}$/.test(pin) || sources !== Number(monitor !== undefined) ||
+    if (!pin || pin === monitor || !/^[0-9a-f]{64}$/.test(pin) || sources !== Number(monitor !== undefined) ||
         (monitor !== undefined && !/^[0-9a-f]{64}$/.test(monitor)) || opts.runCode !== undefined ||
         opts.allowUnanchored || opts.acceptUnverifiableContent || !path.toLowerCase().endsWith(".json")) throw new Error(refusal);
 
@@ -215,9 +215,9 @@ async function checkPortable(path: string, opts: ReviewOptions) {
     refusal = "Check the portable file, the signing fingerprint and the status of the trusted keys.";
     context = withPins(trustFromFlags({ ...opts, expectMonitor: monitor }, ["artifact-seal", "ledger-row"]),
       [{ keyId: pin, purposes: ["artifact-seal"], origin: "--expect-artifact" }]);
-    const bytes = boundedFile(path, 32 * 1024 * 1024);
+    const { readPortableSource, MAX_PORTABLE_BYTES } = await import("./attest/portableSession.js");
+    const bytes = boundedFile(path, MAX_PORTABLE_BYTES);
     artifact.sha256 = sha256Hex(bytes);
-    const { readPortableSource } = await import("./attest/portableSession.js");
     const checked = verifyPortableSession(bytes, pin, monitor ? () => {
       code = "SOURCE_UNVERIFIED";
       refusal = "The artifact signatures checked. The source did not verify or match. Check the monitor fingerprint and sealed session. For encrypted records, unlock the original workspace. Gateway receipts need --source-session in that workspace.";
@@ -236,7 +236,7 @@ async function checkPortable(path: string, opts: ReviewOptions) {
       warnings: checked.sourceVerified ? [limit] : [scope, limit], signatures });
     const incomplete = opts.requireSealCheck && report.trusted ? "A portable file has no local seal checkpoint." : undefined;
     const ok = report.trusted && !incomplete;
-    finishVerify("Portable session", report, { json: opts.json, incomplete, claim,
+    finishVerify("Portable session", report, { json: opts.json, incomplete, claim, signatureInvalid: false,
       result: { ok, report: { ...report, trusted: ok }, ...(ok ? facts : {}), incomplete },
       passedHeadline: `Verified the signed TRACE record and ${checked.receiptCount} receipt statements against your signing fingerprint.`,
       details: [scope, limit] });

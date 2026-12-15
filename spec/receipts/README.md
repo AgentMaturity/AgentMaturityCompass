@@ -25,7 +25,7 @@ amc session verify-export portable.json --expect-artifact "$signer" --expect-mon
 amc session verify-export portable.json --expect-artifact "$signer" --expect-monitor "$pin" --source-bundle source.json --json
 ```
 
-Both paths check the session seal and event hashes, reconstruct the signed projection and compare the event count. A successful source check shows `sourceVerified: true`. Use the workspace path for gateway receipt signatures. An unavailable or mismatched source fails the check. An agent cannot choose the source path through the portable file. Files must be regular JSON files, up to 32 MiB for a portable file or 64 MiB for a source bundle. The verifier does not independently authenticate the historical build, establish what happened before capture or consult a transparency service.
+Both paths require distinct monitor and artifact signing keys. They check the session seal and event hashes, reconstruct the signed projection and compare the event count. A legacy seal without an authenticated position cannot establish closure. A provider-managed monitor needs its own fingerprint and the workspace must already trust the changed key. A successful source check shows `sourceVerified: true`. Use the workspace path for gateway receipt signatures. An unavailable or mismatched source fails the check. An agent cannot choose the source path through the portable file. Files must be regular JSON files, up to 32 MiB for a portable file or 64 MiB for a source bundle. The verifier does not independently authenticate the historical build, establish what happened before capture or consult a transparency service.
 
 ## What to check
 

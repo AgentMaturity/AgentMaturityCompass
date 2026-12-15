@@ -76,11 +76,14 @@ export function verifyPortableSession(bytes: Buffer, pin: string, readSource?: (
   let monitor: string | undefined;
   const hashes = doc.receipts.map((envelope, index) => {
     const verified = verifyDsse(envelope, INTOTO_PAYLOAD_TYPE, keys);
-    if (!verified.ok) throw new InvalidPortableSignature();
+    if (!verified.ok) {
+      if (verified.signatureInvalid) throw new InvalidPortableSignature();
+      throw new Error("Malformed envelope or unexpected signing key");
+    }
     const { predicate, subject } = receiptStatement.parse(parseCanonicalJson(verified.payload));
     const receipt = subject[0].digest.sha256;
     monitor ??= predicate.monitor;
-    if (predicate.index !== index || predicate.session !== session || predicate.monitor !== monitor ||
+    if (predicate.index !== index || predicate.session !== session || predicate.monitor !== monitor || monitor === pin ||
         (predicate.kind === "action_state") !== (predicate.version === 2) || events.has(predicate.eventHash) || receipts.has(receipt)) {
       throw new Error("Inconsistent receipt statement");
     }
@@ -95,7 +98,7 @@ export function verifyPortableSession(bytes: Buffer, pin: string, readSource?: (
 
   // Only after verifying the artifact do we read an explicitly selected source. No paths come from the artifact.
   const source = readSource?.();
-  if (source && (doc.eventCount !== source.inputs.events.length ||
+  if (source && (source.inputs.monitor === pin || doc.eventCount !== source.inputs.events.length ||
       !encoded.equals(encodePortable(portableTrace(source.inputs, pem, build))))) throw new Error("Source does not match");
   return {
     pem, monitorPem: source?.monitorPem, sessionHash: session, receiptCount: hashes.length,

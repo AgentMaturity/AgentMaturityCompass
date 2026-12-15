@@ -400,6 +400,36 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     } finally { await f.close(); }
   }, 40_000);
 
+  test("a failed informational digest refresh leaves a committed sign-in usable", async () => {
+    const f = await mappingHost();
+    const files = await import("../src/utils/fs.js");
+    const { default: Database } = await import("better-sqlite3");
+    const write = files.writeFileAtomic;
+    let failed = false;
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const digest = vi.spyOn(files, "writeFileAtomic").mockImplementation((path, data, mode) => {
+      if (!failed && path === join(f.target.hostDir, "host.db.sha256")) {
+        const db = new Database(join(f.target.hostDir, "host.db"), { readonly: true });
+        try {
+          if (db.prepare("SELECT 1 FROM host_audit WHERE event_type = 'OIDC_LOGIN_COMPLETED'").get()) {
+            failed = true;
+            throw new Error("test-only digest write failure");
+          }
+        } finally { db.close(); }
+      }
+      return write(path, data, mode);
+    });
+    try {
+      const success = await f.login(["readers"]);
+      expect(failed).toBe(true);
+      expect(success.status).toBe(302);
+      expect(success.session).toBe(true);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("host database digest"), { code: "AMC_HOST_DIGEST_UNAVAILABLE" });
+      expect(f.roles()).toEqual(["VIEWER"]);
+      expect((await f.workspaces(success.cookie)).status).toBe(200);
+    } finally { digest.mockRestore(); warning.mockRestore(); await f.close(); }
+  }, 40_000);
+
   test.each(["session", "audit"])("a failed %s write after mapping rolls back all new privileges", async fault => {
     const f = await mappingHost();
     try {

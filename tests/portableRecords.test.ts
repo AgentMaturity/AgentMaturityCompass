@@ -230,3 +230,36 @@ test("portable verification refuses missing, repeated, rearranged or substituted
     expect(rejected).not.toHaveProperty("sessionHash");
   }
 }, 60000);
+
+test("portable verification distinguishes explicit distrust, bad inputs and failed signatures", async () => {
+  const { raw, key, check, expectKey } = await prepareReview();
+  const { testKey, trustList, listEntry, distrustEntry } = await import("./trust/trustFixtures.js");
+  const { signTrustList } = await import("../src/trust/index.js");
+  const root = testKey();
+  const recent = new Date(Date.now() - 3600000).toISOString();
+  const list = trustList([listEntry(testKey(), { purposes: ["artifact-seal"], validFrom: recent, validTo: null })], {
+    issuedAt: recent, expiresAt: new Date(Date.now() + 86400000).toISOString(), distrust: [distrustEntry(key)]
+  });
+  const path = join(workspace, "distrust.json");
+  writeFileSync(path, JSON.stringify(signTrustList(list, root.privateKeyPem)));
+  const result = await check("records.json", ...expectKey, "--trust-list", path, "--trust-root", root.keyId);
+  expect(result).toMatchObject({ ok: false, report: { integrity: { status: "pass" }, issuerAdmission: { status: "fail" } } });
+  expect(result.claimLabel).not.toContain("signature does not verify");
+  const malformed = JSON.parse(raw);
+  malformed.receipts[0].signatures = [];
+  const other = JSON.parse(raw);
+  other.receipts[0].signatures[0].keyid = root.keyId;
+  for (const changed of [malformed, other]) {
+    writeFileSync(join(workspace, "unusable.json"), JSON.stringify(changed));
+    const rejected = await check("unusable.json", ...expectKey);
+    expect(rejected).toMatchObject({ ok: false, code: "PORTABLE_UNVERIFIED" });
+    expect(rejected.claimLabel).not.toContain("signature does not verify");
+  }
+  const { portableFileBytes, MAX_PORTABLE_BYTES } = await import("../src/attest/portableSession.js");
+  const huge = JSON.parse(raw);
+  expect(portableFileBytes(huge)).toEqual(Buffer.from(raw));
+  huge.receipts[0].payload = "x".repeat(MAX_PORTABLE_BYTES);
+  expect(() => portableFileBytes(huge)).toThrow(/32 MiB/);
+  const repeated = await check("records.json", ...expectKey, "--source-session", id, "--expect-monitor", key);
+  expect(repeated).toMatchObject({ ok: false, code: "INVALID_PORTABLE_OPTIONS" });
+}, 60000);

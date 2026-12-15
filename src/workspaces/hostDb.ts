@@ -21,8 +21,13 @@ function hostDbShaPath(hostDir: string): string {
 }
 
 function updateHostDbDigest(hostDir: string): void {
-  const digest = sha256Hex(readFileSync(hostDbPath(hostDir)));
-  writeFileAtomic(hostDbShaPath(hostDir), `${digest}\n`, 0o644);
+  // Informational only. The transaction has already committed or rolled back by the time the handle closes.
+  try {
+    const digest = sha256Hex(readFileSync(hostDbPath(hostDir)));
+    writeFileAtomic(hostDbShaPath(hostDir), `${digest}\n`, 0o644);
+  } catch {
+    process.emitWarning("The informational host database digest could not be refreshed.", { code: "AMC_HOST_DIGEST_UNAVAILABLE" });
+  }
 }
 
 function migrate(db: Database.Database): void {
