@@ -224,3 +224,40 @@ export function renderCalendar(frameworks, { euRiskMatrix = [], milestones = [],
   ];
   return `${out.join("\n").trimEnd()}\n`;
 }
+
+/** Keep the guide's narrative intact and publish the same review state as the calendar. */
+export function renderRegisterTable(guide, entries) {
+  const begin = "<!-- register-table:begin -->", end = "<!-- register-table:end -->";
+  const first = guide.indexOf(begin), last = guide.indexOf(end);
+  if (first < 0 || last < first || guide.lastIndexOf(begin) !== first || guide.lastIndexOf(end) !== last) {
+    throw new Error("Expected a single ordered register-table marker pair in the framework guide.");
+  }
+  const jurisdictions = new Map();
+  let checked = 0;
+  for (const entry of entries) {
+    const counts = jurisdictions.get(entry.jurisdiction) ?? { total: 0, checked: 0 };
+    counts.total++;
+    if (entry.verified) { counts.checked++; checked++; }
+    jurisdictions.set(entry.jurisdiction, counts);
+  }
+  const rows = [
+    begin, "",
+    `The register covers ${entries.length} entries across ${jurisdictions.size} jurisdictions. The listed facts were checked against official sources for ${checked} entries. Another ${entries.length - checked} entries have open questions or unconfirmed details.`, "",
+    "The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the register](../src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.", "",
+    "| Jurisdiction | Entries | Verified |", "|---|---|---|",
+    ...Array.from(jurisdictions, ([name, counts]) => `| ${cell(name)} | ${counts.total} | ${counts.checked} |`), "",
+    "| Instrument | Jurisdiction | Status | Key dates | Official source | Retrieved or attempted | Verified | Entry ID |",
+    "|---|---|---|---|---|---|---|---|"
+  ];
+  for (const entry of entries) {
+    const source = entry.sources.find(s => s.fetched) ?? entry.sources[0];
+    const dates = entry.keyDates.filter(d => !d.observation).map(d => d.date + (d.verified ? "" : " (unconfirmed)"));
+    const cells = [
+      `${entry.instrument} — ${entry.citation}`, entry.jurisdiction, entry.status, orDash(dates.join(", ")),
+      `[${source.publisher}](${source.url})${source.fetched ? "" : " (unavailable)"}`,
+      source.retrievedAt.slice(0, 10), entry.verified ? "yes" : "no", "\`" + entry.id + "\`"
+    ];
+    rows.push(`| ${cells.map(cell).join(" | ")} |`);
+  }
+  return guide.slice(0, first) + [...rows, "", end].join("\n") + guide.slice(last + end.length);
+}

@@ -55,6 +55,34 @@ describe("root ruling: CN, BR, IN and JP entries are unverified and assert no ve
 });
 
 describe("round-2 refuter fixes are applied", () => {
+  it("uses the Commission's published EUDAMED day and keeps safety and notice qualifications", () => {
+    const entry = getRegisterEntry("eu-mdr-ivdr")!;
+    const date = keyDate(entry.id, "eudamedModulesMandatory")!;
+    expect(date).toMatchObject({
+      date: "2026-05-28", verified: true,
+      url: expect.stringMatching(/^https:\/\/health\.ec\.europa\.eu\/latest-updates\/eudamed-/),
+      retrievedAt: "2026-12-15"
+    });
+    expect(entry.sources.some(source => source.url === date.url && source.fetched)).toBe(true);
+    expect(date.event).toMatch(/market surveillance/i);
+    const notice = entry.agentObligations.find(o => o.ref.includes("10a"))!.summary;
+    expect(notice).toMatch(/serious harm/i);
+    expect(notice).toMatch(/exceptional circumstances/i);
+    const risk = entry.agentObligations.find(o => o.ref === "AI Act Art. 6(1) link")!.summary;
+    expect(risk).toMatch(/third-party conformity assessment/i);
+    expect(risk).toMatch(/health and safety/i);
+  });
+
+  it("distinguishes Ohio's model policy from the local policy that schools must adopt", () => {
+    const entry = getRegisterEntry("us-oh-orc-3301-24")!;
+    expect(entry.keyDates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: "2025-12-31", verified: true }),
+      expect.objectContaining({ date: "2026-07-01", verified: true })
+    ]));
+    expect(entry.agentObligations[0]).toMatchObject({ verified: true, summary: expect.stringMatching(/may adopt/i) });
+    expect(entry.openQuestions).toEqual([]);
+  });
+
   it("EHDS entered into force 2025-03-25 (OJ Art. 105 + Cellar)", () => {
     expect(keyDate("eu-ehds", "entryIntoForce")).toMatchObject({ date: "2025-03-25", verified: true });
   });

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { renderCalendar, validateMilestones } from "../scripts/lib/regulatoryCalendarRender.mjs";
+import { renderCalendar, renderRegisterTable, validateMilestones } from "../scripts/lib/regulatoryCalendarRender.mjs";
 import { EU_AI_ACT_RISK_MATRIX, GLOBAL_FRAMEWORKS } from "../src/compliance/globalRegulatory.js";
 import { REGULATORY_REGISTER } from "../src/compliance/regulatory/index.js";
 import { questionnaireLabelLines } from "../src/domains/questionnaireLabel.js";
@@ -186,6 +186,38 @@ describe("curated milestones sidecar", () => {
     expect(md).toMatch(/\| 2025-11-14 \| Test Act \| Rules notified \| superseded by source \(`b-law` obligation\) \|/);
     expect(md).toMatch(/\| 2026-01-01 \| Test Act \| Other \| notified \|/);
     expect(md).toContain("| 2025-11-14 | `b-law` | Rules apply |");
+  });
+});
+
+describe("published register in the framework guide", () => {
+  const source = readFileSync(join(root, "docs/COMPLIANCE_FRAMEWORKS.md"), "utf8");
+  const begin = "<!-- register-table:begin -->";
+  const end = "<!-- register-table:end -->";
+  const entries = REGULATORY_REGISTER.entries;
+
+  test("the published table follows each entry by ID and distinguishes an unconfirmed date from an observation", () => {
+    expect(renderRegisterTable(source, entries)).toBe(source);
+    const rows = source.split(begin)[1]!.split(end)[0]!.split("\n");
+    for (const entry of entries) {
+      const row = rows.filter(line => line.endsWith(" | `" + entry.id + "` |"));
+      expect(row, entry.id).toHaveLength(1);
+      for (const date of entry.keyDates.filter(item => !item.observation)) {
+        expect(row[0]).toContain(date.date + (date.verified ? "" : " (unconfirmed)"));
+      }
+    }
+    const observed = rows.find(line => line.includes("`us-reg-e`"))!;
+    expect(observed.split(" | ")[3]).not.toContain("2026-10-12");
+  });
+
+  test("only the bounded table changes and missing, reversed or duplicate markers stop the writer", () => {
+    const fixture = "above\n" + begin + "\nedited\n" + end + "\nbelow";
+    const rendered = renderRegisterTable(fixture, entries);
+    expect(rendered.startsWith("above\n" + begin)).toBe(true);
+    expect(rendered.endsWith(end + "\nbelow")).toBe(true);
+    expect(rendered).not.toContain("\nedited\n");
+    for (const input of ["", end + begin, begin + begin + end, begin + end + end]) {
+      expect(() => renderRegisterTable(input, entries)).toThrow(/register-table/);
+    }
   });
 });
 
