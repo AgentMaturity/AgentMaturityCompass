@@ -109,8 +109,14 @@ test("changes to approved storage or to its profile are checked again before con
   } finally { fault.mockRestore(); }
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FAILED");
   expect(activeControlPlan(workspace)).toBeNull();
-  const screen = process.env.AMC_PUBLIC_TASK_BROWSER === "1";
-  if (screen) {
+  const giveFreshVotes = async () => {
+    await j.p.sync();
+    const opened = (await j.transitions()).filter(row => row.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+    const visible = (await j.p.get(j.t.bob)).body.data!;
+    expect(visible.planStorage).toMatchObject({ approvalRequestId: opened.approvalRequestId, matchesReview: true });
+    for (const approver of [j.t.bob, j.t.owner]) expect((await j.engineDecide(approver, opened)).status).toBeLessThan(300);
+  };
+  if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     const { studioProject } = await import("./studioProject.js");
     await studioProject(j, "activation", async (page, check) => {
       const card = page.locator('[data-card="activation"]');
@@ -122,25 +128,20 @@ test("changes to approved storage or to its profile are checked again before con
       expect(response.status(), (await response.text()).slice(0, 260)).toBeLessThan(300);
       await check(card).not.toContainText("The previous activation failed", { timeout: 15_000 });
       await check(card.locator('[name="engine-reason"]'), (await card.innerText()).slice(-850)).toBeVisible({ timeout: 6_000 });
-    });
-    await j.p.sync();
-  } else await j.openEffect("adapt", "completion", gate, []);
-  const renewed = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body.approvalRequestId;
-  const visible = (await j.p.get(j.t.bob)).body.data!;
-  expect(visible.planStorage).toMatchObject({ approvalRequestId: renewed, matchesReview: true });
-  const opened = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
-  for (const approver of [j.t.bob, j.t.owner]) expect((await j.engineDecide(approver, opened)).status).toBeLessThan(300);
-  if (screen) {
-    const { studioProject } = await import("./studioProject.js");
-    await studioProject(j, "activation", async (page, check) => {
-      const card = page.locator('[data-card="activation"]');
       const run = card.getByRole("button", { name: "Retry activation" });
-      await check(run, (await card.innerText()).slice(0, 660)).toBeEnabled();
+      await check(run).toHaveCount(0);
+      // The other two users make their decisions while the owner keeps this very tab open.
+      await giveFreshVotes();
+      await check(run, (await card.innerText()).slice(0, 660)).toBeEnabled({ timeout: 22_000 });
       await run.click();
       await check.poll(() => activeControlPlan(workspace)?.profile.deployment?.deploymentId, { timeout: 15_000 }).toBe(j.p.projectId);
     });
     await j.p.sync();
-  } else expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
+  } else {
+    await j.openEffect("adapt", "completion", gate, []);
+    await giveFreshVotes();
+    expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
+  }
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
   expect((await j.transitions()).filter(row => row.kind === "GATE_CONSUMED" && row.body.gateId === gate.gateId)).toHaveLength(1);
   expect(activeControlPlan(workspace)?.profile.deployment?.deploymentId).toBe(j.p.projectId);
@@ -403,9 +404,70 @@ test("a storage edit between votes needs a new review but cannot erase a memberâ
   const freshId = await j.openEffect("adapt", "completion", gate, []);
   expect(freshId).not.toBe(id);
   expect((await j.engineDecide(bob, await opened(), "deny")).status).toBeLessThan(300);
+  expect((await j.p.get(alice)).body.data!.planStorage).toMatchObject({ canRenew: false });
   update("same-place");
   const reopen = await j.p.post(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open", { gateId: gate.gateId });
   expect(reopen.body.code, JSON.stringify(reopen.body).slice(0, 175)).toBe("EFFECT_GATE_OPEN");
   expect((await opened()).approvalRequestId).toBe(freshId);
   expect(activeControlPlan(workspace)).toBeNull();
 }, 180_000);
+
+test("the project can replace a nonmember decision and an unusable grant but a changed Activate revision stops retry", async () => {
+  const { recordApprovalDecision } = await import("../../src/approvals/approvalChainStore.js");
+  const j = await financeProject();
+  const { workspace, alice, bob, owner } = j.t;
+  const { addUser } = await import("../../src/auth/authApi.js");
+  const outsider = addUser({ workspace, username: "outside-reviewer", roles: ["AUDITOR"], password: "test-outside-password" });
+  const gate = await j.approve("adapt", "completion");
+  const here = { action: "inspect", jurisdiction: "US" };
+  const preview = (await j.p.ok(alice, path, here)).body.data!;
+  await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
+  const project = async () => (await j.p.get(alice)).body.data!;
+  const agentId = String((await project()).agentId);
+  // Represent signed votes left by an older inbox. The generic decision route no longer accepts this plan.
+  const historical = (approvalRequestId: string, userId: string, decision: "DENY" | "APPROVE_EXECUTE") =>
+    recordApprovalDecision({ workspace, agentId, approvalRequestId, userId, username: userId, roles: userId === outsider.userId ? ["AUDITOR"] : ["OWNER"],
+      decision, reason: "Historical decision", authentication: "authenticated" });
+  const { approvalStatusPayload } = await import("../../src/approvals/approvalEngine.js");
+  const refused = await j.openEffect("adapt", "completion", gate, []);
+  historical(refused, outsider.userId, "DENY");
+  expect(approvalStatusPayload({ workspace, agentId, approvalId: refused }).status).toBe("DENIED");
+  expect((await project()).planStorage).toMatchObject({ canRenew: true });
+  const invalid = await j.openEffect("adapt", "completion", gate, []);
+  for (const user of [bob, owner]) historical(invalid, user.userId, "APPROVE_EXECUTE");
+  expect(approvalStatusPayload({ workspace, agentId, approvalId: invalid }).status).toBe("QUORUM_MET");
+  expect((await project()).planStorage).toMatchObject({ canRenew: true });
+  await j.openEffect("adapt", "completion", gate);
+  expect((await project()).planStorage).toMatchObject({ canRenew: false });
+  const catalog = await import("../../src/catalog/compiler/activate.js");
+  const fault = vi.spyOn(catalog, "activateControlPlan").mockImplementationOnce(() => { throw new Error("simulated persistence failure"); });
+  try {
+    expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
+    expect(fault).toHaveBeenCalledOnce();
+  } finally { fault.mockRestore(); }
+  expect((await project()).planStorage).toMatchObject({ retryGateId: gate.gateId });
+  await j.p.ok(alice, "/stages/activate/answers", { answers: [{ questionId: "target", value: "compose" }] });
+  expect((await project()).planStorage).toMatchObject({ status: "REVISION_CHANGED", matchesReview: false });
+  const opened = (await j.transitions()).filter(row => row.kind === "EFFECT_GATE_OPENED").length;
+  const rejected = await j.p.post(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open", { gateId: gate.gateId });
+  expect(rejected.body.code).toBe("A4_GATE_STALE");
+  expect((await j.transitions()).filter(row => row.kind === "EFFECT_GATE_OPENED")).toHaveLength(opened);
+  if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+    const { studioProject } = await import("./studioProject.js");
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      await check(card).toContainText("project changed after the failed activation");
+      await check(card.locator('[data-a4-action="open-effect"], [data-a4-action="retry-activation"]')).toHaveCount(0);
+      const reason = "An Activate answer changed. Check the updated plan.";
+      await card.getByRole("textbox", { name: "Reason for reopening Adapt" }).fill(reason);
+      const reopening = page.waitForResponse(row => row.url().endsWith("/reopen"));
+      await card.getByRole("button", { name: "Reopen Adapt" }).click();
+      const reply = await reopening;
+      expect(reply.status(), (await reply.text()).slice(0, 260)).toBeLessThan(300);
+      expect(reply.request().postDataJSON()).toMatchObject({ toStage: "adapt", reason });
+      await check(card).not.toContainText("project changed after the failed activation", { timeout: 10_000 });
+    });
+    expect((await project()).stage).toBe("adapt");
+  }
+  expect(activeControlPlan(workspace)).toBeNull();
+}, 240_000);

@@ -518,7 +518,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
-      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, route.principal),
+      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, route.principal, store),
       buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
     return true;
   }

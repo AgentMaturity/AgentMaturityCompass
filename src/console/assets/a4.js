@@ -1,5 +1,6 @@
 // Shared by the A4 project pages and the home page’s “Start an agent project” card.
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
+import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
 import { apiGet, apiNativeRequest, onClaims, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
@@ -683,7 +684,6 @@ function mountProject(projectId, options) {
     url.searchParams.set("card", card);
     history.replaceState(null, "", url);
   }
-
   function schedule(ms) {
     clearTimeout(timer);
     if (!holding && !document.hidden) timer = setTimeout(() => void poll(), ms);
@@ -697,7 +697,7 @@ function mountProject(projectId, options) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, apiGet)) await load();
     } catch (error) {
       if (isA4StorageHold(error)) {
         holding = true;

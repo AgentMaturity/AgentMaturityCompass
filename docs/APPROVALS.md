@@ -66,13 +66,21 @@ A review record (`amc.review-record/v1`, `src/approvals/reviewRecords.ts`) is si
 
 An exception or review is a recorded human decision, never a certification or a compliance verdict.
 
+## Review a project plan
+
+In Studio, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If the inbox cannot load the project, go to **Agent projects**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
+
+The signed request identifies a project plan with `planReview: "project"`. Only the project review can record those votes. A new standalone catalog review carries `planReview: "catalog"`. The generic commands below apply to standalone reviews. For an older plan request without either field, use its existing project review or ask the operator to request a fresh standalone review. Upgrading leaves old signatures intact.
+
 ## CLI
+
+Use your own account and a new private token file. Check the request and the expected change before approving. The example assumes the approving account has exactly the OWNER role.
 
 ```bash
 amc approvals list --agent <agentId> --status pending
 amc approvals list --agent <agentId> --query <requestId-fragment> --action-class DEPLOY --risk-tier high --effective-mode execute --created-after 2026-07-01T00:00:00Z --created-before 2026-08-01T00:00:00Z --order newest --limit 50 --json
-amc approvals show --agent <agentId> <requestId> --session-token-file <private-session-file>
 amc approvals login --username <reviewer> --token-file <private-session-file> --json
+amc approvals show --agent <agentId> <requestId> --session-token-file <private-session-file>
 amc approvals approve --agent <agentId> <requestId> --mode execute --reason "approved by owner" --user-id <userId> --username <reviewer> --roles OWNER \
   --session-token-file <private-session-file> --expect-request-digest <requestDigestSha256-from-show>
 amc approvals deny --agent <agentId> <requestId> --reason "not approved" --username <reviewer> --roles APPROVER

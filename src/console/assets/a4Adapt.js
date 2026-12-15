@@ -104,6 +104,10 @@ function renderActivation(ctx) {
   const [request] = coded(item, "APPROVAL_REQUEST");
   const completion = ctx.readiness?.gates?.completion;
   const storage = ctx.project.planStorage;
+  if (storage?.status === "REVISION_CHANGED") return `<p class="status-bad">The project changed after the failed activation.</p>
+    <p>Earlier votes cannot apply this version. Reopen Adapt to update the plan. You will need new approvals before returning to Activate.</p>
+    <label>Reason for reopening Adapt<textarea name="reopen-reason" rows="2" maxlength="1000"></textarea></label>
+    ${view.actionButton("Reopen Adapt", "reopen-adapt", ctx.allowed.reopen)}`;
   const step = planStep(ctx);
   const currentRequest = request && step.current && step.status === "PENDING";
   const openable = step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
@@ -134,7 +138,7 @@ function renderActivation(ctx) {
     ${declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
-      ${step.retry && step.current && step.status === "QUORUM_MET" ? view.actionButton("Retry activation", "retry-activation",
+      ${step.retry && step.current && !step.needsReview && step.status === "QUORUM_MET" ? view.actionButton("Retry activation", "retry-activation",
         ctx.allowed.openEffect, `data-gate="${esc(step.retry)}"`) : ""}</div>
     ${currentRequest ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
@@ -266,6 +270,12 @@ export function register() {
   registerStageCard("adapt", "activation", renderActivation, "Plan activation");
   registerStageCard("adapt", "conformance", renderConformance, "Conformance statement");
   registerStageAction("adapt", "probe", ({ headBinding, projectPath }) => ({ label: "Run the context probe", path: projectPath("/stages/adapt/probe"), body: headBinding() }));
+  registerStageAction("adapt", "reopen-adapt", ({ value, headBinding, projectPath }) => {
+    const reason = value("reopen-reason");
+    if (!reason) throw new Error("Explain why the plan needs another review. Nothing was sent.");
+    return { label: "Reopen Adapt", path: projectPath("/reopen"), body: { ...headBinding(), toStage: "adapt", reason },
+      clears: ["activation:reopen-reason"] };
+  });
   registerStageAction("adapt", "retry-activation", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("Refresh to see the earlier review before trying again.");
     return { label: "Retry activation", path: projectPath("/stages/adapt/complete"), body: { gateId: button.dataset.gate, ...headBinding() } };

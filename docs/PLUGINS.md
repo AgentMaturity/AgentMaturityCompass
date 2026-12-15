@@ -228,10 +228,14 @@ amc plugin list                                # List installed plugins
 ```
 
 ### Install Lifecycle (Dual Control)
+
+Check the registry, plugin version and permissions. Each required reviewer follows the [approval steps](APPROVALS.md#cli) for the same request. Run the final command only after both decisions are recorded.
+
 ```bash
 amc plugin install --registry <registry> <plugin@version>
 amc approvals list --agent default --status pending
-amc approvals approve --agent default <id> --mode execute --reason "reason"
+amc approvals show --agent default <id>
+# Each required reviewer signs in separately and follows the private-session steps in APPROVALS.md.
 amc plugin execute --approval-request <id>
 ```
 

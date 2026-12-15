@@ -202,9 +202,17 @@ export function failedActivationGate(state: A4ReadinessState) {
   const failure = failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID).at(-1);
   if (!failure || failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID, "EFFECT_FINISHED").length) return undefined;
   try { assertNotRedone(state, "adapt", failure); } catch { return undefined; }
-  const busy = state.chain.some(row => row.seq > failure.seq && row.kind === "EFFECT_STARTED" && row.body.gateId === gate.gate_id);
-  if (busy) return undefined;
+  if (state.chain.some(row => row.seq > failure.seq && row.kind === "EFFECT_STARTED" && row.body.gateId === gate.gate_id)) return undefined;
   return { gate, opened, needsNewVote: opened.seq < failure.seq };
+}
+
+/** Read-only preview. Compare the declaration already read by Studio. Actual opens always recheck admission. */
+export function canRenewPlan(store: A4Store, state: A4ReadinessState, gateId: string, displayedIntent: Record<string, unknown>): boolean {
+  try {
+    const def = { ...effectDef(ACTIVATE_PLAN_EFFECT_ID), intent: () => displayedIntent };
+    assertReopenable(store, state, gateRowOf(state, gateId), def, isRegulated(state, signedA4Floor(store.workspace)));
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -325,6 +333,7 @@ function assertEffectOpenable(store: A4Store, state: A4ReadinessState, principal
     if (failures.length === 0 || failuresOf(state.chain, row.gate_id, def.id, "EFFECT_FINISHED").length > 0) {
       throw fail(409, "A4_GATE_STALE", "consumed", { supersededBy: "GATE_CONSUMED", moved: ["consumed"] });
     }
+    if (row.revision_no !== state.project.revision_no) throw fail(409, "A4_GATE_STALE", "Reopen the earlier stage to review the changed revision.", { moved: ["revision"] });
     assertNotRedone(state, row.stage, failures.at(-1));
   }
   return evaluated;

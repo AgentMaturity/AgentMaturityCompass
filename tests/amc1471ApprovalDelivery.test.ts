@@ -1486,6 +1486,8 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
     expect(spec.components.securitySchemes.sessionCookie.name).toBe("amc_session");
 
     const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8")) as any;
+    expect(spec.components.schemas.ApprovalInboxSummary.properties.planReview.const).toBe("project");
+    expect(published.components.schemas.ApprovalInboxSummary.properties.planReview.enum).toEqual(["project"]);
     expect(published.paths).toHaveProperty("/approvals/requests");
     expect(published.paths).toHaveProperty("/approvals/requests/{id}");
     expect(published.paths).toHaveProperty("/approvals/requests/{id}/decide");

@@ -2256,6 +2256,7 @@ components:
       required: [schemaVersion, approvalRequestId, requestDigestSha256, agentId, actionClass, riskTier, requestedMode, effectiveMode, createdTs, expiresTs, status, quorum, decisionCount, requestIntegrity, chainIntegrity, contextIntegrity, executionReady]
       properties:
         schemaVersion: { type: string, enum: ['2026-07-11'] }
+        planReview: { type: string, enum: [project], description: Review on the signed project declaration. The general inbox cannot decide this request. }
         approvalRequestId: { type: string, pattern: '^apprreq_' }
         requestDigestSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
         agentId: { type: string }

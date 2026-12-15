@@ -10,9 +10,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { A4Principal } from "./a4Schema.js";
 import { assertMember } from "./a4Identity.js";
-import { failedActivationGate } from "./a4Effects.js";
+import { canRenewPlan, failedActivationGate } from "./a4Effects.js";
 import type { A4ReadinessState } from "./a4Readiness.js";
-import { A4StoreError } from "./a4Store.js";
+import { A4StoreError, type A4Store } from "./a4Store.js";
 import { boundPlanOf } from "./adaptPolicy.js";
 import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 
@@ -22,10 +22,13 @@ function canInspectRoutes(state: A4ReadinessState, viewer: A4Principal | null | 
   catch { return false; }
 }
 
-export function planStorageView(workspace: string, state: A4ReadinessState, viewer?: A4Principal | null) {
+export function planStorageView(workspace: string, state: A4ReadinessState, viewer?: A4Principal | null, store?: A4Store) {
   const retry = failedActivationGate(state);
   if (state.project.stage !== "adapt" && !retry) return undefined;
-  const revision = retry?.gate.revision_no ?? state.project.revision_no;
+  if (retry && retry.gate.revision_no !== state.project.revision_no) {
+    return { status: "REVISION_CHANGED" as const, approvalRequestId: null, matchesReview: false, canRenew: false };
+  }
+  const revision = state.project.revision_no;
   const opened = retry?.opened ?? [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
     row.revisionNo === revision && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
   const binding = { approvalRequestId: opened?.body.approvalRequestId ?? null,
@@ -53,7 +56,8 @@ export function planStorageView(workspace: string, state: A4ReadinessState, view
     catch { return { ...declared, status: "PROFILE_REQUIRED" as const, matchesReview: false }; }
     const intent = planReviewIntent(plan, digestSha256);
     const matchesReview = !binding.needsNewVote && opened?.body.intentHash === sha256Hex(canonicalize(intent.intentPayload));
-    return { ...declared, status: !opened ? "CONFIGURED" as const : binding.needsNewVote ? "RETRY_REQUIRED" as const : matchesReview ? "REVIEWED_SETTINGS" as const : "REVIEW_CHANGED" as const,
+    const canRenew = Boolean(store && opened && canRenewPlan(store, state, String(opened.body.gateId), intent.intentPayload));
+    return { ...declared, canRenew, status: !opened ? "CONFIGURED" as const : binding.needsNewVote ? "RETRY_REQUIRED" as const : matchesReview ? "REVIEWED_SETTINGS" as const : "REVIEW_CHANGED" as const,
       matchesReview };
   } catch (error) {
     if (!opened && error instanceof A4StoreError && error.code === "PLAN_NOT_BOUND") return undefined;
