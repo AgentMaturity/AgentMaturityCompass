@@ -91,6 +91,41 @@ describe("governed-turn probe", () => {
     expect(seen).toEqual([`task-workspace-v1|${csrf}|amc_session=s1|stub|none`]);
   });
 
+  it.each([
+    ["advancing ledger", "verified", 2],
+    ["kept moving", "failed", 3],
+    ["different session", "failed", 1],
+    ["different revision", "failed", 1],
+    ["other failure", "failed", 1],
+    ["signature and advancement", "failed", 1],
+    ["refresh unavailable", "failed", 1]
+  ] as const)("refreshes only the same closed turn after a stale verification (%s)", async (mode, status, count) => {
+    const seen: string[] = [], revisions: number[] = [];
+    const routes = governedServer("externally-anchored", seen);
+    const path = "/api/v1/native-tasks/task-00000001";
+    const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
+    const error = mode === "signature and advancement" ? "Bad signature. " + stale : mode === "other failure" ? "Bad signature." : stale;
+    const closed = { taskId: "task-00000001", sessionId: "session-probe", revision: 2, state: "closed", verification: "failed", error };
+    const poll = routes[path]!;
+    routes[path] = (req, body) => {
+      if (!revisions.length) return poll(req, body);
+      if (mode === "refresh unavailable") return { status: 503 };
+      const task = { ...closed, sessionId: mode === "different session" ? "elsewhere" : closed.sessionId,
+        revision: mode === "different revision" ? 4 : closed.revision };
+      return { status: 200, body: { ok: true, data: { task } } };
+    };
+    routes[path + "/verify"] = (_req, body) => {
+      revisions.push(body.expectedRevision);
+      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed, error: null, verification: "externally-anchored" } : closed;
+      return { status: 200, body: { ok: true, data } };
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5_000, pollMs: 5 });
+    expect(result.status).toBe(status);
+    expect(seen).toHaveLength(1);
+    expect(revisions).toEqual([1, 2, 2].slice(0, count));
+    if (count > 1) expect(result.verificationAttempts).toBe(count);
+  });
+
   it("reports an anchored verified prefix as its own status, never as verified, and records what it covers", async () => {
     const complete = await governedTurnProbe({ baseUrl: await stub(governedServer("externally-anchored")), username: "u", password: "p", timeoutMs: 5_000, pollMs: 10 });
     expect(complete).toMatchObject({ status: "verified", verification: "externally-anchored", verificationScope: { scope: "complete-ledger" } });

@@ -148,21 +148,43 @@ export async function governedTurnProbe(options) {
       return { state: task.state, revision: task.revision };
     });
     await step("verify", async () => {
-      let { status, json } = await call(`${API}/${result.taskId}/verify?${query}`, { method: "POST", body: { expectedRevision: task.revision } });
-      expect(status === 200, `POST ${API}/:taskId/verify answered ${status}${json?.error ? `: ${json.error}` : ""}`);
-      let view = json.data;
-      while (view.state === "verifying") {
+      const path = `${API}/${result.taskId}`;
+      async function refresh() {
         expect(Date.now() < deadline, "verification did not finish before the timeout");
         await delay(pollMs);
-        ({ status, json } = await call(`${API}/${result.taskId}?${query}&cursor=0`));
-        view = json?.data?.task ?? view;
+        expect(Date.now() < deadline, "verification did not finish before the timeout");
+        const { status, json } = await call(`${path}?${query}&cursor=0`);
+        expect(status === 200 && json?.data?.task, `GET ${API}/:taskId answered ${status}`);
+        return json.data.task;
+      }
+      const sameTurn = view => result.sessionId && view.taskId === result.taskId && view.sessionId === result.sessionId;
+      // A backup may append its own audit row between the verifier's two head reads. Require the exact
+      // standalone freshness refusal. A signature or trust failure can carry the same sentence as a suffix.
+      const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
+      let expectedRevision = task.revision;
+      let view;
+      for (let attempt = 1; ; attempt++) {
+        expect(Date.now() < deadline, "verification did not finish before the timeout");
+        result.verificationAttempts = attempt;
+        const { status, json } = await call(`${path}/verify?${query}`, { method: "POST", body: { expectedRevision } });
+        expect(status === 200 && json?.data, `POST ${API}/:taskId/verify answered ${status}${json?.error ? `: ${json.error}` : ""}`);
+        view = json.data;
+        while (view.state === "verifying") view = await refresh();
+        if (attempt > 1) expect(sameTurn(view) && view.revision === expectedRevision && view.state === "closed", "verified task changed during recheck");
+        if (attempt >= 3 || view.verification !== "failed" || view.error !== stale || !sameTurn(view)
+            || !Number.isSafeInteger(view.revision) || view.state !== "closed") break;
+        const current = await refresh();
+        expect(sameTurn(current) && current.state === "closed" && current.revision === view.revision
+          && current.verification === "failed" && current.error === stale, "task changed before recheck");
+        expectedRevision = current.revision;
       }
       result.verification = view.verification;
-      // What the verdict covers: "verified-prefix" names the live sessions (a running gateway's) it did not finalize.
+      // Report the sessions outside the verified prefix even when the verifier had to refresh.
       result.verificationScope = view.verificationScope ?? null;
       expect(VERIFIED.has(view.verification) || view.verification === PREFIX, `verification is ${view.verification}${view.error ? `: ${view.error}` : ""}`);
-      return { httpStatus: status, state: view.state, verification: view.verification, verificationScope: result.verificationScope };
+      return { httpStatus: 200, state: view.state, verification: view.verification, verificationScope: result.verificationScope };
     });
+
     result.status = result.verification === PREFIX ? "verified-prefix" : "verified";
   } catch (error) {
     result.status = "failed";
