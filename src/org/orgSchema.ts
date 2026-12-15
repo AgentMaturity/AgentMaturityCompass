@@ -116,6 +116,8 @@ export interface OrgNodeScorecard {
   name: string;
   parentId: string | null;
   trustLabel: "HIGH TRUST" | "LOW TRUST" | "UNTRUSTED";
+  /** Absent on older scorecards. Audit controls need a fresh calculation to bind those members. */
+  membershipSha256?: string;
   agentIds: string[];
   countAgentsIncluded: number;
   countHighTrustAgents: number;

@@ -11,6 +11,8 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { defaultOrgConfig, orgConfigPath, saveOrgConfig } from "../src/org/orgStore.js";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
+import { buildPromptPackForApi } from "../src/prompt/promptPackApi.js";
+
 import { collectAuditBinderData } from "../src/audit/binderCollector.js";
 import { createAuditBinderArtifact } from "../src/audit/binderArtifact.js";
 import { appendTransparencyEntry } from "../src/transparency/logChain.js";
@@ -343,6 +345,35 @@ describe("audit binder + compliance maps", () => {
     expect(auditRequestListForApi(ws)).toHaveLength(0);
   });
 
+
+  test("privacy checks need a verified scan and retain a scoped transparency failure", async () => {
+    const ws = workspace();
+    const leak = async (id: string) => {
+      const report = await collectAuditBinderData({ workspace: ws, scope: { type: "AGENT", id },
+        policy: loadAuditPolicy(ws), map: loadAuditMapActive(ws) });
+      return report.binder.sections.controls.families.flatMap(group => group.controls)
+        .find(row => row.controlId === "DATA_PROTECTION_AND_PRIVACY.NO_SECRET_LEAKS")!;
+    };
+    expect((await leak("default")).status).toBe("INSUFFICIENT_EVIDENCE");
+    const prepared = buildPromptPackForApi({ workspace: ws, agentId: "default" });
+    expect(prepared.lint.status).toBe("PASS");
+    const passed = await leak("default");
+    expect(passed.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(passed.reasons).toContain("GATE_FAIL_INTEGRITY_NOT_MEASURED");
+    expect(passed.reasons).not.toContain("CHECK_INSUFFICIENT:noSecretLeakAudit");
+    expect(passed.reasons).not.toContain("MISSING_KIND:SECRET_SCAN");
+    expect(passed.evidenceRefs.length).toBeGreaterThan(0);
+    const failure = (agentId: string) => appendTransparencyEntry({ workspace: ws, type: "PROMPT_LINT_FAILED", agentId,
+      artifact: { kind: "policy", id: agentId, sha256: "f".repeat(64) } });
+    const other = failure("other");
+    expect(await leak("default")).toEqual(passed);
+    expect((await leak("other")).status).toBe("FAIL");
+    const own = failure("default");
+    const failed = await leak("default");
+    expect(failed.status).toBe("FAIL");
+    expect(failed.evidenceRefs).toContain(own.hash);
+    expect(failed.evidenceRefs).not.toContain(other.hash);
+  }, 60_000);
 
   test("a denial or leakage finding belongs only to its agent and signed group", async () => {
     const ws = workspace();

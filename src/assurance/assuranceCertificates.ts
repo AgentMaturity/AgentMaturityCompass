@@ -174,19 +174,13 @@ function assertAssuranceCertificateOutputSafe(output: string, physical: string, 
   }
 }
 
-export async function issueAssuranceCertificate(input: {
-  workspace: string;
-  runId: string;
-  outFile?: string;
-}, options: { beforePublish?: () => void } = {}): Promise<AssuranceIssueCertificateResult> {
-  const params = { ...input }, beforePublish = options.beforePublish; beforePublish?.();
+/** Both the report reader and the issuer require the signed pair and the same sealed scenario evidence. */
+export function captureAssuranceSource(params: { workspace: string; runId: string }) {
   const runPath = assuranceRunJsonPath(params.workspace, params.runId);
   const findingsPath = join(dirname(runPath), "findings.json");
   const policyPath = assurancePolicyPath(params.workspace);
-  const sourceState = captureOrgFiles([policyPath, assurancePolicySigPath(params.workspace), runPath, `${runPath}.sig`, findingsPath, `${findingsPath}.sig`]);
+  const sourceState = captureOrgFiles([policyPath, assurancePolicySigPath(params.workspace), runPath, `${runPath}.sig`, findingsPath, `${findingsPath}.sig`], params.workspace);
   const sourceInputs = new Map(sourceState.members.map(row => [row.path, row.bytes]));
-  let bindingsState: OrgPairsSnapshot | null = null;
-  const assertInputsCurrent = () => { assertOrgPairsCurrent(sourceState); if (bindingsState !== null) assertOrgPairsCurrent(bindingsState); };
   const policyBytes = sourceInputs.get(policyPath)!;
   if (policyBytes === null) {
     throw new Error("assurance policy signature invalid: assurance policy missing");
@@ -210,7 +204,7 @@ export async function issueAssuranceCertificate(input: {
   if (findingsBytes === null) {
     throw new Error(`assurance findings not found for run: ${params.runId}`);
   }
-  assuranceFindingsDocSchema.parse(JSON.parse(findingsBytes.toString("utf8")) as unknown);
+  const findings = assuranceFindingsDocSchema.parse(JSON.parse(findingsBytes.toString("utf8")) as unknown);
   // SH-TRUST-02: the certificate rests only on files a workspace writer cannot forge, bound to one another. run.json and
   // findings.json carry the auditor's signature; the run's report names this run and agent, verifies its seal when it
   // claims one, derives to exactly run.json's score, and every graded row resolves to the runner's own sealed ledger
@@ -221,8 +215,11 @@ export async function issueAssuranceCertificate(input: {
     const verdict = sidecar === null || sidecar === undefined ? { valid: false, reason: "signature missing" } : verifyAuditorSignatureBytes(params.workspace, "BUNDLE", bytes, sidecar);
     if (!verdict.valid) blocked(`${label} auditor signature invalid (${verdict.reason ?? "unknown"})`);
   }
+  if (run.runId !== params.runId || findings.runId !== run.runId || findings.generatedTs !== run.generatedTs
+      || findings.findings.some(row => row.evidenceRefs.runId !== run.runId))
+    blocked("run and findings do not describe the same run");
   const reportPath = join(getAgentPaths(params.workspace, run.scope.id).reportsDir, "assurance", `${params.runId}.json`);
-  const reportState = captureOrgFiles([reportPath]), reportBytes = reportState.members[0]!.bytes;
+  const reportState = captureOrgFiles([reportPath], params.workspace), reportBytes = reportState.members[0]!.bytes;
   if (reportBytes === null) blocked(`sealed assurance report not found for run ${params.runId}`);
   const report = JSON.parse(reportBytes!.toString("utf8")) as Record<string, unknown>;
   if (report === null || typeof report !== "object" || report.assuranceRunId !== params.runId || report.agentId !== run.scope.id) blocked("the assurance report does not name this run and agent");
@@ -233,8 +230,20 @@ export async function issueAssuranceCertificate(input: {
     || canonicalize(derived.findingCounts) !== canonicalize(run.score.findingCounts)) blocked("run.json's score is not the one its assurance report derives to");
   const provenance = assuranceReportProvenance(params.workspace, report);
   if (!provenance.ok) blocked(`assurance run provenance ${provenance.reason} (${provenance.detail})`);
-  bindingsState = reportState;
-  assertInputsCurrent();
+  const assertSourceCurrent = () => { assertOrgPairsCurrent(sourceState); assertOrgPairsCurrent(reportState); };
+  assertSourceCurrent();
+  return { run, findings, policy, runBytes, findingsBytes, sourceState, reportPath, assertSourceCurrent };
+}
+
+export async function issueAssuranceCertificate(input: {
+  workspace: string;
+  runId: string;
+  outFile?: string;
+}, options: { beforePublish?: () => void } = {}): Promise<AssuranceIssueCertificateResult> {
+  const params = { ...input }, beforePublish = options.beforePublish; beforePublish?.();
+  const { run, policy, runBytes, findingsBytes, sourceState, reportPath, assertSourceCurrent } = captureAssuranceSource(params);
+  let bindingsState: OrgPairsSnapshot | null = null;
+  const assertInputsCurrent = () => { assertSourceCurrent(); if (bindingsState !== null) assertOrgPairsCurrent(bindingsState); };
   const evidence = evaluateAssuranceEvidenceGates({
     policy,
     gates: run.evidenceGates

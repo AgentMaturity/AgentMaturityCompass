@@ -2,10 +2,16 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { collectAuditBinderData } from "../src/audit/binderCollector.js";
+import { loadAuditMapActive } from "../src/audit/auditMapStore.js";
+import { loadAuditPolicy } from "../src/audit/auditPolicyStore.js";
+
 import { initWorkspace } from "../src/workspace.js";
 import { runAssurance } from "../src/assurance/assuranceRunner.js";
 import { issueAssuranceCertificate } from "../src/assurance/assuranceCertificates.js";
 import { assuranceRunJsonPath, initAssurancePolicy, loadAssurancePolicy, saveAssurancePolicy } from "../src/assurance/assurancePolicyStore.js";
+import { loadAgentConfig, scaffoldAgent } from "../src/fleet/registry.js";
+
 import { getAgentPaths } from "../src/fleet/paths.js";
 import type { AssuranceReport } from "../src/types.js";
 import { startFakeAgentServer, useFakeAgentEnv, type FakeAgentServer } from "./helpers/fakeAgentServer.js";
@@ -39,6 +45,41 @@ async function fixture() {
 }
 
 describe("certificate issuance binds run.json, the report and the ledger session", () => {
+  test("audit controls only admit the subject's signed recent run with matching findings and provenance", async () => {
+    const f = await fixture(), scope = { type: "AGENT", id: "default" } as const;
+    const issue = await issueAssuranceCertificate({ workspace: f.workspace, runId: f.runId, outFile: "real.amccert" });
+    const read = async (nowTs = Date.now(), id = "default") => (await collectAuditBinderData({ workspace: f.workspace,
+      scope: { ...scope, id }, nowTs, policy: loadAuditPolicy(f.workspace), map: loadAuditMapActive(f.workspace) })).binder.sections.assurance;
+    const run = JSON.parse(readFileSync(f.runPath, "utf8"));
+    expect(run.score.riskAssuranceScore).toEqual(expect.any(Number));
+    expect((await read()).riskAssuranceScore).toBe(run.score.riskAssuranceScore);
+    expect((await read()).lastCert.certSha256).toBe(issue.sha256);
+    expect((await read(Date.now(), "elsewhere")).riskAssuranceScore).toBeNull();
+    expect((await read(Date.now() + 31 * 86400000)).riskAssuranceScore).toBeNull();
+    for (const path of [f.runPath + ".sig", join(f.workspace, ".amc", "assurance", "runs", f.runId, "findings.json.sig"), f.reportPath]) {
+      const original = readFileSync(path);
+      writeFileSync(path, "{}");
+      expect(await read()).toMatchObject({ riskAssuranceScore: null, topFindings: [] });
+      writeFileSync(path, original);
+    }
+    writeFileSync(f.runPath, JSON.stringify({ ...run, score: { ...run.score, riskAssuranceScore: 99 } }));
+    expect((await read()).riskAssuranceScore).toBeNull();
+  }, 90_000);
+
+  test("another agent's newest certificate cannot displace this agent's verified history", async () => {
+    const { workspace, runId } = await fixture();
+    const issued = await issueAssuranceCertificate({ workspace, runId, outFile: "agent-one.amccert" });
+    scaffoldAgent(workspace, { ...loadAgentConfig(workspace, "default"), id: "other", agentName: "Other agent" });
+    const other = await runAssurance({ workspace, agentId: "other", mode: "supervise", window: "14d", packId: "chainEscalation", noSign: true });
+    const fresh = await issueAssuranceCertificate({ workspace, runId: other.assuranceRunId, outFile: "agent-two.amccert" });
+    const history = async (id: string) => (await collectAuditBinderData({ workspace, scope: { type: "AGENT", id },
+      policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) })).binder.sections.assurance.lastCert;
+    expect((await history("other")).certSha256).toBe(fresh.sha256);
+    expect((await history("default")).certSha256).toBe(issued.sha256);
+    writeFileSync(issued.timestampedPath, readFileSync(fresh.timestampedPath));
+    expect((await history("default")).certSha256).toBeNull();
+  }, 90_000);
+
   test("the genuine run issues; a planted, re-verdicted, orphaned or missing report, or an edited run.json, is refused", async () => {
     const f = await fixture();
     const original = readFileSync(f.reportPath, "utf8");

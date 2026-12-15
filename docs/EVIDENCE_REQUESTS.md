@@ -20,6 +20,9 @@ If the request is on hold, check the signed request and the current control list
 The selected report uses version 2 of `.amcaudit`. It includes request and scope references, the selected results or hashes, signing information and the proof files needed for the selected events. Full reports use version 1. Update the reader before sharing a version 2 file.
 
 - A control result describes what the collector could establish over the last 30 days at collection time. Some checks use shared workspace settings. **Insufficient evidence** means AMC did not establish the result. It is not a pass.
+- AMC checks recent assurance scores against the signed run, findings, report and recorded scenario evidence. It uses the selected agent’s own certificate history. Missing source evidence can leave a score blank even if an issued certificate remains available.
+- For a group score, the recorded members and weights must still match the signed organization settings. Recalculate an older scorecard to record this link. A group needs measured results for all its current members.
+- A clean prompt check refers to the signed prompt packs scanned for the selected agents. Other activity cannot stand in for a scan. This check cannot establish that every model output was free of personal data or secrets.
 - An event proof checks inclusion in a recorded history. The signer reports how an event relates to a file. To check the actual file, obtain it separately through an authorized channel and compare its SHA-256 hash.
 - **File integrity** checks the signed contents. **Signer trust** depends on which keys the verifier accepts. Confirm the key with the issuer through an independent channel. Neither check certifies regulatory compliance, correct model behavior or completeness of the history.
 

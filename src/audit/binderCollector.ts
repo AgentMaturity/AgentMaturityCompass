@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import { loadAssurancePolicy, verifyAssurancePolicySignature } from "../assurance/assurancePolicyStore.js";
-import { scopeIdHash } from "../assurance/assuranceCertificates.js";
-import { latestAssuranceCertificateSummary, latestAssuranceRun } from "../assurance/assuranceStore.js";
+import { auditAssuranceCertificate, auditAssuranceSource } from "../assurance/assuranceStore.js";
 import { verifyAdaptersConfigSignature } from "../adapters/adapterConfigStore.js";
 import { verifyBenchRegistriesSignature } from "../bench/benchPolicyStore.js";
 import { derivedTrustLabel } from "../bench/benchCollector.js";
@@ -23,7 +22,7 @@ import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
 import { retentionStatusCli } from "../ops/retention/retentionCli.js";
-import { findNodeScorecard, loadLatestOrgScorecard } from "../org/orgScorecard.js";
+import { groupMeasurement } from "./binderGroup.js";
 import { verifyPluginWorkspace } from "../plugins/pluginApi.js";
 import { promptPolicyPath, verifyPromptPolicySignature } from "../prompt/promptPolicyStore.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
@@ -385,7 +384,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const windowStartTs = nowTs - parseWindowToMs("30d");
   const ledgerVerify = verifyLedgerForIssuance(params.workspace);
   const { tlogVerify, transparencyEntries, selectedWindowEvents, auditTypeRefs, truthguardCount, toolDeniedCount,
-    providerAllowlistEvents, membershipKnown } = scopedAuditActivity(params.workspace, scope, windowStartTs, nowTs, readOnly, ledgerVerify.ok);
+    providerAllowlistEvents, membershipKnown, promptScans, organization } = scopedAuditActivity(params.workspace, scope, windowStartTs, nowTs, readOnly, ledgerVerify.ok);
   const eventsByType = eventRefsByType(transparencyEntries);
 
   const hostDir = inferHostDir(params.workspace);
@@ -415,12 +414,12 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const merkleVerify = verifyTransparencyMerkle(params.workspace);
 
   const retention = readOnly ? { segmentCount: readAuditRetentionCount(params.workspace) } : retentionStatusCli(params.workspace);
-  const assuranceRun = membershipKnown ? latestAssuranceRun(params.workspace, { scope, through: nowTs }) : null;
+  const assurance = membershipKnown ? auditAssuranceSource(params.workspace, scope, windowStartTs, nowTs) : null;
+  const assuranceRun = assurance?.run;
 
-  const lastCertificate = latestAssuranceCertificateSummary(params.workspace);
-  const assuranceCert = membershipKnown && lastCertificate?.cert.scope.type === scope.type &&
-    lastCertificate.cert.scope.idHash === scopeIdHash(scope.type, scope.id) && lastCertificate.cert.issuedTs <= nowTs
-    ? lastCertificate : null;
+  const assuranceCert = membershipKnown
+    ? auditAssuranceCertificate(params.workspace, scope, windowStartTs, nowTs, transparencyEntries) : null;
+
   const assurancePolicy = readOnly ? readAuditAssurancePolicy(params.workspace) : loadAssurancePolicy(params.workspace);
 
   const trust = loadTrustConfig(params.workspace);
@@ -556,15 +555,15 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       return statusFromBoolean(fresh, "assurance certificate is fresh", "assurance certificate is stale", [assuranceCert.sha256]);
     })(),
     assuranceScoreAboveThreshold: (() => {
-      if (!assuranceRun || assuranceRun.score.riskAssuranceScore === null) {
+      if (!assurance || !assuranceRun || assuranceRun.score.riskAssuranceScore === null) {
         return insufficient("assurance score unavailable");
       }
-      const threshold = assurancePolicy.assurancePolicy.thresholds.minRiskAssuranceScore;
+      const threshold = assurance.threshold;
       return statusFromBoolean(
         assuranceRun.score.riskAssuranceScore >= threshold,
         `assurance score ${assuranceRun.score.riskAssuranceScore} >= ${threshold}`,
         `assurance score ${assuranceRun.score.riskAssuranceScore} < ${threshold}`,
-        [sha256Hex(Buffer.from(assuranceRun.runId, "utf8"))]
+        [assurance.runDigest, assurance.findingsDigest]
       );
     })(),
     assuranceThresholdBreachAbsent: (() => {
@@ -581,13 +580,14 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       const leakRefs = dedupeSorted([
         ...(auditTypeRefs.get("SECRET_LEAKAGE") ?? []),
         ...(auditTypeRefs.get("PII_LEAKAGE") ?? []),
-        ...(auditTypeRefs.get("PROMPT_LINT_FAILED") ?? [])
+        ...(auditTypeRefs.get("PROMPT_LINT_FAILED") ?? []),
+        ...(eventsByType.get("PROMPT_LINT_FAILED") ?? [])
       ]);
       if (leakRefs.length > 0) {
         return statusFromBoolean(false, "", "secret/privacy leakage findings observed", leakRefs);
       }
-      if (!selectedWindowEvents.length || !membershipKnown) return insufficient("no verified activity for this scope in the window");
-      return statusFromBoolean(true, "no secret/privacy leakage findings observed in reviewed activity", "", []);
+      if (!membershipKnown || !promptScans.length) return insufficient("no verified prompt scan for every selected agent in this window");
+      return statusFromBoolean(true, "signed prompt scans passed for the selected agents. This check covers prompts only", "", promptScans);
     })(),
     blobEncryptionEnabled: statusFromBoolean(
       opsPolicy.opsPolicy.encryption.blobEncryptionEnabled,
@@ -627,11 +627,13 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   let evidenceCoverage: { observedShare: number; attestedShare: number; selfReportedShare: number } | null = null;
   let trustLabel: "LOW" | "MEDIUM" | "HIGH" = "LOW";
   let runCount = 0;
+  let measurementTs: number | null = null;
 
   if (scope.type === "AGENT") {
     // The agent's trusted run only (WP37, run trust); a tampered, copied, unanchored or rolled-back run blocks it.
     const { run, refusal } = latestTrustedRun(params.workspace, scope.id);
-    if (run) {
+    if (run && run.ts >= windowStartTs && run.ts <= nowTs) {
+      measurementTs = run.ts;
       assertNotExample(run, "included in an audit binder");
       maturityOverall = Number((run.layerScores.reduce((sum, row) => sum + row.avgFinalLevel, 0) / Math.max(1, run.layerScores.length)).toFixed(6));
       maturityByDim = byDimensionFromRun(run);
@@ -646,16 +648,15 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       maturityRefs = dedupeSorted([sha256Hex(Buffer.from(run.runId, "utf8"))]);
       maturityNotes = dedupeSorted(run.evidenceToCollectNext.slice(0, 6));
     } else {
-      maturityNotes = [refusal ? `Unverifiable agent diagnostic runs block the latest result: ${refusal}.` : "No sealed agent diagnostic runs were found."];
+      maturityNotes = [refusal ? `Unverifiable agent diagnostic runs block the latest result: ${refusal}.` : run ? "The latest sealed agent diagnostic falls outside this report window." : "No sealed agent diagnostic runs were found."];
     }
   } else {
-    const scorecard = loadLatestOrgScorecard(params.workspace);
-    const node = scorecard
-      ? scope.type === "WORKSPACE"
-        ? scorecard.summary.enterpriseRollup ?? (scorecard.nodes[0] ?? null)
-        : findNodeScorecard(scorecard, scope.id)
-      : null;
-    if (node) {
+    const measurement = tlogVerify.ok
+      ? groupMeasurement(params.workspace, scope, organization, tlogVerify.entries, windowStartTs, nowTs) : null;
+    if (measurement) {
+      const { node } = measurement;
+      measurementTs = measurement.computedAt;
+
       maturityOverall = Number(node.headline.median.toFixed(6));
       maturityByDim = byDimensionFromOrgNode(node);
       unknownQuestionsCount = node.questionScores.filter((row) => row.median <= 1).length;
@@ -666,10 +667,10 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
         selfReportedShare: Number(node.evidenceCoverage.selfReportedRatio.toFixed(6)) };
       trustLabel = mapRunTrustLabel(node.trustLabel);
       runCount = node.runRefs.length;
-      maturityRefs = dedupeSorted([...(node.transparencyRefs ?? []), ...(node.runRefs ?? []).map((row) => sha256Hex(Buffer.from(row, "utf8")))]);
+      maturityRefs = dedupeSorted([measurement.digest, ...(node.transparencyRefs ?? []), ...(node.runRefs ?? []).map((row) => sha256Hex(Buffer.from(row, "utf8")))]);
       maturityNotes = dedupeSorted(node.whyCapped.slice(0, 8));
     } else {
-      maturityNotes = ["No org scorecard was found for this scope."];
+      maturityNotes = ["No verified scorecard matches the current members and reporting window."];
     }
   }
 
@@ -720,27 +721,9 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
     : "INSUFFICIENT_EVIDENCE";
 
   const assuranceSectionStatus = assuranceCert?.cert.status ?? null;
-  const topFindings = (() => {
-    if (!assuranceRun) {
-      return [];
-    }
-    const path = join(params.workspace, ".amc", "assurance", "runs", assuranceRun.runId, "findings.json");
-    if (!pathExists(path)) {
-      return [];
-    }
-    try {
-      const parsed = JSON.parse(readUtf8(path)) as {
-        findings?: Array<{ category?: string; severity?: string; evidenceRefs?: { eventHashes?: string[] } }>;
-      };
-      return (parsed.findings ?? []).slice(0, 5).map((row) => ({
-        category: String(row.category ?? "UNKNOWN"),
-        severity: String(row.severity ?? "INFO"),
-        evidenceRefs: dedupeSorted((row.evidenceRefs?.eventHashes ?? []).filter((item): item is string => typeof item === "string"))
-      }));
-    } catch {
-      return [];
-    }
-  })();
+  const topFindings = (assurance?.findings ?? []).slice(0, 5).map(row => ({
+    category: row.category, severity: row.severity, evidenceRefs: dedupeSorted(row.evidenceRefs.eventHashes)
+  }));
 
   const supplyPlugins = facts.pluginsIntegrityValid.status === "PASS" ? "OK" : "INSUFFICIENT_EVIDENCE";
   const supplyReleases = facts.releaseBundlesVerified.status === "PASS" ? "OK" : "INSUFFICIENT_EVIDENCE";
@@ -970,7 +953,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       recurrence: {
         diagnosticCadence: {
           configuredHours: tuning?.diagnosticCadenceHours ?? null,
-          lastRunTs: scope.type === "AGENT" ? (latestTrustedRun(params.workspace, scope.id).run?.ts ?? null) : (loadLatestOrgScorecard(params.workspace)?.computedAt ?? null),
+          lastRunTs: measurementTs,
           nextRunTs: tuning?.diagnosticCadenceHours && maturityOverall !== null
             ? nowTs + tuning.diagnosticCadenceHours * 60 * 60 * 1000
             : null,

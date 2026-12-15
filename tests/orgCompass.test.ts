@@ -3,13 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { collectAuditBinderData } from "../src/audit/binderCollector.js";
+import { loadAuditMapActive } from "../src/audit/auditMapStore.js";
+import { loadAuditPolicy } from "../src/audit/auditPolicyStore.js";
+
 import { initWorkspace } from "../src/workspace.js";
 import { buildAgentConfig, initFleet, scaffoldAgent } from "../src/fleet/registry.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { questionBank } from "../src/diagnostic/questionBank.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { orgInitCli, orgAssignCli, orgAddNodeCli, orgCommitCli } from "../src/org/orgCli.js";
-import { computeOrgScorecard } from "../src/org/orgEngine.js";
+import { computeOrgScorecard, recomputeAndPersistOrgScorecard } from "../src/org/orgEngine.js";
 import { orgConfigPath, verifyOrgConfigSignature } from "../src/org/orgStore.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { readTransparencyEntries } from "../src/transparency/logChain.js";
@@ -470,6 +474,37 @@ describe("AXE-27 ecosystem peer denominator", () => {
       economicSignificanceIndex: 42 }));
     return workspace;
   }
+
+  test("audit uses a group's signed scorecard only for its current members and reporting window", async () => {
+    const workspace = measuredEnterprise();
+    pinWorkspaceMonitor(workspace);
+    const saved = recomputeAndPersistOrgScorecard({ workspace, window: "14d" });
+    const read = async (nowTs = Date.now()) => (await collectAuditBinderData({ workspace,
+      scope: { type: "NODE", id: "enterprise" }, nowTs, map: loadAuditMapActive(workspace), policy: loadAuditPolicy(workspace) })).binder;
+    const held = async (nowTs?: number) => {
+      const report = await read(nowTs);
+      expect(report.trust.integrityIndex).toBeNull();
+      expect(report.sections.maturity.evidenceRefs).toEqual([]);
+      expect(report.sections.recurrence.diagnosticCadence.lastRunTs).toBeNull();
+    };
+    const report = await read();
+    expect(report.trust.integrityIndex).toBeCloseTo(0.95);
+    expect(report.sections.recurrence.diagnosticCadence.lastRunTs).toBe(saved.scorecard.computedAt);
+    await held(Date.now() + 31 * 86400000);
+    for (const path of [saved.latestSigPath, orgConfigPath(workspace) + ".sig"]) {
+      const before = readFileSync(path);
+      writeFileSync(path, "{}");
+      await held();
+      writeFileSync(path, before);
+    }
+    orgAssignCli({ workspace, agentId: "default", nodeId: "enterprise", weight: 2 });
+    await held();
+    orgAssignCli({ workspace, agentId: "default", nodeId: "enterprise", weight: 1 });
+    expect((await read()).trust.integrityIndex).toBeCloseTo(0.95);
+    ensureAgent(workspace, "new-agent");
+    orgAssignCli({ workspace, agentId: "new-agent", nodeId: "enterprise", weight: 1 });
+    await held();
+  }, 60_000);
 
   test("AXE-27 zero peers cannot produce a perfect enterprise percentile", () => {
     const workspace = measuredEnterprise();

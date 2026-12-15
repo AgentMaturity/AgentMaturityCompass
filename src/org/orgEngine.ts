@@ -21,7 +21,7 @@ import { listImportedBenchmarks } from "../benchmarks/benchStore.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { robustScore, weightedDistribution, weightedMedian, weightedMean, type WeightedPoint, weightedPercentile } from "./orgAggregation.js";
 import type { OrgConfig, OrgNode, OrgNodeScorecard, OrgScorecard, OrgNodeType, NodeLayerScore, NodeQuestionScore, WeightedDistribution } from "./orgSchema.js";
-import { loadOrgConfig, nodeAgentIds, memberWeightForNode } from "./orgStore.js";
+import { loadOrgConfig, nodeAgentIds, memberWeightForNode, nodeMembershipDigest } from "./orgStore.js";
 import { verifyOrgConfigSignature } from "./orgStore.js";
 import { writeOrgScorecard, prepareOrgScorecardAsync, orgScorecardPathsForResult } from "./orgScorecard.js";
 import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
@@ -411,6 +411,7 @@ function buildNodeScorecard(params: {
     name: params.node.name,
     parentId: params.node.parentId,
     trustLabel,
+    membershipSha256: nodeMembershipDigest(params.config, params.node.id),
     agentIds: params.snapshots.map((snap) => snap.agentId).sort((a, b) => a.localeCompare(b)),
     countAgentsIncluded: params.snapshots.length,
     countHighTrustAgents,

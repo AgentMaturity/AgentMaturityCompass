@@ -1,6 +1,7 @@
 import YAML from "yaml";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { join } from "node:path";
+import { latestOrgScorecardPath } from "../org/orgScorecard.js";
 import { orgConfigPath } from "../org/orgStore.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
@@ -47,7 +48,8 @@ export function prepareAuditBinderCollection(input: AuditBinderCollectionInput, 
   const cgx = params.scope.type === "AGENT" ? cgxLatestPackPath(params.workspace, params.scope.id)
     : cgxLatestGraphPath(params.workspace, { type: "workspace", id: "workspace" });
   // Exact consumed binding/proof members. This is not a workspace inventory or whole-Ledger CAS.
-  const group = params.scope.type === "NODE" ? [orgConfigPath(params.workspace), orgConfigPath(params.workspace) + ".sig"] : [];
+  const group = params.scope.type === "AGENT" ? []
+    : [orgConfigPath(params.workspace), latestOrgScorecardPath(params.workspace)].flatMap(path => [path, path + ".sig"]);
   const fixed = captureOrgFiles([...group, canonPath(params.workspace), diagnosticBankPath(params.workspace), cgx, promptPolicyPath(params.workspace),
     mechanicTargetsPath(params.workspace), join(params.workspace, ".amc", "transparency", "log.jsonl"),
     join(params.workspace, ".amc", "transparency", "log.seal.json"), join(params.workspace, ".amc", "transparency", "log.seal.sig"),

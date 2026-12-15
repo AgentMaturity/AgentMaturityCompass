@@ -10,6 +10,7 @@ import { assertPolicySignerCurrent, describePolicySigner } from "../crypto/signi
 import { capturePurposePublication } from "../keys/purposePublication.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { orgSchema, type OrgConfig, type OrgNodeType } from "./orgSchema.js";
 import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "./preparedOrgPairs.js";
@@ -258,14 +259,19 @@ export function memberWeightForNode(config: OrgConfig, agentId: string, nodeId: 
 }
 
 /** Verify and interpret exactly the same pair before admitting a group's activity. */
-export function verifiedNodeAgentIds(workspace: string, nodeId: string): string[] {
+export function verifiedOrgMembership(workspace: string): OrgConfig | null {
   const path = orgConfigPath(workspace), signature = path + ".sig";
   const captured = captureOrgFiles([path, signature], workspace);
   const bytes = orgPairBytes(captured, path), signed = orgPairBytes(captured, signature);
-  if (!bytes || !signed) return [];
+  if (!bytes || !signed) return null;
   const config = configFromPair(workspace, { body: { bytes }, sidecar: { bytes: signed } });
   assertOrgPairsCurrent(captured);
-  return config.nodes.some(node => node.id === nodeId) ? nodeAgentIds(config, nodeId) : [];
+  return config;
+}
+
+export function nodeMembershipDigest(config: OrgConfig, nodeId: string): string {
+  const members = nodeAgentIds(config, nodeId).map(agentId => ({ agentId, weight: memberWeightForNode(config, agentId, nodeId) }));
+  return sha256Hex(canonicalize({ enterpriseId: config.enterpriseId, nodeId, members }));
 }
 
 export function nodeAgentIds(config: OrgConfig, nodeId: string): string[] {
