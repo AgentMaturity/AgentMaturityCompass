@@ -49,7 +49,9 @@ RUN mkdir /out \
 
 FROM native-tools AS install
 WORKDIR /opt/amc
-ENV CI=1
+# The pinned Node image ships its matching headers. Native fallback builds can use
+# those directly even when the binary mirror and Node download service are offline.
+ENV CI=1 npm_config_nodedir=/usr/local
 # No source checkout, private workspace package, or build node_modules enters this stage.
 COPY --from=build /out/amc.tgz /tmp/amc.tgz
 RUN npm install --omit=dev --no-audit --no-fund /tmp/amc.tgz \
