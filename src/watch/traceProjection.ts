@@ -69,8 +69,8 @@ const sessionSuffix = "-sessions-v1-";
 const OPERATION_SUFFIX = "-operations";
 
 /** Keep the interpretation on the signed lease. Earlier leases must replay to the same event ID. */
-export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false, sessionKeyId?: string): string {
-  return enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, sessionKeyId, operationKinds: true });
+export function projectionLeaseRoute(projectId: string, options: Omit<Enrollment, "projectId" | "operationKinds"> = {}): string {
+  return enrollmentMarker({ ...options, projectId, operationKinds: true });
 }
 function enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds, sessionKeyId }: Enrollment): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");

@@ -15370,18 +15370,14 @@ program
   .description("Generate per-claim confidence report with citation-backed scoring")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
-    const {
-      generateClaimConfidenceReport,
-      renderClaimConfidenceMarkdown
-    } = await import("./claims/claimConfidence.js");
-    const ledger = openLedger(process.cwd());
-    const db = ledger.db;
+    const { generateClaimConfidenceReport, recentClaimCitations, renderClaimConfidenceMarkdown } = await import("./claims/claimConfidence.js");
+    const workspace = process.cwd();
     const agentId = opts.agent ?? activeAgent(program) ?? "default";
-    // Get evidence events from ledger
-    const events = db.prepare("SELECT * FROM evidence_events WHERE runtime != 'mock' ORDER BY ts DESC LIMIT 500").all() as import("./types.js").EvidenceEvent[];
-    const report = generateClaimConfidenceReport(db, agentId, events);
-    ledger.close();
-    console.log(renderClaimConfidenceMarkdown(report));
+    const ledger = openLedger(workspace);
+    try {
+      const report = generateClaimConfidenceReport(ledger.db, agentId, recentClaimCitations(ledger.db, workspace));
+      printTitledResult(renderClaimConfidenceMarkdown(report), unverifiedClaim("claims:confidence", report.measuredClaims));
+    } finally { ledger.close(); }
   });
 
 program
@@ -15390,22 +15386,23 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .requiredOption("--questions <ids>", "comma-separated question IDs")
   .action(async (opts: { agent?: string; questions: string }) => {
-    const { checkConfidenceGate } = await import("./claims/claimConfidence.js");
-    const ledger = openLedger(process.cwd());
-    const db = ledger.db;
+    const { checkConfidenceGate, recentClaimCitations } = await import("./claims/claimConfidence.js");
+    const workspace = process.cwd();
     const agentId = opts.agent ?? activeAgent(program) ?? "default";
-    const questionIds = opts.questions.split(",").map((s: string) => s.trim());
-    const events = db.prepare("SELECT * FROM evidence_events WHERE runtime != 'mock' ORDER BY ts DESC LIMIT 500").all() as import("./types.js").EvidenceEvent[];
-    const result = checkConfidenceGate(db, agentId, questionIds, events);
-    ledger.close();
-    console.log("Legacy estimate from up to 500 recent non-mock events. Verify the ledger separately with amc evidence verify.");
-    if (result.pass && result.outcome === "measured") {
-      console.log(chalk.green("PASS. All requested questions meet the local confidence thresholds."));
-      return;
-    }
-    process.exitCode = 1;
-    console.log(chalk.red(result.outcome === "measured" ? "FAIL. Confidence is below threshold." : "Not evaluated. Evidence is incomplete."));
-    for (const reason of result.reasons) console.log(chalk.yellow(`  - ${oneLineText(reason, 512)}`));
+    const ledger = openLedger(workspace);
+    try {
+      const check = checkConfidenceGate(ledger.db, agentId, opts.questions.split(","), recentClaimCitations(ledger.db, workspace));
+      const outcome = check.outcome !== "measured" ? "not_evaluated" : check.pass ? "pass" : "fail";
+      printTitledResult("Legacy claim confidence check", unverifiedClaim("claims:confidenceGate", outcome === "not_evaluated" ? 0 : 1, { result: outcome }));
+      console.log("Based on up to 500 recent non-mock events. Verify the ledger separately with amc evidence verify.");
+      if (outcome === "pass") {
+        console.log(chalk.green("PASS. All requested questions meet the local confidence thresholds."));
+        return;
+      }
+      process.exitCode = 1;
+      console.log(chalk.red(outcome === "fail" ? "FAIL. Confidence is below threshold." : "Not evaluated. Evidence is incomplete."));
+      for (const reason of check.reasons) console.log(chalk.yellow(`  - ${oneLineText(reason, 512)}`));
+    } finally { ledger.close(); }
   });
 
 // ── Overhead Accounting CLI ───────────────────────────────────────────

@@ -55,6 +55,8 @@ test("the primary menu stays small and experimental links are grouped in More", 
 
 test("the Pi hook installer and the scoped search broker are wired beyond standalone imports", () => {
   const { modules } = inventory();
+  // hookIntegration.installHookIntegration loads the extension (connectHookIntegration.test.ts).
+  // credentials bind-search and governedFetch use the broker (toolSecretScope.test.ts).
   for (const file of ["src/adapters/pi/amcPiExtension.ts", "src/vault/secretsBroker.ts"]) {
     expect(modules[file]?.decision, file).toBe("wire");
   }
@@ -93,6 +95,7 @@ test("hidden readers remain callable by name and missing evidence cannot yield a
     expect(JSON.parse(list.stdout)).toMatchObject({ agentId: "sample", outcome: "not_evaluated" });
     const gate = run("claim-confidence-gate", "--questions", "AMC-1.1");
     expect(gate.status, gate.stderr).toBe(1);
+    expect(gate.stdout).toContain("Claim: Self-reported · Result: not evaluated");
     expect(gate.stdout).toContain("Not evaluated");
     expect(gate.stdout).not.toContain("PASS");
   } finally { rmSync(root, { recursive: true, force: true }); }

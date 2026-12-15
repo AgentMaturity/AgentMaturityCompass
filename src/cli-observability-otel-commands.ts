@@ -60,7 +60,7 @@ function registerOtelSetup(observe: Command): void {
     .description("Verify a signed retained trace from the selected project, agent and time window")
     .action(async (opts: SetupScopeOptions & { traceId: string; spanId?: string; since: string; synthetic?: boolean; fingerprint?: string }) => {
       const { projectionLeaseRoute } = await import("./watch/traceProjection.js");
-      projectionLeaseRoute(opts.project, opts.region);
+      projectionLeaseRoute(opts.project, { region: opts.region });
       const { firstTraceReceipt } = await import("./watch/otlpFirstReceipt.js");
       const receipt = firstTraceReceipt({ ...scope(opts), trace: opts.traceId, span: opts.spanId, since: startTime(opts.since),
         synthetic: opts.synthetic === true, fingerprint: opts.fingerprint });

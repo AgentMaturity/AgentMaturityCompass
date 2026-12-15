@@ -452,7 +452,7 @@ describe("strict, opt-in project trace projections", () => {
     const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
     const { collectRetrievalRanks } = await import("../src/watch/retrievalRanks.js");
     const scope = { agentId, projectId: "ranks" };
-    const issue = (ranks: boolean) => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, ranks));
+    const issue = (ranks: boolean) => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, { retrievalRanks: ranks }));
     const base = issue(false), ranked = issue(true);
     const retriever = { ...span(child), attributes: [
       attr("openinference.span.kind", {stringValue: "RETRIEVER"}),
@@ -477,7 +477,7 @@ describe("strict, opt-in project trace projections", () => {
   test("rejects raw duplicate object members across a structured batch and preserves legacy acceptance", async () => {
     const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
     const scope = { agentId, projectId: "ambiguous-wire" };
-    const grant = (mode: true | "structured") => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, mode));
+    const grant = (mode: true | "structured") => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, { retrievalRanks: mode }));
     const structured = grant("structured");
     const old = grant(true);
     const marker = attr("gen_ai.operation.name", { stringValue: "retrieval" });
@@ -505,7 +505,7 @@ describe("strict, opt-in project trace projections", () => {
     const { saveTraceInvestigation, openTraceInvestigation, investigationHtml } = await import("../src/watch/traceInvestigation.js");
     const { structuredRetrievalRankPolicy } = await import("../src/watch/retrievalRanks.js");
     const scope = { agentId, projectId: "structured-ranks" };
-    const oldToken = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, true));
+    const oldToken = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, { retrievalRanks: true }));
     const { writeTraceLease } = await import("../src/watch/otlpSetup.js");
     const leaseFile = join(workspace, "structured-retrieval.token");
     writeTraceLease({ workspace, agent: agentId, project: scope.projectId, retrievalRanks: "structured" }, leaseFile, false);

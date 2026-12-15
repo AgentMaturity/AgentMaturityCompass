@@ -13,8 +13,10 @@ interface Scope { workspace: string; project: string; agent: string; region?: st
 function scopedLease(scope: Scope, synthetic: boolean) {
   return issueLeaseForCli({ workspace: scope.workspace, workspaceId: workspaceIdFromDirectory(scope.workspace),
     agentId: scope.agent, scopes: "hook:observe", routes: ["/hooks/otlp/v1/traces",
-      projectionLeaseRoute(scope.project, scope.region, scope.retrievalRanks, scope.errorCategories,
-        scope.linkSessions ? sessionKeyForLease(scope.workspace) : undefined)].join(","),
+      projectionLeaseRoute(scope.project, {
+        region: scope.region, retrievalRanks: scope.retrievalRanks, errorCategories: scope.errorCategories,
+        sessionKeyId: scope.linkSessions ? sessionKeyForLease(scope.workspace) : undefined,
+      })].join(","),
     models: "*", ttl: "10m", rpm: 60, tpm: 1, ...(synthetic ? { claimKind: "synthetic_example" } : {}) }).token;
 }
 

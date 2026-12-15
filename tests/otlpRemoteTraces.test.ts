@@ -79,7 +79,7 @@ describe("Studio remote trace admission", () => {
       revokeLeaseForCli({ workspace, leaseId, token: revoked, reason: "test" });
       expect(await post(api.url, secure, revoked)).toBe(401);
       for (const token of [issue(route), issue(routes + ",/bridge"), issue(routes, "hook:observe,hook:control"),
-        issue(routes, "hook:observe", "1h"), issue(route + "," + projectionLeaseRoute(projectId, "other-region"))]) {
+        issue(routes, "hook:observe", "1h"), issue(route + "," + projectionLeaseRoute(projectId, { region: "other-region" }))]) {
         expect(await post(api.url, secure, token)).toBe(403);
       }
       expect(await post(api.url, secure, lease, "/v1/traces", "x".repeat(1_048_577))).toBe(413);

@@ -36,6 +36,8 @@ export const RESULT_COMMANDS: readonly ResultCommand[] = [
   self("why-capped", "diagnostic"),
   self("unknowns", "diagnostic:knownUnknowns"),
   self("meta-confidence", "diagnostic:metaConfidence"),
+  self("claim-confidence", "claims:confidence"),
+  self("claim-confidence-gate", "claims:confidenceGate"),
   self("confidence-drift", "claims:confidenceDrift"),
   self("agent diagnose", "studio:diagnostic-self-run"),
   self("eval run", "diagnostic"),

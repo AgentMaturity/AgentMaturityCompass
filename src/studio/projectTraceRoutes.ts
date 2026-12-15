@@ -268,7 +268,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const optional = (value: string | undefined) => html && value === "" ? undefined : value;
       const from = optional(q.from), until = optional(q.until);
       const p: ProjectionQuery = saved ? { ...saved.filters, cursor: q.cursor } : projectionFilters.parse({
-        ...common, traceId: q.trace || undefined, conversationDigest: q.conversation || undefined, leaseId: optional(q.lease), status: q.status || undefined,
+        ...common, traceId: q.trace || undefined, conversationDigest: q.conversation, leaseId: optional(q.lease), status: q.status || undefined,
         kind: q.kind || undefined, fromMs: from === undefined ? undefined : Number(from),
         untilMs: until === undefined ? undefined : Number(until), limit: q.limit === undefined ? 25 : Number(q.limit), cursor: q.cursor,
       });

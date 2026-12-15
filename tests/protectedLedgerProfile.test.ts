@@ -70,6 +70,38 @@ function policy(root: string, protectedLedger: boolean, ledgerEncryptionEnabled 
 
 const event = { runtime: "unknown", eventType: "stdout", payload: canary, meta: { source: "test", reason: canary } } as const;
 
+it("opens protected citation metadata before distinguishing real records from example records", async () => {
+  const { assessClaimConfidence, recentClaimCitations } = await import("../src/claims/claimConfidence.js");
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const ledger = openLedger(root);
+  const sessionId = "claim-examples";
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+    const ids = [{}, { claimKind: "synthetic_example" }, { reviewedExample: true }].map(flags =>
+      ledger.appendEvidence({ ...event, sessionId, inline: true, meta: { agentId: "default", ...flags } }));
+    ledger.sealSession(sessionId);
+    const raw = ledger.getAllEvents();
+    const opened = recentClaimCitations(ledger.db, root);
+    const now = Date.now();
+    for (const [index, id] of ids.entries()) {
+      const stored = raw.find(row => row.id === id)!;
+      expect(stored.meta_json).toContain("__amcProtectedMetaV1");
+      expect(stored.meta_json).not.toMatch(/synthetic_example|reviewedExample/);
+      const claim: import("../src/claims/claimTypes.js").Claim = {
+        claimId: "fixture", agentId: "default", runId: "run", questionId: "AMC-1.1", assertionText: "Example",
+        claimedLevel: 1, provenanceTag: "OBSERVED_FACT", lifecycleState: "PROMOTED", confidence: 0.99,
+        evidenceRefs: [id], trustTier: "OBSERVED", promotedFromClaimId: null, promotionEvidence: [],
+        supersededByClaimId: null, createdTs: now, lastVerifiedTs: now, expiryTs: null, prev_claim_hash: "GENESIS_CLAIMS",
+        claim_hash: "fixture", signature: "sample",
+      };
+      expect(assessClaimConfidence(claim, raw).outcome).toBe("not_evaluated");
+      expect(assessClaimConfidence(claim, opened).outcome).toBe(index === 0 ? "measured" : "not_evaluated");
+    }
+  } finally { ledger.close(); }
+});
+
 it("reuses policy parsing only for identical bytes and keeps returned policies isolated", () => {
   const root = workspace(), path = opsPolicyPath(root);
   const configured = loadOpsPolicy(root);

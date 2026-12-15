@@ -408,7 +408,7 @@ describe("answers to a protobuf request are protobuf before the body is read", (
     for (const path of ["/v1/logs", "/v1/metrics"]) {
       expect(await refused(await post(path, token, Buffer.from([0x0a, 0x00])), 415)).toMatch(/traces may be sent as protobuf; logs and metrics are read as JSON only/);
     }
-    for (const route of [projectionLeaseRoute("pb-structured", undefined, "structured"), projectionLeaseRoute("pb-errors", undefined, undefined, true)]) {
+    for (const route of [projectionLeaseRoute("pb-structured", { retrievalRanks: "structured" }), projectionLeaseRoute("pb-errors", { errorCategories: true })]) {
       const strict = grant("/hooks/otlp," + route);
       expect(await refused(await post("/v1/traces", strict.token, encode(request(span()))), 415)).toMatch(/Collector recipe/);
       expect(rowsOf(strict.agentId)).toHaveLength(0);

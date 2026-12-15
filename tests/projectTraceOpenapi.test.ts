@@ -151,6 +151,11 @@ describe("project trace HTTP and SDK contract parity", () => {
     expect(page.spans).toHaveLength(2);
     const selected = page.spans.find(row => row.spanId === span.spanId)!;
     expect(page.spans.find(row => row.parentSpanId)?.parentState).toBe("unavailable");
+    for (const conversationDigest of ["", " ", "0".repeat(63)]) {
+      const malformed = { ...linked, conversationDigest };
+      await expect(sdk.list(malformed)).rejects.toThrow("HTTP 400");
+      await expect(sdk.exportPage(malformed)).rejects.toThrow("HTTP 400");
+    }
     const filtered = await sdk.list({ ...linked, conversationDigest: selected.sourceSession!.digest });
     expect(filtered.spans.map(row => row.eventId)).toEqual([selected.eventId]);
     verifySchema("Page", page);

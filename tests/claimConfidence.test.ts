@@ -91,7 +91,7 @@ function makeEvidenceEvent(overrides: Partial<EvidenceEvent> = {}): EvidenceEven
     payload_path: null,
     payload_inline: "test",
     payload_sha256: "a".repeat(64),
-    meta_json: "{}",
+    meta_json: JSON.stringify({ agentId: "agent-1" }),
     prev_event_hash: "GENESIS",
     event_hash: `hash_${Math.random().toString(36).slice(2, 10)}`,
     writer_sig: "sig",
@@ -227,6 +227,7 @@ describe("assessClaimConfidence", () => {
     const claim = makeClaim({
       evidenceRefs: events.map((e) => e.id),
       confidence: 0.8,
+      lifecycleState: "PROMOTED",
       trustTier: "OBSERVED",
       questionId: "AMC-1.1", // EXECUTION domain, threshold 0.5
     });
@@ -304,7 +305,9 @@ describe("checkConfidenceGate", () => {
     try {
       insertClaim(db, current());
       for (const replacement of [[], [{ ...events[0]!, runtime: "mock" as const }],
-        ...["{}", "{", "null", '{"agentId":"other"}', '{"agentId":"agent-1","reviewedExample":true}']
+        ...["{}", "{", "null", '{"agentId":"other"}', '{"agentId":"agent-1","reviewedExample":true}',
+          '{"agentId":"agent-1","claimKind":"synthetic_example","auditType":"OTLP_RECEIVED"}',
+          '{"agentId":"agent-1","__amcProtectedMetaV1":"opaque"}', '{"agentId":"agent-1","provenance":"dogfood"}']
           .map(meta_json => [{ ...events[0]!, meta_json }])]) {
         const result = checkConfidenceGate(db, "agent-1", ["AMC-1.1"], [...events.slice(1), ...replacement]);
         expect(result).toMatchObject({ pass: false, outcome: "not_evaluated" });
@@ -315,12 +318,31 @@ describe("checkConfidenceGate", () => {
   test.each<Partial<Claim>>([
     { lifecycleState: "PROVISIONAL" }, { lifecycleState: "EXPIRED" }, { lifecycleState: "QUARANTINE" },
     { lifecycleState: "REVOKED" }, { lifecycleState: "DEPRECATED" }, { expiryTs: 0 }, { expiryTs: Date.now() - 1 },
+    { lastVerifiedTs: Date.now() - 91 * 86_400_000 }, { lastVerifiedTs: Date.now() + 86_400_000 },
     { supersededByClaimId: "newer" }, { evidenceRefs: [] }, { confidence: 2 },
   ])("does not promote an ineligible or unsupported claim %j", override => {
     const { db } = freshDb();
     try {
       insertClaim(db, { ...current(), ...override });
+      const report = generateClaimConfidenceReport(db, "agent-1", events);
+      expect(report.assessments.some(row => row.passesThreshold)).toBe(false);
+      expect(report.histograms).toHaveLength(0);
+      expect(report.overallAvgConfidence).toBeNull();
+      expect(report.overallAvgCitationQuality).toBeNull();
+      expect(renderClaimConfidenceMarkdown(report)).toContain("Not evaluated");
       expect(checkConfidenceGate(db, "agent-1", ["AMC-1.1"], events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+    } finally { db.close(); }
+  });
+
+  test("only counts measured claims in summaries, even when a high unsupported score would pass", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), questionId: "AMC-1.2", evidenceRefs: [] });
+      insertClaim(db, current());
+      const report = generateClaimConfidenceReport(db, "agent-1", events);
+      expect(report).toMatchObject({ totalClaims: 2, measuredClaims: 1, overallAvgConfidence: 0.99, belowThresholdCount: 0 });
+      expect(report.histograms).toMatchObject([{ totalClaims: 1 }]);
+      expect(renderClaimConfidenceMarkdown(report)).toContain("Not evaluated");
     } finally { db.close(); }
   });
 
@@ -378,7 +400,7 @@ describe("buildConfidenceHistograms", () => {
   test("preserves the midpoint median and four-decimal mean for even claim populations", () => {
     const assessments: ClaimConfidenceAssessment[] = [0.1, 0.3, 0.7, 0.9].map((adjustedConfidence, index) => ({
       claimId: `claim-${index}`, agentId: "fixture", questionId: "AMC-1.1", domain: "FACTS",
-      rawConfidence: adjustedConfidence, adjustedConfidence, penalties: [], passesThreshold: true, threshold: 0,
+      outcome: "measured", rawConfidence: adjustedConfidence, adjustedConfidence, penalties: [], passesThreshold: true, threshold: 0,
       citationQuality: { evidenceCount: 1, sessionCount: 1, highestTrustTier: "OBSERVED",
         observedRatio: 1, hasAttestedEvidence: false, qualityScore: 1 },
     }));

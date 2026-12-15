@@ -50,7 +50,7 @@ function grant(routes: string): { token: string; agentId: string } {
   return { token, agentId };
 }
 const routeLease = () => grant("/hooks/otlp");
-const projectLease = (project: string, ranks?: true) => grant("/hooks/otlp," + projectionLeaseRoute(project, undefined, ranks));
+const projectLease = (project: string, ranks?: true) => grant("/hooks/otlp," + projectionLeaseRoute(project, { retrievalRanks: ranks }));
 
 async function post(path: string, token: string, body: unknown) {
   const response = await fetch(`${base}${path}`, { method: "POST", headers: { "x-amc-lease": token, "content-type": "application/json" }, body: JSON.stringify(body) });

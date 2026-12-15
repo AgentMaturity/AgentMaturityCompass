@@ -121,6 +121,8 @@ const recipes: Recipe[] = [
   {"path": "attestation-export", "args": ["--tenant", "fixture-tenant"]},
   {"path": "residency-report", "args": ["--tenant", "fixture-tenant"], "refusal": {"reason": "No signed data residency policy has been configured for this tenant.", "pattern": "residency|policy|ENOENT|not found"}, "output": "markdown"},
   {"path": "why-capped", "args": []},
+  {"path": "claim-confidence", "args": []},
+  {"path": "claim-confidence-gate", "args": ["--questions", "AMC-1.1"], "expectedStatus": 1},
   {"path": "confidence-drift", "args": []},
   {"path": "unknowns", "args": []},
   {"path": "meta-confidence", "args": []},
