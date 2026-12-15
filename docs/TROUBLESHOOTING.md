@@ -89,7 +89,7 @@ AMC has no command that starts such a folder over, because doing so would remove
 
 If `amc init --coding` stopped while moving an existing workspace, return to the same folder and computer. Run the command again at your terminal.
 
-- If the new approval rules were already signed, AMC keeps them. Finish choosing a vault passphrase if prompted. Use your new passphrase if you already changed it.
+- If the new approval rules were already signed, AMC keeps them. Finish choosing a vault passphrase if prompted. Use your new passphrase if you already changed it. AMC can finish securing the saved vault copies without changing it again. A paused move leaves the starter kit on hold.
 - If the signing step had not started, AMC checks the saved copies against the record of the move. Once it tells you the earlier files are back, run the command again to finish setup. The firewall remains in place.
 - If a file changed, a signature fails or the records disagree, stop there. Keep the folder and its saved copies. Ask the owner to check the signed history and recover from a known backup. Removing `.amc` or its approval rules can prevent recovery.
 

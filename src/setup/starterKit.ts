@@ -12,6 +12,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, writeFileSync, type Stats } from "node:fs";
 import { join, sep } from "node:path";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { codingMoveInterrupted } from "./codingMove.js";
 import { hasCodingSetup } from "./codingAdoption.js";
 
 const AGENTS = `# Agent instructions
@@ -153,6 +154,7 @@ function writeNew(root: string, path: string, text: string): StarterKitFile["out
 
 /** Writes the kit in a folder that has the coding setup; `log` gets one line per file, the unsigned line and the next command. */
 export function runStarterKit(workspace: string, log: (line: string) => void): StarterKitFile[] {
+  if (codingMoveInterrupted(workspace)) throw new Error("Finish the interrupted coding setup before writing starter files.");
   if (!hasCodingSetup(workspace)) throw new Error("This folder does not have the coding setup, so the starter kit was not written.");
   const root = realpathSync(workspace);
   const existing = preflight(root);

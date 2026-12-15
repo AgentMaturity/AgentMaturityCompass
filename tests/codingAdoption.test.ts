@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** UX-01: a folder bare `amc` set up moves to the `init --coding` setup in place, by a person, keeping keys and records. */
-const faults = vi.hoisted(() => ({ approvalPolicy: false, afterSigned: false, adoptedRow: false }));
+const faults = vi.hoisted(() => ({ approvalPolicy: false, afterSigned: false, adoptedRow: false, afterVaultCommit: false, afterTerminal: "" }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", async (original) => {
   const real = await original<typeof import("../src/approvals/approvalPolicyEngine.js")>();
   return { ...real, createFirstApprovalPolicySync: (...args: Parameters<typeof real.createFirstApprovalPolicySync>) => {
@@ -19,10 +19,23 @@ vi.mock("../src/ops/audit.js", async (original) => {
   const real = await original<typeof import("../src/ops/audit.js")>();
   return { ...real, appendOpsAuditEvent: (params: Parameters<typeof real.appendOpsAuditEvent>[0]) => {
     if (faults.adoptedRow && params.auditType === "WORKSPACE_CODING_SETUP_ADOPTED") { faults.adoptedRow = false; throw new Error("injected crash before the adopted row"); }
-    return real.appendOpsAuditEvent(params);
+    const receipt = real.appendOpsAuditEvent(params);
+    if (faults.afterTerminal === params.auditType) { faults.afterTerminal = ""; throw new Error("injected crash after terminal record"); }
+    return receipt;
   } };
 });
 
+vi.mock("../src/vault/passphraseStore.js", async (original) => {
+  const real = await original<typeof import("../src/vault/passphraseStore.js")>();
+  return { ...real, forgetVaultPassphrase: (...args: Parameters<typeof real.forgetVaultPassphrase>) => {
+    if (faults.afterVaultCommit) { faults.afterVaultCommit = false; throw new Error("injected crash after vault commit"); }
+    return real.forgetVaultPassphrase(...args);
+  } };
+});
+
+import { keysetAnchoring, keysetRecoveryDir } from "../src/keys/keyset.js";
+import { runStarterKit } from "../src/setup/starterKit.js";
+import { vaultEnvelopeKeyIds } from "../src/vault/vault.js";
 import { breakRowSignatures } from "./helpers/checkpointWorkspace.js";
 import { defaultApprovalPolicy, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { listVerifiedUsers, usersConfigPath } from "../src/auth/authApi.js";
@@ -65,7 +78,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", temp("amc-adopt-home-"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(temp("amc-adopt-ckpt-"), "checkpoints"));
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
-  faults.approvalPolicy = false; faults.afterSigned = false; faults.adoptedRow = false;
+  faults.approvalPolicy = false; faults.afterSigned = false; faults.adoptedRow = false; faults.afterTerminal = ""; faults.afterVaultCommit = false;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -431,6 +444,95 @@ describe("a move that stops half way (review MEDIUM-2)", () => {
     const check = typed({ secret: NEW_PASSPHRASE });
     await expect(runStarterInit(dir, "coding", false, [], check)).rejects.toThrow(/approval policy/i);
     expect(check.lines.join(" ")).not.toContain("already has the coding setup");
+  });
+
+  it.each(["ADOPTED", "PUT_BACK"])("finishes cleanup after the terminal record %s without writing it twice", async terminal => {
+    const dir = menuWorkspace(), type = "WORKSPACE_CODING_SETUP_" + terminal;
+    if (terminal === "PUT_BACK") {
+      faults.approvalPolicy = true;
+      await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("injected crash");
+    }
+    faults.afterTerminal = type;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after terminal record");
+    const files = [usersConfigPath(dir), join(dir, ".amc", "approval-policy.yaml"), toolsConfigPath(dir), localVaultPassphrasePath(dir)];
+    const committed = files.map(fileDigest);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(types(dir).filter(t => t === type)).toHaveLength(1);
+    // Cleanup may have already retired the first copy.
+    rmSync(join(dir, ".amc", "coding-move", "tools.yaml"));
+    const recovered = typed();
+    await runStarterInit(dir, "coding", false, [], recovered);
+    expect(files.map(fileDigest)).toEqual(committed);
+    expect(codingMoveInterrupted(dir)).toBe(false);
+    expect(types(dir).filter(t => t === type)).toHaveLength(1);
+    expect(verifyLedgerIntegrity(dir).ok).toBe(true);
+  });
+
+  it("keeps copies after a terminal record if a signed target has since changed", async () => {
+    const dir = menuWorkspace();
+    faults.afterTerminal = "WORKSPACE_CODING_SETUP_ADOPTED";
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after terminal record");
+    const tools = toolsConfigPath(dir);
+    writeFileSync(tools, "later changes");
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow();
+    expect(readFileSync(tools, "utf8")).toBe("later changes");
+    expect(codingMoveInterrupted(dir)).toBe(true);
+  });
+
+  it("resumes after the new vault committed while the previous local passphrase file remains", async () => {
+    const dir = menuWorkspace(), local = localVaultPassphrasePath(dir);
+    const old = readFileSync(local, "utf8").trim();
+    faults.afterVaultCommit = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after vault commit");
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(readFileSync(local, "utf8").trim()).toBe(old);
+    expect(vaultOpensWith(dir, NEW_PASSPHRASE)).toBe(true);
+    expect(vaultOpensWith(dir, old)).toBe(false);
+    const generation = keysetAnchoring(dir).generation!;
+    const saved = join(keysetRecoveryDir(dir, generation), "vault.amcvault");
+    const canOpen = (secret: string) => vaultEnvelopeKeyIds(readFileSync(saved, "utf8"), secret) !== null;
+    expect(canOpen(old)).toBe(true);
+    await expect(runStarterInit(dir, "coding", false, [], typed({ secret: "a different password" }))).rejects.toThrow();
+    expect(existsSync(local)).toBe(true);
+    let asked = false;
+    await runStarterInit(dir, "coding", false, [], { ...typed(),
+      secret: async () => { asked = true; return NEW_PASSPHRASE; },
+      newSecret: async () => { throw new Error("must not change the password twice"); } });
+    expect(asked).toBe(true);
+    expect(keysetAnchoring(dir).generation).toBe(generation);
+    expect(canOpen(old)).toBe(false);
+    expect(canOpen(NEW_PASSPHRASE)).toBe(true);
+    expect(existsSync(local)).toBe(false);
+    expect(codingMoveInterrupted(dir)).toBe(false);
+    expect(types(dir).filter(t => t === "WORKSPACE_CODING_SETUP_ADOPTED")).toHaveLength(1);
+    expect(verifyLedgerIntegrity(dir).ok).toBe(true);
+  });
+
+  it.each(["firewall", "backup"])("refuses a new %s while the recovery question is open", async what => {
+    const dir = menuWorkspace();
+    faults.afterSigned = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after signing");
+    const saved = join(dir, ".amc", "coding-move", "tools.yaml");
+    const local = fileDigest(localVaultPassphrasePath(dir));
+    await expect(runStarterInit(dir, "coding", false, [], { ...typed(), newSecret: async () => {
+      if (what === "firewall") writeRuntimeFirewallPolicy({ workspace: dir, mode: "block" });
+      else writeFileSync(saved, "updated copy");
+      return NEW_PASSPHRASE;
+    } })).rejects.toThrow();
+    expect(fileDigest(localVaultPassphrasePath(dir))).toEqual(local);
+    expect(codingMoveInterrupted(dir)).toBe(true);
+    expect(types(dir)).not.toContain("WORKSPACE_CODING_SETUP_ADOPTED");
+    if (what === "firewall") expect(loadRuntimeFirewallPolicy(dir)?.mode).toBe("block");
+    else expect(readFileSync(saved, "utf8")).toBe("updated copy");
+  });
+
+  it("does not write starter files on a paused signed setup", async () => {
+    const dir = menuWorkspace();
+    faults.afterSigned = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("after signing");
+    await runStarterInit(dir, "coding", false, [], typed({ phrase: "stop" }));
+    expect(() => runStarterKit(dir, () => {})).toThrow(/finish|incomplete/i);
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   });
 
   it("is found, and the earlier files are put back from the copies the signed started row names; then the move can run again", async () => {

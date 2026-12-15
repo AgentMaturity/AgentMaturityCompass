@@ -18,10 +18,11 @@ import { toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
-import { changeVaultPassphrase } from "../vault/vaultCli.js";
+import { vaultOpensWith } from "../vault/vault.js";
+import { changeVaultPassphrase, finishCommittedMovePassword } from "../vault/vaultCli.js";
 import { assertPersonAdopts, chooseMovePassphrase, codingAdoptionBlockers, CODING_MOVE_PHRASE, currentPassphrase, hasCodingSetup,
   prepareCodingAdoption, type CodingAdoption, type CodingAdoptionIo } from "./codingAdoption.js";
-import { ADOPTED, checkMoveLedger, fingerprints, moveCheckpoints, moveManifest, PUT_BACK, STARTED, verifiedMove } from "./codingMoveJournal.js";
+import { ADOPTED, checkMoveLedger, fingerprints, firewallState, moveCheckpoints, moveManifest, PUT_BACK, STARTED, vaultState, verifiedMove } from "./codingMoveJournal.js";
 
 const moveDir = (workspace: string): string => join(workspace, ".amc", "coding-move");
 const manifestPath = (workspace: string): string => join(moveDir(workspace), "manifest.json");
@@ -51,12 +52,26 @@ function checkCopies(workspace: string): void {
   }
 }
 
-function closeMove(workspace: string): void {
+function checkMoveCopies(workspace: string, before: Record<string, string | null>) {
+  checkCopies(workspace);
+  const saved = captureOrgFiles(movedFiles(workspace).map(path => join(moveDir(workspace), basename(path))), workspace);
+  for (const copy of saved.members) {
+    const name = basename(copy.path);
+    if ((copy.bytes === null ? null : sha256Hex(copy.bytes)) !== before[name]) {
+      throw new Error("The saved copy of .amc/" + name + " does not match the signed started record. Nothing was changed.");
+    }
+  }
+  return saved;
+}
+
+function closeMove(workspace: string, before: Record<string, string | null>): void {
   checkCopies(workspace);
   const dir = moveDir(workspace);
-  for (const path of movedFiles(workspace)) {
-    const copy = join(dir, basename(path));
-    if (existsSync(copy)) unlinkSync(copy);
+  const saved = captureOrgFiles(movedFiles(workspace).map(path => join(dir, basename(path))), workspace);
+  for (const copy of saved.members) if (copy.bytes && sha256Hex(copy.bytes) !== before[basename(copy.path)]) hold();
+  for (const copy of saved.members) {
+    assertOrgPairsCurrent({ members: [copy] });
+    if (copy.bytes) unlinkSync(copy.path);
   }
   unlinkSync(manifestPath(workspace));
   rmdirSync(dir);
@@ -106,29 +121,33 @@ async function startMove<R>(workspace: string, webHosts: readonly string[], io: 
   const expectedApproval = before[basename(approvalPolicyPath(workspace))] ?? steps.firstApprovalDigest;
   const started = appendOpsAuditEvent({ workspace, auditType: STARTED, severity: "HIGH", payload: {
     owner: adoption.owner.username, atTerminal: true, osAccount: adoption.osAccount, passphraseChange, startedAt,
-    before, keepFirewall, expectedApproval, webHosts } });
+    before, keepFirewall, expectedApproval, webHosts, vault: vaultState(workspace) } });
   const manifest = { startedEventId: started.eventId, startedAt, passphraseChange };
   assertOrgPairsCurrent(consent);
   assertOrgPairsCurrent(original);
   writeFileAtomic(manifestPath(workspace), JSON.stringify(manifest) + "\n", 0o600);
   const move = { keepApproval, ...moveCheckpoints(workspace, started.eventId, original) };
+  const questions = captureOrgFiles([manifestPath(workspace), localVaultPassphrasePath(workspace)], workspace);
   const report = await steps.apply(adoption.owner, keepFirewall, move);
   move.assertCurrent();
+  assertOrgPairsCurrent(questions);
+  checkMoveCopies(workspace, before);
   if (adoption.passphrase.next !== null) changeVaultPassphrase(workspace, adoption.passphrase.current, adoption.passphrase.next);
   process.env.AMC_VAULT_PASSPHRASE = adoption.passphrase.next ?? adoption.passphrase.current;
   move.assertCurrent();
-  recordAdopted(workspace, { startedEventId: started.eventId, owner: adoption.owner.username, osAccount: adoption.osAccount,
+  checkMoveCopies(workspace, before);
+  recordAdopted(workspace, before, { startedEventId: started.eventId, owner: adoption.owner.username, osAccount: adoption.osAccount,
     passphraseChanged: passphraseChange, firewallKept: keepFirewall, approvalKept: keepApproval, webHosts });
   await recordPersonFolderTrust(workspace, io, false);
   return report;
 }
 
-function recordAdopted(workspace: string, payload: Record<string, unknown>): void {
+function recordAdopted(workspace: string, before: Record<string, string | null>, payload: Record<string, unknown>): void {
   const written = captureOrgFiles([...movedFiles(workspace), runtimeFirewallPolicyPath(workspace)], workspace);
   appendOpsAuditEvent({ workspace, auditType: ADOPTED, severity: "HIGH", payload: { ...payload, atTerminal: true,
     keysetGeneration: keysetAnchoring(workspace).generation, written: fingerprints(written),
     summary: "Each edit or command requires the approvals in the signed approval policy." } });
-  closeMove(workspace);
+  closeMove(workspace, before);
 }
 
 function hold(): never {
@@ -139,10 +158,33 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
   const paths = movedFiles(workspace);
   const manifestFiles = captureOrgFiles([manifestPath(workspace), localVaultPassphrasePath(workspace)], workspace);
   const manifest = moveManifest.parse(JSON.parse(manifestFiles.members[0]!.bytes!.toString("utf8")));
-  const generated = manifestFiles.members[1]!.bytes !== null;
-  const passphrase = await currentPassphrase(workspace, io);
+  const previous = manifestFiles.members[1]!.bytes?.toString("utf8").trim(), generated = previous !== undefined;
+  const stale = generated && !vaultOpensWith(workspace, previous);
+  const passphrase = stale ? await io.secret("The new vault passphrase you chose before the interruption")
+    : await currentPassphrase(workspace, io);
+  if (stale && !vaultOpensWith(workspace, passphrase)) throw new Error("That passphrase does not open this folder's vault. Nothing was changed.");
+  assertOrgPairsCurrent(manifestFiles);
   process.env.AMC_VAULT_PASSPHRASE = passphrase;
-  const { start, progress, current } = verifiedMove(workspace, manifest, paths);
+  const { start, progress, current, terminal } = verifiedMove(workspace, manifest, paths);
+  const vault = vaultState(workspace);
+  const passwordCommitted = start.passphraseChange && (stale || !generated);
+  if (vault.keys !== start.vault.keys || vault.generation !== start.vault.generation + (passwordCommitted ? 1 : 0)
+    || (generated && vault.localFile !== start.vault.localFile)) hold();
+  if (terminal) {
+    const adopted = terminal.auditType === ADOPTED;
+    const confirmed = adopted ? terminal.written : terminal.restored;
+    const files = adopted ? [...paths, runtimeFirewallPolicyPath(workspace)] : paths;
+    const values = fingerprints(captureOrgFiles(files, workspace));
+    if (Object.keys(confirmed).length !== files.length || Object.entries(values).some(([name, value]) =>
+      value !== confirmed[name] || (!adopted && value !== start.before[name]))) hold();
+    if (generated !== (!adopted && start.passphraseChange)) hold();
+    if (adopted && !hasCodingSetup(workspace)) hold();
+    assertOrgPairsCurrent(manifestFiles);
+    closeMove(workspace, start.before);
+    io.log(adopted ? "Setup already finished. The saved copies have been retired."
+      : "The earlier files are back. Run amc init --coding again to finish setup.");
+    return;
+  }
   io.log("A move of this folder to the coding setup started at " + start.startedAt + " and did not finish.");
   const state = captureOrgFiles(paths, workspace), now = fingerprints(state);
   const approval = basename(approvalPolicyPath(workspace)), keepApproval = start.before[approval] !== null;
@@ -153,6 +195,8 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
     if (actual !== current[name] && (finish || actual !== start.before[name])) hold();
   }
   const fixed = () => {
+    if (progress && progress.firewall !== firewallState(workspace)) hold();
+    checkMoveCopies(workspace, start.before);
     assertPersonAdopts(workspace);
     checkCopies(workspace);
     assertOrgPairsCurrent(state);
@@ -160,7 +204,7 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
   };
   fixed();
   if (!finish) {
-    if (start.passphraseChange !== generated) hold();
+    if (stale || start.passphraseChange !== generated) hold();
     if (keepApproval ? loadVerifiedApprovalPolicy(workspace).verdict !== "valid" : !canCreateFirstApprovalPolicy(workspace)) hold();
     restoreMove(workspace, state, start.before, manifest.startedEventId);
     io.log("The earlier files are back, as they were before the move. A firewall policy the move wrote stays in place."
@@ -173,7 +217,10 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
   if (!owner || other || owner.username !== start.owner || owner.status !== "ACTIVE" || !owner.roles.includes("OWNER")
     || !hasCodingSetup(workspace) || !loadRuntimeFirewallPolicy(workspace) || now[approval] !== start.expectedApproval
     || loadVerifiedApprovalPolicy(workspace).verdict !== "valid" || (generated && !start.passphraseChange)) hold();
-  if (generated) {
+  if (stale) {
+    const resumed = finishCommittedMovePassword(workspace, vault.generation, previous, passphrase, fixed);
+    if (resumed.unopenedCopies.length) io.log("Some older vault copies could not be opened. Check them separately before relying on recovery.");
+  } else if (generated) {
     io.log("Your account and approval rules are signed. Finish by choosing a vault passphrase. The current rules will stay in place.");
     if ((await io.line("To finish setup type '" + CODING_MOVE_PHRASE + "' and press Enter. "))?.trim() !== CODING_MOVE_PHRASE) {
       io.log("Setup is paused. The saved files and rules are unchanged.");
@@ -182,12 +229,14 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
     const next = await chooseMovePassphrase(io);
     fixed();
     const checked = verifiedMove(workspace, manifest, paths);
-    if (checked.progress?.phase !== progress?.phase || checked.start.expectedApproval !== start.expectedApproval) hold();
+    if (checked.terminal || checked.progress?.phase !== progress?.phase || checked.start.expectedApproval !== start.expectedApproval) hold();
     changeVaultPassphrase(workspace, passphrase, next);
     process.env.AMC_VAULT_PASSPHRASE = next;
   }
   assertOrgPairsCurrent(state);
-  recordAdopted(workspace, { startedEventId: manifest.startedEventId, finishedAfterInterruption: manifest.startedEventId,
+  if (!progress || progress.firewall !== firewallState(workspace) || !hasCodingSetup(workspace)) hold();
+  checkMoveCopies(workspace, start.before);
+  recordAdopted(workspace, start.before, { startedEventId: manifest.startedEventId, finishedAfterInterruption: manifest.startedEventId,
     owner: start.owner, osAccount: start.osAccount, passphraseChanged: start.passphraseChange,
     approvalKept: keepApproval, firewallKept: start.keepFirewall, webHosts: start.webHosts });
   io.log("The coding setup is now recorded as finished.");
@@ -196,23 +245,17 @@ async function recoverCodingMove(workspace: string, io: CodingAdoptionIo): Promi
 
 /** Validate all copies first. Never copy through a path or unlink a later edit. */
 function restoreMove(workspace: string, state: OrgPairsSnapshot, before: Record<string, string | null>, startedEventId: string): void {
-  const saved = captureOrgFiles(state.members.map(m => join(moveDir(workspace), basename(m.path))), workspace);
-  for (const copy of saved.members) {
-    const name = basename(copy.path);
-    if ((copy.bytes === null ? null : sha256Hex(copy.bytes)) !== before[name]) {
-      throw new Error("The saved copy of .amc/" + name + " does not match the signed started record. Nothing was changed.");
-    }
-  }
+  const saved = checkMoveCopies(workspace, before);
   assertOrgPairsCurrent(saved);
   assertOrgPairsCurrent(state);
   for (const [index, file] of state.members.entries()) {
     const copy = saved.members[index]!;
     assertOrgPairsCurrent({ members: [file] });
     if (copy.bytes === null) { if (file.bytes !== null) unlinkSync(file.path); }
-    else if (!copy.bytes.equals(file.bytes ?? Buffer.alloc(0))) writeFileAtomic(file.path, copy.bytes, copy.mode ?? 0o600);
+    else if (file.bytes === null || !copy.bytes.equals(file.bytes)) writeFileAtomic(file.path, copy.bytes, copy.mode ?? 0o600);
   }
   const restored = fingerprints(captureOrgFiles(movedFiles(workspace), workspace));
   if (Object.entries(restored).some(([name, value]) => value !== before[name])) hold();
   appendOpsAuditEvent({ workspace, auditType: PUT_BACK, severity: "MEDIUM", payload: { startedEventId, atTerminal: true, restored } });
-  closeMove(workspace);
+  closeMove(workspace, before);
 }
