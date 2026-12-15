@@ -67,6 +67,25 @@ function afterRows(mutate: () => void) {
     const rows = original.call(this); mutate(); return rows;
   });
 }
+test("a sibling sealing between event and lifecycle reads is a changing store, never a forged seal", () => {
+  const sibling = new SessionService(workspace);
+  sibling.open({ sessionId: "parallel-draft", agentId: "default", harnessVersion: "fixture",
+    compositionDigest: sha256Hex("second"), policyDigest: sha256Hex("policy") });
+  sibling.startTurn({ trigger: "user" });
+  sibling.recordUserMessage("a second fictional note");
+  sibling.endTurn({ reason: "complete" });
+  sibling.sealTurn();
+  afterRows(() => { sibling.close({ reason: "concurrent close" }); });
+  const load = (sessionId: string) => loadSessionEventHistory({ workspace, sessionId, requireSealed: true });
+  expect(() => load("cold-subject")).toThrow("CHANGED");
+  vi.restoreAllMocks();
+  for (const id of ["cold-subject", "parallel-draft"]) {
+    const result = load(id);
+    expect(result.events.at(-1)?.event_type).toBe("session/close");
+    expect(result.events.every(row => row.session_id === id)).toBe(true);
+  }
+});
+
 test("a newly populated WAL is not mistaken for empty read coordination", () => {
   afterRows(() => appendFileSync(wal, Buffer.from([1])));
   expect(() => loadSessionEventHistory({ workspace })).toThrow("CHANGED");

@@ -112,6 +112,15 @@ export class SqliteSessionEventStore implements SessionEventStore {
     return this.ledger.getAllEvents();
   }
 
+  /** Read events and their lifecycle rows at the same SQLite commit. Release
+   * the read transaction before doing signature work or opening payloads. */
+  readHistorySnapshot(): { rows: readonly EvidenceEvent[]; records: SessionRecord[] } {
+    this.assertOpen();
+    return this.ledger.db.transaction(() => ({
+      rows: this.readAllEvents(), records: this.ledger.getAllSessions()
+    }))();
+  }
+
   readSessionRecord(sessionId: string): SessionRecord | null {
     this.assertOpen();
     const row = this.ledger.db.prepare(SELECT_SESSION_ROW).get(sessionId) as SessionRecord | undefined;
