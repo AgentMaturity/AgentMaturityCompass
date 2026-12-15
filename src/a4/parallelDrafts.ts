@@ -133,14 +133,15 @@ async function handle(route: A4Route, projectId: string, action: string) {
   const a = native.service.poll(actor, pair[0].taskId).task;
   const b = native.service.poll(actor, pair[1].taskId).task;
   const tasks = [a, b];
-  if (tasks.some(task => task.state === "failed" || task.state === "released" ||
-      (task.state === "closed" && (!task.sessionId || (task.history.status === "authenticated" && task.turnEndReason !== "complete"))))) {
+  const ended = tasks.filter(task => task.state === "closed" || task.state === "released");
+  if (tasks.some(task => task.state === "failed") || ended.some(task => !task.sessionId ||
+      (task.history.status === "authenticated" && (task.state === "released" || task.turnEndReason !== "complete")))) {
     if (finished) throw changed();
     return stop();
   }
   // Both drafts append to one store. A read can race the other draft's last write.
   // Missing evidence never authorizes delivery. It also does not prove that a child failed.
-  const unavailable = tasks.filter(task => task.state === "closed" && task.history.status !== "authenticated");
+  const unavailable = ended.filter(task => task.history.status !== "authenticated");
   if (unavailable.length) {
     if (action === "read" && unavailable.every(task => task.history.retryable)) return { state: "working", parentTaskId };
     throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both replies. Check their records before continuing.");

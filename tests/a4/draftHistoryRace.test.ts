@@ -42,13 +42,13 @@ test("a moving history on a finished draft does not cancel its sibling or lose t
   expect(review.status, JSON.stringify(review.body)).toBe(200);
   const { reviewDigest, parentTaskId, children } = review.body.data! as { reviewDigest: string; parentTaskId: string; children: { taskId: string }[] };
   const approved = { ...input, reviewDigest, confirmed: true };
-  // The child can finish while a concurrent ledger read fails. Lose its first close read only.
+  // Miss both automatic close reads. The owner must still be able to recover a signed close.
   const read = projection.readNativeTaskProjection;
-  const lost = new Set<string>();
+  const lost = new Map<string, number>();
   const lostClose = vi.spyOn(projection, "readNativeTaskProjection").mockImplementation((...args) => {
     const snapshot = read(...args);
-    if (snapshot.closed && !lost.has(args[1])) {
-      lost.add(args[1]);
+    if (snapshot.closed && (lost.get(args[1]) ?? 0) < 2) {
+      lost.set(args[1], (lost.get(args[1]) ?? 0) + 1);
       throw new SessionHistoryRefused("UNREADABLE", "The child closed during another writer's commit.");
     }
     return snapshot;
@@ -56,8 +56,7 @@ test("a moving history on a finished draft does not cancel its sibling or lose t
   const run = await send("run", approved);
   expect(run.body).toMatchObject({ data: { state: "working" } });
   const records = new NativeTaskDescriptors(workspace);
-  await vi.waitFor(() => expect(children.map(c => records.read(c.taskId)?.closed)).toEqual([true, true]),
-    { timeout: 20_000, interval: 100 });
+  await vi.waitFor(() => expect([...lost.values()]).toEqual([2, 2]), { timeout: 30_000, interval: 100 });
   expect(lost.size).toBe(2);
   lostClose.mockRestore();
   const queue = taskQueue(workspace);
@@ -70,6 +69,7 @@ test("a moving history on a finished draft does not cancel its sibling or lose t
   expect(queue.read(parentTaskId)?.state).toBe("CLAIMED");
   const ready = await send("read", approved);
   expect(ready.body).toMatchObject({ data: { state: "review" } });
+  expect(children.map(c => records.read(c.taskId)?.closed)).toEqual([true, true]);
   const merge = { ...approved, mergeDigest: ready.body.data?.mergeDigest };
   for (const [action, code] of [["read", "UNREADABLE"], ["merge", "CHANGED"], ["merge", "UNREADABLE"]] as const) {
     interrupted.mockImplementationOnce(() => { throw new SessionHistoryRefused(code, "Cannot authenticate this read."); });

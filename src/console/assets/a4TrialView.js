@@ -274,7 +274,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const checks = [[matched, "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
   const output = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
-    "This record checked against the trusted monitor key." : task.error?.startsWith("NOT PINNED") ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
+    "This record checked against the trusted monitor key." : task.verification === "failed" && task.verificationReason === "MONITOR_PIN_REQUIRED" ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";

@@ -78,7 +78,7 @@ describe("Studio native-task evidence verdict", () => {
 
   it("the console shows not pinned and not evaluated in their own words with the next step, never as a pass or as tamper", () => {
     const unpinned = nativeEvidenceVerdict({ ...base, ok: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } });
-    const pinned = renderTaskVerification({ agentId: "a", verification: unpinned.verification, error: unpinned.error });
+    const pinned = renderTaskVerification({ agentId: "a", ...unpinned });
     expect(pinned).toContain("<strong>Recorded, not yet verified</strong>");
     expect(pinned).toContain("run amc trust pin-monitor");
     expect(pinned).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");

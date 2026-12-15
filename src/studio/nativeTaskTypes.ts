@@ -146,6 +146,8 @@ export interface NativeTaskView {
   readonly archived: boolean;
   readonly turnEndReason: string | null; readonly error: string | null;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
+  /** Only present when every check except the recorder key admission succeeded at this exact head. */
+  readonly verificationReason?: "MONITOR_PIN_REQUIRED";
   readonly verification: "not-verified" | "workspace-key-consistency" | "externally-anchored" | "anchored-prefix" | "failed";
   /** What an anchored verdict covers; null unless verification is "externally-anchored" or "anchored-prefix" (P0-14). */
   readonly verificationScope: { readonly scope: "complete-ledger" | "verified-prefix"; readonly unfinalizedSessions: readonly string[] } | null;

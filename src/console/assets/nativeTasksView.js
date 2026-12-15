@@ -35,12 +35,8 @@ const ENDING_STEPS = { cancelled: "Stopped", blocked: "Blocked", max_tokens: "Cu
 const CHECK_STEPS = { "workspace-key-consistency": { label: "Checked", state: "done" }, "externally-anchored": { label: "Checked", state: "done" },
   "anchored-prefix": { label: "Partly checked", state: "done", hint: "Only the first part of the record was checked" },
   failed: { label: "Check failed", state: "stop" } };
-/**
- * A check that failed only because the monitor key is not pinned: the server's NOT PINNED: verdict, whole. Any text the
- * server appended after it (a lease it could not revoke) changes the ending, so the task shows as failed.
- */
-const waitingForPin = task => task?.verification === "failed" && typeof task.error === "string" && task.error.startsWith("NOT PINNED:")
-  && task.error.endsWith("Then choose Verify evidence on the same task. No verified result is claimed.");
+// Unknown or mixed failures remain failed. Only the recorder can identify the missing pin as the sole reason.
+const waitingForPin = task => task?.verification === "failed" && task.verificationReason === "MONITOR_PIN_REQUIRED";
 
 /**
  * The task as a route of four waypoints, from the task's own fields only. A read that is not confirmed (stale, or

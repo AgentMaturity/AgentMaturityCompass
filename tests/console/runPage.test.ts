@@ -41,11 +41,16 @@ describe("taskRouteSteps", () => {
   });
 
   test("a check that failed only for a missing monitor pin waits with the pin step; every other failed check stops", () => {
-    const pinStep = nativeEvidenceVerdict({ ok: false, prefixVerified: false, integrityOk: true, scope: "complete-ledger", unfinalizedSessions: [],
-      trustRoot: { anchored: false, monitorFingerprint: "f".repeat(64), expectedFingerprint: null, monitorAdmission: { status: "not-pinned" } } }).error as string;
+    const result = nativeEvidenceVerdict({ ok: false, prefixVerified: false, integrityOk: true, scope: "complete-ledger", unfinalizedSessions: [],
+      trustRoot: { anchored: false, monitorFingerprint: "f".repeat(64), expectedFingerprint: null, monitorAdmission: { status: "not-pinned" } } });
+    const pinStep = result.error as string;
+    expect(result).toMatchObject({ verificationReason: "MONITOR_PIN_REQUIRED" });
     expect(pinStep).toMatch(/^NOT PINNED: /);
-    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: pinStep })[3])
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: pinStep })[3])
       .toEqual({ label: "Recorded, not yet verified", state: "wait", hint: pinStep });
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: pinStep })[3]?.state).toBe("stop");
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED",
+      error: "Use your saved key to check this recording." })[3]?.state).toBe("wait");
     for (const error of ["UNTRUSTED: the trust list does not admit the key.", "Cold native verification refused this evidence.", "NOT EVALUATED: 1 payload(s).", null, "not pinned: lower case is not the server's prefix"]) {
       expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error })[3], String(error)).toEqual({ label: "Check failed", state: "stop" });
     }
@@ -59,7 +64,7 @@ describe("taskRouteSteps", () => {
     // Once the key is pinned and the check passes, the panel is gone: it is derived from the server's verdict only.
     expect(taskRouteSteps({ ...base, state: "closed", verification: "externally-anchored", error: null })[3]).toMatchObject({ label: "Checked", state: "done" });
     // Task details show the step without the failure style; a real failure keeps it.
-    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: pinStep })).not.toContain("status-bad");
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: pinStep })).not.toContain("status-bad");
     expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: "Cold native verification refused this evidence." })).toContain("status-bad");
   });
 

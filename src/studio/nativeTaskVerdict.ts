@@ -11,6 +11,7 @@ import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskView } from "./nativeTaskTypes.js";
 
 export interface NativeEvidenceVerdict {
+  readonly verificationReason?: NativeTaskView["verificationReason"];
   readonly verification: "externally-anchored" | "anchored-prefix" | "failed";
   readonly scope: NativeTaskView["verificationScope"];
   readonly error: string | null;
@@ -69,7 +70,8 @@ export function nativeEvidenceVerdict(report: unknown, expectedPinSupplied = fal
   if (notAdmitted && (expectedPinSupplied
     || (typeof trustRoot?.expectedFingerprint === "string" && trustRoot.expectedFingerprint !== trustRoot.monitorFingerprint))) return failed(MISMATCH);
   if (notAdmitted && !otherFinding) {
-    return failed(NOT_PINNED(typeof trustRoot.monitorFingerprint === "string" ? trustRoot.monitorFingerprint : null));
+    return { ...failed(NOT_PINNED(typeof trustRoot.monitorFingerprint === "string" ? trustRoot.monitorFingerprint : null)),
+      verificationReason: "MONITOR_PIN_REQUIRED" };
   }
   return failed(`UNTRUSTED: the recorded evidence is internally consistent, but the operator's trust list and AMC_EXPECTED_MONITOR_FINGERPRINT do not admit its monitor key (${monitor?.status ?? "not-pinned"}${monitor?.keyId ? ` ${monitor.keyId}` : ""}), so authorship is not verified. No verified result is claimed.`);
 }

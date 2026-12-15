@@ -3147,6 +3147,11 @@ components:
           description: "Evidence integrity result, separate from task success. anchored-prefix: anchored to the
             operator's monitor pin over a verified prefix (verificationScope names the unfinalized sessions); it
             is not a complete verification."
+        verificationReason:
+          type: string
+          enum:
+            - MONITOR_PIN_REQUIRED
+          description: The only missing check at this head is admission of the recorder key. The evidence remains unverified.
         verificationScope:
           oneOf:
             - $ref: "#/components/schemas/NativeTaskVerificationScope"

@@ -20,6 +20,7 @@ export interface Entry {
   /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
   changedSince?: number;
   verificationStoreHead?: string;
+  pinOnlyMessage?: string;
   verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
   /** Process closure is distinct from a successful signed session handover. */
   processCleanupConfirmed?: boolean;

@@ -254,6 +254,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"),
       validationSelection: d.validation ?? null, validation, plans: p?.plans ?? [], usage: p?.usage,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
+      // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.
+      ...(entry.verification === "failed" && entry.pinOnlyMessage && entry.error === entry.pinOnlyMessage && !entry.projectionError &&
+        p && p.storeHeadEventHash === entry.verificationStoreHead ? { verificationReason: "MONITOR_PIN_REQUIRED" as const } : {}),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
       history, resumeBlockedReason, runtimeStopsAt: entry.client ? entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
@@ -373,6 +376,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (entry.turn || entry.finishing || entry.state === "starting") throw new NativeTaskServiceError("VERIFY_BUSY", 409, "Wait for the active operation before verifying.");
     if (!entry.descriptor.sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to verify.");
     entry.state = "verifying";
+    entry.pinOnlyMessage = undefined;
     try {
       if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
         if (await settledRefresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
@@ -391,6 +395,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
       entry.verificationStoreHead = sameHead ? verificationHead : undefined;
       entry.verificationScope = verdict.scope;
+      if (sameHead && verdict.verificationReason === "MONITOR_PIN_REQUIRED" && verdict.error) entry.pinOnlyMessage = verdict.error;
       entry.error = sameHead ? verdict.error : [verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
     } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
     finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
@@ -461,6 +466,18 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const service: InternalTaskService = {
     async trialManifest(actor, taskId, sessionId, projectId) {
       const { signedTrial } = await import("./nativeTrialManifest.js");
+      const entry = owned(actor, taskId), prior = entry.descriptor;
+      // A second writer can outlast both automatic close reads. Only recover the
+      // same owner's matching, finished trial. Never resume the runtime or send another prompt.
+      if (prior.trial?.projectId === projectId && prior.sessionId === sessionId && !prior.closed && !entry.work && !entry.finishing && !entry.client) {
+        try {
+          if (await observedTrialClose(entry) && owned(actor, taskId).descriptor === prior) persist(entry, { closed: true });
+        } finally {
+          // As in view(), the next owner read must authenticate again, even within 250 ms.
+          entry.projection = undefined;
+          entry.projectionAt = 0;
+        }
+      }
       return signedTrial(workspace, owned(actor, taskId).descriptor, sessionId, projectId, operatorTrust());
     },
     shellOptIn: unconfinedShell ? "cli-flag" : null,
