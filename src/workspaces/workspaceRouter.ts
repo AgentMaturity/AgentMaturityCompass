@@ -21,6 +21,8 @@ import { applySecurityHeaders, SECURITY_HEADER_NAMES } from "../studio/securityH
 import { listenWithTimeouts } from "../studio/serverTimeouts.js";
 import { HostSseHub, serveHostConsole } from "./hostConsole.js";
 import { WorkspaceManager } from "./workspaceManager.js";
+import { directLocalOtlp } from "../studio/otlpIngress.js";
+import { isOtlpPath } from "../watch/otlpReceiver.js";
 import { proxyStudioWorkspaceRequest } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
@@ -1169,6 +1171,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           ? rest.slice("/api".length)
           : rest;
 
+      if (isOtlpPath(workspacePath) && !directLocalOtlp(req, options)) {
+        writeControlError(res, 403, "Workspace OTLP export requires a local connection");
+        return;
+      }
       if (workspacePath === "/healthz") {
         json(res, 200, {
           ok: true,

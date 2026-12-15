@@ -82,6 +82,12 @@ On 15 December 2026, a local development build on macOS arm64 accepted three HTT
 
 All three used the stock OpenTelemetry exporter. Only the Strands exercise used the framework’s own OTLP setup method. The OpenAI Agents SDK normally sends traces to OpenAI. The test [replaced the tracing processors](https://openai.github.io/openai-agents-python/tracing/) before opening a trace. The two chain labels are what the processor reported. They do not establish an agent invocation. No cloud provider was called or billed in these exercises. They test transport and verification, without testing actual task quality.
 
+### Private network check
+
+On 15 December 2026 the same three fixtures sent eight spans through an HTTPS proxy on loopback. The proxy used a fixed test client address. Every export negotiated TLS 1.3 and returned 200. A separate Linux arm64 exercise used three containers on an internal network for a sender, an HTTPS proxy and a single-workspace Studio API. The receiver used an earlier image with the updated compiled files mounted read-only. The client sent a synthetic JSON tool span. Direct HTTP received 403. A lease-bearing request through the proxy received 403 with the option off. With the option on, a request missing its lease received 401. Two copies of the leased request each received 200 and left one signed self-reported span. The receipt was checked against the monitor key captured before delivery.
+
+See [remote trace setup](OTLP_REMOTE_TRACES.md) for the boundary conditions. Production proxy configuration, real provider calls and the published image remain unverified by these fixtures.
+
 ### Repeat the direct check
 
 Use a disposable workspace and made-up data. For the client under test, set up a new signed project lease using the [onboarding guide](OBSERVABILITY_ONBOARDING.md). Add `--synthetic` to `amc observe otel-setup lease-file`. Pass the file only to the test process. Restrict its network access to the local Studio instance. Keep the token out of logs and command arguments.

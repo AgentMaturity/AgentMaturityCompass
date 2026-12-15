@@ -167,6 +167,12 @@ it("requires both live host and workspace sessions plus an exact signed host gra
     }).token;
     const trace = "a".repeat(32),
       span = "b".repeat(16);
+    const forwarded = await fetch(base + "/v1/traces", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-amc-lease": lease, "x-forwarded-for": "192.0.2.35" },
+      body: "{}"
+    });
+    expect(forwarded.status).toBe(403);
     const sent = await fetch(base + "/v1/traces", {
       method: "POST",
       headers: { "content-type": "application/json", "x-amc-lease": lease },

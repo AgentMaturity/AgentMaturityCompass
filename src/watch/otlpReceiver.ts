@@ -4,7 +4,8 @@
  * export is a POST from the agent (OTLP 1.11.1, "OTLP/HTTP", https://opentelemetry.io/docs/specs/otlp/, read
  * 2026-11-16); nothing here pulls.
  *
- * Trust: loopback only, behind an `hook:observe` lease whose route list covers `/hooks/otlp` (the lease is a signed
+ * Loopback by default. Remote traces require TLS at a named proxy and a dedicated project lease.
+ * All requests require a `hook:observe` lease covering the appropriate `/hooks/otlp` path (the lease is a signed
  * token, checked by signature, never by string comparison), rate-limited per lease. Every failed check answers 401
  * with no detail. Limits are applied before anything is stored: body size (also after gzip is inflated), records per
  * request, attributes per record and string length; over a limit answers 413 and stores nothing.
@@ -34,7 +35,8 @@ import type { LeasePayload } from "../leases/leaseSchema.js";
 import { decodeOtlpTraceRequest, encodeRpcStatus, OtlpProtobufError } from "./otlpProtobuf.js";
 import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrievalRanks.js";
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
-import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
+import { directLocalOtlp, type OtlpIngress } from "../studio/otlpIngress.js";
+import { readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
 import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 
@@ -299,13 +301,16 @@ async function readBody(req: IncomingMessage, max: number, gzipped: boolean): Pr
  * with the same message when the request's content type is protobuf; 429 and 503 are retryable, as OTLP defines.
  * Nothing is stored unless every check and limit passed.
  */
-export async function handleOtlpHttp(options: { workspace: string; req: IncomingMessage; res: ServerResponse; url: URL; pathname: string }): Promise<true> {
+export async function handleOtlpHttp(options: { workspace: string; req: IncomingMessage; res: ServerResponse; url: URL; pathname: string; ingress?: OtlpIngress }): Promise<true> {
   const { req, res, workspace } = options;
   const signal = SIGNALS[options.pathname]!;
   const type = String(req.headers["content-type"] ?? "");
   const protobuf = PROTOBUF_TYPE.test(type);
   const refuse = (status: number, message: string): true => (protobuf ? answerProtobuf(res, status, encodeRpcStatus(message)) : answer(res, status, { code: status, message }));
-  if (!isLoopback(req.socket.remoteAddress)) return refuse(403, "AMC's OTLP receiver accepts requests from this machine only.");
+  const ingress = options.ingress ?? (directLocalOtlp(req) ? "local" : "denied");
+  if (ingress === "denied" || (ingress === "remote-traces" && signal !== "traces")) {
+    return refuse(403, "This OTLP signal is unavailable from this connection.");
+  }
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: `${OTLP_LEASE_ROUTE}${options.pathname}`, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(401, "Unauthorized");
   if ((req.method ?? "GET").toUpperCase() !== "POST") return refuse(405, "OTLP export is a POST; AMC's receiver answers nothing else on this path.");
@@ -313,6 +318,10 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
   let enrollment: ReturnType<typeof projectionEnrollment>;
   try { enrollment = projectionEnrollment(lease); }
   catch { return refuse(403, "Invalid project or region binding for this lease."); }
+  if (ingress === "remote-traces" && (!enrollment || lease.scopes.length !== 1 || lease.routeAllowlist.length !== 2 ||
+      !lease.routeAllowlist.includes(OTLP_LEASE_ROUTE + "/v1/traces") || lease.expiresTs - lease.issuedTs > 600_000)) {
+    return refuse(403, "Remote export requires a dedicated project trace lease valid for at most ten minutes.");
+  }
   const configuredRegion = process.env.AMC_OTLP_RECEIVER_REGION;
   if (configuredRegion !== undefined && !validProjectionRegion(configuredRegion)) return refuse(503, "Receiver region configuration is invalid.");
   if (enrollment?.region !== configuredRegion) return refuse(403, "Lease does not match this receiver's routing region.");

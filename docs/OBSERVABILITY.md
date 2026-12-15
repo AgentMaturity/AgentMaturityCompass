@@ -65,7 +65,7 @@ Short commands (`amc agent-loop run`, `amc chat`, `amc eval suite run`) flush bu
 To inspect an application stack, connect a local collector and verify a retained project-scoped trace, follow the [first-trace onboarding guide](OBSERVABILITY_ONBOARDING.md).
 
 Studio also receives telemetry that an agent runtime sends: `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio's
-own address (loopback only), over OTLP/HTTP (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
+own address (direct loopback by default, with [optional remote project traces](OTLP_REMOTE_TRACES.md)), over OTLP/HTTP (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
 2026-11-16). AMC's receiver reads JSON on all three paths, and protobuf (`application/x-protobuf`) on `/v1/traces`, plain or
 gzip; no protobuf library is involved. That is OTLP over HTTP with protobuf encoding, the value `http/protobuf` of
 `OTEL_EXPORTER_OTLP_PROTOCOL`: an exporter set that way sends its traces to AMC without a Collector. The receiver answers a protobuf

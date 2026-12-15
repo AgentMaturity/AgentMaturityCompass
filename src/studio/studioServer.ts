@@ -332,6 +332,7 @@ import { handleDecisionReadRoute } from "./decisionReadRoutes.js";
 import { handleTraceReviewRoute } from "./traceReviewRoutes.js";
 import type { HostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
+import { otlpIngress } from "./otlpIngress.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
 import { createBridgePairingCode, redeemBridgePairingCode } from "../bridge/bridgeAuth.js";
 import { buildHealthPayload } from "../api/health.js";
@@ -1087,6 +1088,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const nativeTaskService = createNativeTaskService({ workspace: options.workspace });
   const orgSse = new OrgSseHub();
   const orgStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and principal, counted at the route (src/org is not edited)
+  const remoteTraces = process.env.AMC_OTLP_REMOTE_TRACES === "1";
   const allowedCidrs = options.allowedCidrs ?? LOOPBACK_CIDRS;
   const allowByIp = (ip: string): boolean => ipAllowedByCidrs(ip, allowedCidrs);
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
@@ -1433,8 +1435,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      // OTLP/HTTP export from an agent runtime (loopback, observe lease): rows are recorded as self-reported.
-      if (isOtlpPath(pathname)) return void await handleOtlpHttp({ workspace: options.workspace, req, res, url, pathname });
+      // OTLP/HTTP rows are always self-reported. Proxy access requires a separate opt-in.
+      if (isOtlpPath(pathname)) return void await handleOtlpHttp({ workspace: options.workspace, req, res, url, pathname,
+        ingress: otlpIngress(req, options, remoteTraces, trustForwarded, clientIp) });
 
       if (pathname.startsWith("/bridge/")) {
         const state = readStudioState(options.workspace);

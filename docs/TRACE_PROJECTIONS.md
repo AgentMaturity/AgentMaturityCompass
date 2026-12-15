@@ -1,4 +1,6 @@
-# Local project trace projections
+# Project trace projections
+
+Begin with a [local export](OBSERVABILITY_ONBOARDING.md). A [private HTTPS proxy](OTLP_REMOTE_TRACES.md) can receive traces for one workspace when the owner enables it.
 
 An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1-operations`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
 
