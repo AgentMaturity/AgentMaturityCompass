@@ -1,4 +1,5 @@
 /** Real compiled-policy/evidence adapter; no local reference-oracle outcome is admitted as production evidence. */
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { readFileSync } from "node:fs";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
 import type { CompiledPlan, DeploymentProfile } from "../../../../src/catalog/compiler/types.js";
@@ -25,7 +26,7 @@ export function educationHarness() {
   const catalog = loadCatalog();
   const plans = PROFILE_FILES.map((file): EducationPlan => {
     const profile = parseDeploymentProfile(JSON.parse(readFileSync("docs/catalog/education/" + file, "utf8")));
-    return { profile, plan: compilePlan({ profile, catalog, asOf: "2026-10-19T00:00:00.000Z" }) };
+    return { profile, plan: compilePlan({ profile, catalog, asOf: CATALOG_AS_OF }) };
   });
   const controls = EDUCATION_IDS.map(id => {
     const control = catalog.controls.get(id);

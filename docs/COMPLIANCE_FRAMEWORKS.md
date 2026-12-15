@@ -387,14 +387,14 @@ The 4 October 2026 review covered 176 entries. Seven US entries joined the regis
 
 <!-- register-table:begin -->
 
-The register covers 183 entries across 20 jurisdictions. The listed facts were checked against official sources for 110 entries. Another 73 entries have open questions or unconfirmed details.
+The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 116 entries. Another 68 entries have open questions or unconfirmed details.
 
 The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the register](../src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.
 
 | Jurisdiction | Entries | Verified |
 |---|---|---|
 | EU | 61 | 46 |
-| US | 65 | 52 |
+| US | 65 | 56 |
 | International (ISO) | 22 | 0 |
 | US-CO | 3 | 3 |
 | CN | 3 | 0 |
@@ -409,7 +409,7 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | US-CA | 9 | 4 |
 | US-TX | 2 | 2 |
 | US-IL | 2 | 0 |
-| US-NY | 2 | 0 |
+| US-NY | 3 | 2 |
 | US-OH | 1 | 1 |
 | US-UT | 1 | 0 |
 | US-NYC | 1 | 1 |
@@ -582,13 +582,14 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | The Enhancement and Standardization of Climate-Related Disclosures for Investors — SEC Release 33-11275; Reg. S-K Subpart 1500 (stayed); rescission proposed FR Doc 2026-11091 | US | enacted-not-yet-applicable | 2024-04-12, 2026-06-03, 2026-08-03 | [Office of the Federal Register (NARA/GPO)](https://www.federalregister.gov/api/v1/documents.json?conditions[agencies][]=securities-and-exchange-commission) | 2026-10-04 | yes | `us-sec-climate` |
 | Regulation S-P amendments — SEC Regulation S-P amendments (89 FR 47688) | US | in-force | 2025-12-03, 2026-06-03 | [Office of the Federal Register (NARA/GPO)](https://www.federalregister.gov/documents/2024/06/03/2024-11116/regulation-s-p-privacy-of-consumer-financial-information-and-safeguarding-customer-information) | 2026-10-03 | yes | `us-sec-reg-s-p` |
 | Interagency Revised Guidance on Model Risk Management — Federal Reserve SR 26-2 (with OCC and FDIC) | US | published | 2026-04-17 | [Federal Reserve Board](https://www.federalreserve.gov/supervisionreg/srletters/SR2602.htm) | 2026-10-03 | yes | `us-sr-26-2` |
-| Electronic Fund Transfer Act, Regulation E — 12 CFR Part 1005 (Regulation E): §1005.2(m) and Supplement I comment 2(m)-3 | US | in-force | — | [Office of the Federal Register (eCFR)](https://www.ecfr.gov/current/title-12/section-1005.2) (unavailable) | 2026-10-12 | no | `us-reg-e` |
-| GLBA Safeguards Rule (Standards for Safeguarding Customer Information) — 16 CFR Part 314 (FTC), §314.4 | US | in-force | — | [U.S. Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml) | 2026-10-07 | no | `us-glba-safeguards` |
-| Bank Secrecy Act: reports by banks of suspicious transactions — 31 CFR 1020.320 | US | in-force | — | [U.S. Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml) | 2026-10-07 | no | `us-bsa-sar` |
-| NYDFS Cybersecurity Regulation (23 NYCRR Part 500) and its 2024 industry letter on AI — 23 NYCRR Part 500 as amended by the Second Amendment (effective 2023-11-01); NYDFS industry letter of 2024-10-16 | US-NY | in-force | 2023-11-01, 2024-10-16 (unconfirmed), 2025-11-01 (unconfirmed) | [New York State Department of Financial Services](https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf) | 2026-10-07 | no | `us-nydfs-part-500` |
-| Interagency Guidance on Third-Party Relationships: Risk Management — Federal Reserve SR 23-4 (with OCC and FDIC) | US | published | 2023-06-07 (unconfirmed) | [Federal Reserve Board](https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm) (unavailable) | 2026-10-12 | no | `us-sr-23-4` |
-| Proposed replacement of the interagency third-party risk management guidance (SR 23-4) — Proposal of 2026-09-15 replacing SR 23-4 (Federal Register document number not recorded) | US | proposed | 2026-09-15 (unconfirmed), 2026-11-16 (unconfirmed) | [Office of the Federal Register (NARA/GPO)](https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=third-party%20relationships&conditions%5Bpublication_date%5D%5Bgte%5D=2026-09-15) (unavailable) | 2026-10-12 | no | `us-tprm-proposal-2026` |
-| HIPAA Privacy, Security and Breach Notification Rules — 45 CFR Parts 160 and 164 (Subparts C, D and E) | US | in-force | — | [U.S. Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2024-title45-vol2/xml/CFR-2024-title45-vol2-sec164-404.xml) | 2026-10-03 | no | `us-hipaa-rules` |
+| Electronic Fund Transfer Act, Regulation E — 12 CFR Part 1005 (Regulation E): §1005.2(m) and Supplement I comment 2(m)-3 | US | in-force | — | [Consumer Financial Protection Bureau](https://www.consumerfinance.gov/rules-policy/regulations/1005/2/) | 2026-12-15 | no | `us-reg-e` |
+| GLBA Safeguards Rule (Standards for Safeguarding Customer Information) — 16 CFR Part 314 (FTC), §314.4 | US | in-force | — | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml) | 2026-12-15 | yes | `us-glba-safeguards` |
+| Bank Secrecy Act: reports by banks of suspicious transactions — 31 CFR 1020.320 | US | in-force | — | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml) | 2026-12-15 | no | `us-bsa-sar` |
+| NYDFS Cybersecurity Regulation — 23 NYCRR Part 500 as amended by the Second Amendment of 1 November 2023 | US-NY | in-force | 2023-11-01, 2025-11-01 | [New York State Department of Financial Services](https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf) | 2026-12-15 | yes | `us-nydfs-part-500` |
+| NYDFS industry guidance on AI and cybersecurity — NYDFS industry letter of 16 October 2024 | US-NY | published | 2024-10-16 | [New York State Department of Financial Services](https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks) | 2026-12-15 | yes | `us-nydfs-ai-letter` |
+| Interagency Guidance on Third-Party Relationships: Risk Management — Federal Reserve SR 23-4 (with OCC and FDIC) | US | published | 2023-06-07 | [Federal Reserve Board](https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm) | 2026-12-15 | yes | `us-sr-23-4` |
+| Proposed replacement of the interagency third-party risk management guidance (SR 23-4) — 91 FR 58536 (2026-18859), comment period extended by 91 FR 74279 (2026-23416) | US | proposed | 2026-09-15, 2026-12-16 | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/FR-2026-09-15/html/2026-18859.htm) | 2026-12-15 | yes | `us-tprm-proposal-2026` |
+| HIPAA Privacy, Security and Breach Notification Rules — 45 CFR Parts 160 and 164 (Subparts C, D and E) | US | in-force | — | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-404.xml) | 2026-12-15 | yes | `us-hipaa-rules` |
 | FINRA Regulatory Notice 24-09 and 2026 Annual Regulatory Oversight Report (GenAI) — FINRA RN 24-09; FINRA Rules 3110, 2210 | US | in-force | 2024-06-27, 2025-12-09 | [FINRA](https://www.finra.org/rules-guidance/notices/24-09) | 2026-10-03 | yes | `us-finra-ai` |
 | Texas Responsible Artificial Intelligence Governance Act — Texas HB 149 (89R); Bus. & Com. Code ch. 551-554 | US-TX | in-force | 2025-06-22, 2026-01-01 | [Texas Legislature](https://capitol.texas.gov/tlodocs/89R/billtext/html/HB00149F.htm) | 2026-10-04 | yes | `us-tx-traiga` |
 | Transparency in Frontier Artificial Intelligence Act — California SB 53 (Ch. 138, Stats. 2025) | US-CA | in-force | 2025-09-29, 2026-01-01 (unconfirmed), 2027-01-01 | [California Legislature](https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53) | 2026-10-03 | no | `us-ca-sb53` |

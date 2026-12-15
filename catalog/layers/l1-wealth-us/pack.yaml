@@ -1,7 +1,7 @@
 # Wealth overlay v0.1 (P1-18), wave 1: US banking, lending and finance operations. Every control is experimental,
 # agent-drafted and not independently reviewed; expert sign-off waits for D-08. Citations restate catalog/registers/us.json.
 id: amc.l1.wealth.us
-version: 0.1.0
+version: 0.1.1
 layer: 1
 title: Wealth overlay (US finance operations)
 stations: [wealth]

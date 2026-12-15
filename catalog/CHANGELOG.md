@@ -73,3 +73,11 @@ Register the planned producer of control-bound observation windows. No producer 
 ```amc-catalog-change
 {"catalog":{"digest":"sha256:8715d8865fbeec20f8445e390883d67e2a0a314cd5447cbd9a43d3d4deea1155","id":"amc.catalog","version":"0.1.7"},"controls":[],"entryVersion":1}
 ```
+
+## US source review on 15 December 2026
+
+Catalog 0.1.8 records [official source receipts](../qualification/2026-12-15-register/sources.md) for 20 clauses. The US wealth pack and its eight updated controls move to 0.1.1. The changes clarify references and scope. Control behavior is unchanged. All controls remain experimental, with no new review records.
+
+```amc-catalog-change
+{"catalog":{"digest":"sha256:59fabdec8396454b83a7a15af2dd2673856a45d0daedeb6d27ee1912762314b3","id":"amc.catalog","version":"0.1.8"},"controls":[{"change":"changed","id":"L1-WLT-US-01","reason":"Distinguish delegated agent permissions from consumer authority under Regulation E.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-04","reason":"Cite the SAR confidentiality provision and its disclosure exceptions.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-05","reason":"Distinguish the pack’s review workflow from the conditional SAR filing extension.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-06","reason":"Bind the authorized user monitoring paragraph to the 2026 CFR text.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-07","reason":"Record inventory and authentication provisions, implementation dates and exceptions.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-08","reason":"Cite the NYDFS AI letter separately as supervisory guidance.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-09","reason":"Separate service provider duties from SR 23-4 and the proposed replacement with its extended comment period.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-11","reason":"Record the applicable triggers for New York and federal notices.","reviewRecordIds":[],"version":"0.1.1"}],"entryVersion":1}
+```

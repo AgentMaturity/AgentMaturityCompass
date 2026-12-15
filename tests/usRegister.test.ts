@@ -1,3 +1,4 @@
+import { CATALOG_DATE } from "./catalog/assessmentDate.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -60,7 +61,9 @@ describe("catalog/registers/us.json encodes the US register (P1-18)", () => {
   it("loads and validates with no issue", () => {
     expect(catalog.issues.filter((i) => i.file.startsWith("registers/") || i.file.startsWith("jurisdictions/"))).toEqual([]);
     expect(us).toBeDefined();
-    expect(validateRegister(us!, { file: "registers/us.json", asOf: "2026-10-12", vocabulary: catalog.vocabulary })).toEqual([]);
+    expect(validateRegister(us!, { file: "registers/us.json", asOf: CATALOG_DATE, vocabulary: catalog.vocabulary })).toEqual([]);
+    const early = validateRegister(us!, { file: "registers/us.json", asOf: "2026-12-14", vocabulary: catalog.vocabulary });
+    expect(early.filter(issue => issue.code === "CAT_REGISTER_RETRIEVAL")).toHaveLength(20);
   });
 
   it("has at least one entry per row with exactly the row's stations, unique ids and no unlisted row", () => {
@@ -133,16 +136,58 @@ describe("catalog/registers/us.json encodes the US register (P1-18)", () => {
     expect(statusReviewDue(entries, "2026-10-12")).toEqual([]);
   });
 
-  it("records a content hash only for bytes a receipt in the repository hashed", () => {
+  it("matches the five earlier receipts against the same primary documents", () => {
     const receipts = readFileSync(join(process.cwd(), "qualification/2026-10-07-P1-17/sources.md"), "utf8");
-    const hashed = entries.filter((e) => e.citation.contentHash !== null);
-    expect(hashed.map((e) => e.id).sort()).toEqual(["us-bsa-1020-320-b-3", "us-bsa-1020-320-d", "us-bsa-1020-320-e", "us-glba-314-4-j", "us-nydfs-500-17-a"]);
-    for (const e of hashed) {
-      expect(receipts, e.id).toContain(e.citation.contentHash!.slice("sha256:".length));
-      expect(receipts, e.id).toContain(e.citation.url);
+    for (const id of ["us-bsa-1020-320-b-3", "us-bsa-1020-320-d", "us-bsa-1020-320-e", "us-glba-314-4-j", "us-nydfs-500-17-a"]) {
+      const { citation } = entries.find(entry => entry.id === id)!;
+      expect(receipts, id).toContain(citation.contentHash!.slice("sha256:".length));
+      expect(receipts, id).toContain(citation.url);
     }
-    for (const e of entries.filter((x) => x.citation.contentHash === null)) expect(e.sourceNote?.length ?? 0, `${e.id}: unverified with a reason`).toBeGreaterThan(40);
   });
+
+  it("keeps a receipt per source and the clause review separate from legal approval", () => {
+    const receipts = readFileSync(join(process.cwd(), "qualification/2026-12-15-register/sources.md"), "utf8").split("\n");
+    const hashed = entries.filter(e => e.citation.contentHash !== null);
+    expect(hashed).toHaveLength(20);
+    for (const { id, citation } of hashed) {
+      const row = receipts.find(line => line.includes(`(${citation.url})`) && line.includes(citation.contentHash!.slice(7)));
+      expect(row, id).toContain(citation.retrievedAt);
+      expect(citation.legalReviewer, id).toBeNull();
+    }
+    for (const e of entries.filter(x => x.citation.contentHash === null)) {
+      expect(e.sourceNote?.length ?? 0, `${e.id}: unverified with a reason`).toBeGreaterThan(40);
+    }
+  });
+
+  it("distinguishes the proposal, the extended comment period and the guidance now in use", () => {
+    const proposal = entries.find(e => e.id === "us-tprm-proposal-2026")!;
+    const law = getRegisterEntry(proposal.s5RegisterId)!;
+    expect(law.status).toBe("proposed");
+    expect(law.keyDates).toContainEqual(expect.objectContaining({
+      date: "2026-12-16", verified: true, url: expect.stringContaining("2026-23416")
+    }));
+    expect(law.keyDates.some(date => date.date === "2026-11-16")).toBe(false);
+    expect(proposal.citation).toMatchObject({ statusType: "draft", complianceDueDate: null, effectiveDate: null });
+    expect(proposal.keyDatesText).toContain("2026-12-16");
+    expect(proposal.flags.pending).toBe(true);
+    expect(entries.find(e => e.id === "us-sr-23-4")?.citation.statusType).toBe("supervisory-guidance");
+  });
+
+  it("keeps agent design choices, scope limits and exceptions visible beside each clause", () => {
+    const clause = (id: string) => entries.find(e => e.id === id)!.citation.clause;
+    expect(clause("us-hipaa-164-312")).toMatch(/unique user/i);
+    expect(clause("us-hipaa-164-312")).not.toMatch(/agent/i);
+    expect(clause("us-hipaa-164-502-e")).toMatch(/other.*arrangement/i);
+    expect(clause("us-glba-314-4-c-5")).toMatch(/in writing/i);
+    expect(clause("us-bsa-1020-320-b-3")).toMatch(/60 calendar days/i);
+    expect(clause("us-nydfs-500-12-mfa")).toMatch(/exemption/i);
+    expect(clause("us-nydfs-ai-letter-extraction")).toMatch(/consider/i);
+    expect(entries.find(e => e.id === "us-nydfs-ai-letter-extraction")?.citation.statusType).toBe("supervisory-guidance");
+    expect(entries.find(e => e.id === "us-hipaa-security-nprm-2025")?.citation.statusType).toBe("draft");
+    expect(entries.find(e => e.id === "us-reg-e-1005-2-m")!.flags.applicationUncertain).toBeTruthy();
+  });
+
+
 });
 
 describe("register negative fixtures each fail on their own rule", () => {

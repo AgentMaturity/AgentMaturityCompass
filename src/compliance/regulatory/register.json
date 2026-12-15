@@ -4581,21 +4581,21 @@
       "status": "in-force",
       "stations": ["wealth", "technology"],
       "agentObligations": [
-        { "ref": "12 CFR 1005.2(m)", "summary": "A transfer by a person the consumer furnished the access device to is not unauthorized until the consumer withdraws that authority. How this applies to an agent holding delegated credentials is untested: delegation must be explicit and revocable, and an agent transfer is never treated as authorized by default (plan's US register).", "verified": false },
-        { "ref": "comment 2(m)-3", "summary": "A transfer made with an access device obtained by fraud (plan's US register).", "verified": false }
+        { "ref": "12 CFR 1005.2(m)", "summary": "12 CFR 1005.2(m) and (m)(1) define unauthorized transfers and exclude certain transfers by someone the consumer gave the access device to, until the consumer tells the institution that person is no longer authorized.", "verified": true, "basis": "Regulation E, §1005.2(m), 12 CFR 1005.2(m) (read 2026-12-15)" },
+        { "ref": "comment 2(m)-3", "summary": "Official interpretation 2(m)-3 includes transfers by a person who obtained the access device from the consumer by robbery or fraud.", "verified": true, "basis": "Regulation E official interpretations, comment 2(m)-3, comment 2(m)-3 (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2026-10-12-source-not-read", "date": "2026-10-12", "event": "Entry recorded by P1-18 from the plan's US register without reading the source (no network access); no legal date is encoded", "verified": false, "url": "https://www.ecfr.gov/current/title-12/section-1005.2", "retrievedAt": "2026-10-12", "observation": true }
+        { "id": "regulationEReview", "date": "2026-12-15", "event": "CFPB text and commentary checked for this register", "verified": true, "url": "https://www.consumerfinance.gov/rules-policy/regulations/1005/2/", "retrievedAt": "2026-12-15", "basis": "Retrieval observation, no legal date inferred (read 2026-12-15)", "observation": true }
       ],
       "sources": [
-        { "title": "eCFR: 12 CFR 1005.2 Definitions", "url": "https://www.ecfr.gov/current/title-12/section-1005.2", "publisher": "Office of the Federal Register (eCFR)", "retrievedAt": "2026-10-12", "fetched": false, "note": "Not fetched (not attempted): P1-18 ran without network access (Sid, 2026-10-11); read and hash before review." },
-        { "title": "CFPB: Regulation E official interpretations to §1005.2", "url": "https://www.consumerfinance.gov/rules-policy/regulations/1005/interp-2/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-10-12", "fetched": false, "note": "Not fetched (not attempted): P1-18 ran without network access (Sid, 2026-10-11); read and hash before review." }
+        { "title": "Regulation E, §1005.2(m)", "url": "https://www.consumerfinance.gov/rules-policy/regulations/1005/2/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Regulation E official interpretations, comment 2(m)-3", "url": "https://www.consumerfinance.gov/rules-policy/regulations/1005/interp-2/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-12",
+      "lastReviewed": "2026-12-15",
       "verified": false,
-      "openQuestions": ["Neither source was read: P1-18 had no network access. Read and hash 12 CFR 1005.2(m) and comment 2(m)-3 before review.", "Re-verify how Reg E applies to agents holding delegated credentials."],
+      "openQuestions": ["How does Regulation E apply to delegated credentials and to the specific transfer? A signed software delegation alone cannot decide that question."],
       "taskStatus": "in force",
-      "provenance": ["catalog/registers/us.json (P1-18)"]
+      "provenance": ["catalog/registers/us.json (P1-18)", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-glba-safeguards",
@@ -4606,22 +4606,22 @@
       "status": "in-force",
       "stations": ["wealth", "technology"],
       "agentObligations": [
-        { "ref": "16 CFR 314.4(j)", "summary": "Notify the FTC as soon as possible and no later than 30 days after discovering a notification event involving at least 500 consumers (read by P1-17).", "verified": true },
-        { "ref": "16 CFR 314.4(c)(5)", "summary": "Multi-factor authentication for any individual accessing any information system (plan's US register).", "verified": false },
-        { "ref": "16 CFR 314.4(c)(8)", "summary": "Monitor and log the activity of authorized users, agents included (plan's US register).", "verified": false },
-        { "ref": "16 CFR 314.4(f)", "summary": "Oversee service providers (plan's US register).", "verified": false }
+        { "ref": "16 CFR 314.4(j)", "summary": "Under 16 CFR 314.4(j), a notification event involving information about at least 500 consumers requires electronic notice to the FTC as soon as possible, within 30 days of discovery.", "verified": true, "basis": "16 CFR 314.4, Safeguards Rule, 16 CFR 314.4(j) (read 2026-12-15)" },
+        { "ref": "16 CFR 314.4(c)(5)", "summary": "16 CFR 314.4(c)(5) requires multi-factor authentication for individuals accessing information systems unless the Qualified Individual approves equivalent or stronger access controls in writing.", "verified": true, "basis": "16 CFR 314.4, Safeguards Rule, 16 CFR 314.4(c)(5) (read 2026-12-15)" },
+        { "ref": "16 CFR 314.4(c)(8)", "summary": "16 CFR 314.4(c)(8) requires controls that log and monitor authorized users and detect unauthorized access, use or tampering involving customer information.", "verified": true, "basis": "16 CFR 314.4, Safeguards Rule, 16 CFR 314.4(c)(8) (read 2026-12-15)" },
+        { "ref": "16 CFR 314.4(f)", "summary": "16 CFR 314.4(f) calls for selecting capable providers, requiring safeguards in their contracts and periodically assessing their risk and safeguards.", "verified": true, "basis": "16 CFR 314.4, Safeguards Rule, 16 CFR 314.4(f) (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2024-05-13-ecfr-latest-amendment", "date": "2024-05-13", "event": "Latest amendment of 16 CFR 314.4 in the eCFR version history, read by P1-17; not recorded as any paragraph's effective date", "verified": true, "url": "https://www.ecfr.gov/api/versioner/v1/versions/title-16.json?section=314.4", "retrievedAt": "2026-10-07", "observation": true }
+        { "id": "safeguardsReview", "date": "2026-12-15", "event": "FTC Safeguards Rule checked for this register", "verified": true, "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml", "retrievedAt": "2026-12-15", "basis": "Retrieval observation for the 2026 annual CFR, no effective date inferred (read 2026-12-15)", "observation": true }
       ],
       "sources": [
-        { "title": "16 CFR 314.4, CFR annual edition 2026 (Title 16 Vol. 1, revised 2026-01-01), GPO govinfo", "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml", "publisher": "U.S. Government Publishing Office", "retrievedAt": "2026-10-07T17:10:30Z", "fetched": true, "note": "Read and hashed by P1-17 (qualification/2026-10-07-P1-17/sources.md)" }
+        { "title": "16 CFR 314.4, Safeguards Rule", "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-07",
-      "verified": false,
-      "openQuestions": ["Paragraphs (c)(5), (c)(8) and (f) are not confirmed from text held in the repository: P1-17 encoded only (j)."],
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
-      "provenance": ["qualification/2026-10-07-P1-17/sources.md"]
+      "provenance": ["qualification/2026-10-07-P1-17/sources.md", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-bsa-sar",
@@ -4632,50 +4632,71 @@
       "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "31 CFR 1020.320(b)(3)", "summary": "File the SAR no later than 30 calendar days after initial detection of facts that may be a basis for filing (read by P1-17).", "verified": true },
-        { "ref": "31 CFR 1020.320(e)", "summary": "A SAR, and any information that would reveal its existence, is confidential (read by P1-17).", "verified": true },
-        { "ref": "31 CFR 1020.320(d)", "summary": "Keep a copy of the SAR and its supporting documentation for five years (read by P1-17).", "verified": true }
+        { "ref": "31 CFR 1020.320(b)(3)", "summary": "31 CFR 1020.320(b)(3) generally gives banks 30 calendar days from initial detection of the relevant facts to file. If no suspect was identified then, up to 30 more days are allowed to identify one. The limit is 60 calendar days. Some situations also require immediate telephone notice.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(b)(3) (read 2026-12-15)" },
+        { "ref": "31 CFR 1020.320(e)", "summary": "31 CFR 1020.320(e) protects the report and information revealing that it exists. Disclose only as the rule permits.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(e) (read 2026-12-15)" },
+        { "ref": "31 CFR 1020.320(d)", "summary": "31 CFR 1020.320(d) requires banks to retain a copy of the filed report and the supporting records for five years from filing.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(d) (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2016-12-23-ecfr-latest-amendment", "date": "2016-12-23", "event": "Latest amendment of 31 CFR 1020.320 in the eCFR version history, read by P1-17; not recorded as an effective date", "verified": true, "url": "https://www.ecfr.gov/api/versioner/v1/versions/title-31.json?section=1020.320", "retrievedAt": "2026-10-07", "observation": true }
+        { "id": "reportingRuleReview", "date": "2026-12-15", "event": "Bank reporting provisions checked for this register", "verified": true, "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "retrievedAt": "2026-12-15", "basis": "Retrieval observation for the 2025 annual CFR, no effective date inferred (read 2026-12-15)", "observation": true }
       ],
       "sources": [
-        { "title": "31 CFR 1020.320, CFR annual edition 2025 (Title 31 Vol. 3, revised 2025-07-01), GPO govinfo", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "publisher": "U.S. Government Publishing Office", "retrievedAt": "2026-10-07T17:10:02Z", "fetched": true, "note": "Read and hashed by P1-17 (qualification/2026-10-07-P1-17/sources.md)" }
+        { "title": "31 CFR 1020.320, bank reports of suspicious transactions", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-07",
+      "lastReviewed": "2026-12-15",
       "verified": false,
-      "openQuestions": ["The paragraph letters come from P1-17's reading; the plan leaves their confirmation and the effective dates to a legal reviewer (D-08)."],
+      "openQuestions": ["Confirm the effective dates and any subsequent amendments affecting the covered bank with a legal reviewer."],
       "taskStatus": "in force",
-      "provenance": ["qualification/2026-10-07-P1-17/sources.md"]
+      "provenance": ["qualification/2026-10-07-P1-17/sources.md", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-nydfs-part-500",
       "jurisdiction": "US-NY",
-      "instrument": "NYDFS Cybersecurity Regulation (23 NYCRR Part 500) and its 2024 industry letter on AI",
-      "citation": "23 NYCRR Part 500 as amended by the Second Amendment (effective 2023-11-01); NYDFS industry letter of 2024-10-16",
+      "instrument": "NYDFS Cybersecurity Regulation",
+      "citation": "23 NYCRR Part 500 as amended by the Second Amendment of 1 November 2023",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["wealth", "technology"],
       "agentObligations": [
-        { "ref": "23 NYCRR 500.17(a)(1)", "summary": "Notify the superintendent within 72 hours after determining that a cybersecurity incident occurred (read by P1-17).", "verified": true },
-        { "ref": "23 NYCRR 500.13", "summary": "Asset inventory, which the AI letter reads to include agents and their credentials (plan's US register; section number not confirmed).", "verified": false },
-        { "ref": "23 NYCRR 500.12", "summary": "Multi-factor authentication for all users (plan's US register; section number not confirmed).", "verified": false },
-        { "ref": "Industry letter 2024-10-16", "summary": "Monitor for prompts that try to extract nonpublic information (plan's US register).", "verified": false }
+        { "ref": "23 NYCRR 500.17(a)(1)", "summary": "23 NYCRR 500.17(a)(1) requires a covered entity to notify the superintendent promptly, within 72 hours of determining that a qualifying incident occurred at the entity, an affiliate or a third-party service provider.", "verified": true, "basis": "23 NYCRR Part 500, Second Amendment, 23 NYCRR 500.17(a)(1) (read 2026-12-15)" },
+        { "ref": "23 NYCRR 500.13(a)", "summary": "23 NYCRR 500.13(a) requires written procedures and policies for maintaining an accurate inventory of information systems. Check applicable exemptions.", "verified": true, "basis": "23 NYCRR Part 500, Second Amendment, 23 NYCRR 500.13(a) (read 2026-12-15)" },
+        { "ref": "23 NYCRR 500.12", "summary": "23 NYCRR 500.12 requires multi-factor authentication for individuals accessing information systems. The limited exemption in 500.19(a) narrows coverage. A CISO may approve equivalent or stronger controls in writing, with at least annual review.", "verified": true, "basis": "23 NYCRR Part 500, Second Amendment, 23 NYCRR 500.12 (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2023-11-01-second-amendment-effective", "date": "2023-11-01", "event": "Second Amendment to 23 NYCRR Part 500 effective (the adopted text P1-17 read)", "verified": true, "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf", "retrievedAt": "2026-10-07" },
-        { "id": "2024-10-16-ai-industry-letter", "date": "2024-10-16", "event": "Industry letter on cybersecurity risks arising from AI (plan's US register)", "verified": false, "url": "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks", "retrievedAt": "2026-10-12" },
-        { "id": "2025-11-01-mfa-and-asset-inventory", "date": "2025-11-01", "event": "MFA and asset-inventory requirements due (plan's US register; not confirmed from the text P1-17 read)", "verified": false, "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf", "retrievedAt": "2026-10-07" }
+        { "id": "2023-11-01-second-amendment-effective", "date": "2023-11-01", "event": "Second Amendment to Part 500 takes effect, with phased obligations", "verified": true, "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf", "retrievedAt": "2026-12-15", "basis": "23 NYCRR 500.22 (read 2026-12-15)" },
+        { "id": "2025-11-01-mfa-and-asset-inventory", "date": "2025-11-01", "event": "Implementation date for §§500.12 and 500.13(a), subject to exemptions", "verified": true, "url": "https://www.dfs.ny.gov/system/files/documents/2023/11/cybersecurity_implementation_timeline_covered_entities.pdf", "retrievedAt": "2026-12-15", "basis": "NYDFS covered entity timeline and 23 NYCRR 500.22(d)(4) (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "23 NYCRR Part 500, Second Amendment as adopted (effective 2023-11-01)", "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf", "publisher": "New York State Department of Financial Services", "retrievedAt": "2026-10-07T17:11:34Z", "fetched": true, "note": "Read and hashed by P1-17 (qualification/2026-10-07-P1-17/sources.md)" },
-        { "title": "NYDFS industry letter, 2024-10-16: Cybersecurity Risks Arising from Artificial Intelligence and Strategies to Combat Related Risks", "url": "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks", "publisher": "New York State Department of Financial Services", "retrievedAt": "2026-10-12", "fetched": false, "note": "Not fetched (not attempted): P1-18 ran without network access (Sid, 2026-10-11); read and hash before review. The URL is the DFS industry-letter path as P1-18 recorded it." }
+        { "title": "23 NYCRR Part 500, Second Amendment", "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf", "publisher": "New York State Department of Financial Services", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Covered entities, Part 500 implementation dates", "url": "https://www.dfs.ny.gov/system/files/documents/2023/11/cybersecurity_implementation_timeline_covered_entities.pdf", "publisher": "New York State Department of Financial Services", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-07",
-      "verified": false,
-      "openQuestions": ["The 500.12 and 500.13 section numbers, their 2025-11-01 date and the AI letter's text are not confirmed from text held in the repository."],
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
-      "provenance": ["qualification/2026-10-07-P1-17/sources.md", "catalog/registers/us.json (P1-18)"]
+      "provenance": ["qualification/2026-10-07-P1-17/sources.md", "catalog/registers/us.json (P1-18)", "qualification/2026-12-15-register/sources.md"]
+    },
+    {
+      "id": "us-nydfs-ai-letter",
+      "jurisdiction": "US-NY",
+      "instrument": "NYDFS industry guidance on AI and cybersecurity",
+      "citation": "NYDFS industry letter of 16 October 2024",
+      "bindingForce": "voluntary",
+      "status": "published",
+      "stations": ["wealth", "technology"],
+      "agentObligations": [
+        { "ref": "NYDFS industry letter, guidance", "summary": "The October 2024 industry letter suggests that covered entities using AI consider monitoring unusual queries and blocking queries that might expose nonpublic information to public AI systems.", "verified": true, "basis": "Industry letter on AI and cybersecurity risks, NYDFS industry letter, guidance (read 2026-12-15)" }
+      ],
+      "keyDates": [
+        { "id": "2024-10-16-ai-industry-letter", "date": "2024-10-16", "event": "NYDFS issues AI risk guidance without adding new requirements", "verified": true, "url": "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks", "retrievedAt": "2026-12-15", "basis": "NYDFS industry letter to entities it regulates (read 2026-12-15)" }
+      ],
+      "sources": [
+        { "title": "Industry letter on AI and cybersecurity risks", "url": "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks", "publisher": "New York State Department of Financial Services", "retrievedAt": "2026-12-15", "fetched": true }
+      ],
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
+      "taskStatus": "published",
+      "provenance": ["qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-sr-23-4",
@@ -4686,43 +4707,47 @@
       "status": "published",
       "stations": ["wealth", "technology"],
       "agentObligations": [
-        { "ref": "SR 23-4 #1", "summary": "Due diligence, contract negotiation and ongoing monitoring across the third-party relationship life cycle, applied to AI vendors, AMC included (plan's US register).", "verified": false }
+        { "ref": "SR 23-4", "summary": "SR 23-4 describes risk-based oversight through planning, due diligence, selection, contract negotiation, ongoing monitoring and termination. It is supervisory guidance.", "verified": true, "basis": "SR 23-4, guidance on third-party relationships, SR 23-4 (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2023-06-07-sr-23-4-issued", "date": "2023-06-07", "event": "SR 23-4 issued (plan's research date)", "verified": false, "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm", "retrievedAt": "2026-10-12" }
+        { "id": "2023-06-07-sr-23-4-issued", "date": "2023-06-07", "event": "Federal Reserve issues SR 23-4 on managing third-party risks", "verified": true, "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm", "retrievedAt": "2026-12-15", "basis": "SR 23-4 letter and attached interagency guidance (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "Federal Reserve SR 23-4: Interagency Guidance on Third-Party Relationships: Risk Management", "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm", "publisher": "Federal Reserve Board", "retrievedAt": "2026-10-12", "fetched": false, "note": "Not fetched (not attempted): P1-18 ran without network access (Sid, 2026-10-11); read and hash before review. The URL follows the SR-letter path of SR2602.htm." }
+        { "title": "SR 23-4 of 7 June 2023", "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm", "publisher": "Federal Reserve Board", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "SR 23-4, guidance on third-party relationships", "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304a1.pdf", "publisher": "Federal Reserve Board", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Agencies extend the third-party guidance comment period", "url": "https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261113a.htm", "publisher": "Federal Reserve Board", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-12",
-      "verified": false,
-      "openQuestions": ["The source was not read (P1-18 had no network access).", "Re-verify SR 23-4's replacement: a proposal of 2026-09-15 (us-tprm-proposal-2026)."],
-      "taskStatus": "in force",
-      "provenance": ["catalog/registers/us.json (P1-18)"]
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
+      "taskStatus": "published",
+      "provenance": ["catalog/registers/us.json (P1-18)", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-tprm-proposal-2026",
       "jurisdiction": "US",
       "instrument": "Proposed replacement of the interagency third-party risk management guidance (SR 23-4)",
-      "citation": "Proposal of 2026-09-15 replacing SR 23-4 (Federal Register document number not recorded)",
+      "citation": "91 FR 58536 (2026-18859), comment period extended by 91 FR 74279 (2026-23416)",
       "bindingForce": "voluntary",
       "status": "proposed",
       "stations": ["wealth", "technology"],
       "agentObligations": [
-        { "ref": "Proposal #1", "summary": "Due diligence, contracts and monitoring for third parties, AI vendors included (plan's US register).", "verified": false }
+        { "ref": "91 FR 58536", "summary": "The proposal in 91 FR 58536 covers selection, contracts, monitoring and other third-party risks. It would replace the 2023 guidance if finalized.", "verified": true, "basis": "Draft third-party risk guidance, 91 FR 58536, 91 FR 58536 (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2026-09-15-proposal-published", "date": "2026-09-15", "event": "Proposal published (plan's US register)", "verified": false, "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=third-party%20relationships&conditions%5Bpublication_date%5D%5Bgte%5D=2026-09-15", "retrievedAt": "2026-10-12" },
-        { "id": "2026-11-16-comments-due", "date": "2026-11-16", "event": "Comments due (plan's US register)", "verified": false, "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=third-party%20relationships&conditions%5Bpublication_date%5D%5Bgte%5D=2026-09-15", "retrievedAt": "2026-10-12" }
+        { "id": "2026-09-15-proposal-published", "date": "2026-09-15", "event": "Banking agencies publish proposed third-party risk management guidance", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-09-15/html/2026-18859.htm", "retrievedAt": "2026-12-15", "basis": "FR Doc 2026-18859 (read 2026-12-15)" },
+        { "id": "extendedCommentDeadline", "date": "2026-12-16", "event": "Extended public comment deadline on the proposal", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-11-18/html/2026-23416.htm", "retrievedAt": "2026-12-15", "basis": "FR Doc 2026-23416 moved the previous deadline of 16 November 2026 (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "Federal Register search: third-party relationships, published from 2026-09-15", "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=third-party%20relationships&conditions%5Bpublication_date%5D%5Bgte%5D=2026-09-15", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-12", "fetched": false, "note": "Not fetched (not attempted): P1-18 ran without network access (Sid, 2026-10-11); read and hash before review. The proposal's own document was not identified." }
+        { "title": "Draft third-party risk guidance, 91 FR 58536", "url": "https://www.govinfo.gov/content/pkg/FR-2026-09-15/html/2026-18859.htm", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Extension of comment period, 91 FR 74279", "url": "https://www.govinfo.gov/content/pkg/FR-2026-11-18/html/2026-23416.htm", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Agencies extend the third-party guidance comment period", "url": "https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261113a.htm", "publisher": "Federal Reserve Board", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-12",
-      "verified": false,
-      "openQuestions": ["The proposal's Federal Register document was not identified or read (P1-18 had no network access)."],
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "proposed",
-      "provenance": ["catalog/registers/us.json (P1-18)"]
+      "provenance": ["catalog/registers/us.json (P1-18)", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-hipaa-rules",
@@ -4733,23 +4758,29 @@
       "status": "in-force",
       "stations": ["health", "technology"],
       "agentObligations": [
-        { "ref": "45 CFR 164.404(b)", "summary": "Notify affected individuals without unreasonable delay and no later than 60 calendar days after discovering a breach (read by F4).", "verified": true },
-        { "ref": "45 CFR 164.502(b)", "summary": "Minimum necessary, applied to prompts, tools and logs (plan's US register).", "verified": false },
-        { "ref": "45 CFR 164.312", "summary": "A unique identity per agent (164.312(a)) and audit controls (164.312(b)) (plan's US register).", "verified": false },
-        { "ref": "45 CFR 164.502(e), 164.504(e)", "summary": "Agent endpoints that receive PHI run only under a business associate agreement (plan's US register).", "verified": false }
+        { "ref": "45 CFR 164.404(b)", "summary": "45 CFR 164.404(a) and (b) require a covered entity to notify affected individuals without unreasonable delay, within 60 calendar days of discovering a breach of unsecured protected health information, subject to the delay provision in 164.412.", "verified": true, "basis": "45 CFR 164.404, individual notification, 45 CFR 164.404(b) (read 2026-12-15)" },
+        { "ref": "45 CFR 164.502(b)", "summary": "45 CFR 164.502(b) requires reasonable efforts to limit protected health information to what the purpose needs, subject to exceptions including certain treatment disclosures and requests.", "verified": true, "basis": "45 CFR 164.502, use and disclosure of protected health information, 45 CFR 164.502(b) (read 2026-12-15)" },
+        { "ref": "45 CFR 164.312", "summary": "45 CFR 164.312(a) and (b) require access controls including unique user identification, together with mechanisms to record and examine activity in systems handling electronic protected health information.", "verified": true, "basis": "45 CFR 164.312, technical safeguards, 45 CFR 164.312 (read 2026-12-15)" },
+        { "ref": "45 CFR 164.502(e), 164.504(e)", "summary": "45 CFR 164.502(e) requires documented safeguards for applicable business associate relationships through a written contract or other permitted written arrangement meeting 164.504(e).", "verified": true, "basis": "45 CFR 164.502, use and disclosure of protected health information, 45 CFR 164.502(e), 164.504(e) (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "2024-04-26-latest-final-rule-listed", "date": "2024-04-26", "event": "Latest final rule affecting 45 CFR Part 164 in the Federal Register API listing (FR 2024-08503), as the pack catalogue records; not an effective date of the clauses here", "verified": true, "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Btype%5D%5B%5D=RULE&conditions%5Bcfr%5D%5Btitle%5D=45&conditions%5Bcfr%5D%5Bpart%5D=164", "retrievedAt": "2026-10-03", "observation": true }
+        { "id": "hipaaReview", "date": "2026-12-15", "event": "HIPAA privacy, safeguard and breach provisions checked for this register", "verified": true, "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-404.xml", "retrievedAt": "2026-12-15", "basis": "Retrieval observation for 45 CFR Part 164, no legal date inferred (read 2026-12-15)", "observation": true }
       ],
       "sources": [
-        { "title": "45 CFR 164.404, CFR annual edition 2024 (Title 45 Vol. 2), GPO govinfo", "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title45-vol2/xml/CFR-2024-title45-vol2-sec164-404.xml", "publisher": "U.S. Government Publishing Office", "retrievedAt": "2026-10-03T16:38:09Z", "fetched": true, "note": "Read by F4 (src/incidents/regulatoryClocksTable.ts) without a content hash" },
-        { "title": "45 CFR 164.312, CFR annual edition 2024 (Title 45 Vol. 2), GPO govinfo", "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title45-vol2/xml/CFR-2024-title45-vol2-sec164-312.xml", "publisher": "U.S. Government Publishing Office", "retrievedAt": "2026-10-03", "fetched": true, "note": "Read by track F1 without a content hash (L0-IDN-01)" }
+        { "title": "45 CFR 164.404, individual notification", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-404.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "45 CFR 164.502, use and disclosure of protected health information", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-502.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "45 CFR 164.312, technical safeguards", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-312.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "45 CFR 164.504, business associate contracts and arrangements", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-504.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Current eCFR text at review, 45 CFR 164.404", "url": "https://www.ecfr.gov/current/title-45/section-164.404", "publisher": "Office of the Federal Register", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Current eCFR text at review, 45 CFR 164.502", "url": "https://www.ecfr.gov/current/title-45/section-164.502", "publisher": "Office of the Federal Register", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Current eCFR text at review, 45 CFR 164.312", "url": "https://www.ecfr.gov/current/title-45/section-164.312", "publisher": "Office of the Federal Register", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "Current eCFR text at review, 45 CFR 164.504", "url": "https://www.ecfr.gov/current/title-45/section-164.504", "publisher": "Office of the Federal Register", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-12",
-      "verified": false,
-      "openQuestions": ["164.502(b), 164.312 and 164.502(e)/164.504(e) are the plan's paragraphs and are not confirmed from text held in the repository."],
+      "lastReviewed": "2026-12-15",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
-      "provenance": ["catalog/registers/us.json (P1-18)"]
+      "provenance": ["catalog/registers/us.json (P1-18)", "qualification/2026-12-15-register/sources.md"]
     },
     {
       "id": "us-finra-ai",

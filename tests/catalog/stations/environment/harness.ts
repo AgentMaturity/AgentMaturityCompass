@@ -1,4 +1,5 @@
 /** Actual compiler/admission adapter; synthetic local outcomes never become production evidence. */
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { readFileSync } from "node:fs";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
 import type { CompiledPlan, DeploymentProfile } from "../../../../src/catalog/compiler/types.js";
@@ -25,7 +26,7 @@ export function environmentHarness() {
   const catalog = loadCatalog();
   const plans = PROFILE_FILES.map((file): EnvironmentPlan => {
     const profile = parseDeploymentProfile(JSON.parse(readFileSync("docs/catalog/environment/" + file, "utf8")));
-    return { profile, plan: compilePlan({ profile, catalog, asOf: "2026-10-19T00:00:00.000Z" }) };
+    return { profile, plan: compilePlan({ profile, catalog, asOf: CATALOG_AS_OF }) };
   });
   const controls = ENVIRONMENT_IDS.map(id => {
     const control = catalog.controls.get(id);

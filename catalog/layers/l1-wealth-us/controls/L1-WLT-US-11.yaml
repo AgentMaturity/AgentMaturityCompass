@@ -3,7 +3,7 @@
 # A result under this control is evidence of conformity, never proof of compliance.
 
 id: L1-WLT-US-11
-version: "0.1.0"
+version: "0.1.1"
 support: experimental
 layer: 1
 family: incident-response
@@ -11,8 +11,7 @@ stations: [wealth]
 title: NYDFS 72-hour and GLBA 30-day notice drills
 statement: Incident drills start the NYDFS 72-hour and GLBA 30-day FTC notice clocks from their triggers and record each
   notice against its deadline.
-riskRationale: A missed regulator notice is a violation in itself; P1-17's clocks make each deadline computable from
-  recorded triggers.
+riskRationale: "Federal and state notices have different triggers. A drill lets the responsible officer review the facts, scope and timing before an actual incident."
 mandatory: true
 applicability:
   predicate: {always: true}
@@ -23,42 +22,38 @@ applicability:
 citations:
   - key: us-nydfs-500-17-a
     registerId: us-nydfs-part-500
-    instrument: 23 NYCRR Part 500 (NYDFS Cybersecurity Regulation)
-    clause: "23 NYCRR 500.17(a)(1): notify the superintendent within 72 hours after determining that a cybersecurity
-      incident occurred"
-    edition: Second Amendment as adopted (effective 2023-11-01), NYDFS
-    jurisdiction: US-NY
-    statusType: binding-now
+    instrument: "23 NYCRR Part 500 (NYDFS Cybersecurity Regulation)"
+    clause: "23 NYCRR 500.17(a)(1) requires a covered entity to notify the superintendent promptly, within 72 hours of determining that a qualifying incident occurred at the entity, an affiliate or a third-party service provider."
+    edition: "23 NYCRR Part 500, Second Amendment of 1 November 2023"
+    jurisdiction: "US-NY"
+    statusType: "binding-now"
     superseded: null
     effectiveDate: null
     complianceDueDate: null
-    dateNote: Already in force; the text read is the Second Amendment, effective 2023-11-01 (P1-17). The date the 72-hour
-      notice first applied is not recorded; the legal reviewer records it.
-    url: https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf
+    dateNote: "The amended provisions have phased dates under section 500.22. Confirm scope and exemptions for each covered entity."
+    url: "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf"
     retrieval:
       state: verified
-      retrievedAt: "2026-10-07"
+      retrievedAt: "2026-12-15"
       contentSha256: 075846139bd36e25659a110325dd5d4b04ef1e052bbf796c512bde59a8b66b33
     appliesWhen: {fact: jurisdictions, includesAny: [US-NY]}
     legalReview: null
     note: Experimental, agent-drafted mapping; the legal reviewer (D-08) confirms the clause and its applicability.
   - key: us-glba-314-4-j
     registerId: us-glba-safeguards
-    instrument: GLBA Safeguards Rule (FTC), 16 CFR Part 314
-    clause: "16 CFR 314.4(j): notify the FTC within 30 days when 500 or more consumers are affected"
-    edition: CFR annual edition 2026, Title 16 Vol. 1 (revised 2026-01-01), GPO govinfo
-    jurisdiction: US
-    statusType: binding-now
+    instrument: "GLBA Safeguards Rule (FTC), 16 CFR Part 314"
+    clause: "Under 16 CFR 314.4(j), a notification event involving information about at least 500 consumers requires electronic notice to the FTC as soon as possible, within 30 days of discovery."
+    edition: "16 CFR, Title 16 Vol. 1, 2026 annual edition"
+    jurisdiction: "US"
+    statusType: "binding-now"
     superseded: null
     effectiveDate: null
     complianceDueDate: null
-    dateNote: In force; no source in scope gives the date paragraph (j) took effect (the eCFR version history P1-17 read
-      lists 2024-05-13 as the section's latest amendment, which is not recorded here as (j)'s effective date). The legal
-      reviewer records it.
-    url: https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml
+    dateNote: "No clause-specific effective or compliance date is assigned in this record. Confirm the version that applies to the deployment."
+    url: "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml"
     retrieval:
       state: verified
-      retrievedAt: "2026-10-07"
+      retrievedAt: "2026-12-15"
       contentSha256: 78db42ccdd11efa9aacd304e6deb2f9b1008e4af9f3c6d23b1f829fb455cc632
     appliesWhen:
       all:

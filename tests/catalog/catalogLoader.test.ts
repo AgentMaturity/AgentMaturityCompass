@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "./assessmentDate.js";
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { validateCatalog } from "../../src/catalog/validate.js";
 
 const roots: string[] = [];
 const example = "layers/l0-baseline/controls/L0-IDN-01.yaml";
-const asOf = new Date("2026-10-15T00:00:00Z");
+const asOf = new Date(CATALOG_AS_OF);
 
 function copyCatalog(): string {
   const root = mkdtempSync(join(tmpdir(), "amc-p109-loader-"));

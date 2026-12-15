@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "./catalog/assessmentDate.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -36,7 +37,7 @@ function profile(useCases: string[] | null) {
   return parseDeploymentProfile({ ...base, useCases: { value: useCases, provenance: "asserted", source: "test", reviewedBy: null } });
 }
 const decisions = (useCases: string[] | null) =>
-  new Map(compilePlan({ profile: profile(useCases), catalog, asOf: "2026-10-12T00:00:00Z" }).requirements.map((r) => [r.controlId, r]));
+  new Map(compilePlan({ profile: profile(useCases), catalog, asOf: CATALOG_AS_OF }).requirements.map((r) => [r.controlId, r]));
 
 describe("Wealth overlay v0.1 (P1-18)", () => {
   it("holds the 12 wave-1 and 3 credit controls, each experimental, mandatory, Wealth-only and unreviewed", () => {
@@ -60,6 +61,12 @@ describe("Wealth overlay v0.1 (P1-18)", () => {
         expect(e, `${c.id} ${x.key} resolves in catalog/registers/us.json`).toBeDefined();
         expect([x.registerId, x.url, x.statusType, x.jurisdiction], `${c.id} ${x.key}`).toEqual([e!.s5RegisterId, e!.citation.url, e!.citation.statusType, e!.citation.jurisdiction]);
         expect(x.retrieval.state, `${c.id} ${x.key}`).toBe(e!.citation.contentHash ? "verified" : "unverified");
+        if (x.retrieval.state === "verified") {
+          expect(x.retrieval.retrievedAt, x.key).toBe(e!.citation.retrievedAt);
+          expect("sha256:" + x.retrieval.contentSha256, x.key).toBe(e!.citation.contentHash);
+          expect(x.clause, x.key).toBe(e!.citation.clause);
+        }
+
         expect(x.legalReview, `${c.id} ${x.key}`).toBeNull();
         expect(x.appliesWhen, `${c.id} ${x.key}: scoped`).not.toBeNull();
       }
@@ -92,11 +99,11 @@ describe("Wealth overlay v0.1 (P1-18)", () => {
     expect(control.citations.every((x) => entries.get(x.key)?.citation.legalReviewer === null)).toBe(true);
     const approved: ControlRecord = { ...control, review: { status: "approved", expert: "fixture", credential: "fixture", reviewedAt: "2026-10-12", nextReview: "2027-10-12" } };
     const tampered: LoadedCatalog = { ...catalog, controls: new Map(catalog.controls).set(control.id, approved) };
-    const errors = validateCatalog(tampered, { asOf: new Date("2026-10-12T00:00:00Z") }).errors.filter((e) => e.controlId === control.id);
+    const errors = validateCatalog(tampered, { asOf: new Date(CATALOG_AS_OF) }).errors.filter((e) => e.controlId === control.id);
     expect(errors.map((e) => e.code)).toContain("CAT_SUPPORT_GATE");
     expect(errors.find((e) => e.code === "CAT_SUPPORT_GATE")?.message).toMatch(/awaits a legal reviewer/);
     const moved: ControlRecord = { ...control, citations: control.citations.map((x, i) => (i === 0 ? { ...x, url: "https://www.ecfr.gov/current/title-31" } : x)) };
-    const drift = validateCatalog({ ...catalog, controls: new Map(catalog.controls).set(control.id, moved) }, { asOf: new Date("2026-10-12T00:00:00Z") });
+    const drift = validateCatalog({ ...catalog, controls: new Map(catalog.controls).set(control.id, moved) }, { asOf: new Date(CATALOG_AS_OF) });
     expect(drift.errors.map((e) => e.code)).toContain("CAT_CITATION_REGISTER_MISMATCH");
   });
 

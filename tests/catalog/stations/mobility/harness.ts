@@ -1,4 +1,5 @@
 /** Native compile/admission adapter and reusable synthetic fixture arrangement. No expected result affects a decision. */
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
@@ -82,7 +83,7 @@ export function mobilityHarness() {
   const catalog = loadCatalog();
   const plans = PROFILE_FILES.map((file): MobilityPlan => {
     const profile = parseDeploymentProfile(JSON.parse(readFileSync("docs/catalog/mobility/" + file, "utf8")));
-    return { profile, plan: compilePlan({ profile, catalog, asOf: "2026-10-19T00:00:00.000Z" }) };
+    return { profile, plan: compilePlan({ profile, catalog, asOf: CATALOG_AS_OF }) };
   });
   const controls = MOBILITY_IDS.map(id => { const control = catalog.controls.get(id); if (!control) throw new Error("Mobility control " + id + " is absent"); return control; });
   const referencedFixtures = controls.flatMap((control): MobilityFixture[] => [...new Set(control.tests.flatMap(test => [...test.fixtures.positive, ...test.fixtures.negative]))].map(ref => {

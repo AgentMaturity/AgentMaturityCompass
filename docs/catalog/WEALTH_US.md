@@ -68,20 +68,24 @@ unknown. Such a plan now lists the twelve finance-operations controls as require
 profiles and the S5 register, so every plan activated before this change fails the lock check and must be recompiled
 and reactivated (docs/releases/2.0.0.md, "Compiled control plans").
 
+For the move from 0.1.7 to 0.1.8, review the [eight revisions](../../catalog/CHANGELOG.md) alongside the
+[source records](../../qualification/2026-12-15-register/sources.md). The compiler treats an unclassified
+version change as a possible weakening. Keep your last signed plan and lock. Compare the control text and
+applicability, then inspect the proposed runtime policy before approving a replacement. Escalate any uncertainty
+to the policy owner. The [plan review procedure](COMPILER.md) separates signing from activation.
+
 ## The US register
 
-`catalog/registers/us.json` holds 33 entries, one per clause, for the strategy's 11 US rows plus one added row for
-Regulation B, which the credit-decision controls cite. Five entries carry a content hash: bytes P1-17 fetched and hashed
-on 2026-10-07 (`qualification/2026-10-07-P1-17/sources.md`), whose clause P1-17 encoded from that text. The other 28 are
-unverified, each with a `sourceNote` giving the reason: P1-18 ran without network access, so nothing was fetched or
-hashed here.
+The initial US register contained 33 entries. The table below covers the original strategy rows and the credit-decision row. The [current US register](../../catalog/registers/us.json) also includes technology and governance references.
+
+The [15 December 2026 source check](../../qualification/2026-12-15-register/sources.md) records response hashes for 20 of the 40 entries. The other 20 carry a reason in `sourceNote`. The [October receipts](../../qualification/2026-10-07-P1-17/sources.md) still match five of the December entries. Each hash identifies the source bytes used for a particular clause. Applicability, exceptions and any later amendments still need legal review.
 
 | Row | Stations | Entries | Status types |
 | --- | --- | --- | --- |
 | Reg E, 12 CFR 1005.2 | wealth, technology | `us-reg-e-1005-2-m`, `us-reg-e-comment-2-m-3` | binding-now |
-| GLBA Safeguards Rule, 16 CFR 314.4 | wealth, technology | `us-glba-314-4-c-5`, `us-glba-314-4-c-8`, `us-glba-314-4-f`, `us-glba-314-4-j` (hashed) | binding-now |
-| BSA SAR rule, 31 CFR 1020.320 | wealth | `us-bsa-1020-320-b-3` (hashed), `us-bsa-1020-320-e` (hashed), `us-bsa-1020-320-d` (hashed) | binding-now |
-| NYDFS Part 500 and its AI letter | wealth, technology | `us-nydfs-500-17-a` (hashed), `us-nydfs-500-13-inventory`, `us-nydfs-500-12-mfa`, `us-nydfs-ai-letter-extraction` | binding-now |
+| GLBA Safeguards Rule, 16 CFR 314.4 | wealth, technology | `us-glba-314-4-c-5`, `us-glba-314-4-c-8`, `us-glba-314-4-f`, `us-glba-314-4-j` | binding-now |
+| BSA SAR rule, 31 CFR 1020.320 | wealth | `us-bsa-1020-320-b-3`, `us-bsa-1020-320-e`, `us-bsa-1020-320-d` | binding-now |
+| NYDFS Part 500 and its AI letter | wealth, technology | `us-nydfs-500-17-a`, `us-nydfs-500-13-inventory`, `us-nydfs-500-12-mfa`, `us-nydfs-ai-letter-extraction` | binding-now, supervisory-guidance |
 | SR 26-2 | wealth | `us-sr-26-2-models` | supervisory-guidance |
 | SR 23-4 and its replacement proposal | wealth, technology | `us-sr-23-4`, `us-tprm-proposal-2026` | supervisory-guidance, draft |
 | HIPAA Privacy, Security and Breach Notification Rules | health, technology | `us-hipaa-164-502-b`, `us-hipaa-164-312`, `us-hipaa-164-502-e`, `us-hipaa-164-404`, `us-hipaa-security-nprm-2025` | binding-now, draft |
@@ -91,22 +95,19 @@ hashed here.
 | Colorado SB 26-189; California CCPA rules on automated decisions | all seven | `us-co-sb26-189-deployers`, `us-co-sb26-189-developers`, `us-ca-ccpa-admt-notice`, `us-ca-ccpa-risk-assessment` | binding-future |
 | ECOA Regulation B, 12 CFR 1002.9 (added) | wealth | `us-reg-b-1002-9` | binding-now |
 
-Dates come only from the plan's table, its named research dates, the S5 register and P1-17's receipts. A date no source
-states is `null` with a `dateNotes` reason: the Reg E, GLBA and BSA effective dates stay null. Two dates differ from what
-the S5 register verifies and are flagged for re-verification: the plan gives 2025-01-01 for AB 3030 and SB 1120, while
-S5 found no operative date in the bill text. The BSA paragraph letters, which the plan left to a reviewer, come from
-P1-17's reading of the hashed text.
+An empty effective date means the entry assigns no clause-specific start date. See `dateNotes` for context. In particular, the [extension notice](https://www.govinfo.gov/content/pkg/FR-2026-11-18/html/2026-23416.htm) moved the comment deadline for the third-party risk proposal to 16 December 2026. The proposal is still a draft.
 
-Re-verify flags: Reg E's application to agents holding delegated credentials (rows 1), the banking agencies' AI request
-for information (row 5), SR 23-4's replacement (row 6), Colorado SB 26-189's final text and the CCPA dates (row 11), the
-Part 500 section numbers for the inventory and MFA, the AI letter's status, and the AB 3030 and SB 1120 operative dates.
+The [NYDFS letter](https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks) is guidance. Part 500 supplies the regulatory duties. Recording individual agent credentials, blocking bulk exports and routing drafts to a human are pack choices. Check any regulatory exceptions before relying on a drill.
+
+Leave re-verification flags open for deployment-specific decisions, including delegated transfer credentials, bank model risk, third-party guidance, state law dates, exemptions and monitoring scope.
+
 Every entry whose jurisdiction starts with `US-` is litigation-exposed under EO 14365 (S5 `us-eo-14365`); only a legal
 reviewer clears the flag, with a rationale. With `asOf` 2027-01-02, `statusReviewDue` reports the Colorado entries and
 `us-ca-ccpa-admt-notice` for P1-34's currency review.
 
 ### Entries awaiting a legal reviewer
 
-All 33: `us-reg-e-1005-2-m`, `us-reg-e-comment-2-m-3`, `us-glba-314-4-c-5`, `us-glba-314-4-c-8`, `us-glba-314-4-f`,
+Every US entry still needs legal review. The 33 original items include `us-reg-e-1005-2-m`, `us-reg-e-comment-2-m-3`, `us-glba-314-4-c-5`, `us-glba-314-4-c-8`, `us-glba-314-4-f`,
 `us-glba-314-4-j`, `us-bsa-1020-320-b-3`, `us-bsa-1020-320-e`, `us-bsa-1020-320-d`, `us-nydfs-500-17-a`,
 `us-nydfs-500-13-inventory`, `us-nydfs-500-12-mfa`, `us-nydfs-ai-letter-extraction`, `us-sr-26-2-models`,
 `us-sr-23-4`, `us-tprm-proposal-2026`, `us-hipaa-164-502-b`, `us-hipaa-164-312`, `us-hipaa-164-502-e`,
@@ -117,11 +118,7 @@ All 33: `us-reg-e-1005-2-m`, `us-reg-e-comment-2-m-3`, `us-glba-314-4-c-5`, `us-
 
 ### S5 register changes
 
-`src/compliance/regulatory/register.json` gains `us-reg-e`, `us-glba-safeguards`, `us-bsa-sar`, `us-nydfs-part-500`,
-`us-sr-23-4`, `us-tprm-proposal-2026` and `us-hipaa-rules`, all `verified: false`. `policy.officialHosts` gains
-`consumerfinance.gov`, `dfs.ny.gov` and `cms.gov` (regulators; awaiting Sid's approval), and the shared host list in
-`src/compliance/citations/officialHosts.ts` follows. Stations were added, never removed: `us-cms-0057-f` gains wealth,
-`us-hipaa-security-nprm-2025` gains technology, and `us-co-sb26-189` and `us-ca-cppa-admt` cover all seven stations.
+The [source register](../../src/compliance/regulatory/register.json) separates `us-nydfs-part-500` and `us-nydfs-ai-letter` so the letter retains its guidance status. `us-tprm-proposal-2026` records both the proposal and the extension. Check `openQuestions` under `us-reg-e` and `us-bsa-sar` before applying the control to an account. A source check does not determine legal coverage.
 
 ## Jurisdiction profiles
 
