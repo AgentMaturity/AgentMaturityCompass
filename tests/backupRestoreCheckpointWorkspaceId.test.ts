@@ -3,16 +3,18 @@
  * path names (the folder after the last `workspaces` segment, or the default id). A restore stages its copy inside the
  * operator workspace, so these restores are run from a folder that names the same id as the backed-up workspace.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { createBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import { otherAnchoredPaths } from "../src/session/ledgerHeadPaths.js";
+import { readPathIdentity, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { appendSession, checkpointedWorkspace, checkpointWorkspace, freshHome } from "./helpers/checkpointWorkspace.js";
-import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { pinnedTrust, workspaceKeyTrust } from "./helpers/trustContext.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 const BACKUP_PASS = "checkpoint-restore-backup-passphrase";
@@ -62,13 +64,22 @@ test("a workspace whose checkpoints name its id restores from its own folder int
   expect(existsSync(join(target, ".amc", "time", "checkpoints", "1.json"))).toBe(true);
   expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
   expect(restored.warnings.filter(warning => warning.startsWith("ledger:"))).toEqual([]);
+  // The original operator has just signed the deletion admission at the source, so its record must survive.
+  const checked = verifyLedgerIntegrity(target, { trust: workspaceKeyTrust(source), headAnchor: true });
+  expect(otherAnchoredPaths(target)).toEqual([expect.objectContaining({ path: realpathSync.native(source), hasStore: true })]);
+  expect(checked.headAnchor).toMatchObject({ checked: false, status: "copy" });
 });
 
 test("a single workspace with checkpoints restores into another plain folder from a plain-folder operator", async () => {
   const source = await checkpointedWorkspace(roots, folder("source"));
   const operator = operatorAt(folder("operator"));
-  const restored = await backUpAndRestore(source, operator, join(folder("restored"), "copy"));
+  const target = join(folder("restored"), "copy");
+  const restored = await backUpAndRestore(source, operator, target);
   expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
+  expect(restored.trusted, restored.warnings.join(", ")).toBe(true);
+  const checked = verifyLedgerIntegrity(target, { trust: workspaceKeyTrust(source), headAnchor: true });
+  expect(otherAnchoredPaths(target)).toEqual([]);
+  expect(checked.headAnchor).toMatchObject({ checked: true, status: "matched", position: readStoreHead(target, "sqlite").count });
 });
 
 test("a workspace with no checkpoint restores from its own folder as before", async () => {
@@ -76,4 +87,48 @@ test("a workspace with no checkpoint restores from its own folder as before", as
   appendSession(source, "only", ["one"]);
   const restored = await backUpAndRestore(source, source, join(folder("workspaces"), "alpha"));
   expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
+});
+
+test("recovery at the original path never lowers the last evidence position the machine observed", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  const operator = operatorAt(folder("operator"));
+  const trust = workspaceKeyTrust(source);
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "earlier.amcbackup") });
+  appendSession(source, "newer", ["later", "still later", "last", "final"]);
+  const before = readStoreHead(source, "sqlite");
+  lockVault(source);
+  renameSync(source, join(folder("archive"), "original"));
+  await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: source, passphrase: BACKUP_PASS, trust });
+  const checked = verifyLedgerIntegrity(source, { trust, headAnchor: true });
+  expect(checked.headAnchor).toMatchObject({ checked: true, status: "store-shorter", position: before.count });
+  expect(otherAnchoredPaths(source)).toEqual([]);
+});
+
+test("an offline inspection creates no head for the copy or its scratch directory", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  workspaces.push(source);
+  const operator = operatorAt(folder("operator"));
+  const target = join(folder("recovery"), "offline");
+  const trust = workspaceKeyTrust(source);
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "archive.amcbackup") });
+  freshHome(roots);
+  const restored = await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: target, passphrase: BACKUP_PASS, trust, inspectionSource: source });
+  expect(restored.trusted).toBe(false);
+  expect(readPathIdentity(target)).toBeNull();
+  expect(otherAnchoredPaths(target)).toEqual([]);
+});
+
+test("allowing unpinned material does not create a trusted local reference point", async () => {
+  const source = checkpointWorkspace(roots, folder("source"));
+  workspaces.push(source);
+  appendSession(source, "first", ["original"]);
+  const operator = operatorAt(folder("operator"));
+  const target = join(folder("recovery"), "unchecked");
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "archive.amcbackup") });
+  freshHome(roots);
+  const restore = await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: target,
+    passphrase: BACKUP_PASS, trust: pinnedTrust([], { allowUnpinned: true }) });
+  expect(restore.report.trusted).toBe(false);
+  expect(readPathIdentity(target)).toBeNull();
+  expect(otherAnchoredPaths(target)).toEqual([]);
 });

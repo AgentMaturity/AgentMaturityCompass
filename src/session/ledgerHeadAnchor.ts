@@ -25,10 +25,11 @@
  * owner who restores an older copy on purpose moves it with a signed acceptance (`ledgerHeadAcceptance.ts`), which
  * starts a new epoch. Verification requires each epoch after the first to have its signed acceptance row in the ledger.
  */
-import { join } from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { basename, join } from "node:path";
 import Database from "better-sqlite3";
-import { readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
-import { indexAnchoredPath, otherAnchoredPaths, ownHeadScope, pathRecordKey, splitFrom } from "./ledgerHeadPaths.js";
+import { highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
+import { indexAnchoredPath, nativeWorkspacePath, otherAnchoredPaths, ownHeadScope, pathRecordKey, splitFrom } from "./ledgerHeadPaths.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
@@ -334,6 +335,26 @@ function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequence" |
   return mark.sequence === 0 || (head.count >= mark.sequence && head.atMark === mark.sha256);
 }
 
+interface RestoreHead { readonly count: number; readonly last: string; readonly identity: string; readonly home: string }
+const stagingAudit = new AsyncLocalStorage<{ stage: string; head?: RestoreHead }>();
+
+/**
+ * A restore seals its audit before the rename so a failure can still roll back. Never index that temporary path.
+ * Capture just the synchronous writer's request. After publication the caller can raise the mark at the destination
+ * only for that exact signed audit, on this machine, through all the usual identity, other-path and prefix checks.
+ */
+export function stageRestoreAuditHead(stage: string, target: string, audit: () => { eventHash: string }): () => void {
+  if (!/^\.amc-backup-scratch-[a-zA-Z0-9]{6}$/.test(basename(stage))) throw new Error("Expected a restore staging directory");
+  const scope: { stage: string; head?: RestoreHead } = { stage: nativeWorkspacePath(stage) };
+  let event: { eventHash: string };
+  try { event = stagingAudit.run(scope, audit); }
+  finally { scope.stage = ""; } // an inherited async context cannot defer another seal
+  const head = scope.head;
+  return () => {
+    if (head && head.last === event.eventHash) advanceLedgerHead(target, "sqlite", head);
+  };
+}
+
 /**
  * Raise this machine's mark to the store's committed head. Called after a session seal and after a native turn seal.
  * Never throws. A store that no longer holds the current mark keeps that mark, so removed evidence stays visible to
@@ -341,6 +362,19 @@ function storeHoldsMark(head: StoreHead, mark: Pick<HighWaterEntry, "sequence" |
  */
 export function recordLedgerHead(workspace: string, backend: string): void {
   if (backend !== "sqlite" && backend !== "jsonl") return;
+  const scope = stagingAudit.getStore();
+  if (backend === "sqlite" && scope?.stage && nativeWorkspacePath(workspace) === scope.stage) {
+    if (process.env.AMC_NO_SIGN === "1") return;
+    try {
+      const { count, last } = readStoreHead(workspace, backend);
+      if (last) scope.head = { count, last, identity: workspaceIdentity(workspace), home: highWaterPath() };
+    } catch { /* no verified stage head to publish */ }
+    return;
+  }
+  advanceLedgerHead(workspace, backend);
+}
+
+function advanceLedgerHead(workspace: string, backend: HeadAnchorBackend, staged?: RestoreHead): void {
   try {
     // A store anchored at another path, written at a path a person has not anchored (a copy, a moved folder), raises
     // nothing here and is not indexed: verification there reads reanchor-needed until accept-head anchors this path.
@@ -349,6 +383,7 @@ export function recordLedgerHead(workspace: string, backend: string): void {
     const { epoch, mark } = readHeadMark(workspace, backend, identity);
     const head = readStoreHead(workspace, backend, mark?.sequence);
     if (head.count === 0 || head.last === undefined) return;
+    if (staged && (head.count !== staged.count || head.last !== staged.last || identity !== staged.identity || highWaterPath() !== staged.home)) return;
     if (mark !== null && !storeHoldsMark(head, mark)) return;
     recordHighWater(headKey(workspace, backend, identity, epoch), head.count, head.last);
     // Only the first anchor at a path names it; a different identity never moves the record from here.

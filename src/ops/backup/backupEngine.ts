@@ -15,6 +15,7 @@ import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry
 import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
+import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
 import { commitRestore } from "./restoreCommit.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
 import { backupManifestSchema, backupManifestSigSchema, type BackupManifest, type BackupManifestSig } from "./backupSchema.js";
@@ -708,7 +709,7 @@ export async function restoreBackup(params: {
       if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
       assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
     }
-    const { warnings, ledger } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
+    const { warnings, ledger, publishHead } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
     if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
       throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
     }
@@ -718,6 +719,7 @@ export async function restoreBackup(params: {
       assertKeysetRestorable(target, stage);
       if (!existed) ensureDir(dirname(target));
       const result = commitRestore(stage, target, existed);
+      if (!inspection && verify.report.trusted && ledger.ok && warnings.every(isInfo)) publishHead();
       if (existed) rmSync(stage, { recursive: true, force: true });
       return result;
     });
@@ -735,7 +737,7 @@ const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
 /** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
 async function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext, inspection: boolean): Promise<{ warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
+  trust: TrustContext, inspection: boolean): Promise<{ publishHead: () => void; warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
@@ -761,20 +763,20 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
       0o644
     );
   }
-  appendOpsAuditEvent({
+  const publishHead = stageRestoreAuditHead(stage, target, () => appendOpsAuditEvent({
     workspace: stage,
     auditType: "BACKUP_RESTORED",
     // M2-5: the record says what was and was not verified, so a restore over a failed ledger never reads as a clean one.
     payload: { backupId: manifest.backupId, source, target, inspection, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
     severity: problems.length > 0 ? "HIGH" : "LOW"
-  });
+  }));
   appendTransparencyEntry({
     workspace: stage,
     type: "BACKUP_RESTORED",
     agentId: "system",
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
-  return { warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  return { publishHead, warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
 }
 
 function backupReplacementTrust(workspace: string): TrustContext {
