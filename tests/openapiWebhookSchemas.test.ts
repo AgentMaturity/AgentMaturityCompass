@@ -128,7 +128,7 @@ describe("public OpenAPI webhook schemas", () => {
 
     expect(route).toBeTruthy();
     expect(route.servers.map((server: any) => server.url)).toEqual([
-      "http://localhost:3000",
+      "http://localhost:3212",
       "https://{host}",
       "https://{host}/w/{workspaceId}"
     ]);

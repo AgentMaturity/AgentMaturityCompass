@@ -6,13 +6,13 @@ info:
     Protected `/v1/*` routes use a signed AMC Studio session cookie or the Studio bootstrap admin token.
     Studio applies a least-privilege role policy per route; public compatibility routes opt out explicitly.
     Bridge hook routes override the Studio server and auth defaults with their own Bridge server roots and lease scope.
-  version: 1.1.0
+  version: 1.2.0
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
 
 servers:
-  - url: http://localhost:3000/api
+  - url: http://localhost:3212/api
     description: Local AMC Studio instance
   - url: https://{host}/api
     description: Self-hosted AMC API behind your ingress, load balancer, or API gateway
@@ -7485,7 +7485,7 @@ paths:
       summary: Read setup detail and verified first-run activation outcomes
       description: Signed connection configuration can report READY, but only verified agent-bound runtime receipts complete activation milestones. Inspection creates no traffic, lease, evidence, or onboarding record.
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -7514,7 +7514,7 @@ paths:
       summary: Search canonical signed approval activity
       description: Audits the complete signed request, decision, consumption, and detached-signature inventory before applying privacy-safe filters. An untrusted inventory returns no rows. Only stable request IDs are searched; tool names, intent/work-order IDs, reviewer identities, reasons, commands, MCP servers, prompts, payloads, credentials, Vault refs, tokens, local paths, and destination URLs are omitted.
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -7561,7 +7561,7 @@ paths:
       tags: [approvals, enforce]
       summary: Read signed approval detail for authenticated review
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -7579,7 +7579,7 @@ paths:
       tags: [approvals, enforce]
       summary: Read signed approval detail without observing its expiry (writes nothing)
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -7597,7 +7597,7 @@ paths:
       tags: [approvals, enforce]
       summary: Record one signed approval decision
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -7646,7 +7646,7 @@ paths:
       tags: [approvals, enforce]
       summary: Cancel one pending approval request
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Local AMC Studio instance
         - url: https://{host}
           description: Self-hosted AMC Studio root
@@ -13151,7 +13151,7 @@ paths:
         compared with timing-safe equality; it is not an HMAC request signature and should not be sent in the query string
         or JSON body.
       servers:
-        - url: http://localhost:3000
+        - url: http://localhost:3212
           description: Single-workspace local Studio root
         - url: https://{host}
           description: Single-workspace self-hosted Studio root
@@ -24618,7 +24618,7 @@ paths:
         "503":
           description: Trial evidence or publication unavailable.
     servers:
-      - url: http://localhost:3000
+      - url: http://localhost:3212
         description: Local AMC Studio instance
       - url: https://{host}
         description: Self-hosted AMC API behind your ingress, load balancer, or API gateway

@@ -3,6 +3,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
+import { amcVersion } from "../dist/version.js";
+import { resolveListenPolicy } from "../dist/studio/listenPolicy.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTaskOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
@@ -86,7 +88,15 @@ function publishBlock(source, kind, value, indent, insert, label = "NATIVE TASK"
 
 const path = fileURLToPath(new URL("../website/openapi.yaml", import.meta.url));
 const original = readFileSync(path, "utf8");
-const document = YAML.parse(original);
+const { apiPort } = resolveListenPolicy({ env: {}, hostMode: false });
+if (amcVersion === "unknown" || original.match(/^  version: .+$/gm)?.length !== 1) throw new Error("Missing API package version");
+const versioned = original
+  .replace(/^  version: .+$/m, () => `  version: ${amcVersion}`)
+  .replace(/^( +- url: http:\/\/(?:localhost|127\.0\.0\.1):)\d+(?=(?:\/api)?$)/gm, (_, prefix) => prefix + apiPort);
+const document = YAML.parse(versioned);
+if (document.info.version !== amcVersion || document.servers[0].url !== `http://localhost:${apiPort}/api`) {
+  throw new Error("Review the public API header and Studio server configuration");
+}
 if (document.openapi !== "3.0.3") throw new Error("Review the native publisher for the new public OpenAPI version");
 const insertSchemas = (source, block) => {
   if (!source.includes("\ntags:\n")) throw new Error("Missing public schema insertion boundary");
@@ -96,7 +106,7 @@ const appendPaths = (source, block) => {
   if (Object.keys(document).at(-1) !== "paths") throw new Error("Public paths must be the final section");
   return source.trimEnd() + "\n" + block;
 };
-let output = publishBlock(original, "SCHEMAS", schema30(nativeTaskSchemas()), 4, insertSchemas);
+let output = publishBlock(versioned, "SCHEMAS", schema30(nativeTaskSchemas()), 4, insertSchemas);
 output = publishBlock(output, "PATHS", paths, 2, appendPaths);
 output = publishBlock(output, "SCHEMAS", schema30(a4Schemas()), 4, insertSchemas, "A4");
 output = publishBlock(output, "PATHS", a4Paths, 2, appendPaths, "A4");

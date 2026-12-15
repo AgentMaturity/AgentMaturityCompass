@@ -27,7 +27,7 @@ The Helm chart on EKS, GKE or AKS is the documented cluster path; like every dep
 - **AWS:** EKS with the Helm chart and an EBS-backed claim (EBS CSI driver), or the Compose TLS stack on one EC2 instance whose Docker data directory is on an EBS volume that outlives the instance. ECS on Fargate is not a Studio target: ECS attaches a new EBS volume to each task and deletes a service-managed task's volume when the task stops, so every redeploy would delete the workspace; use it only for the standalone API.
 - **GCP:** Google Kubernetes Engine with the Helm chart and a Persistent Disk claim. Cloud Run is not a Studio target: it scales out and gives the workspace no block storage.
 - **Azure:** AKS with the Helm chart and an Azure Disk claim. Azure Container Apps can mount only Azure Files or ephemeral storage, which the workspace cannot use.
-- **OpenAPI clients:** use `https://{host}/api` for your own DNS name and keep `http://localhost:3000/api` for local development.
+- **OpenAPI clients:** use `https://{host}/api` for your own DNS name and keep `http://localhost:3212/api` for local development.
 
 ## Read next
 - `docs/START_HERE.md`

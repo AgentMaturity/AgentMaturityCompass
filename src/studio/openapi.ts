@@ -2116,7 +2116,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     openapi: "3.1.0",
     info: {
       title: "AMC — Agent Maturity Compass API",
-      version: "1.1.0",
+      version: bridgeSpec.info.version,
       description:
         "Full API reference for the AMC Studio server, Bridge proxy, and Gateway. " +
         "Includes endpoints for diagnostics, assurance, CGX, leases, approvals, " +

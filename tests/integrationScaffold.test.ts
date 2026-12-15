@@ -1,3 +1,4 @@
+import { amcVersion } from "../src/version.js";
 import { describe, expect, test } from "vitest";
 import {
   generateScaffold,
@@ -306,7 +307,7 @@ describe("OpenAPI spec generation", () => {
     const spec = generateBridgeOpenApiSpec();
     expect(spec.openapi).toBe("3.1.0");
     expect(spec.info.title).toBe("AMC Bridge API");
-    expect(spec.info.version).toBe("1.1.0");
+    expect(spec.info.version).toBe(amcVersion);
   });
 
   test("includes all bridge endpoints", () => {

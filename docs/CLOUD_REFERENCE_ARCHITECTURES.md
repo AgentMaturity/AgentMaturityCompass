@@ -21,7 +21,7 @@ AMC does not publish an AMC-operated hosted SaaS API endpoint from this reposito
 
 OpenAPI clients should use one of these server roots:
 
-- Local development: `http://localhost:3000/api`
+- Local development: `http://localhost:3212/api`
 - Self-hosted production: `https://{host}/api`, where `{host}` is your DNS name, such as `amc.internal.example.com` or `amc.example.com`.
 
 The public API base path is `/api`. Studio's browser console normally sits beside it behind the same ingress or load balancer.

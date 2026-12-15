@@ -13,6 +13,20 @@ import {
 } from "../src/studio/openapi.js";
 
 describe("full OpenAPI contract", () => {
+  test("all OpenAPI documents use the package version and local Studio server port", async () => {
+    const { generateBridgeOpenApiSpec } = await import("../src/setup/integrationScaffold.js");
+    const { resolveListenPolicy } = await import("../src/studio/listenPolicy.js");
+    const { apiPort } = resolveListenPolicy({ env: {}, hostMode: false });
+    const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+    const source = readFileSync("website/openapi.yaml", "utf8");
+    const published = YAML.parse(source);
+    expect([generateBridgeOpenApiSpec(), generateFullOpenApiSpec(), published].map(doc => doc.info.version))
+      .toEqual([version, version, version]);
+    expect(published.servers[0].url).toBe("http://localhost:" + apiPort + "/api");
+    const ports = Array.from(source.matchAll(/^\s*- url: http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/gm), match => Number(match[1]));
+    expect(new Set(ports)).toEqual(new Set([apiPort]));
+  });
+
   // Nothing else runs the publisher, so a broken marker pair left the document stale for days.
   test("website/openapi.yaml is exactly what the native and A4 publisher writes from the build", () => {
     const run = spawnSync(process.execPath, ["scripts/update-native-task-openapi.mjs", "--check"], { encoding: "utf8" });

@@ -71,11 +71,11 @@ describe("SDK consolidation documentation", () => {
   test("keeps the OpenAPI server roots aligned with SDK docs", () => {
     const spec = YAML.parse(read("website/openapi.yaml"));
     const serverUrls = spec.servers.map((server: any) => server.url);
-    expect(serverUrls).toContain("http://localhost:3000/api");
+    expect(serverUrls).toContain("http://localhost:3212/api");
     expect(serverUrls).toContain("https://{host}/api");
 
     const sdkDoc = read("docs/SDK.md");
-    expect(sdkDoc).toContain("http://localhost:3000/api");
+    expect(sdkDoc).toContain("http://localhost:3212/api");
     expect(sdkDoc).toContain("https://{host}/api");
   });
 

@@ -16,7 +16,7 @@ AMC has repo-visible SDK surfaces beyond raw REST calls:
 
 OpenAPI server roots:
 
-- Local development: `http://localhost:3000/api`
+- Local development: `http://localhost:3212/api`
 - Self-hosted production: `https://{host}/api`
 
 External references checked on 2026-06-16:

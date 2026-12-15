@@ -1389,15 +1389,15 @@ The example above is intentionally shortened. Production receipts should include
 Run it through the API:
 
 ```bash
-curl -sS -X POST http://127.0.0.1:3000/api/v1/score/judge-calibration \
+curl -sS -X POST http://127.0.0.1:3212/api/v1/score/judge-calibration \
   -H 'content-type: application/json' \
   --data @judge-calibration.json
 
-curl -sS -X POST http://127.0.0.1:3000/api/v1/watch/judge-calibration \
+curl -sS -X POST http://127.0.0.1:3212/api/v1/watch/judge-calibration \
   -H 'content-type: application/json' \
   --data @judge-calibration.json
 
-curl -sS -X POST http://127.0.0.1:3000/api/v1/shield/judge-calibration/verify \
+curl -sS -X POST http://127.0.0.1:3212/api/v1/shield/judge-calibration/verify \
   -H 'content-type: application/json' \
   --data '{"receipt": { "...": "score response receipt" }}'
 ```

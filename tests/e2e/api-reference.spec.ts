@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import YAML from "yaml";
+
+test("API reference updates local examples without sending a request or forwarding private input", async ({ page }) => {
+  const origin = "https://reference.test";
+  const unexpected: string[] = [];
+  await page.route("**/*", route => {
+    const address = route.request().url();
+    if (address.startsWith("blob:" + origin + "/")) return route.continue();
+    if (["/api.html", "/openapi.yaml", "/brand.css", "/tokens.css"].some(path => address === origin + path)) {
+      return route.fulfill({ path: "website" + new URL(address).pathname });
+    }
+    if (!address.startsWith("https://cdn.jsdelivr.net/") && route.request().resourceType() !== "font") unexpected.push(new URL(address).origin);
+    return route.abort();
+  });
+  // Capture the exact Swagger input. CI has no CDN dependency and sends no API request.
+  await page.addInitScript(() => {
+    const capture = async (options: { url: string; validatorUrl?: unknown; supportedSubmitMethods?: string[] }) => {
+      const body = await (await fetch(options.url)).text();
+      Object.assign(window, { rendered: { body, methods: options.supportedSubmitMethods, validator: options.validatorUrl } });
+    };
+    Object.assign(window, { SwaggerUIBundle: Object.assign(capture, { presets: {} }) });
+  });
+  const rendered = () => page.evaluate(() =>
+    (window as unknown as { rendered?: { body: string; methods: string[]; validator: unknown } }).rendered);
+  await page.goto(origin + "/api.html");
+  await expect.poll(async () => (await rendered())?.body.includes("127.0.0.1:3212/api"), { timeout: 4000 }).toBe(true);
+  expect(await rendered()).toMatchObject({ methods: [], validator: null });
+  const input = page.getByLabel("Server address");
+  await input.fill("https://studio.example/team/api/");
+  await input.press("Enter");
+  await expect.poll(async () => (await rendered())?.body.includes("https://studio.example/team/api")).toBe(true);
+  const body = (await rendered())!.body;
+  const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+  const changed = YAML.parse(body);
+  expect(changed.servers[0].url).toBe("https://studio.example/team/api");
+  expect(changed.servers.slice(1)).toEqual(published.servers.slice(1));
+  expect(Object.keys(changed.paths)).toEqual(Object.keys(published.paths));
+  expect(body).not.toMatch(/- url: ["']?http:\/\/(?:localhost|127\.0\.0\.1):/);
+  expect(body).toContain("https://studio.example/team");
+  await input.fill("https://someone:private@studio.example/api");
+  await page.getByRole("button", { name: "Show" }).click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  expect((await rendered())!.body).toBe(body);
+  expect(unexpected).toEqual([]);
+});

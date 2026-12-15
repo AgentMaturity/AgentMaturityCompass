@@ -7,13 +7,13 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AMC REST API reference | Agent Maturity Compass</title>
-<meta name="description" content="Every route of the Agent Maturity Compass REST API, with its parameters and answers. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
+<meta name="description" content="Browse documented AMC API requests and responses or download the OpenAPI file. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="canonical" href="https://agentmaturity.co/api.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AMC REST API reference | Agent Maturity Compass">
-<meta property="og:description" content="Every route of the Agent Maturity Compass REST API, with its parameters and answers. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
+<meta property="og:description" content="Browse documented AMC API requests and responses or download the OpenAPI file. Studio serves it on your own computer, by default at http://127.0.0.1:3212/api.">
 <meta property="og:url" content="https://agentmaturity.co/api.html">
 <meta property="og:image" content="https://agentmaturity.co/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -99,9 +99,15 @@
     cursor: pointer;
   }
   .base-url-form button:hover { opacity: 0.9; }
-  .api-version-note { margin: 1rem 2rem 0; color: var(--text2); font-size: 0.8rem; }
+  .api-heading { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  .api-version-note { margin: 1rem 2rem 0; color: var(--text2); font-size: 0.9rem; line-height: 1.6; max-width: 85ch; overflow-wrap: anywhere; }
+  .api-version-note a { color: var(--green); }
+  #addressStatus { font-family: var(--mono); font-size: 0.8rem; }
   @media (max-width: 600px) {
-    .top-bar { padding: 1rem; }
+    .top-bar { padding: 1rem; position: static; }
+    .base-url-form { width: 100%; }
+    .base-url-form label { flex: 1 1 100%; }
+    .base-url-form input, .base-url-form button { min-height: 44px; }
     .api-version-note { margin: 1rem 1rem 0; }
   }
 
@@ -217,7 +223,9 @@
   .swagger-ui .curl { color: var(--green) !important; }
   .swagger-ui .responses-inner h4 { color: var(--text) !important; }
   .swagger-ui .copy-to-clipboard { background: #0f0f0f !important; }
-  .swagger-ui .authorization__btn { fill: var(--green) !important; }
+  /* Read-only reference. No credential entry or local blob link. */
+  .swagger-ui .auth-wrapper, .swagger-ui .authorization__btn, .swagger-ui a[href^="blob:"] { display: none !important; }
+  .swagger-ui .servers-title, .swagger-ui .servers label { color: var(--text2) !important; }
   .swagger-ui .unlocked svg { fill: var(--green) !important; }
   .swagger-ui .locked svg { fill: #ff3333 !important; }
   .swagger-ui .dialog-ux .modal-ux { background: #0a0a0a !important; border: 1px solid var(--border) !important; }
@@ -237,17 +245,20 @@
 <a href="#main-content" class="skip-link">Skip to content</a>
 <main id="main-content" tabindex="-1">
   <div class="top-bar">
-    <div style="display:flex;align-items:center;gap:1.5rem">
+    <div class="api-heading">
       <a href="index.html">← Back to AMC</a>
-      <h1>🔌 AMC REST API</h1>
+      <h1>REST API reference</h1>
     </div>
-    <div class="base-url-form">
-      <label for="baseUrl">Server address:</label>
-      <input type="text" id="baseUrl" value="http://127.0.0.1:3212/api" placeholder="http://127.0.0.1:3212/api" spellcheck="false">
-      <button onclick="updateBaseUrl()">Show</button>
-    </div>
+    <form class="base-url-form" id="addressForm">
+      <label for="baseUrl">Server address</label>
+      <input type="text" id="baseUrl" value="http://127.0.0.1:3212/api" placeholder="http://127.0.0.1:3212/api" spellcheck="false" autocomplete="off" aria-describedby="addressStatus">
+      <button type="submit">Show</button>
+    </form>
   </div>
-  <p class="api-version-note">Every route the AMC server, Studio, answers on your own computer or your own server. The version shown below is the API document's own version, not an AMC release. Try a route with curl, not from this page: Studio accepts calls only from its own address, so "Try it out" here is refused. On the computer where AMC runs, start it with <code>amc up</code>; it prints the Studio API address, by default <code>http://127.0.0.1:3212/api</code>. Then, for example, <code>curl http://127.0.0.1:3212/api/v1/health</code> answers <code>{"status":"ok","version":"1.2.0",…}</code>. Most other routes need you to be signed in.</p>
+  <p class="api-version-note">Start Studio with <code>amc up</code>. On the same computer, open <code>http://127.0.0.1:3212/api/v1/health</code> to check the connection. Use the address Studio prints if it differs.</p>
+  <p class="api-version-note">The examples show the source version below. Enter your server address to update them. Keep credentials private. <a href="openapi.yaml" download>Download the OpenAPI file</a></p>
+  <p id="addressStatus" class="api-version-note" role="status"></p>
+
   <div id="swagger-ui"></div>
 </main>
 
@@ -261,6 +272,8 @@
         presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
         layout: 'BaseLayout',
         deepLinking: true,
+        supportedSubmitMethods: [],
+        validatorUrl: null,
         defaultModelsExpandDepth: -1,
         docExpansion: 'list',
         filter: true,
@@ -272,24 +285,52 @@
       const box = document.querySelector('.operation-filter-input');
       if (box) box.setAttribute('aria-label', 'Filter operations by tag or path');
       const servers = document.getElementById('servers');
-      if (servers) servers.setAttribute('aria-label', 'Server address');
+      if (servers) servers.setAttribute('aria-label', 'Server for the examples');
     }
-    function updateBaseUrl() {
-      const val = document.getElementById('baseUrl').value.trim();
-      if (!val) return;
-      // Show the document with the typed address as its first server. If the document cannot be read here
-      // (opened from a file, or a failed download), show it as published instead of a blank page.
-      fetch('openapi.yaml')
-        .then(r => { if (!r.ok) throw new Error('openapi.yaml: HTTP ' + r.status); return r.text(); })
-        .then(txt => {
-          if (specUrl) URL.revokeObjectURL(specUrl);
-          specUrl = URL.createObjectURL(new Blob([txt.replace(/url:\s*http:\/\/localhost:3000\/api/, 'url: ' + val)], {type: 'text/yaml'}));
-          initSwagger(specUrl);
-        })
-        .catch(() => initSwagger());
+    let revision = 0;
+    async function updateBaseUrl() {
+      const request = ++revision;
+      const input = document.getElementById('baseUrl');
+      const status = document.getElementById('addressStatus');
+      let base;
+      try {
+        const address = new URL(input.value.trim());
+        if (!['https:', 'http:'].includes(address.protocol) || address.username || address.password || address.search || address.hash) {
+          throw new Error();
+        }
+        const path = address.pathname.replace(/\/+$/, '');
+        base = address.origin + (path.endsWith('/api') ? path : path + '/api');
+      } catch {
+        input.setAttribute('aria-invalid', 'true');
+        status.textContent = 'Enter an HTTP or HTTPS server address without credentials, query parameters or a fragment.';
+        input.focus();
+        return;
+      }
+      input.removeAttribute('aria-invalid');
+      status.textContent = 'Loading the reference…';
+      try {
+        const response = await fetch('openapi.yaml');
+        if (!response.ok) throw new Error();
+        const source = await response.text();
+        if (request !== revision) return;
+        const display = source.replace(/^( +- url: )http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/api)?$/gm,
+          (_, prefix, api) => prefix + JSON.stringify(api ? base : base.slice(0, -4)));
+        if (specUrl) URL.revokeObjectURL(specUrl);
+        specUrl = URL.createObjectURL(new Blob([display], { type: 'text/yaml' }));
+        initSwagger(specUrl);
+        status.textContent = 'Showing examples for ' + base + '. This page sends no requests to that server.';
+      } catch {
+        if (request !== revision) return;
+        status.textContent = 'Could not update the examples. Download the OpenAPI file to read it locally.';
+        if (typeof SwaggerUIBundle === 'function') initSwagger();
+      }
     }
-    // Show the routes against the address a local Studio really uses (amc up prints it), not the spec's first server.
+    document.getElementById('addressForm').addEventListener('submit', event => {
+      event.preventDefault();
+      updateBaseUrl();
+    });
     updateBaseUrl();
+
   </script>
 </body>
 </html>

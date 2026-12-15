@@ -1,3 +1,4 @@
+import { amcVersion } from "../src/version.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -924,7 +925,7 @@ describe("provider-neutral observed hook ingress", () => {
   test("publishes the observed-subset and non-conformance boundary in both OpenAPI contracts and docs", () => {
     const generated = generateBridgeOpenApiSpec();
     const route = generated.paths[OBSERVED_AEP_HOOK_PATH] as Record<string, any>;
-    expect(generated.info.version).toBe("1.1.0");
+    expect(generated.info.version).toBe(amcVersion);
     expect(route.post.security).toEqual([{ leaseToken: [] }]);
     expect(route.post.description).toContain("does not claim AEP conformance");
     expect(generated.components.securitySchemes).toHaveProperty("leaseToken");

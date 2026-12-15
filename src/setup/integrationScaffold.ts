@@ -12,6 +12,7 @@
  * - OpenAPI spec generation for Bridge endpoints
  */
 
+import { amcVersion } from "../version.js";
 import { bridgeTemplate } from "./bridgeTemplates.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -510,7 +511,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
     openapi: "3.1.0",
     info: {
       title: "AMC Bridge API",
-      version: "1.1.0",
+      version: amcVersion,
       description: "API for AMC bridge routes, telemetry ingestion, and model routing.",
     },
     paths: {
