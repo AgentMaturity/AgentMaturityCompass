@@ -244,19 +244,44 @@ print(resp.request_id, resp.receipt, resp.correlation_id)
 
 ## Go
 
-```go
-client := amc.NewClientFromEnv()
+Use Go 1.21 or later. The client sends requests through AMC Bridge. Set `AMC_BRIDGE_URL` to the address of your own server and `AMC_TOKEN` to a scoped Bridge credential. The example makes one model request. Use a test provider first and check the HTTP status before relying on the reply.
 
-resp, err := client.OpenAIChat(ctx, map[string]any{
-    "model": "gpt-4o-mini",
-    "messages": []any{map[string]any{"role": "user", "content": "hello"}},
-})
-if err != nil {
-    log.Fatal(err)
-}
+To try the SDK from a checkout, save the example below as `main.go` in an empty directory outside the checkout. Set `AMC_CHECKOUT` to the checkout's absolute path. In that directory run
 
-log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.RequestID, resp.CorrelationID)
+```sh
+go mod init example.com/amc-demo
+go mod edit -replace github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go="$AMC_CHECKOUT/src/sdk/go"
+go get github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go
+go run .
 ```
+
+```go
+package main
+
+import (
+    "context"
+    "log"
+
+    amc "github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go"
+)
+
+func main() {
+    client := amc.NewClientFromEnv()
+    resp, err := client.OpenAIChat(context.Background(), map[string]any{
+        "model": "gpt-4o-mini",
+        "messages": []any{map[string]any{"role": "user", "content": "hello"}},
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    if resp.Status < 200 || resp.Status >= 300 {
+        log.Fatalf("Bridge returned HTTP %d", resp.Status)
+    }
+    log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.RequestID, resp.CorrelationID)
+}
+```
+
+The local replacement uses your checkout even when no module release is available. Keep it in this example project. For a remote install, first confirm a published [subdirectory tag](https://go.dev/ref/mod#mapping-versions-to-commits) in the form `src/sdk/go/vX.Y.Z`. A release of the main npm package does not publish the Go module.
 
 ---
 
@@ -265,7 +290,7 @@ log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.Reques
 - Versioning model:
   - Node SDK follows the main `agent-maturity-compass` package version.
   - The Python bridge client follows `amc-bridge-client` package SemVer; the evidence/ACP SDK in `sdk/python/` owns the `amc-sdk` name.
-  - Go SDK follows `github.com/anthropic/amc-go-sdk` SemVer tags.
+  - Go module `github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go` uses its own semantic versions.
 - Deprecation policy:
   - Deprecated SDK methods/endpoints receive a `Deprecation: true` response header and warning text.
   - Sunset date is communicated with `Sunset` response header when applicable.

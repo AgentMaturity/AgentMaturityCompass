@@ -11,6 +11,19 @@ function read(path: string): string {
 }
 
 describe("SDK consolidation documentation", () => {
+  test("Go module and install examples follow the repository and subdirectory tag prefix", () => {
+    const url = new URL(JSON.parse(read("package.json")).repository.url);
+    const module = url.host + url.pathname.replace(/\.git$/, "") + "/src/sdk/go";
+    expect(read("src/sdk/go/go.mod").match(/^module\s+(\S+)/m)?.[1]).toBe(module);
+    const guide = read("docs/SDK.md");
+    expect(guide).toContain("go get " + module);
+    expect(guide).toContain('amc "' + module + '"');
+    expect(guide).toContain("src/sdk/go/vX.Y.Z");
+    for (const [path] of guide.matchAll(/github\.com\/[\w.-]+\/[\w.-]*amc-go-sdk|github\.com\/[\w.-]+\/[\w.-]+\/src\/sdk\/go/g)) {
+      expect(path).toBe(module);
+    }
+  });
+
   test("documents Node, Python, Go, and OpenAPI surfaces from current repo assets", () => {
     const sdkDoc = read("docs/SDK.md");
     expect(sdkDoc).toContain("## Current SDK Inventory");
