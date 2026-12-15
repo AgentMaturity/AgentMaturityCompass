@@ -2591,6 +2591,7 @@ body:has(#ownerFields) #status:empty { display: none; }
 }
 .lease-fields > * { min-width: 0; }
 .lease-fields input, .lease-fields select { margin-top: 0.35rem; }
+.lease-destination { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
 .lease-fields > small, .lease-fields > details { grid-column: 1 / -1; }
 .lease-fields details > label { display: block; max-width: 24rem; margin-bottom: 0.65rem; }
 #leaseReview, #leaseOut:not(:empty) {

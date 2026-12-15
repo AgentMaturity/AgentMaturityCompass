@@ -70,8 +70,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       await review.click();
       expect(await details.innerText()).toContain("10 minutes");
       expect(await details.innerText()).toContain("local-reviewed");
+      expect(await details.innerText()).toContain("/local/v1/chat/completions");
+      expect(await details.innerText()).toContain(new URL(process.env.LOCAL_OPENAI_BASE_URL || "http://127.0.0.1:8000").origin);
       expect(grants).toHaveLength(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      const box = await grant.boundingBox();
+      expect(box && box.y + box.height).toBeLessThan(820 - 68);
       const shots = process.env.AMC_TRIAL_SHOTS;
       if (shots) {
         await page.screenshot({ fullPage: true, path: join(shots, "lease-phone.png") });
@@ -95,7 +99,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(info.payload!.expiresTs - info.payload!.issuedTs).toBe(600_000);
       const authorized = () => verifyLeaseToken({ workspace, token, requiredScope: "gateway:llm", requestMethod: "POST",
         routePath: "/local/v1/chat/completions", model: "local-reviewed",
-        textRequest: { target: "/local/v1/chat/completions", contentType: "application/json",
+        textRequest: { target: "/local/v1/chat/completions", contentType: "application/json", destinationSha256: info.payload?.destinationSha256,
           body: Buffer.from(JSON.stringify({ model: "local-reviewed", messages: [{ role: "user", content: "Hello" }] })) },
         revokedLeaseIds: revokedLeaseIdSet(workspace) }).ok;
       expect(authorized()).toBe(true);

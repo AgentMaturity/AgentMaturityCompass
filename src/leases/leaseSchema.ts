@@ -45,6 +45,7 @@ export const leasePayloadSchema = z.object({
   // When present, toolhub:execute covers only these action classes (AMC-1546). Absent keeps the old meaning:
   // every class the signed action policy allows to execute.
   executeActionClasses: z.array(z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]])).optional(),
+  destinationSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   routeAllowlist: z.array(z.string().startsWith("/")).min(1),
   modelAllowlist: z.array(z.string().min(1)).min(1),
   maxTokensPerMinute: z.number().int().positive(),
@@ -60,7 +61,9 @@ export const leasePayloadSchema = z.object({
   spiffeId: z.string().startsWith("spiffe://").nullable().optional(),
   // Lease v2 for a delegated child (P2-25): the leases it descends from, root first. Revoking any of them revokes it.
   ancestorLeaseIds: z.array(z.string().min(1)).min(1).optional()
-}).refine((lease) => lease.v === 2 ? lease.delegationChainDigest !== undefined && lease.spiffeId !== undefined
+}).refine(lease => lease.scopes.includes("gateway:text") ? lease.scopes.length === 1 && !!lease.destinationSha256
+  : lease.destinationSha256 === undefined, "A text lease needs one approved gateway destination and no other permissions.")
+  .refine((lease) => lease.v === 2 ? lease.delegationChainDigest !== undefined && lease.spiffeId !== undefined
   : lease.delegationChainDigest === undefined && lease.spiffeId === undefined && lease.ancestorLeaseIds === undefined,
   "a v2 lease carries delegationChainDigest and spiffeId; a v1 lease carries none of the v2 fields");
 

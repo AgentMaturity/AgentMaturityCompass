@@ -2,7 +2,7 @@ import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } 
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetails, recordRows, showResult } from "./pageKit.js";
-import { bindLeaseFields, clearLeaseToken, leaseFields } from "./leaseControls.js";
+import { bindLeaseFields, clearLeaseToken, leaseFields, leaseServices } from "./leaseControls.js";
 import { bindBudgetFields, pageRows, workspaceLinks } from "./workspaceControls.js";
 import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
@@ -3987,12 +3987,13 @@ async function renderPage() {
     }
     if (page === "leases") {
       const agent = currentAgent(), leaseState = await apiGet("/leases/status");
+      const services = leaseServices(leaseState, agent);
       root.innerHTML = card("Leases", `
         ${jsonDetails(leaseState.revocationSignatureValid
           ? `Revocation list signature valid · ${Number(leaseState.revokedLeaseCount)} revoked ${leaseState.revokedLeaseCount === 1 ? "lease" : "leases"}.`
           : "Revocation list unavailable. Check its signature before granting access.", leaseState)}
         <h3>Temporary access for ${htmlEscape(agent)}</h3>
-        ${leaseFields()}
+        ${leaseFields(services)}
         <div class="row wrap">
           <button type="button" id="leasePreview" data-roles="OWNER" ${leaseState.revocationSignatureValid ? "" : "disabled"}>Review access</button>
         </div>
@@ -4026,7 +4027,7 @@ async function renderPage() {
           setStatus("Revoked " + id + ".");
         }
       });
-      bindLeaseFields(root, agent, apiPost, onAction, setStatus, issued => {
+      bindLeaseFields(root, agent, services, apiPost, onAction, setStatus, issued => {
         // Keep the credential out of page text, URLs, logs and markup.
         const holder = document.getElementById("leaseOut");
         holder.innerHTML = `<h4 tabindex="-1">Access granted</h4><p>Ends ${htmlEscape(new Date(issued.expiresTs).toLocaleString())}. Keep this ID to revoke access.</p>

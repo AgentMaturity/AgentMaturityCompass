@@ -181,6 +181,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/skills/skillLoadTool.ts", why: "which skill file and digest the model loaded (DXC-29); workspace content provenance, never maturity evidence" },
   { module: "src/storage/workspaceRecordStore.ts", why: "a workspace record store's head anchored for the first time (WP37): integrity bookkeeping, never maturity evidence" },
   { module: "src/studio/signatures.ts", why: "operator re-signed AMC configuration" },
+  { module: "src/studio/studioLeases.ts", why: "Operator grants and revocations describe workspace administration, not agent performance" },
   { module: "src/studio/studioServer.ts", why: "Studio operator actions on AMC itself" },
   { module: "src/studio/studioEsignRoutes.ts", why: "Studio signing route reusing the login throttle audit (HP-40); operator sign-in bookkeeping, never maturity evidence" },
   { module: "src/studio/studioSupervisor.ts", why: "Studio runtime lifecycle and configuration signature failures" },

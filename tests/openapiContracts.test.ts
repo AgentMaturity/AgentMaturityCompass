@@ -225,6 +225,7 @@ describe("full OpenAPI contract", () => {
     for (const path of ["/assurance/run", "/cgx/build", "/diagnostic/run", "/leases/issue", "/leases/revoke", "/agents/{agentId}/lease"]) {
       expect(paths[path], path).toHaveProperty("post");
     }
+    expect(paths["/api/leases/status"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }], security: [{ sessionCookie: [] }] } });
     expect(paths["/api/leases/issue"]).toMatchObject({ post: { servers: [{ url: "/w/{workspaceId}" }] } });
     expect(paths["/api/readyz"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }] } });
     expect(paths["/api/cgx/graph"]).toBeUndefined();

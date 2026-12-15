@@ -36,6 +36,7 @@ export function issueLeaseForCli(params: {
   workspaceId?: string;
   agentId: string;
   claimKind?: "synthetic_example";
+  destinationSha256?: string;
   ttl: string;
   scopes: string;
   routes: string;
@@ -56,6 +57,7 @@ export function issueLeaseForCli(params: {
     agentId: params.agentId,
     ...(params.claimKind === undefined ? {} : { claimKind: params.claimKind }),
     ttlMs: parseLeaseTtlToMs(params.ttl),
+    destinationSha256: params.destinationSha256,
     scopes: parseLeaseScopes(params.scopes),
     routeAllowlist: parseStringList(params.routes),
     modelAllowlist: parseStringList(params.models),

@@ -5,25 +5,25 @@ import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 // a tool or request option must never opt an existing owner into it.
 const textBlocks = z.array(z.strictObject({ type: z.literal("text"), text: z.string() })).min(1);
 const content = z.union([z.string(), textBlocks]);
-const common = { model: z.string(), temperature: z.number().optional(), top_p: z.number().optional(), stream: z.boolean().optional() };
+const model = z.string();
 const tokens = z.number().int().positive();
 const chat = z.strictObject({
-  ...common, max_tokens: tokens.optional(), max_completion_tokens: tokens.optional(),
+  model,
   messages: z.array(z.strictObject({ role: z.enum(["system", "developer", "user", "assistant"]), content })).min(1)
 });
 const messages = z.strictObject({
-  ...common, max_tokens: tokens, system: content.optional(),
+  model, max_tokens: tokens, system: content.optional(),
   messages: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), content })).min(1)
 });
 const parts = z.array(z.strictObject({ text: z.string() })).min(1);
 const generate = z.strictObject({
   contents: z.array(z.strictObject({ role: z.enum(["user", "model"]).optional(), parts })).min(1),
-  systemInstruction: z.strictObject({ parts }).optional(),
-  generationConfig: z.strictObject({ temperature: z.number().optional(), maxOutputTokens: tokens.optional(), topP: z.number().optional() }).optional()
+  systemInstruction: z.strictObject({ parts }).optional()
 });
 
 export interface TextRequest {
   target: string;
+  destinationSha256?: string;
   contentType?: string;
   contentEncoding?: string;
   body?: Buffer;

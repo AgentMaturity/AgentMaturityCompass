@@ -5,7 +5,7 @@ import type { OpenApiOperation } from "./openapiTypes.js";
 // the signing-statement handler already include their own literal /api.
 const legacy = [
   "/agents", "/agents/{agentId}/status", "/diagnostic/run", "/assurance/run", "/assurance/runs",
-  "/cgx/build", "/leases/issue", "/leases/revoke", "/forecast/latest", "/readyz"
+  "/cgx/build", "/leases/status", "/leases/issue", "/leases/revoke", "/forecast/latest", "/readyz"
 ];
 
 type Paths = Record<string, Record<string, unknown>>;
@@ -57,12 +57,17 @@ function issueLease(byAgent: boolean): OpenApiOperation {
         ttl: { type: "string", description: "At least one minute. Use 5m for five minutes. The active plan can limit it." },
         scopes: { type: "string", description: "Comma-separated permissions. Use gateway:text by itself for plain text messages to one model. The gateway:inference scope allows additional provider options." },
         routes: routeList, models: modelList,
+        destinationSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "For gateway:text use the digest of the reviewed destination from GET /leases/status." },
         rpm: { type: "integer", minimum: 1 }, tpm: { type: "integer", minimum: 1 },
         maxCostUsdPerDay: { type: ["number", "null"], exclusiveMinimum: 0 }, workOrderId: { type: "string", minLength: 1 }
       },
       required: [...(byAgent ? [] : ["agentId"]), "ttl", "scopes"],
+      if: { properties: { scopes: { pattern: "(?:^|,)\\s*gateway:(?:text|inference)\\s*(?:$|,)" } } },
+      then: { required: ["routes", "models"] },
+      allOf: [{ if: { properties: { scopes: { pattern: "^\\s*gateway:text\\s*$" } } },
+        then: { required: ["destinationSha256"] }, else: { not: { required: ["destinationSha256"] } } }],
       example: { ...(byAgent ? {} : { agentId: "default" }), ttl: "5m", scopes: "gateway:text",
-        routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 }
+        routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096, destinationSha256: "a".repeat(64) }
     }) },
     responses: {
       "200": { description: "Issued lease and revocation ID", content: json({ $ref: "#/components/schemas/LeaseToken" }) },
@@ -91,7 +96,13 @@ export function studioLeaseEndpoints(): Record<string, Record<string, OpenApiOpe
       description: "Available to viewers, operators, auditors and owners. An unverified list has no trusted count or update time.",
       responses: {
         "200": { description: "Revocation list status", content: json({ type: "object",
-          properties: { revocationSignatureValid: { type: "boolean" }, revocationSignatureReason: { type: ["string","null"] },
+          properties: {
+            textDestinations: { type: "array", description: "Owners only. Confirm the origin before using a digest.",
+              items: { type: "object", required: ["prefix", "origin", "digest"], properties: {
+                prefix: { type: "string" }, origin: { type: "string" }, agentId: { type: "string" },
+                digest: { type: "string", pattern: "^[a-f0-9]{64}$" }
+              } } },
+            revocationSignatureValid: { type: "boolean" }, revocationSignatureReason: { type: ["string","null"] },
             revokedLeaseCount: { type: ["integer","null"] }, updatedTs: { type: ["integer","null"] } },
           required: ["revocationSignatureValid","revocationSignatureReason","revokedLeaseCount","updatedTs"]
         }) }, "401": unauthorized, "403": forbidden

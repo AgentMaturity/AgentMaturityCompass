@@ -112,6 +112,9 @@ function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions):
     if (inferenceEndpoint(route.slice(0, route.indexOf("/", 1)), model) !== route) return denied("lease route denied");
   } catch { return denied("lease route denied"); }
   if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+  if (textOnly && (!payload.destinationSha256 || input.textRequest?.destinationSha256 !== payload.destinationSha256)) {
+    return denied("lease route denied: review the current gateway destination");
+  }
   if (textOnly && !permitsTextRequest(route, model, input.textRequest, input.model === undefined)) {
     return denied("lease scope denied: use a JSON text message without tools or extra options");
   }

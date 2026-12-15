@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { once } from "node:events";
 import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
+import * as gatewaySettings from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,24 +157,33 @@ it("enforces Studio's text-only grant at a running gateway and checks revocation
   try {
     const addr = upstream.address();
     if (typeof addr !== "object" || addr === null) throw Error("Loopback fixture did not start");
-    initGatewayConfig(workspace, gatewayConfigSchema.parse({
+    const config = gatewayConfigSchema.parse({
       listen: { host: "127.0.0.1", port: 0 },
       redaction: { headerKeysDenylist: ["authorization"], jsonPathsDenylist: [], textRegexDenylist: [] },
       upstreams: { local: { baseUrl: `http://127.0.0.1:${addr.port}`, auth: { type: "none" }, allowLocalhost: true } },
       routes: ["/local", "/openai", "/anthropic", "/gemini"].map(prefix => ({
         prefix, upstream: "local", stripPrefix: true, openaiCompatible: ["/local", "/openai"].includes(prefix)
       }))
-    }));
+    });
+    initGatewayConfig(workspace, config);
     gateway = await startGateway({ workspace, logger: { log() {}, error() {} } });
     const plain = { model: exact.models, messages: [{ role: "user", content: "Hello" }] };
     const serviceCases = [
       [exact.routes, plain],
-      ["/openai/v1/chat/completions", { ...plain, max_completion_tokens: 50, stream: false }],
+      ["/openai/v1/chat/completions", plain],
       ["/anthropic/v1/messages", { ...plain, system: "Reply briefly", max_tokens: 50 }],
       [`/gemini/v1beta/models/${exact.models}:generateContent`, { contents: [{ parts: [{ text: "Hello" }] }] }]
     ] as const;
+    const { textDestinations } = await fromContract("/leases/status") as {
+      textDestinations: Array<{ prefix: string; origin: string; digest: string }>;
+    };
+    expect(textDestinations).toHaveLength(4);
     for (const [routes, prompt] of serviceCases) {
-      const profile = { ...exact, scopes: "gateway:text", routes, rpm: 15 };
+      const reviewed = textDestinations.find(d => routes.startsWith(d.prefix + "/"))!;
+      // All protocols are intentionally remapped to this test server. The prefix is not the destination.
+      expect(reviewed.origin).toBe(`http://127.0.0.1:${addr.port}`);
+      expect(reviewed.digest).toMatch(/^[a-f0-9]{64}$/);
+      const profile = { ...exact, scopes: "gateway:text", routes, rpm: 15, destinationSha256: reviewed.digest };
       const { lease, leaseId } = await fromContract("/agents/default/lease", profile);
       const send = async (body: unknown, path = routes as string, method = "POST", mime = "application/json") => {
         const reply = await fetch(`http://127.0.0.1:${gateway!.port}${path}`, { method,
@@ -187,6 +197,9 @@ it("enforces Studio's text-only grant at a running gateway and checks revocation
       for (const requiredScope of [undefined, "gateway:llm", "toolhub:execute", "bridge:report", "gateway:text"] as const) {
         expect(verifyLeaseToken({ ...context, requiredScope }).ok).toBe(false);
       }
+      expect(await send({ ...prompt, temperature: 1 })).toBe(403);
+      expect(await send({ ...prompt, stream: true })).toBe(403);
+      expect(await send({ ...prompt, generationConfig: { topP: 1 } })).toBe(403);
       expect(await send({ ...prompt, tools: [{ name: "example" }] })).toBe(403);
       expect(await send({ ...prompt, model: "another" })).toBe(403);
       expect(await send(prompt, routes, "PUT")).toBe(403);
@@ -208,9 +221,66 @@ it("enforces Studio's text-only grant at a running gateway and checks revocation
       await fromContract("/leases/revoke", { leaseId });
       expect([401, 403]).toContain(await send(prompt));
       expect(upstreamCalls).toHaveLength(prior + 1);
+      if (routes.startsWith("/gemini/")) {
+        const second = await fromContract("/agents/default/lease", profile);
+        await gateway.close();
+        gateway = undefined;
+        const earlier = structuredClone(config);
+        config.upstreams.local!.baseUrl += "/replaced";
+        initGatewayConfig(workspace, config);
+        expect((await request("/agents/default/lease", profile)).status).toBe(409);
+        // Simulate a stale preliminary read. The signature covers only the newly published pair.
+        const previousRead = vi.spyOn(gatewaySettings, "loadGatewayConfig").mockReturnValueOnce(earlier);
+        try { gateway = await startGateway({ workspace, logger: { log() {}, error() {} } }); }
+        finally { previousRead.mockRestore(); }
+        const changed = await fetch(`http://127.0.0.1:${gateway.port}${routes}`, { method: "POST",
+          headers: { "x-amc-agent-id": "default", "x-amc-lease": second.lease, "content-type": "application/json" },
+          body: JSON.stringify(prompt) });
+        expect(changed.status).toBe(403);
+        expect(upstreamCalls).toHaveLength(prior + 1);
+        await fromContract("/leases/revoke", { leaseId: second.leaseId });
+      }
     }
   } finally {
     try { await gateway?.close(); }
     finally { await new Promise<void>(resolve => upstream.close(() => resolve())); }
   }
 }, 60_000);
+
+it("keeps an existing AMC token out of a new lease and the audit log", async () => {
+  const { lease, leaseId } = await fromContract("/agents/default/lease", exact);
+  try {
+    for (const fields of [{ models: "sample," + lease }, { routes: "/local,/" + lease }, { models: "sample-" + lease }]) {
+      const reply = await request("/agents/default/lease", { ttl: "5m", scopes: "gateway:llm", ...fields });
+      expect(reply.status).toBe(400);
+      expect((await reply.text()).includes(lease)).toBe(false);
+    }
+    const ledger = openLedger(workspace);
+    try { expect(ledger.getAllEvents().some(event => JSON.stringify(event).includes(lease))).toBe(false); }
+    finally { ledger.close(); }
+  } finally { await fromContract("/leases/revoke", { leaseId }); }
+});
+
+it("checks permissions, exact models and routes in the published text grant request schema", async () => {
+  for (const path of ["/agents/default/lease", "/leases/issue"]) {
+    const input = { ...exact, scopes: "gateway:text", destinationSha256: "d".repeat(64), ...(path === "/leases/issue" ? { agentId: "default" } : {}) };
+    const op = spec.paths[path.replace("/default/", "/{agentId}/")]!.post as { requestBody: { content: Record<string, { schema: object }> } };
+    const schema = op.requestBody.content["application/json"]!.schema;
+    const check = new Ajv2020({ strict: false, validateFormats: false }).compile(schema);
+    expect(check(input)).toBe(true);
+    for (const absent of ["routes", "models", "destinationSha256"]) {
+      const broken = Object.fromEntries(Object.entries(input).filter(([key]) => key !== absent));
+      expect(check(broken), absent).toBe(false);
+      expect((await request(path, broken)).status).toBe(400);
+    }
+  }
+});
+
+it("blocks grants when the user file exists without its signature", async () => {
+  const file = usersConfigSigPath(workspace);
+  renameSync(file, file + ".held");
+  try {
+    expect((await request("/agents/default/lease", exact)).status).toBe(403);
+    expect((await request("/leases/issue", { ...exact, agentId: "default" })).status).toBe(403);
+  } finally { renameSync(file + ".held", file); }
+});

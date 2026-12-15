@@ -21,10 +21,9 @@ import { createCloseFence, type CloseFence } from "./gatewayClose.js";
 import { getPublicKeyPem } from "../crypto/keys.js";
 import { canonicalHost, isNonPublicAddress, resolveAndCheck, type EgressCheck } from "../enforce/egressAllowlist.js";
 import {
-  loadGatewayConfig,
+  gatewayConfigSnapshot,
   resolveGatewayConfigEnv,
   routeBaseUrls,
-  verifyGatewayConfigSignature,
   type GatewayConfig
 } from "./config.js";
 import { applyUpstreamAuth, missingUpstreamAuthRefs, upstreamCredentials } from "./upstreamAuth.js";
@@ -55,6 +54,7 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
+import { selectRoute, textDestination } from "./textDestination.js";
 import { requestModel } from "./inferenceEndpoint.js";
 import { textRequestHeaders, type TextRequest } from "./textRequest.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
@@ -104,11 +104,8 @@ function toHeaderObject(headers: IncomingHttpHeaders): Record<string, string | s
   }
   return out;
 }
-function selectRoute(pathname: string, config: GatewayConfig): GatewayConfig["routes"][number] | null {
-  const sorted = [...config.routes].sort((a, b) => b.prefix.length - a.prefix.length);
-  // Match on a path-segment boundary: "/dsh" serves "/dsh" and "/dsh/...", never "/dsh2".
-  return sorted.find((route) => pathname === route.prefix || pathname.startsWith(route.prefix.endsWith("/") ? route.prefix : `${route.prefix}/`)) ?? null;
-}
+
+
 function joinPath(basePathname: string, forwardedPathname: string): string {
   const left = basePathname.endsWith("/") ? basePathname.slice(0, -1) : basePathname;
   const right = forwardedPathname.startsWith("/") ? forwardedPathname : `/${forwardedPathname}`;
@@ -942,7 +939,7 @@ function createProxyServer(params: {
 export async function startGateway(options: StartGatewayOptions): Promise<GatewayHandle> {
   options = { ...options, workspace: resolve(options.workspace) };
   const logger = options.logger ?? console;
-  const config = loadGatewayConfig(options.workspace, options.configPath);
+  const { config, signature } = gatewayConfigSnapshot(options.workspace, options.configPath);
   const resolvedConfig = resolveGatewayConfigEnv({
     ...config,
     lease: {
@@ -955,7 +952,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   const maxRequestBytes = options.maxRequestBytes ?? DEFAULT_GATEWAY_MAX_REQUEST_BYTES;
   const runtimeListenPort = options.listenPort ?? resolvedConfig.listen.port;
   const runtimeProxyPort = options.proxyPort ?? config.proxy.port;
-  const signature = verifyGatewayConfigSignature(options.workspace, options.configPath);
+  const destinationDigests = new Map(resolvedConfig.routes.map(route =>
+    [route, signature.valid ? textDestination(route, resolvedConfig)?.digest : undefined] as const));
   // Bound once, resolved per request. The binding is a store; the resolution is
   // a call, and only the second one happens on the request path.
   const credentials = upstreamCredentials(options.workspace, options.credentials);
@@ -1090,7 +1088,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         allowQueryCarrier: resolvedConfig.lease.allowQueryCarrier // with the override, as the forward proxy reads it
       });
       const verifyLease = (model?: string | null, body?: Buffer) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
-        textRequest: { target: req.url ?? "", contentType: req.headers["content-type"], contentEncoding: req.headers["content-encoding"], body },
+        textRequest: { target: req.url ?? "", destinationSha256: destinationDigests.get(route), contentType: req.headers["content-type"], contentEncoding: req.headers["content-encoding"], body },
         leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", requestMethod: method, routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
       // LIVE-RUNTIME-01: a lease that does not verify (all but its model, which the body names) gets no body read, so a
       // forged one cannot make the gateway buffer; past the cap, 413 (audited for the lease's own agent) and nothing forwarded.
@@ -1588,9 +1586,8 @@ export async function gatewayStatus(workspace: string, configPath?: string): Pro
   signatureExists: boolean;
   proxy: { enabled: boolean; baseUrl: string | null };
 }> {
-  const config = loadGatewayConfig(workspace, configPath);
+  const { config, signature } = gatewayConfigSnapshot(workspace, configPath);
   const resolved = resolveGatewayConfigEnv(config);
-  const signature = verifyGatewayConfigSignature(workspace, configPath);
   const healthUrl = `http://${resolved.listen.host}:${resolved.listen.port}/__amc/health`;
 
   const reachable = await new Promise<boolean>((resolvePromise) => {

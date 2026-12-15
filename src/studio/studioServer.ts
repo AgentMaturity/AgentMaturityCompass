@@ -106,6 +106,7 @@ import { normalizeActionClass } from "../tickets/execTicketCli.js";
 import type { ActionClass } from "../types.js";
 import { runGovernorCheck } from "../governor/governorCli.js";
 import { studioInputError, studioSetupError } from "./studioInputErrors.js";
+import { textDestinations } from "../gateway/textDestination.js";
 import { issueStudioLease, revokeStudioLease } from "./studioLeases.js";
 import { readRevokedLeaseIds, readVerifiedLeaseRevocations } from "../leases/leaseStore.js";
 import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
@@ -5202,6 +5203,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         // One verified read: the count never comes from bytes other than those whose signature verified.
         const read = readVerifiedLeaseRevocations(options.workspace);
         json(res, 200, {
+          ...(auth.roles.has("OWNER") ? { textDestinations: textDestinations(options.workspace) } : {}),
           revocationSignatureValid: read.ok,
           revocationSignatureReason: read.ok ? null : read.reason,
           revokedLeaseCount: read.ok ? read.store.revocations.length : null,

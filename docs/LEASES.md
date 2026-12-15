@@ -7,12 +7,16 @@ A lease is a signed, temporary permission. It lets another program use your AMC 
 You can run an A4 example without issuing a lease yourself. Use this page when a program outside AMC needs to send messages.
 
 1. In Studio, select the agent and open **Workspace settings → Leases** as an owner. Check the revocation list signature. Stop if AMC cannot verify it.
-2. Choose a service already configured on this workspace's gateway. Enter its exact model ID. A local server must be reachable from the gateway. The Mac preview's private model is separate.
+2. Choose the message format your program uses. Check the server address that appears, including the port. A service using the OpenAI format can run on another company's server. Enter the exact model ID. A local server must be reachable from the gateway. The Mac preview's private model is separate.
 3. Start with five minutes. **Request limits** starts at six calls and 8,192 tokens per minute. Choose **Review access**. Changing a field cancels the review. No model call has happened yet.
-4. Check the agent, model, time and limits. Choose **Grant access**. Save the **lease ID** so you can end access. Use **Copy token** once and give it to the authorized program through a private secret store. **Clear token** removes it from this page. A copied value may remain on your clipboard.
+4. Check the agent, server, model, time and limits. Choose **Grant access**. Save the **lease ID** so you can end access. Use **Copy token** once and give it to the authorized program through a private secret store. **Clear token** removes it from this page. A copied value may remain on your clipboard.
 5. To end access early, enter the ID under **Revoke a lease**. Check the ID before confirming. AMC checks revocation on the next call. A request already delivered to a provider can still finish. If Studio reports a missing audit receipt, access has ended. Check the signed revocation list and investigate the missing receipt.
 
-The form grants `gateway:text` for one exact model and path. It allows plain text messages. It excludes files, tools, proxy connections and self-reports. It does not constrain what the program can do outside AMC or guarantee the accuracy of a reply. Use a provider you trust. AMC checks recent recorded usage before each call. A long reply or simultaneous calls can exceed the threshold. For a hard spending limit, set one at the provider as well.
+The form grants `gateway:text` for one exact model and path on the selected gateway route. It allows plain text messages. It excludes files, tools, streaming, extra model settings and self-reports.
+
+You see the first server's origin. The grant also covers the route and full base address, including any private path. A gateway using a different address will reject it. A proxy at the approved address can forward your messages. Ask whoever runs that server how it handles them.
+
+This permission applies to calls through AMC. Other actions by your program remain outside this check. Verify the reply before acting on it. AMC checks recent recorded usage before each call. A long reply or simultaneous calls can exceed the threshold. For a hard spending limit, set one at the provider as well.
 
 ## Connect a program to that grant
 

@@ -27,6 +27,7 @@ export interface IssueLeaseInput {
   ttlMs: number;
   scopes: LeaseScope[];
   routeAllowlist: string[];
+  destinationSha256?: string;
   modelAllowlist: string[];
   maxTokensPerMinute: number;
   maxRequestsPerMinute: number;
@@ -63,6 +64,7 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
     scopes: input.scopes,
     ...(input.executeActionClasses === undefined ? {} : { executeActionClasses: input.executeActionClasses }),
     routeAllowlist: input.routeAllowlist,
+    ...(input.destinationSha256 ? { destinationSha256: input.destinationSha256 } : {}),
     modelAllowlist: input.modelAllowlist,
     maxTokensPerMinute: input.maxTokensPerMinute,
     maxRequestsPerMinute: input.maxRequestsPerMinute,

@@ -396,7 +396,8 @@ export async function signGatewayConfigAsync(workspace: string, explicitPath?: s
 
 export function verifyGatewayConfigSignature(
   workspace: string,
-  explicitPath?: string
+  explicitPath?: string,
+  onVerified?: (config: GatewayConfig) => void
 ): { valid: boolean; signatureExists: boolean; reason: string | null; configPath: string; sigPath: string } {
   const defaults = gatewayPaths(workspace);
   const configPath = explicitPath ? resolve(workspace, explicitPath) : defaults.configPath;
@@ -423,6 +424,7 @@ export function verifyGatewayConfigSignature(
     }
 
     const ok = verifyRawConfigSignature(workspace, digest, sigPayload.signature);
+    if (ok && onVerified) onVerified(gatewayConfigSchema.parse(YAML.parse(body.toString("utf8"))));
     return {
       valid: ok,
       signatureExists: true,
@@ -440,6 +442,17 @@ export function verifyGatewayConfigSignature(
     };
   }
 }
+
+/** A valid status can only describe the config parsed from the verified bytes.
+ * For unsigned local setups retain the existing untrusted mode and policy checks. */
+export function gatewayConfigSnapshot(workspace: string, explicitPath?: string) {
+  let snapshot: GatewayConfig | undefined;
+  const signature = verifyGatewayConfigSignature(workspace, explicitPath, config => { snapshot = config; });
+  if (signature.valid && !snapshot) throw new Error("Verified gateway settings unavailable.");
+  return { signature, config: snapshot ?? loadGatewayConfig(workspace, explicitPath) };
+}
+
+
 
 export function initGatewayConfig(workspace: string, config?: GatewayConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "gateway init");

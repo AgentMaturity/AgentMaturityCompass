@@ -24,13 +24,16 @@ For the Studio contract in this build, sign in to Studio and request `GET /opena
 | What you need | Standalone Studio | Signed-in workspace host |
 | --- | --- | --- |
 | List agents | `GET /agents` | `GET /w/{workspaceId}/api/agents` |
+| Review gateway destinations as the owner | `GET /leases/status` | `GET /w/{workspaceId}/api/leases/status` |
 | Issue a lease as the owner | `POST /leases/issue` | `POST /w/{workspaceId}/api/leases/issue` |
 | End access as the owner | `POST /leases/revoke` | `POST /w/{workspaceId}/api/leases/revoke` |
 
-Keep the full `/api/v1/` prefix for versioned Studio routes. The unversioned standalone routes above start at the server root. The following example uses a fictional model. Replace it with the exact ID served by your gateway.
+Keep the full `/api/v1/` prefix for versioned Studio routes. The unversioned standalone routes above start at the server root. For text access, sign in as the owner and read the status first. Check `revocationSignatureValid` and find a `textDestinations` entry with the requested path prefix and either your agent ID or no agent restriction. Check that you trust its `origin` with the messages. A proxy may send them elsewhere.
+
+In this example, replace the fictional model with its exact ID and the 64 example letters with the `digest` from the entry you reviewed. Send that value as `destinationSha256` only with `gateway:text`. If Studio responds with 409, check the signed configuration and review the destination again before retrying.
 
 ```json
-{"agentId":"default","ttl":"5m","scopes":"gateway:text","routes":"/local/v1/chat/completions","models":"example-local-model","rpm":2,"tpm":4096}
+{"agentId":"default","ttl":"5m","scopes":"gateway:text","routes":"/local/v1/chat/completions","models":"example-local-model","destinationSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","rpm":2,"tpm":4096}
 ```
 
 For `POST /agents/default/lease`, omit `agentId` because it is in the path. Send lists as comma-separated strings. Supply an explicit duration of at least one minute and explicit permissions. Studio rejects misspelled fields, duplicate JSON keys, invalid limits and mixed permissions with `gateway:text`. Check the signed control plan for a shorter maximum. The response includes a private `lease` token, `leaseId`, `agentId`, `issuedTs` and `expiresTs` in milliseconds. Keep tokens out of logs. Send only `leaseId` and an optional reason to revoke. An `auditWarning` means the revocation succeeded but the audit receipt could not be confirmed. [Use the grant with the gateway](LEASES.md).

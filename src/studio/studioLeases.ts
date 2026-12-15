@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { assertNoUsers, verifyUsersConfigSignature } from "../auth/authApi.js";
 import { normalizeAgentId } from "../fleet/paths.js";
+import { textDestinations } from "../gateway/textDestination.js";
 import { inferenceEndpoint } from "../gateway/inferenceEndpoint.js";
 import { issueLeaseForCli, parseLeaseTtlToMs } from "../leases/leaseCli.js";
 import { leaseScopeSchema } from "../leases/leaseSchema.js";
@@ -20,6 +22,7 @@ const csv = z.string().min(1).max(4096).refine(s => {
 const issueFields = {
   ttl: z.string().min(1).max(32),
   scopes: csv, routes: csv.optional(), models: csv.optional(),
+  destinationSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   rpm: z.number().int().positive().optional(), tpm: z.number().int().positive().optional(),
   maxCostUsdPerDay: z.number().positive().nullable().optional(),
   workOrderId: z.string().trim().min(1).max(256).optional()
@@ -81,6 +84,17 @@ export function issueStudioLease(owner: OwnerAction, raw: string, pathAgent?: st
   } catch { return bad("Check the agent ID and duration."); }
   if (!Number.isSafeInteger(Date.now() + lifetime) || lifetime < 60_000) return bad("Use a duration of at least one minute.");
   if (!validScope(body)) return bad("Use valid permissions. For model-only access choose one exact model and its matching request path.");
+  if (body.scopes.trim() === "gateway:text") {
+    if (!body.destinationSha256) return bad("Review the gateway destination before granting access.");
+    const [reviewed] = textDestinations(workspace, body.routes);
+    if (!reviewed || reviewed.digest !== body.destinationSha256 || (reviewed.agentId && reviewed.agentId !== agentId)) {
+      return blocked("The gateway destination is unavailable or has changed. Refresh and review it again.");
+    }
+  } else if (body.destinationSha256) return bad("Only text grants use a gateway destination check.");
+  if (!verifyUsersConfigSignature(workspace).valid) {
+    try { assertNoUsers(workspace); }
+    catch { return { status: 403, body: { error: "Verify the workspace user file and its signature before granting access." } }; }
+  }
   const profile = regulatedLeaseProfile(workspace);
   if (!profile.verified) return blocked("Check the signed control plan before granting access.");
   const tooLong = leaseLifetimeRefusal(profile, lifetime);
@@ -101,7 +115,7 @@ export function issueStudioLease(owner: OwnerAction, raw: string, pathAgent?: st
   const summary = { agentId, leaseId, issuedTs, expiresTs };
   assertCurrent();
   writeStudioAuditEvent({ workspace, agentId, auditType: "CONSOLE_LEASE_ISSUED",
-    payload: { actor, ...summary, scopes, routeAllowlist, modelAllowlist, maxRequestsPerMinute, maxTokensPerMinute, maxCostUsdPerDay }
+    payload: { actor, ...summary, scopes, ...(body.destinationSha256 ? { destinationSha256: body.destinationSha256 } : {}), routeAllowlist, modelAllowlist, maxRequestsPerMinute, maxTokensPerMinute, maxCostUsdPerDay }
   });
   updateStudioLastLease(workspace, summary);
   const family = routeAllowlist[0]?.split("/").slice(0, 2).join("/");
