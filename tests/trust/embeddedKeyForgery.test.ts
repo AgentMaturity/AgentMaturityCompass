@@ -387,7 +387,7 @@ async function assuranceCertificate(workspace: string): Promise<string> {
   const agent = await startFakeAgentServer();
   const restoreEnv = useFakeAgentEnv(agent.baseUrl);
   try {
-    const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "injection", noSign: true });
+    const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "injection" });
     initAssurancePolicy(workspace);
     const policy = loadAssurancePolicy(workspace);
     policy.assurancePolicy.gates = { ...policy.assurancePolicy.gates, minIntegrityIndex: 0, minCorrelationRatio: 0, minObservedShare: 0 };

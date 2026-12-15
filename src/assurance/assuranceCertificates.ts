@@ -207,9 +207,8 @@ export function captureAssuranceSource(params: { workspace: string; runId: strin
   }
   const findings = assuranceFindingsDocSchema.parse(JSON.parse(findingsBytes.toString("utf8")) as unknown);
   // SH-TRUST-02: the certificate rests only on files a workspace writer cannot forge, bound to one another. run.json and
-  // findings.json carry the auditor's signature; the run's report names this run and agent, verifies its seal when it
-  // claims one, derives to exactly run.json's score, and every graded row resolves to the runner's own sealed ledger
-  // session. No report, an unsigned run record, a disagreement, or a score with no rows behind it issues nothing.
+  // findings.json carry the auditor's signature. The sealed report must name this run and agent, derive to exactly
+  // run.json's score and account for every graded row in the runner's own sealed ledger session.
   const blocked = (why: string): never => { throw new Error(`certificate issuance blocked: ${why}`); };
   for (const [label, path, bytes] of [["run.json", runPath, runBytes], ["findings.json", findingsPath, findingsBytes]] as const) {
     const sidecar = sourceInputs.get(`${path}.sig`);
@@ -231,15 +230,11 @@ export function captureAssuranceSource(params: { workspace: string; runId: strin
     || canonicalize(derived.findingCounts) !== canonicalize(run.score.findingCounts)) blocked("run.json's score is not the one its assurance report derives to");
   const provenance = assuranceReportProvenance(params.workspace, report);
   if (!provenance.ok) blocked(`assurance run provenance ${provenance.reason} (${provenance.detail})`);
-  // A seal authenticates the report, including a recorded verification failure.
-  // The direct V1 writer can omit the outer seal while retaining the independently
-  // signed run, findings and ordinary signed runner session. Bind that exception
-  // to the same report in the ledger. A CLI unsigned-store run cannot use it.
-  const unsignedV1 = report.status === "UNSIGNED" && report.runSealSig === "unsigned" &&
-    report.verificationPassed === false && report.evidenceStore === undefined;
-  if (!unsignedV1 && (report.status !== "VALID" || report.verificationPassed !== true || report.runSealSig === "unsigned")) {
-    blocked("the assurance report failed verification when it was recorded");
+  // An auditor signature on a projection cannot establish that the runner verified the source.
+  if (report.status !== "VALID" || report.verificationPassed !== true || report.runSealSig === "unsigned") {
+    blocked(report.status === "UNSIGNED" ? "a signed report is required" : "the assurance report failed verification when recorded");
   }
+
   const reportSha256 = sha256Hex(canonicalize({ ...report, reportJsonSha256: "", runSealSig: "" }));
   const ledger = openLedger(params.workspace, { readonly: true });
   try {

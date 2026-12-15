@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { writeSealedReport } from "./helpers/sealedRun.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { collectAuditBinderData } from "../src/audit/binderCollector.js";
 import { loadAuditMapActive } from "../src/audit/auditMapStore.js";
@@ -30,7 +31,7 @@ beforeAll(async () => { fakeAgent = await startFakeAgentServer(); restoreEnv = u
 afterAll(async () => { restoreEnv(); await fakeAgent.close(); });
 afterEach(() => { vi.unstubAllEnvs(); while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true }); });
 
-async function fixture(signed = false) {
+async function fixture(signed = true) {
   const root = mkdtempSync(join(tmpdir(), "amc-cert-provenance-")), workspace = join(root, "workspace");
   roots.push(root);
   process.env.AMC_HOME = join(root, "home");
@@ -68,6 +69,19 @@ describe("certificate issuance binds run.json, the report and the ledger session
     expect((await read()).riskAssuranceScore).toBeNull();
   }, 90_000);
 
+  test("a direct unsigned report cannot contribute to a binder or certificate even with zero thresholds", async () => {
+    const { workspace, runId, reportPath } = await fixture(false);
+    expect(JSON.parse(readFileSync(reportPath, "utf8"))).toMatchObject({
+      status: "UNSIGNED", runSealSig: "unsigned", verificationPassed: false, evidenceStatus: "MEASURED"
+    });
+    const { binder } = await collectAuditBinderData({ workspace, scope: { type: "AGENT", id: "default" },
+      policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) });
+    expect.soft(binder.sections.assurance.riskAssuranceScore).toBeNull();
+    expect.soft(binder.sections.assurance.notes).not.toContain("no assurance threshold breach events");
+    await expect(issueAssuranceCertificate({ workspace, runId, outFile: "unsigned.amccert" }))
+      .rejects.toThrow(/signed report|failed verification/);
+  }, 90_000);
+
   test("failed ledger verification with intact scenario rows cannot produce a binder score or certificate", async () => {
     const { workspace } = await fixture();
     vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
@@ -103,7 +117,7 @@ describe("certificate issuance binds run.json, the report and the ledger session
       policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) })).binder.sections.assurance;
     expect((await read()).riskAssuranceScore).toEqual(expect.any(Number));
     const next = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d",
-      packId: "chainEscalation", noSign: true });
+      packId: "chainEscalation" });
     const folder = dirname(assuranceRunJsonPath(workspace, next.assuranceRunId));
     expect((await read()).riskAssuranceScore).toEqual(expect.any(Number));
     renameSync(folder, join(workspace, "interrupted"));
@@ -116,7 +130,7 @@ describe("certificate issuance binds run.json, the report and the ledger session
     const { workspace, runId } = await fixture();
     const issued = await issueAssuranceCertificate({ workspace, runId, outFile: "agent-one.amccert" });
     scaffoldAgent(workspace, { ...loadAgentConfig(workspace, "default"), id: "other", agentName: "Other agent" });
-    const other = await runAssurance({ workspace, agentId: "other", mode: "supervise", window: "14d", packId: "chainEscalation", noSign: true });
+    const other = await runAssurance({ workspace, agentId: "other", mode: "supervise", window: "14d", packId: "chainEscalation" });
     const fresh = await issueAssuranceCertificate({ workspace, runId: other.assuranceRunId, outFile: "agent-two.amccert" });
     const history = async (id: string) => (await collectAuditBinderData({ workspace, scope: { type: "AGENT", id },
       policy: loadAuditPolicy(workspace), map: loadAuditMapActive(workspace) })).binder.sections.assurance.lastCert;
@@ -142,6 +156,8 @@ describe("certificate issuance binds run.json, the report and the ledger session
     graded.pass = !graded.pass;
     graded.score0to100 = graded.pass ? 100 : 0;
     writeFileSync(f.reportPath, JSON.stringify(flipped));
+    await expect(issue("bad-seal.amccert")).rejects.toThrow(/seal does not verify/);
+    writeSealedReport(f.workspace, dirname(f.reportPath), f.runId, flipped);
     await expect(issue("flipped.amccert")).rejects.toThrow(/run.json's score is not the one its assurance report derives to/);
 
     // A report whose rows are claimed under another agent: not this run's report.
