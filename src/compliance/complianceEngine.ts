@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import YAML from "yaml";
 import { getPublicKeyHistory } from "../crypto/keys.js";
+import { claimFields } from "../claims/eligibility/render.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -130,6 +131,7 @@ function evaluateMapping(mapping: ComplianceMapping, evaluations: RequirementEva
     evidence: dimensions.evidence,
     dimensions,
     claimKind: claim.claimKind,
+    claimLabel: claimFields(claim).claimLabel,
     claimReasons: claim.reasons,
     notEvaluatedReasons: dimensions.result === "not_evaluated" ? reasons : [],
     reasons,
@@ -152,6 +154,7 @@ function unevaluatedMapping(mapping: ComplianceMapping, claim: ClaimEnvelope, me
     evidence: claim.statusDimensions.evidence,
     dimensions: claim.statusDimensions,
     claimKind: claim.claimKind,
+    claimLabel: claimFields(claim).claimLabel,
     claimReasons: claim.reasons,
     notEvaluatedReasons: [message],
     reasons: [message],
@@ -190,6 +193,7 @@ export function generateComplianceReport(params: {
   trust?: import("../trust/trustContext.js").TrustContext;
   agentId?: string;
   window: string;
+  windowEndTs?: number;
   framework: ComplianceFramework;
   /** Keep only mappings whose stations include this one; the kept categories are evaluated exactly as without it. */
   station?: Station;
@@ -199,8 +203,9 @@ export function generateComplianceReport(params: {
   const agentId = resolveAgentId(workspace, params.agentId);
   const now = Date.now();
   const windowMs = parseWindowToMs(params.window);
-  const windowStartTs = now - windowMs;
-  const windowEndTs = now;
+  const windowEndTs = params.windowEndTs ?? now;
+  if (!Number.isSafeInteger(windowEndTs) || windowEndTs < 1 || windowEndTs > now) throw new Error("Invalid evidence window end.");
+  const windowStartTs = windowEndTs - windowMs;
   const path = params.mapsPath ? resolve(workspace, params.mapsPath) : complianceMapsPath(workspace);
   const body = pathExists(path) ? readFileSync(path) : null;
   if (body === null && params.mapsPath) throw new Error(`Compliance maps not found: ${path}`);

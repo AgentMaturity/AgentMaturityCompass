@@ -32,8 +32,9 @@ export function complianceReadOperations(): Paths {
         })), trustTierCoverage: object({ observed: number, attested: number, selfReported: number })
       }, ["agentId", "framework", "categories", "coverage", "configTrusted"]) },
     { method: "GET", path: "/compliance/fleet", access: readers, summary: "Compare evidence across agents",
-      description: scope + " Pass the same window as the agent report for comparison.", query: period(30), responses,
-      data: object({ ...report, generatedTs: integer, agents: list(object({ ...counts, agentId: text, configTrusted: flag, claim: object({}) },
-        ["agentId", "score", "satisfied", "missing", "notEvaluated"])) }, ["framework", "agents"]) }
+      description: scope + " To compare agents at the same cutoff, pass the first report's window and windowEndTs.", responses,
+      query: { ...period(30), windowEndTs: { ...integer, minimum: 1, description: "End time in milliseconds, no later than now." } },
+      data: object({ ...report, generatedTs: integer, windowStartTs: integer, windowEndTs: integer, agents: list(object({ ...counts, agentId: text, configTrusted: flag, claim: object({}) },
+        ["agentId", "score", "satisfied", "missing", "notEvaluated"])) }, ["framework", "windowStartTs", "windowEndTs", "agents"]) }
   ]);
 }

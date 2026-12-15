@@ -5,6 +5,8 @@ import { mergeMissingBuiltInFrameworks } from "./complianceMapsUpgrade.js";
 import { writeComplianceReport, diffComplianceReports } from "./complianceReport.js";
 import { listAgents } from "../fleet/registry.js";
 import { envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
+import { claimFields, type ClaimFields } from "../claims/eligibility/render.js";
+import { parseWindowToMs } from "../utils/time.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 
 export function initComplianceMapsCli(workspace: string): { path: string; sigPath: string } {
@@ -68,10 +70,13 @@ export function complianceFleetReportCli(params: {
   framework: ComplianceFramework;
   window: string;
   station?: Station;
+  windowEndTs?: number;
 }): {
   framework: ComplianceFramework;
   station?: Station;
   generatedTs: number;
+  windowStartTs: number;
+  windowEndTs: number;
   /** Experimental until a named expert signs off, with the family's currency flags (P1-45). */
   familyReview: FamilyReview;
   agents: Array<{
@@ -85,23 +90,26 @@ export function complianceFleetReportCli(params: {
     notEvaluated: number;
     configTrusted: boolean;
     /** The agent's report claim: no more than its weakest category. */
-    claim: ClaimEnvelope;
+    claim: ClaimEnvelope & ClaimFields;
   }>;
 } {
+  const generatedTs = Date.now();
+  const windowEndTs = params.windowEndTs ?? generatedTs;
   const agents = [...new Set([...listAgents(params.workspace).map((row) => row.id), "default"])];
   return {
     framework: params.framework,
     ...(params.station ? { station: params.station } : {}),
-    generatedTs: Date.now(),
+    generatedTs, windowEndTs, windowStartTs: windowEndTs - parseWindowToMs(params.window),
     familyReview: familyReview(params.framework),
     agents: agents.map((agentId) => {
       const report = generateComplianceReport({
         workspace: params.workspace,
         framework: params.framework,
-        window: params.window,
+        window: params.window, windowEndTs,
         station: params.station,
         agentId
       });
+      const claim = envelopeForComplianceReport(report, report.ts);
       return {
         agentId,
         score: report.coverage.score,
@@ -111,7 +119,7 @@ export function complianceFleetReportCli(params: {
         unknown: report.coverage.unknown,
         notEvaluated: report.coverage.notEvaluated,
         configTrusted: report.configTrusted,
-        claim: envelopeForComplianceReport(report, report.ts)
+        claim: { ...claim, ...claimFields(claim) }
       };
     })
   };

@@ -50,7 +50,7 @@ import { maintenanceStats } from "../ops/maintenance/stats.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { startWorkspaceRouter } from "../workspaces/workspaceRouter.js";
 import { createWorkspaceRecord, getWorkspaceRecord, initHostDb } from "../workspaces/hostDb.js";
-import { hostWorkspaceDir } from "../workspaces/workspacePaths.js";
+import { assertStandaloneWorkspace, hostWorkspaceDir } from "../workspaces/workspacePaths.js";
 import { isPublicBind } from "../config/loadConfig.js";
 import { assertProxyTrustNamed, assertPublicBindAcknowledged, resolveListenPolicy } from "./listenPolicy.js";
 import { assertPortFree, closeStartedThenThrow, listenOnPolicyPort } from "./studioLifecycle.js";
@@ -107,6 +107,7 @@ function enforceStudioLogRetention(workspace: string, retentionDays: number): vo
 }
 
 async function ensureWorkspace(workspace: string): Promise<void> {
+  assertStandaloneWorkspace(workspace);
   if (!existsSync(join(workspace, ".amc"))) {
     await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   }

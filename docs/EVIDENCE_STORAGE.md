@@ -104,13 +104,13 @@ Backups capture each SQLite file with `VACUUM INTO`, a consistent snapshot taken
 
 ### Retaining a hosted workspace
 
-A host administrator can archive a workspace with `POST /host/api/workspaces/delete` and the workspace ID. For the equivalent local command, stop the host and its workers first. One host process owns the host directory while running. The local archive, resume and purge commands refuse to run while that process owns it. Stop older host versions before upgrading. Confirm the workspace ID and keep a separate verified backup before changing retention.
+A host administrator can archive a workspace with `POST /host/api/workspaces/delete` and the workspace ID. For the equivalent local command, stop the host and its workers first. One host process owns the host directory while running. Open hosted workspaces through that host. Standalone Studio refuses to start inside its managed workspace directory, including an archived copy or a path that points there. Stop independent jobs that write to those files before using either archive command. The local archive, resume and purge commands refuse to run while that process owns it. Stop older host versions before upgrading. Confirm the workspace ID and keep a separate verified backup before changing retention.
 
 ```sh
 amc host workspace delete --dir /srv/amc --id example
 ```
 
-AMC checks for applicable legal holds before stopping the selected workspace and again before moving it. If a writer has yet to finish when shutdown times out, AMC refuses the move. Resolve the pending work and restart the host before retrying. A hold or an unreadable registry blocks the move. AMC then records the planned move, suspends the workspace and moves its folder to a unique location under `workspaces/_deleted/` on the same filesystem. It checks the folder and its `.amc` directory before marking the workspace deleted. Inspect the printed path or the HTTP response's `tombstone` field. The same disk, keys and access controls still need protection. This operation leaves external copies and any Postgres data in place.
+AMC checks for applicable legal holds before stopping the selected workspace and again before moving it. If a writer has yet to finish when shutdown times out, AMC refuses the move. AMC keeps new writes to that workspace on hold until the host restarts. Allow the writer to finish, inspect the recorded outcome and restart the host before retrying. A hold or an unreadable registry blocks the move. AMC then records the planned move, suspends the workspace and moves its folder to a unique location under `workspaces/_deleted/` on the same filesystem. It checks the folder and its `.amc` directory before marking the workspace deleted. Inspect the printed path or the HTTP response's `tombstone` field. The same disk, keys and access controls still need protection. This operation leaves external copies and any Postgres data in place.
 
 If a request fails or times out, stop all host writers before investigating. Inspect the workspace status and the latest archive events in a read-only view of the host database. Replace `example` with your workspace ID in both queries.
 

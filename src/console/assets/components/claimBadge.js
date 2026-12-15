@@ -46,7 +46,7 @@ export function claimBadge(claim) {
   const result = claim.statusDimensions?.result;
   const tone = result === "pass" ? "pill ok" : result === "fail" ? "pill bad" : "pill";
   const kind = segment(claim.claimLabel, "Claim") ?? plainCode(claim.claimKind);
-  const outcome = segment(claim.claimLabel, "Result") ?? "not evaluated";
+  const outcome = segment(claim.claimLabel, "Result") ?? (result === "pass" || result === "fail" ? result : "not evaluated");
   return `<span class="claim-badge ${tone}" data-claim-kind="${esc(claim.claimKind)}" title="${esc(claim.claimLabel)}">`
     + `${esc(kind)} · ${esc(outcome)}</span>`;
 }

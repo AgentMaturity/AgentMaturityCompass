@@ -1,9 +1,10 @@
 import { createServer } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { runStudioForeground } from "../src/studio/studioSupervisor.js";
+import * as delivery from "../src/integrations/integrationDispatcher.js";
+import { runStudioForeground, startStudioDaemon } from "../src/studio/studioSupervisor.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { issueLeaseToken } from "../src/leases/leaseSigner.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
@@ -35,6 +36,43 @@ function seed() {
   mkdirSync(join(dir, ".amc"), { recursive: true });
   return dir;
 }
+
+it("refuses to run standalone Studio inside a hosted workspace, including an alias or a retained copy", async () => {
+  const workspace = seed();
+  const alias = join(host, "alias");
+  symlinkSync(workspace, alias, "dir");
+  for (const dir of [workspace, alias]) {
+    await expect(runStudioForeground({ workspace: dir })).rejects.toThrow(/hosted workspace/);
+    await expect(startStudioDaemon(dir)).rejects.toThrow(/hosted workspace/);
+    await expect(startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: 0, token: "local-only" }))
+      .rejects.toThrow(/hosted workspace/);
+  }
+  const retained = hostWorkspaceDeleteCli(host, "books");
+  for (const dir of [workspace, retained]) {
+    await expect(runStudioForeground({ workspace: dir })).rejects.toThrow(/hosted workspace/);
+  }
+  expect(existsSync(workspace)).toBe(false);
+});
+
+it("does not start scheduled deliveries on a failed bind and closes the journal before retry", async () => {
+  const workspace = join(host, "independent");
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const occupied = createServer();
+  await new Promise<void>(done => occupied.listen(0, "127.0.0.1", done));
+  const address = occupied.address();
+  if (!address || typeof address === "string") throw new Error("No port");
+  const options = { workspace, host: "127.0.0.1", port: address.port, token: "local-start-fixture" };
+  const closeTool = vi.spyOn(ToolHubService.prototype, "close");
+  const queue = vi.spyOn(delivery, "drainDueIntegrationDeliveriesWithAuthority");
+  try {
+    await expect(startStudioApiServer(options)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    expect(queue).not.toHaveBeenCalled();
+    expect(closeTool).toHaveBeenCalledTimes(1);
+  } finally { await new Promise<void>(done => occupied.close(() => done())); }
+  const api = await startStudioApiServer(options);
+  try { expect(queue).toHaveBeenCalledTimes(1); } finally { await api.close(); }
+  expect(closeTool).toHaveBeenCalledTimes(2);
+}, 60000);
 
 it("holds the workspace in place for a concurrent hold writer", () => {
   const source = seed();
@@ -103,7 +141,7 @@ it("closes admission for session writes and waits for the active signer without 
   expect(publish).toHaveBeenCalledTimes(1);
 });
 
-it("waits for work after client disconnect before closing the ToolHub journal", async () => {
+it.each([false, true])("drains a disconnected writer before closing the journal, deadline exceeded %s", async exceeded => {
   const workspace = join(host, "isolated");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   initUsersConfig({ workspace, username: "trial", password: "delayed-intent-fixture" });
@@ -117,7 +155,9 @@ it("waits for work after client disconnect before closing the ToolHub journal", 
     await wait;
     throw new SyntaxError("end isolated pending request");
   });
-  let ended = false;
+  const registry = new WorkspaceRuntimeRegistry<{ close(): Promise<void> }>();
+  await registry.getOrCreate("books", async () => api);
+  const publish = vi.fn();
   let closing: Promise<void> | undefined;
   try {
     const idle = await fetch(api.url + "/auth/owner-check");
@@ -131,13 +171,21 @@ it("waits for work after client disconnect before closing the ToolHub journal", 
     await vi.waitFor(() => expect(create).toHaveBeenCalledOnce(), { timeout: 5000 });
     controller.abort();
     await request;
-    closing = api.close().then(() => { ended = true; });
-    await new Promise(done => setTimeout(done, 200));
-    expect(ended).toBe(false);
+    const archive = registry.withStoppedWorkspace("books", publish);
+    closing = exceeded ? expect(archive).rejects.toThrow(/writers are still running/).then(() => undefined) : archive;
+    if (exceeded) {
+      await closing;
+      await expect(registry.withStoppedWorkspace("books", publish)).rejects.toBeInstanceOf(WorkspaceRuntimeClosingError);
+    } else await new Promise(done => setTimeout(done, 200));
+    expect(publish).not.toHaveBeenCalled();
     expect(closeTool).not.toHaveBeenCalled();
   } finally {
     finish(); controller.abort();
-    await (closing ?? api.close());
+    await (closing ?? registry.close());
   }
+  await vi.waitFor(() => expect(closeTool).toHaveBeenCalledOnce());
+  if (exceeded) await expect(registry.close()).rejects.toThrow(/did not close cleanly/);
+  else await registry.close();
+  expect(publish).toHaveBeenCalledTimes(exceeded ? 0 : 1);
   expect(closeTool).toHaveBeenCalledOnce();
 }, 60000);

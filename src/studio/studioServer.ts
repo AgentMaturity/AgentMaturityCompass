@@ -94,6 +94,7 @@ import {
   describeAgentToken,
   readStudioState
 } from "./studioState.js";
+import { assertStandaloneWorkspace } from "../workspaces/workspacePaths.js";
 import { studioAdminAuthority } from "./adminToken.js";
 import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
@@ -1070,6 +1071,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   close: () => Promise<void>;
 }> {
   const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
+  if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
   prepareAgentTokenIndex(options.workspace);
   const passportStartup = capturePassportInitialization(options.workspace);
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
@@ -1159,10 +1161,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     }).then(() => undefined, () => undefined); // Durable queue state remains available for a later tick.
     integrationQueueWork.add(work); void work.then(() => integrationQueueWork.delete(work));
   };
-  drainIntegrationQueue();
 
   const forecastSchedulerWork = new Set<Promise<void>>();
-  const schedulerTimer = setInterval(() => {
+  const scheduledWork = () => {
     try {
       drainIntegrationQueue();
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
@@ -1238,7 +1239,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     } catch {
       // Scheduler is best effort; readiness and explicit refresh endpoints remain authoritative.
     }
-  }, 60_000);
+  };
 
   let inFlightRequests = 0;
   let handlersFinished: (() => void) | undefined;
@@ -8343,55 +8344,62 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     }
   });
 
-  await listenWithTimeouts(server, options.port, options.host, { requestTimeout: 120_000 }); // LIVE-RUNTIME-12
-  const address = server.address();
-  const host = typeof address === "object" && address ? address.address : options.host;
-  const port = typeof address === "object" && address ? address.port : options.port;
-  setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
-    allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
-      !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
-
-  return {
-    server,
-    host,
-    port,
-    url: `http://${host}:${port}`,
-    close: async () => {
-      shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
-      let nativeCleanupError: unknown;
-      await endChatGPTConnections(options.workspace);
-      try { await nativeTaskService.close(); } catch (error) { nativeCleanupError = error; }
-      for (const socket of openSockets) {
-        socket.setKeepAlive(false);
-      }
-      await new Promise<void>((resolvePromise) => {
-        clearInterval(schedulerTimer);
-        orgSse.close();
-        const forceCloseTimer = setTimeout(() => {
-          for (const socket of openSockets) {
-            socket.destroy();
-          }
-          resolvePromise();
-        }, 8_000);
-        server.close(() => {
-          clearTimeout(forceCloseTimer);
-          resolvePromise();
-        });
-      });
-      const settled = inFlightRequests === 0 ? Promise.resolve() : new Promise<void>(done => { handlersFinished = done; });
-      const release = settled.then(async () => {
-        while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent();
-        closeScoreSessionStores(options.workspace);
-        toolhub.close();
-      });
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([release, new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Workspace writers are still running. Leave the workspace in place.")), 2_000);
-        })]);
-      } finally { if (timer) clearTimeout(timer); }
-
-      if (nativeCleanupError) throw nativeCleanupError;
+  let schedulerTimer: NodeJS.Timeout | undefined, shutdown: Promise<void> | undefined;
+  let started = false;
+  const stop = async () => {
+    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
+    let nativeCleanupError: unknown;
+    if (started) await endChatGPTConnections(options.workspace);
+    try { await nativeTaskService.close(); } catch (error) { nativeCleanupError = error; }
+    for (const socket of openSockets) {
+      socket.setKeepAlive(false);
     }
+    await new Promise<void>((resolvePromise) => {
+      orgSse.close();
+      const forceCloseTimer = setTimeout(() => {
+        for (const socket of openSockets) {
+          socket.destroy();
+        }
+        resolvePromise();
+      }, 8_000);
+      server.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolvePromise();
+      });
+    });
+    const settled = inFlightRequests === 0 ? Promise.resolve() : new Promise<void>(done => { handlersFinished = done; });
+    const release = settled.then(async () => {
+      while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent();
+      if (started) closeScoreSessionStores(options.workspace);
+      toolhub.close();
+    });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([release, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Workspace writers are still running. Leave the workspace in place.")), 2_000);
+      })]);
+    } finally { if (timer) clearTimeout(timer); }
+
+    if (nativeCleanupError) throw nativeCleanupError;
   };
+
+  // A rejected start never joins the host's registry. Finish teardown before it
+  // can retry or archive, and only admit scheduled writes after a successful bind.
+  try {
+    await listenWithTimeouts(server, options.port, options.host, { requestTimeout: 120_000 }); // LIVE-RUNTIME-12
+    const address = server.address();
+    const host = typeof address === "object" && address ? address.address : options.host;
+    const port = typeof address === "object" && address ? address.port : options.port;
+    setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
+      allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
+        !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
+    drainIntegrationQueue();
+    schedulerTimer = setInterval(scheduledWork, 60_000);
+    started = true;
+    return { server, host, port, url: `http://${host}:${port}`, close: () => shutdown ??= stop() };
+  } catch (error) {
+    try { await stop(); }
+    catch (cleanup) { throw new AggregateError([error, cleanup], "Studio startup and cleanup failed"); }
+    throw error;
+  }
 }

@@ -47,7 +47,7 @@ import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
 import { sha256Hex } from "../utils/hash.js";
 import { initWorkspace } from "../workspace.js";
-import { hostWorkspaceDir } from "./workspacePaths.js";
+import { assertStandaloneWorkspace, hostWorkspaceDir } from "./workspacePaths.js";
 import {
   loadIdentityConfig,
   verifyIdentityConfigSignature
@@ -432,6 +432,7 @@ function verifyWorkspaceSession(
 }
 
 export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions, prepare?: () => Promise<void>): Promise<HostRuntime> {
+  assertStandaloneWorkspace(options.hostDir);
   const release = hostLifecycleLock(options.hostDir);
   try {
     await prepare?.();

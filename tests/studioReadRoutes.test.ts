@@ -94,7 +94,14 @@ describe("studio read routes", () => {
     expect((health.body.categories as unknown[]).length).toBeGreaterThan(0);
     const education = await get(hipaa + "education");
     expect(education.body).toMatchObject({ framework: "HIPAA", station: "education", categories: [], coverage: { score: null } });
-    const fleet = await get("/compliance/fleet?framework=HIPAA&station=education&window=14d");
+    const report = education.body as { windowStartTs: number; windowEndTs: number };
+    const path = "/compliance/fleet?framework=HIPAA&station=education&window=14d&windowEndTs=";
+    for (const invalid of ["", "12.5", "-1", "invalid", String(Date.now() + 86400000), "1&windowEndTs=2"]) {
+      expect((await get(path + invalid)).status, invalid).toBe(400);
+    }
+    const fleet = await get(path + report.windowEndTs);
+    expect(fleet.body).toMatchObject({ windowStartTs: report.windowStartTs, windowEndTs: report.windowEndTs });
+    expect(fleet.body).toMatchObject({ agents: [expect.objectContaining({ claim: expect.objectContaining({ claimLabel: expect.stringMatching(/Result:/) }) })] });
     expect(fleet.body).toMatchObject({ station: "education", framework: "HIPAA", agents: [
       { agentId: "default", score: null, satisfied: 0, missing: 0, notEvaluated: 0 }
     ] });

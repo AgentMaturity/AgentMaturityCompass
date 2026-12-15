@@ -1,10 +1,26 @@
-import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { ensureDir, pathExists } from "../utils/fs.js";
+import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
 
 export function hostDbPath(hostDir: string): string {
   return join(hostDir, "host.db");
+}
+
+/** The host owns every workspace beneath its managed directory, including retained
+ * copies. Resolve parent aliases even when a previously archived path is absent. */
+export function assertStandaloneWorkspace(workspace: string): void {
+  const root = physicalPathWithMissingSuffix(workspace);
+  for (let parent = root; parent !== dirname(parent); parent = dirname(parent)) {
+    if (basename(parent) !== "workspaces") continue;
+    try { lstatSync(hostDbPath(dirname(parent))); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    throw new Error("This is a hosted workspace. Start Studio with its host directory and open the workspace through the host.");
+  }
 }
 
 function hostLogsDir(hostDir: string): string {

@@ -50,7 +50,7 @@ export function packSelectHtml(packs, selected, { fold = false, cards = false } 
 }
 
 /** The project page's panel while it starts from a pack: what was suggested, the pack's risks, and its questionnaire. */
-export function packPanelHtml(pack, filled, binding = null) {
+export function packPanelHtml(pack, filled, binding = null, agentId = "default") {
   const risks = list(pack?.keyRisks);
   // One line in sight; the pack's risks, its questionnaire and its notice one click away (the notice also as a chip).
   return `<section class="card a4-pack" aria-labelledby="a4PackTitle"><h3 id="a4PackTitle">Starting from the Industry Pack: ${esc(pack.name)}</h3>
@@ -63,7 +63,7 @@ export function packPanelHtml(pack, filled, binding = null) {
     <details class="more-info" data-a4-open="pack:more"><summary>What the pack says</summary><div class="more-info-body">
     ${risks.length ? `<h4>Risks this pack names</h4><p class="muted">Use them to write what the agent must never do. AMC does not turn them into rules for you.</p>
       <ol>${risks.map((risk) => `<li>${esc(risk)}</li>`).join("")}</ol>` : ""}
-    <p><a class="button secondary" href="./industrypacks?pack=${encodeURIComponent(pack.id)}">Answer this pack's ${list(pack.questions).length} questions</a></p>
+    <p><a class="button secondary" href="./industrypacks?pack=${encodeURIComponent(pack.id)}&amp;agent=${encodeURIComponent(agentId)}">Answer this pack's ${list(pack.questions).length} questions</a></p>
     <p class="muted">The pack is a self-reported questionnaire with experimental content. ${esc(QUESTIONNAIRE_NOTICE)}
       Starting from it does not show the agent meets any rule.</p></div></details></section>`;
 }

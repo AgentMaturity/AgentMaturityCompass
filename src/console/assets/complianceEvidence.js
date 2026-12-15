@@ -40,9 +40,8 @@ export function evidenceSelection(catalog, url, agent) {
 }
 
 function checkRow(item) {
-  const assessed = item.status === "SATISFIED" && !item.descoped;
-  const gap = item.status === "MISSING" && !item.descoped;
-  const label = item.descoped ? "Outside scope" : assessed ? "Passed" : gap ? "Gap found" : "Needs evidence";
+  const label = item.descoped ? "Outside scope" : claimBadge({ ...item, statusDimensions: item.dimensions }) || "Needs evidence";
+
   const refs = item.evidenceRefs ?? [];
   const reasons = [...new Set([...(item.notEvaluatedReasons ?? []), ...(item.reasons ?? [])])];
   return `<details data-check class="check-row">
@@ -67,7 +66,9 @@ function mappingStatus(verify, report) {
 function sources(tiers) {
   if (!tiers || !(tiers.observed + tiers.attested + tiers.selfReported > 0))
     return "No eligible events were available for this breakdown.";
-  return `AMC observed ${pct(tiers.observed)} of the events. Other signers attested to ${pct(tiers.attested)}. The agent reported ${pct(tiers.selfReported)} itself.`;
+  return `${pct(tiers.observed)} observed · ${pct(tiers.attested)} attested · ${pct(tiers.selfReported)} self-reported.`;
+
+
 }
 
 export function complianceEvidence(selection, verify, report, fleet, flags) {
@@ -101,9 +102,12 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     </div>
     ${claimLegend()}
     ${items.length ? `<h3>Checks</h3>${items.map(checkRow).join("")}` : ""}
-    <h3>How AMC gathered the evidence</h3>
+    ${count ? `<h3>Evidence for this agent</h3>
+    <p>These percentages cover all frameworks and stations for this agent during the selected period.</p>
     <p>${esc(sources(report.trustTierCoverage))}</p>
+    <p>Self-reported includes records that AMC could not independently confirm. If the chain fails verification, AMC puts every eligible event in this group. This label does not identify the author.</p>
     <p class="muted">AMC uses this workspace’s monitor key to check ledger records. An outside reviewer needs a trusted copy of that key to verify the records independently.</p>
+    ` : ""}
     ${recordDetails(report, "Full report and limits")}
     <h3>Across this workspace</h3>
     ${fleet ? `<p data-claim-for="fleet">${claimBadge(fleet)}</p><p>Same framework, station and period for each agent.</p>

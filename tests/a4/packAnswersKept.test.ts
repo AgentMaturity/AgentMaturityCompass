@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { packPanelHtml } from "../../src/console/assets/a4Pack.js";
 import { industryPackDetailHtml } from "../../src/console/assets/industryPackView.js";
 import { loadConsoleResponses, saveConsoleResponses } from "../../src/domains/packResponses.js";
 import { listIndustryPacks } from "../../src/domains/industryPacks.js";
@@ -28,7 +29,11 @@ describe("kept Industry Pack answers", () => {
     const stations = new Set<string>();
     const agent = "reviewer & pilot";
     for (const pack of listIndustryPacks()) {
-      const html = industryPackDetailHtml(pack, null, agent);
+      const start = packPanelHtml(pack, 1, null, agent);
+      const detail = new URL(start.match(/href="(\.\/industrypacks\?[^"]+)"/)![1]!.replaceAll("&amp;", "&"), "http://localhost/w/example/console/a4");
+      expect(detail.searchParams.get("agent")).toBe(agent);
+      expect(detail.searchParams.get("pack")).toBe(pack.id);
+      const html = industryPackDetailHtml(pack, null, detail.searchParams.get("agent")!);
       const link = html.match(/href="(\.\/compliance\?[^"]+)"/)?.[1];
       expect(link, pack.id).toBeDefined();
       const selected = new URL(link!.replaceAll("&amp;", "&"), "http://localhost/w/example/console/industrypacks");

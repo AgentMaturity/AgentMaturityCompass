@@ -1,3 +1,4 @@
+import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -41,7 +42,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
     });
   }, 90000);
   test("compliance keeps the requested station, framework and unanswered checks on a phone", async () => {
-    await withStudio(async (page, base) => {
+    await withStudio(async (page, base, workspace) => {
+      initApprovalPolicy(workspace); // The full Studio launcher prepares this before opening the API.
       await page.setViewportSize({ width: 360, height: 810 });
       const requests: URL[] = [];
       page.on("request", request => {
@@ -55,11 +57,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       const station = page.getByRole("combobox", { name: "Station", exact: true });
       expect(await framework.locator("option:not([disabled])").count()).toBe(complianceFrameworkFamilies.length);
       expect(await station.locator("option").count()).toBe(8);
-      await page.goto(base + "/console/industrypacks?pack=digital-health-record&agent=default");
+      await page.goto(base + "/console/a4?new=1&pack=digital-health-record");
+      const form = page.locator("#a4CreateForm");
+      await form.waitFor({ timeout: 10000 });
+      const project = form.locator('input[name="name"]');
+      for (let step = 0; step < 3 && !(await project.isVisible()); step += 1)
+        await form.locator("[data-a4-q-next]").click({ timeout: 4000 });
+      await project.fill("Clinic records");
+      const created = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/a4/projects"), { timeout: 12000 });
+      await form.getByRole("button", { name: "Start an agent project" }).click();
+      const reply = await created;
+      expect(reply.status(), reply.ok() ? "" : (await reply.text()).slice(0, 320)).toBe(201);
+      const details = page.locator('[data-a4-open="pack:more"]');
+      await details.locator("summary").click({ timeout: 12000 });
+      const id = await page.locator(".a4-about code").first().textContent();
+      expect(id).toMatch(/^clinic-records-[a-z0-9]+$/);
+      await details.getByRole("link", { name: /Answer this pack/ }).click();
+      expect(new URL(page.url()).searchParams.get("agent")).toBe(id);
       const link = page.getByRole("link", { name: "Review evidence for this station" });
       await link.waitFor({ timeout: 10000 });
       await link.click();
       await framework.waitFor();
+      expect(new URL(page.url()).searchParams.get("agent")).toBe(id);
       expect(await framework.inputValue()).toBe("");
       expect(await station.inputValue()).toBe("health");
       expect(requests).toHaveLength(0);
@@ -70,6 +89,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       const view = page.locator("#complianceEvidence");
       await view.waitFor({ timeout: 15000 });
       expect(await view.innerText()).toContain("HIPAA");
+      expect(await view.innerText()).toContain(id);
       expect(await view.innerText()).toContain("Health");
       expect(await view.innerText()).toContain("Experimental");
       expect(await view.innerText()).toContain("No score yet");
@@ -95,8 +115,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
         await page.setViewportSize({ width: 360, height: 810 });
       }
 
+      expect(requests.find(item => item.pathname.endsWith("/fleet"))?.searchParams.get("windowEndTs")).toMatch(/^\d{13}$/);
       const controls = page.locator("#complianceEvidence details[data-check]");
       expect(await controls.count()).toBeGreaterThan(0);
+      expect(await controls.locator("summary .claim-badge").count()).toBe(await controls.count());
       await controls.first().locator(":scope > summary").click();
       expect(await controls.first().innerText()).toContain("Evidence");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

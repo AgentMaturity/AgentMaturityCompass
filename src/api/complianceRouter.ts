@@ -9,7 +9,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
 import { readReportText, validReportPath } from './complianceFiles.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
-import { bodyJson, bodyJsonSchema, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import type { ZodType } from 'zod';
+import { bodyJson, bodyJsonSchema, RequestBodyError, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -106,6 +107,12 @@ async function sourceError(res: ServerResponse, error: unknown) {
   else apiRequestError(res, error, 'The source check could not be completed.');
 }
 
+function reportBody<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
+  if (new URL(req.url ?? "/", "http://studio").searchParams.size > 0)
+    throw new RequestBodyError("Send compliance options in the JSON body. Query options are not accepted.");
+  return bodyJsonSchema(req, schema);
+}
+
 export async function handleComplianceRoute(
   pathname: string,
   method: string,
@@ -116,6 +123,8 @@ export async function handleComplianceRoute(
 ): Promise<boolean> {
   // ── Compliance routes (/api/v1/compliance/*) ───────────────────
   if (pathname.startsWith('/api/v1/compliance')) {
+
+
     // POST /api/v1/compliance/init — create and sign compliance-maps.yaml
     if (pathname === '/api/v1/compliance/init' && method === 'POST') {
       try {
@@ -143,7 +152,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/report — generate evidence-linked compliance report
     if (pathname === '/api/v1/compliance/report' && method === 'POST') {
       try {
-        const body = await bodyJsonSchema(req, reportSelection);
+        const body = await reportBody(req, reportSelection);
         const format = body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md');
         const { complianceReportCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
@@ -170,7 +179,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/fleet — generate fleet compliance summary
     if (pathname === '/api/v1/compliance/fleet' && method === 'POST') {
       try {
-        const body = await bodyJsonSchema(req, fleetSelection);
+        const body = await reportBody(req, fleetSelection);
         const { complianceFleetReportCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
         const report = complianceFleetReportCli({ workspace, ...body });
@@ -185,7 +194,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/diff — diff two compliance report JSON files
     if (pathname === '/api/v1/compliance/diff' && method === 'POST') {
       try {
-        const body = await bodyJsonSchema(req, reportComparison);
+        const body = await reportBody(req, reportComparison);
         const { complianceDiffCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
         const a = readReportText(workspace, body.reportA), b = readReportText(workspace, body.reportB);

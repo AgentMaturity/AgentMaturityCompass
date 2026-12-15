@@ -2640,10 +2640,12 @@ async function renderCompliance() {
     return;
   }
   const flags = (report.familyReview?.flags || []).map(flag => `<p class="muted">${htmlEscape(flag)}</p>`).join("");
+  query.set("windowEndTs", String(report.windowEndTs));
   const fleet = await apiGet(`/compliance/fleet?${query}`).catch(() => null);
   if (changed) return;
   status.textContent = "";
-  root.insertAdjacentHTML("beforeend", complianceEvidence(selection, verify, report, matches(fleet) ? fleet : null, flags));
+  const comparable = matches(fleet) && fleet.windowStartTs === report.windowStartTs && fleet.windowEndTs === report.windowEndTs;
+  root.insertAdjacentHTML("beforeend", complianceEvidence(selection, verify, report, comparable ? fleet : null, flags));
 }
 
 async function renderIntegrations() {

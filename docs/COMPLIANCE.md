@@ -53,7 +53,7 @@ AMC intentionally avoids legal-claim language and does not infer unseen controls
 ## Review evidence in Studio
 
 1. Open **Compliance** in Studio. Choose your framework, a station and a time period. Select **All stations** for the full set of mapped checks.
-2. Select **Show evidence**. Confirm that the report names the agent and framework you chose. The workspace comparison uses the same filters.
+2. Select **Show evidence**. Confirm that the report names the agent and framework you chose. The workspace comparison uses the same filters and cutoff time.
 3. Open a check for the reason, evidence references and what to collect next. A gap means a measured check failed. **Needs evidence** means AMC could not assess it. **No score yet** means no check was evaluated.
 4. If there are no mapped checks, broaden the filter. An empty list says nothing about your obligations. Ask a qualified reviewer which instruments apply to the task and jurisdiction.
 
@@ -61,9 +61,11 @@ Station tags group checks for navigation. They do not decide legal applicability
 
 ## Reporting API
 
-The Studio read routes accept one value per filter. Get the available names and station IDs from `GET /compliance/verify`. Try `GET /compliance/report?framework=HIPAA&station=health&window=14d&agentId=default`. Omit the station to include every mapped check. When the window is omitted, the report defaults to 14 days and the fleet route defaults to 30 days. Omit the framework to use SOC 2. AMC refuses unknown names.
+The Studio read routes accept one value per filter. Get the available names and station IDs from `GET /compliance/verify`. Try `GET /compliance/report?framework=HIPAA&station=health&window=14d&agentId=default`. Omit the station to include every mapped check. When the window is omitted, the report defaults to 14 days and the fleet route defaults to 30 days. Omit the framework to use SOC 2. AMC refuses unknown names. To compare the fleet, pass the same framework, station and window to `GET /compliance/fleet` and copy the report’s `windowEndTs` into the query. Its value is the last included millisecond. Studio hides a comparison if either end of the period differs.
 
-For a new file, send `POST /api/v1/compliance/report` with a relative workspace path. Pick a fresh name for each report.
+The event percentages cover this agent across all stations and frameworks in the period. The self-reported tier includes records that lack a verified chain. It does not identify who wrote a record.
+
+Send options for report, fleet and comparison requests in the JSON body. A query string with options is rejected. For a new file, send `POST /api/v1/compliance/report` with a relative workspace path. Pick a fresh name for each report.
 
 ```json
 {
