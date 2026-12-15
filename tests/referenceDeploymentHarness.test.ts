@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
-import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator, verifyRestoredWorkspace } from "../qualification/reference-deployment/checks/backup.mjs";
+import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator, reviewRestoredCopy, verifyRestoredWorkspace } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
 import { createBackup, takeBackupPair, governedTurn, isPrefix, isRestoredPrefix, probeReport, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
@@ -87,6 +87,42 @@ describe("reference deployment operator", () => {
     }
     for (const count of [0, -1, NaN, 0.5]) expect(verifyRestoredWorkspace(ctx, "recovery", pin, count).ok).toBe(false);
   });
+
+  it.each(["restore", "warning", "missing", "broken", "unrelated", "short", "unproven", "orphan", "different revision", "different digest", "untrusted", "verify throws", "ok"])(
+    "does not change an unverified recovery copy (%s)", (mode) => {
+      const pin = "a".repeat(64);
+      const username = "amc-probe-" + "3".repeat(24);
+      const calls: string[] = [];
+      const policy = { revision: 2, sha256: "b".repeat(64), mode: "block" };
+      const source = { hashes: ["a", "b", "c"], count: 3 };
+      const ledger = { linked: true, integrity: mode === "broken" ? "bad" : "ok", count: 2,
+        hashes: ["a", mode === "unrelated" ? "x" : "b"], sessions: ["s1", "s2"] };
+      const ctx = { run: (_cmd: string, args: string[]) => {
+        const cmd = args.join(" ");
+        if (cmd.includes("RESTORE_WARNING")) return { status: 0, stdout: mode === "warning" ? "unexpected" : "" };
+        if (cmd.includes("integrity_check")) return { status: mode === "missing" ? 1 : 0, stdout: JSON.stringify(ledger) };
+        if (cmd.includes("amc verify")) {
+          calls.push("verify");
+          if (mode === "verify throws") throw new Error("verifier stopped");
+          return { status: 0, stdout: JSON.stringify({ ok: true, headAnchor: { status: "matched", checked: mode !== "unproven", position: mode === "short" ? 1 : 2 } }) };
+        }
+        if (cmd.includes("amc firewall status")) {
+          const revision = mode === "different revision" ? 3 : 2;
+          const currentPolicy = { ...policy, revision, enabled: true, integrity: "trusted", sha256: mode === "different digest" ? "c".repeat(64) : policy.sha256 };
+          return { status: 0, stdout: JSON.stringify({ mode: "block", policyCommitted: mode !== "orphan", enabled: true, policyRevision: revision,
+            integrity: "trusted", trusted: mode !== "untrusted", rollout: { currentPolicy } }) };
+        }
+        if (cmd.includes("amc user revoke")) { calls.push("revoke"); return { status: 0, stdout: "" }; }
+        if (cmd.includes("amc user list")) { calls.push("list"); return { status: 0, stdout: username + " | roles=OPERATOR | status=REVOKED | created=s" }; }
+        throw new Error("unexpected operation");
+      } };
+      const inspect = () => reviewRestoredCopy(ctx, { namespace: "restored", monitor: pin, username, source, policy, status: mode === "restore" ? 1 : 0 });
+      if (mode === "verify throws") expect(inspect).toThrow("verifier stopped");
+      else expect(inspect().every((row: { ok: boolean }) => row.ok)).toBe(mode === "ok");
+      if (mode === "ok") expect(calls).toEqual(["verify", "revoke", "list"]);
+      else expect(calls.filter(call => call !== "verify")).toEqual([]);
+    }
+  );
 
   it("requires independent confirmation of a revoked probe in the restored workspace", () => {
     const username = "amc-probe-" + "2".repeat(24);

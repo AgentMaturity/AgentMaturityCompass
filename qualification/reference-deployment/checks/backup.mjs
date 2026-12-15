@@ -98,12 +98,62 @@ export function verifyRestoredWorkspace(ctx, namespace, monitor, count) {
   return criterion("amc verify on the restored ledger", ok, detail);
 }
 
+/** A trust pin by itself cannot demonstrate that an enabled policy survived recovery. */
+function firewallIdentity(ctx, monitor, opts = {}) {
+  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return null;
+  const run = inPod(ctx, `cd /data/amc && AMC_EXPECTED_MONITOR_FINGERPRINT=${monitor} amc firewall status --json`, { ...opts, quiet: true });
+  if (run.status !== 0) return null;
+  let status;
+  try { status = JSON.parse(run.stdout); } catch { return null; }
+  const policy = status?.rollout?.currentPolicy;
+  if (!policy || status.trusted !== true || status.integrity !== "trusted" || status.policyCommitted !== true
+    || policy.integrity !== "trusted" || policy.enabled !== true || status.enabled !== true
+    || !["observe", "warn", "block"].includes(policy.mode) || policy.mode !== status.mode
+    || !Number.isSafeInteger(policy.revision) || policy.revision < 1 || status.policyRevision !== policy.revision
+    || typeof policy.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(policy.sha256)) return null;
+  return { revision: policy.revision, sha256: policy.sha256, mode: policy.mode };
+}
+
+/** Leave a failed copy offline. Even a cleanup write can change the evidence we are trying to verify. */
+export function reviewRestoredCopy(ctx, { namespace, monitor, username, source, policy, status }) {
+  const rows = [];
+  const quarantine = () => [...rows, criterion("copy held offline without account changes", false,
+    "Do not start this workspace. Preserve the copy for diagnosis and treat the temporary probe account as active.")];
+  if (status !== 0) {
+    rows.push(criterion("restore into the new namespace and volume", false, { exit: status }));
+    return quarantine();
+  }
+  const warnings = restoreWarnings(ctx, { namespace, pod: "restore", target: "/data/amc" });
+  rows.push(criterion("restore into the new namespace and volume", warnings.unexpected.length === 0,
+    { exit: status, warnings: warnings.all }));
+  if (warnings.unexpected.length) return quarantine();
+  const opts = { namespace, pod: "restore", container: "tool" };
+  const copy = ledgerSnapshot(ctx, opts);
+  rows.push(criterion("restored ledger links and integrity check", copy?.linked === true && copy.integrity === "ok", summary(copy)));
+  rows.push(criterion("restored head is a prefix of the source chain (beyond the restore's own audit rows)", isRestoredPrefix(copy, source),
+    { restored: copy?.count ?? null, source: source?.count ?? null }));
+  if (rows.some(row => !row.ok)) return quarantine();
+  const verified = verifyRestoredWorkspace(ctx, namespace, monitor, copy.count);
+  rows.push(verified);
+  if (!verified.ok) return quarantine();
+  const recovered = firewallIdentity(ctx, monitor, opts);
+  const matches = !!policy && !!recovered && policy.revision === recovered.revision && policy.sha256 === recovered.sha256 && policy.mode === recovered.mode;
+  rows.push(criterion("trusted firewall policy, mode and revision match the source", matches, { source: policy, recovered }));
+  if (!matches) return quarantine();
+  const retired = Boolean(username) && retireRestoredOperator(ctx, namespace, username);
+  rows.push(criterion("operator revoked on restored copy", retired, retired ? null : "Keep this copy offline. Temporary access may remain active."));
+  return rows;
+}
+
 async function br1(ctx) {
   const criteria = [];
   ctx.state.loadBackup = null;
   const controls = captureControls(ctx);
   if (!controls) return verdict([criterion("read the separate checkpoint store", false)]);
   if (controls.count === 0) return notRun("Create a signed control in the rehearsal workspace before testing its recovery.");
+  const policy = firewallIdentity(ctx, ctx.state.monitor?.fingerprint);
+  if (!policy) return verdict([criterion("committed and trusted firewall policy on source", false,
+    "Enable a signed firewall policy in the isolated rehearsal deployment and confirm its trust before taking the backup.")]);
   const windows = [];
   const { backup, turn, username } = await withDeploymentOperator(ctx, async (username) => {
     const clock = inPod(ctx, "date +%s%3N", { quiet: true });
@@ -149,20 +199,8 @@ async function br1(ctx) {
   criteria.push(criterion("amc backup verify passes", verify.status === 0, { exit: verify.status }));
   if (verify.status !== 0) return verdict(criteria);
   const restored = restoreInPod(ctx, { namespace, pod: "restore", backup, target: "/data/amc" });
-  let copy, warnings;
-  try {
-    warnings = restoreWarnings(ctx, { namespace, pod: "restore", target: "/data/amc" });
-    criteria.push(criterion("restore into the new namespace and volume", restored.status === 0, { exit: restored.status, warnings: warnings.all }));
-    copy = ledgerSnapshot(ctx, { namespace, pod: "restore", container: "tool", db: "/data/amc/.amc/evidence.sqlite" });
-    criteria.push(verifyRestoredWorkspace(ctx, namespace, backup.monitor, copy?.count));
-  } finally {
-    const retired = Boolean(username) && retireRestoredOperator(ctx, namespace, username);
-    criteria.push(criterion("operator revoked on restored copy", retired));
-  }
+  criteria.push(...reviewRestoredCopy(ctx, { namespace, monitor: backup.monitor, username, source, policy, status: restored.status }));
 
-  criteria.push(criterion("restored ledger verifies (chain links, integrity_check, no restore warning beyond open-session seals)",
-    copy?.linked === true && copy.integrity === "ok" && warnings.unexpected.length === 0, { ...summary(copy), unexpected: warnings.unexpected }));
-  criteria.push(criterion("restored head is a prefix of the source chain (beyond the restore's own audit rows)", isRestoredPrefix(copy, source), { restored: copy?.count ?? null, source: source?.count ?? null }));
   if (criteria.every(row => row.ok)) ctx.state.loadBackup = { ...backup, controls };
   return verdict(criteria);
 }
