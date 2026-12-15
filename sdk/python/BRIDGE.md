@@ -41,7 +41,7 @@ if not receipt.ok or not receipt.body.get("received"):
 print(receipt.body["sessionId"], receipt.body["eventId"])
 ```
 
-`report_evidence` posts to `/bridge/evidence`. To group events, reuse a fresh session ID and the same lease. Set `complete=True` only on the last event. A closed session refuses further writes. `report_telemetry` uses `/bridge/telemetry` for `agent_process_started`, `agent_stdout`, `agent_stderr` and `agent_process_exited`. Reserve the exit event for a process that really exited. The text filters cannot guarantee removal of all sensitive content.
+`report_evidence` posts to `/bridge/evidence`. To group events, reuse a fresh session ID and the same lease. Set `complete=True` only on the last event. A closed session refuses further writes. `report_telemetry` uses `/bridge/telemetry` for `agent_process_started`, `agent_stdout`, `agent_stderr` and `agent_process_exited`. Reserve the exit event for a process that really exited. Before sending report data, the client masks recognized tokens and private-key blocks in nested strings. It refuses reports whose field names would collide after filtering. The filters cannot guarantee removal of all sensitive content. Model prompts still go to the configured model, so keep private inputs out of examples.
 
 ## Send a model request
 

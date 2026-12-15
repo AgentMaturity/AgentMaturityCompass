@@ -76,10 +76,10 @@ class AMCClientConfig:
 # ---------------------------------------------------------------------------
 
 _SECRET_PATTERNS: List[re.Pattern] = [
-    re.compile(r"sk-[A-Za-z0-9]{10,}"),
+    re.compile(r"-----BEGIN (?P<label>(?:[A-Z0-9-]+ )?PRIVATE KEY)-----.*?(?:-----END (?P=label)-----|\Z)", re.S),
+    re.compile(r"sk-[A-Za-z0-9_-]{10,}"),
     re.compile(r"(?:api|secret|token|key)\s*[:=]\s*[A-Za-z0-9._-]{10,}", re.IGNORECASE),
     re.compile(r"bearer\s+[A-Za-z0-9._-]{10,}", re.IGNORECASE),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
 
 
@@ -89,6 +89,23 @@ def redact_text(text: str) -> str:
     for pattern in _SECRET_PATTERNS:
         result = pattern.sub("[REDACTED]", result)
     return result
+
+
+def _redact_report(value: Any) -> Any:
+    """Filter strings before serialization so one truncated key cannot consume other fields."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, (tuple, list)):
+        return [_redact_report(item) for item in value]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            name = redact_text(key) if isinstance(key, str) else key
+            if name in result:
+                raise ValueError("Redaction would merge fields. Use non-sensitive field names.")
+            result[name] = _redact_report(item)
+        return result
+    return value
 
 
 def hash_value(value: Union[str, dict, list]) -> str:
@@ -290,7 +307,7 @@ class AMCClient:
         """
         return self._call_bridge("/bridge/evidence", {
             "session_id": session_id, "event_type": event_type,
-            "payload": payload, "complete": complete,
+            "payload": _redact_report(payload), "complete": complete,
         })
 
     def report_telemetry(
@@ -307,7 +324,7 @@ class AMCClient:
         body: Dict[str, Any] = {
             "sessionId": session_id,
             "eventType": event_type,
-            "payload": redact_text(payload) if isinstance(payload, str) else payload,
+            "payload": _redact_report(payload),
         }
         if correlation_id:
             body["correlationId"] = correlation_id
@@ -327,14 +344,10 @@ class AMCClient:
         run_id: Optional[str] = None,
     ) -> AMCBridgeResponse:
         """Report agent output as a telemetry event."""
-        if isinstance(value, str):
-            payload_value = redact_text(value)
-        else:
-            payload_value = json.loads(redact_text(json.dumps(value)))
         return self.report_telemetry(
             session_id=session_id,
             event_type="agent_stdout",
-            payload=payload_value,
+            payload=value,
             run_id=run_id,
             provider=provider,
         )
