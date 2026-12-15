@@ -337,6 +337,7 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });
+    expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(true);
   } finally { ledger.restore(); }
 });
 test("a NOT PINNED verdict read while a writer appended also says history changed, so it is not shown as only waiting for the pin", async () => {
@@ -349,6 +350,7 @@ test("a NOT PINNED verdict read while a writer appended also says history change
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringMatching(/^NOT PINNED: /) });
     expect(verified.error).toContain("Recorded history changed during verification");
+    expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(false);
   } finally { ledger.restore(); }
 });
 test("a release that completes the task while its turn waits for settled history wins; the turn is not dispatched (P0-62 review)", async () => {

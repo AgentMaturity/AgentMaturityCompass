@@ -32,6 +32,21 @@ const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 
 class ProbeFailure extends Error {}
 
+// A concurrent audit append can change the authenticated head while a verifier reads it.
+// Only the standalone refusal is retryable. A failed trust check may carry the same sentence as a suffix.
+export function probeCanRefresh(view) {
+  return view.state === "closed" && view.verification === "failed" &&
+    view.error === "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
+}
+
+function validScope(view) {
+  const { scope, unfinalizedSessions: open } = view.verificationScope ?? {};
+  if (!Array.isArray(open)) return false;
+  if (VERIFIED.has(view.verification)) return scope === "complete-ledger" && open.length === 0;
+  return view.verification === PREFIX && scope === "verified-prefix" && open.length > 0 &&
+    open.every(id => typeof id === "string" && id.trim() && id !== view.sessionId);
+}
+
 /** Run the probe; never throws. Returns {status: "verified"|"verified-prefix"|"failed", steps, ...}. */
 export async function governedTurnProbe(options) {
   const { baseUrl, username, password, pairingCode, agentId = "default", fetchImpl = fetch,
@@ -43,14 +58,21 @@ export async function governedTurnProbe(options) {
   let cookie = "";
   let csrf = "";
 
+  function remaining() {
+    const ms = deadline - Date.now();
+    if (!(ms > 0)) throw new ProbeFailure("probe timeout");
+    return Math.min(30_000, Math.ceil(ms));
+  }
+  const waitForUpdate = () => delay(Math.min(pollMs, remaining()));
   async function call(path, { method = "GET", body } = {}) {
     const headers = { accept: "application/json", connection: "close" };
     if (cookie) headers.cookie = cookie;
     if (body !== undefined) headers["content-type"] = "application/json";
     if (method !== "GET" && path.startsWith(API)) Object.assign(headers, { origin, "x-amc-native-intent": INTENT, "x-amc-native-csrf": csrf });
     const response = await fetchImpl(origin + path, { method, headers, redirect: "error", body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(Math.max(1_000, Math.min(30_000, deadline - Date.now()))) });
+      signal: AbortSignal.timeout(remaining()) });
     const text = await response.text();
+    remaining();
     let json = null;
     try { json = JSON.parse(text); } catch { /* non-JSON bodies are reported by status only */ }
     return { status: response.status, json, headers: response.headers };
@@ -75,7 +97,7 @@ export async function governedTurnProbe(options) {
         try { ({ status } = await call("/healthz")); } catch (error) { if (Date.now() >= until) throw error; }
         if (status === 200) return { httpStatus: status };
         expect(status === undefined || Date.now() < until, `GET /healthz answered ${status}`);
-        await delay(pollMs);
+        await waitForUpdate();
       }
     });
     await step("readyz", async () => {
@@ -83,7 +105,7 @@ export async function governedTurnProbe(options) {
         const { status, json } = await call("/readyz");
         if (status === 200) return { httpStatus: status };
         if (Date.now() >= until) throw new ProbeFailure(`GET /readyz answered ${status}${json?.reasons ? `: ${JSON.stringify(json.reasons)}` : ""}`);
-        await delay(pollMs);
+        await waitForUpdate();
       }
     });
     // pairingCode: a string, or a function that mints one once Studio is ready (the rollback drill).
@@ -124,64 +146,58 @@ export async function governedTurnProbe(options) {
       return { httpStatus: status, agentId: admittedAgent };
     });
     result.agentId = admittedAgent;
-    const query = `agentId=${encodeURIComponent(admittedAgent)}`;
+    const query = `?agentId=${encodeURIComponent(admittedAgent)}`;
+    let revision;
     await step("submit", async () => {
       const body = { clientRequestId: randomUUID(), agentId: admittedAgent, provider: "stub", tools: "none",
         prompt: "AMC post-deploy governed-turn probe.", maxSteps: 1, maxTokens: 64 };
       const { status, json } = await call(API, { method: "POST", body });
-      expect(status === 202 && typeof json?.data?.taskId === "string", `POST ${API} answered ${status}${json?.error ? `: ${json.error}` : ""}`);
-      result.taskId = json.data.taskId;
+      const submitted = json?.data;
+      expect(status === 202 && json?.ok === true && typeof submitted?.taskId === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,199}$/.test(submitted.taskId)
+        && Number.isSafeInteger(submitted.revision) && submitted.revision > 0 && typeof submitted.sessionId === "string" && submitted.sessionId.trim(),
+        `POST ${API} answered ${status}${json?.error ? `: ${json.error}` : ""}`);
+      result.taskId = submitted.taskId;
+      result.sessionId = submitted.sessionId;
+      revision = submitted.revision;
       return { httpStatus: status, taskId: result.taskId };
     });
-    let task;
+    const path = `${API}/${result.taskId}`;
+    function sameTurn(view) {
+      expect(view?.taskId === result.taskId && view.sessionId === result.sessionId && view.revision === revision, "task, session or revision changed");
+      return view;
+    }
+    async function poll() {
+      const { status, json } = await call(`${path}${query}&cursor=0`);
+      expect(status === 200 && json?.ok === true, `GET ${API}/:taskId answered ${status}`);
+      return sameTurn(json.data?.task);
+    }
     await step("turn", async () => {
-      for (;;) {
-        const { status, json } = await call(`${API}/${result.taskId}?${query}&cursor=0`);
-        expect(status === 200, `GET ${API}/:taskId answered ${status}`);
-        task = json.data.task;
-        if (SETTLED.has(task.state)) break;
-        expect(Date.now() < deadline, `task still ${task.state} at the timeout`);
-        await delay(pollMs);
+      let task = await poll();
+      while (!SETTLED.has(task.state)) {
+        await waitForUpdate();
+        task = await poll();
       }
       expect(task.state === "idle", `turn ended in state ${task.state}${task.error ? `: ${task.error}` : ""}`);
-      result.sessionId = task.sessionId ?? null;
-      return { state: task.state, revision: task.revision };
+      return { state: task.state, revision };
     });
     await step("verify", async () => {
-      const path = `${API}/${result.taskId}`;
-      async function refresh() {
-        expect(Date.now() < deadline, "verification did not finish before the timeout");
-        await delay(pollMs);
-        expect(Date.now() < deadline, "verification did not finish before the timeout");
-        const { status, json } = await call(`${path}?${query}&cursor=0`);
-        expect(status === 200 && json?.data?.task, `GET ${API}/:taskId answered ${status}`);
-        return json.data.task;
-      }
-      const sameTurn = view => result.sessionId && view.taskId === result.taskId && view.sessionId === result.sessionId;
-      // A backup may append its own audit row between the verifier's two head reads. Require the exact
-      // standalone freshness refusal. A signature or trust failure can carry the same sentence as a suffix.
-      const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
-      let expectedRevision = task.revision;
       let view;
       for (let attempt = 1; ; attempt++) {
-        expect(Date.now() < deadline, "verification did not finish before the timeout");
         result.verificationAttempts = attempt;
-        const { status, json } = await call(`${path}/verify?${query}`, { method: "POST", body: { expectedRevision } });
-        expect(status === 200 && json?.data, `POST ${API}/:taskId/verify answered ${status}${json?.error ? `: ${json.error}` : ""}`);
-        view = json.data;
-        while (view.state === "verifying") view = await refresh();
-        if (attempt > 1) expect(sameTurn(view) && view.revision === expectedRevision && view.state === "closed", "verified task changed during recheck");
-        if (attempt >= 3 || view.verification !== "failed" || view.error !== stale || !sameTurn(view)
-            || !Number.isSafeInteger(view.revision) || view.state !== "closed") break;
-        const current = await refresh();
-        expect(sameTurn(current) && current.state === "closed" && current.revision === view.revision
-          && current.verification === "failed" && current.error === stale, "task changed before recheck");
-        expectedRevision = current.revision;
+        const { status, json } = await call(`${path}/verify${query}`, { method: "POST", body: { expectedRevision: revision } });
+        expect(status === 200 && json?.ok === true, `POST ${API}/:taskId/verify answered ${status}${json?.error ? `: ${json.error}` : ""}`);
+        view = sameTurn(json.data);
+        while (view.state === "verifying") {
+          await waitForUpdate();
+          view = await poll();
+        }
+        if (attempt >= 3 || !probeCanRefresh(view)) break;
+        await waitForUpdate();
+        expect(probeCanRefresh(await poll()), "task changed before recheck");
       }
       result.verification = view.verification;
-      // Report the sessions outside the verified prefix even when the verifier had to refresh.
       result.verificationScope = view.verificationScope ?? null;
-      expect(VERIFIED.has(view.verification) || view.verification === PREFIX, `verification is ${view.verification}${view.error ? `: ${view.error}` : ""}`);
+      expect(view.state === "closed" && validScope(view), `verification is ${view.verification}${view.error ? `: ${view.error}` : ""}`);
       return { httpStatus: 200, state: view.state, verification: view.verification, verificationScope: result.verificationScope };
     });
 

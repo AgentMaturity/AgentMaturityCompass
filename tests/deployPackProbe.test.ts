@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { governedTurnProbe } from "../scripts/deploy/governed-turn-probe.mjs";
 import { read, root } from "./helpers/deployPackFixtures.js";
 
@@ -37,6 +37,8 @@ afterEach(async () => {
 });
 
 const ok = () => ({ status: 200, body: { status: "OK" } });
+const submitted = { taskId: "task-00000001", sessionId: "session-probe", revision: 1 };
+const scope = { scope: "complete-ledger", unfinalizedSessions: [] };
 const csrf = "a".repeat(64);
 const authRoutes: Record<string, Handler> = {
   "/healthz": ok, "/readyz": ok,
@@ -51,10 +53,10 @@ function governedServer(verification: string, seen: string[] = []): Record<strin
     "/api/v1/native-tasks/options": options,
     "/api/v1/native-tasks": (req, body) => {
       seen.push(`${req.headers["x-amc-native-intent"]}|${req.headers["x-amc-native-csrf"]}|${req.headers.cookie}|${body.provider}|${body.tools}`);
-      return { status: 202, body: { ok: true, data: { taskId: "task-00000001" } } };
+      return { status: 202, body: { ok: true, data: submitted } };
     },
-    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { state: "idle", revision: 1, sessionId: "session-probe" } } } }),
-    "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { state: "closed", revision: body.expectedRevision, verification,
+    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { ...submitted, state: "idle" } } } }),
+    "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { ...submitted, state: "closed", revision: body.expectedRevision, verification,
       verificationScope: verification === "anchored-prefix" ? { scope: "verified-prefix", unfinalizedSessions: ["gw-1"] }
         : verification === "externally-anchored" ? { scope: "complete-ledger", unfinalizedSessions: [] } : null } } })
   };
@@ -96,6 +98,7 @@ describe("governed-turn probe", () => {
     ["kept moving", "failed", 3],
     ["different session", "failed", 1],
     ["different revision", "failed", 1],
+    ["first revision changed", "failed", 1],
     ["other failure", "failed", 1],
     ["signature and advancement", "failed", 1],
     ["refresh unavailable", "failed", 1]
@@ -105,7 +108,7 @@ describe("governed-turn probe", () => {
     const path = "/api/v1/native-tasks/task-00000001";
     const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
     const error = mode === "signature and advancement" ? "Bad signature. " + stale : mode === "other failure" ? "Bad signature." : stale;
-    const closed = { taskId: "task-00000001", sessionId: "session-probe", revision: 2, state: "closed", verification: "failed", error };
+    const closed = { ...submitted, revision: mode === "first revision changed" ? 2 : 1, state: "closed", verification: "failed", error };
     const poll = routes[path]!;
     routes[path] = (req, body) => {
       if (!revisions.length) return poll(req, body);
@@ -116,14 +119,49 @@ describe("governed-turn probe", () => {
     };
     routes[path + "/verify"] = (_req, body) => {
       revisions.push(body.expectedRevision);
-      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed, error: null, verification: "externally-anchored" } : closed;
+      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed, error: null, verification: "externally-anchored", verificationScope: scope } : closed;
       return { status: 200, body: { ok: true, data } };
     };
     const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5_000, pollMs: 5 });
     expect(result.status).toBe(status);
     expect(seen).toHaveLength(1);
-    expect(revisions).toEqual([1, 2, 2].slice(0, count));
+    expect(revisions).toEqual([1, 1, 1].slice(0, count));
     if (count > 1) expect(result.verificationAttempts).toBe(count);
+  });
+
+  it.each([
+    { taskId: "other" }, { sessionId: "other" }, { revision: 2 }, { state: "released" },
+    { verificationScope: null }, { verificationScope: { scope: "complete-ledger", unfinalizedSessions: ["gw-1"] } },
+    { verification: "anchored-prefix", verificationScope: { scope: "verified-prefix", unfinalizedSessions: [] } },
+    { verification: "anchored-prefix", verificationScope: { scope: "verified-prefix", unfinalizedSessions: ["session-probe"] } }
+  ])("refuses a changed task or inconsistent verification scope on the first response %j", async change => {
+    const path = "/api/v1/native-tasks/task-00000001/verify";
+    const routes = governedServer("externally-anchored"), verify = routes[path]!;
+    routes[path] = (req, body) => {
+      const reply = verify(req, body);
+      Object.assign((reply.body as { data: object }).data, change);
+      return reply;
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5000 });
+    expect(result.status).toBe("failed");
+    expect(result.failedStep).toBe("verify");
+  });
+
+  it("cannot pass a verification returned after the deadline", async () => {
+    const baseUrl = await stub(governedServer("externally-anchored"));
+    let offset = 0;
+    const now = Date.now;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+    try {
+      const fetchImpl: typeof fetch = async (url, init) => {
+        const reply = await fetch(url, init);
+        if (String(url).includes("/verify?")) offset = 6_000;
+        return reply;
+      };
+      const result = await governedTurnProbe({ baseUrl, username: "u", password: "p", fetchImpl, timeoutMs: 5000 });
+      expect(result.status).toBe("failed");
+      expect(result.failedStep).toBe("verify");
+    } finally { clock.mockRestore(); }
   });
 
   it("reports an anchored verified prefix as its own status, never as verified, and records what it covers", async () => {
