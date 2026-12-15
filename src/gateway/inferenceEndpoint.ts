@@ -1,7 +1,8 @@
 // The example clients each use one protocol. A restricted profile signs the
 // narrow route prefix as well as the identifier checked by the lease verifier.
+export const inferenceModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 export function inferenceEndpoint(route: string, model: string): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(model)) {
+  if (!inferenceModelPattern.test(model)) {
     throw Error("Use a single model ID without wildcards or spaces with --model-only.");
   }
   switch (route) {

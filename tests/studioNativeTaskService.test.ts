@@ -340,6 +340,20 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
     expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(true);
   } finally { ledger.restore(); }
 });
+test("a later ledger append withdraws the pin instruction while preserving a failed verdict", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Synthetic unpinned verify."))).taskId);
+  const checked = await s.verify(actor, task.taskId, task.revision);
+  expect(checked).toMatchObject({ verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: expect.stringContaining("pin-monitor") });
+  appendForeignSession(root);
+  const view = s.poll(actor, task.taskId).task;
+  expect(view.verification).toBe("failed");
+  expect(view.verificationReason).toBeUndefined();
+  expect(view.error).not.toMatch(/NOT PINNED:|pin-monitor/);
+  expect(view.error).toMatch(/verify/i);
+});
+
+
 test("a NOT PINNED verdict read while a writer appended also says history changed, so it is not shown as only waiting for the pin", async () => {
   const s = service();
   const task = await idle(s, (await s.start(actor, input("Synthetic moved unpinned verify."))).taskId);
@@ -348,7 +362,9 @@ test("a NOT PINNED verdict read while a writer appended also says history change
     ledger.appendOnCall(8, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
-    expect(verified).toMatchObject({ verification: "failed", error: expect.stringMatching(/^NOT PINNED: /) });
+    expect(verified.verification).toBe("failed");
+    expect(verified.verificationReason).toBeUndefined();
+    expect(verified.error).not.toMatch(/NOT PINNED:|pin-monitor/);
     expect(verified.error).toContain("Recorded history changed during verification");
     expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(false);
   } finally { ledger.restore(); }

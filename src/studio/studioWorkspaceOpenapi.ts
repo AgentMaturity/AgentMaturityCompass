@@ -1,3 +1,4 @@
+import { inferenceModelPattern } from "../gateway/inferenceEndpoint.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 // workspaceRouter accepts these legacy paths below /w/{workspaceId}/api.
@@ -63,9 +64,16 @@ function issueLease(byAgent: boolean): OpenApiOperation {
       },
       required: [...(byAgent ? [] : ["agentId"]), "ttl", "scopes"],
       if: { properties: { scopes: { pattern: "(?:^|,)\\s*gateway:(?:text|inference)\\s*(?:$|,)" } } },
-      then: { required: ["routes", "models"] },
-      allOf: [{ if: { properties: { scopes: { pattern: "^\\s*gateway:text\\s*$" } } },
-        then: { required: ["destinationSha256"] }, else: { not: { required: ["destinationSha256"] } } }],
+      then: { required: ["routes", "models"], properties: {
+        models: { pattern: inferenceModelPattern.source },
+        routes: { oneOf: [
+          { enum: ["/local/v1/chat/completions", "/openai/v1/chat/completions", "/anthropic/v1/messages"] },
+          { pattern: "^/gemini/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,127}:generateContent$" }
+        ] }
+      } },
+      allOf: [{ if: { properties: { scopes: { pattern: "(?:^|,)\\s*gateway:text\\s*(?:$|,)" } } },
+        then: { required: ["destinationSha256"], properties: { scopes: { pattern: "^\\s*gateway:text\\s*$" } } },
+        else: { not: { required: ["destinationSha256"] } } }],
       example: { ...(byAgent ? {} : { agentId: "default" }), ttl: "5m", scopes: "gateway:text",
         routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096, destinationSha256: "a".repeat(64) }
     }) },

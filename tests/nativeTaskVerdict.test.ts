@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentRunVerification } from "../src/agent/runReport.js";
-import { nativeEvidenceVerdict, verifyNativeTaskEvidence } from "../src/studio/nativeTaskVerdict.js";
+import { nativeEvidenceVerdict, verificationNotice, verifyNativeTaskEvidence } from "../src/studio/nativeTaskVerdict.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { renderTaskVerification } from "../src/console/assets/nativeTasksView.js";
 import { monitorPinStep } from "../src/ledger/ledgerIssuanceVerdict.js";
@@ -112,4 +112,18 @@ describe("Studio native-task evidence verdict", () => {
     const schema = (nativeTaskSchemas() as Record<string, { properties: Record<string, Record<string, unknown>> }>).NativeTaskVerificationScope;
     expect(schema.properties.unfinalizedSessions).not.toHaveProperty("maxItems");
   });
+});
+
+it("withdraws the pin instruction on cleanup failure even at the exact authenticated head", () => {
+  const verified = { verification: "failed" as const, pinOnlyMessage: "NOT PINNED: test pin instruction",
+    verificationStoreHead: "head", error: null };
+  expect(verificationNotice(verified, "head").verificationReason).toBe("MONITOR_PIN_REQUIRED");
+  for (const extra of [{ error: "The runtime's lease could not be revoked." }, { projectionError: "History is unavailable." },
+    { changedSince: 0 }, { error: "Lease failed.", projectionError: "History is unavailable." }]) {
+    const notice = verificationNotice({ ...verified, ...extra }, "head");
+    expect(notice.verificationReason).toBeUndefined();
+    expect(notice.error).not.toContain("pin instruction");
+    expect(notice.error).toMatch(/verify/i);
+    for (const message of [extra.error, extra.projectionError]) if (message) expect(notice.error).toContain(message);
+  }
 });

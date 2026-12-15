@@ -36,7 +36,7 @@ const CHECK_STEPS = { "workspace-key-consistency": { label: "Checked", state: "d
   "anchored-prefix": { label: "Partly checked", state: "done", hint: "Only the first part of the record was checked" },
   failed: { label: "Check failed", state: "stop" } };
 // Unknown or mixed failures remain failed. Only the recorder can identify the missing pin as the sole reason.
-const waitingForPin = task => task?.verification === "failed" && task.verificationReason === "MONITOR_PIN_REQUIRED";
+export const waitingForPin = task => task?.verification === "failed" && task.verificationReason === "MONITOR_PIN_REQUIRED";
 
 /**
  * The task as a route of four waypoints, from the task's own fields only. A read that is not confirmed (stale, or

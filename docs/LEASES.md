@@ -12,6 +12,8 @@ You can run an A4 example without issuing a lease yourself. Use this page when a
 4. Check the agent, server, model, time and limits. Choose **Grant access**. Save the **lease ID** so you can end access. Use **Copy token** once and give it to the authorized program through a private secret store. **Clear token** removes it from this page. A copied value may remain on your clipboard.
 5. To end access early, enter the ID under **Revoke a lease**. Check the ID before confirming. AMC checks revocation on the next call. A request already delivered to a provider can still finish. If Studio reports a missing audit receipt, access has ended. Check the signed revocation list and investigate the missing receipt.
 
+Use Studio or the [owner API](SDK.md) for text access. Both require a destination review. The general lease command directs you to this review.
+
 The form grants `gateway:text` for one exact model and path on the selected gateway route. It allows plain text messages. It excludes files, tools, streaming, extra model settings and self-reports.
 
 You see the first server's origin. The grant also covers the route and full base address, including any private path. A gateway using a different address will reject it. A proxy at the approved address can forward your messages. Ask whoever runs that server how it handles them.

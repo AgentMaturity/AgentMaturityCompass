@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -261,6 +262,18 @@ it("keeps an existing AMC token out of a new lease and the audit log", async () 
   } finally { await fromContract("/leases/revoke", { leaseId }); }
 });
 
+it("directs a CLI text grant to owner review before signing", () => {
+  const result = spawnSync(process.execPath, [join(process.cwd(), "dist/cli.js"), "lease", "issue",
+    "--agent", "default", "--scopes", "gateway:text", "--models", exact.models, "--routes", exact.routes],
+    { cwd: workspace, encoding: "utf8", env: { HOME: join(root, "home"), PATH: process.env.PATH,
+      AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE, AMC_CONTROL_CHECKPOINT_DIR: join(root, "checkpoints") } });
+  expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).toMatch(/Studio.+Workspace settings.+Leases/);
+  expect(result.stdout).not.toMatch(/eyJ[A-Za-z0-9_-]{120,}/);
+}, 30_000);
+
+
+
 it("checks permissions, exact models and routes in the published text grant request schema", async () => {
   for (const path of ["/agents/default/lease", "/leases/issue"]) {
     const input = { ...exact, scopes: "gateway:text", destinationSha256: "d".repeat(64), ...(path === "/leases/issue" ? { agentId: "default" } : {}) };
@@ -268,6 +281,15 @@ it("checks permissions, exact models and routes in the published text grant requ
     const schema = op.requestBody.content["application/json"]!.schema;
     const check = new Ajv2020({ strict: false, validateFormats: false }).compile(schema);
     expect(check(input)).toBe(true);
+    for (const fields of [{ models: "*" }, { models: "one,two" }, { routes: "/local" }, { routes: "/other/v1/chat/completions" },
+      { routes: "/local/v1/chat/completions,/openai/v1/chat/completions" }, { scopes: "gateway:text,toolhub:intent", destinationSha256: undefined },
+      { scopes: "gateway:llm,gateway:text", destinationSha256: undefined }]) {
+      const broken = { ...input, ...fields };
+      expect(check(broken), JSON.stringify(fields)).toBe(false);
+      expect((await request(path, broken)).status).toBe(400);
+    }
+
+
     for (const absent of ["routes", "models", "destinationSha256"]) {
       const broken = Object.fromEntries(Object.entries(input).filter(([key]) => key !== absent));
       expect(check(broken), absent).toBe(false);

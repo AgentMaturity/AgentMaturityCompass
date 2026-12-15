@@ -197,7 +197,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     } else if (status.refusal || result.turnEndReason !== "complete") finish(head, latest, "FAILED", status.refusal ?? "TURN_INCOMPLETE");
     else if (head.admission.workflow?.followUpMs && (head.attempt !== 2 || head.state !== "RUNNING" || status.requests !== 2 || latest.revision !== 2))
       finish(head, latest, "FAILED", "FOLLOW_UP_INCOMPLETE");
-    else if (result.verification === "failed" && (head.admission.workflow || !result.error?.startsWith("NOT PINNED:")))
+    else if (result.verification === "failed" && (head.admission.workflow || result.verificationReason !== "MONITOR_PIN_REQUIRED"))
       finish(head, latest, "NOT_VERIFIED", "EVIDENCE_UNCONFIRMED");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
     else {

@@ -18,7 +18,7 @@ import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
+import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
@@ -247,16 +247,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
+
+
     const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, error: entry.projectionError ?? entry.error,
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...verificationNotice(entry, p?.storeHeadEventHash),
       completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"),
       validationSelection: d.validation ?? null, validation, plans: p?.plans ?? [], usage: p?.usage,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.
-      ...(entry.verification === "failed" && entry.pinOnlyMessage && entry.error === entry.pinOnlyMessage && !entry.projectionError &&
-        p && p.storeHeadEventHash === entry.verificationStoreHead ? { verificationReason: "MONITOR_PIN_REQUIRED" as const } : {}),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
       history, resumeBlockedReason, runtimeStopsAt: entry.client ? entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
@@ -395,8 +395,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
       entry.verificationStoreHead = sameHead ? verificationHead : undefined;
       entry.verificationScope = verdict.scope;
-      if (sameHead && verdict.verificationReason === "MONITOR_PIN_REQUIRED" && verdict.error) entry.pinOnlyMessage = verdict.error;
-      entry.error = sameHead ? verdict.error : [verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
+      const missingPin = verdict.verificationReason === "MONITOR_PIN_REQUIRED" && verdict.error;
+      if (sameHead && missingPin) entry.pinOnlyMessage = missingPin;
+      // Keep pin instructions apart from cleanup failures. A later read may withdraw the instruction.
+      entry.error = sameHead ? (missingPin ? null : verdict.error) : [missingPin ? "The signer could not be confirmed." : verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
     } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
     finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
     return view(entry);
