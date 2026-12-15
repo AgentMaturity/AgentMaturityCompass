@@ -1,6 +1,6 @@
 // Proposed destination: tests/keys/asyncBackupCreate.test.ts. Root alone applies/builds/runs.
 import { sign, verify } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -309,6 +309,69 @@ test("a Studio backup leaves pairing, device and sign-in locks on the original h
     }
   };
   await hold(0);
+});
+
+test.each(["a4-projects", "a4-releases"])("an excluded ledger still governs selected nested %s", async directory => {
+  const f = fixture(), policy = loadOpsPolicy(f.workspace);
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/"];
+    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+    signOpsPolicy(f.workspace);
+    writeFileAtomic(join(team, directory, "receipt.json"), "selected", 0o600);
+    const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+    const { manifest, extracted } = inspect(f, result.outFile);
+    expect(existsSync(join(extracted, "backup-source", "team", ".amc"))).toBe(false);
+    expect(manifest.sourceWorkspaces).toContainEqual(expect.objectContaining({ path: realpathSync(team) }));
+  } finally { lockVault(team); }
+});
+
+test("an unselected team ledger cannot change ownership during archive signing", async () => {
+  const f = fixture(), policy = loadOpsPolicy(f.workspace);
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/", "backup-source/team/parked/"];
+    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+    signOpsPolicy(f.workspace);
+    writeFileAtomic(join(team, "a4-projects", "receipt.json"), "selected", 0o600);
+    boundary.afterSign = async () => { renameSync(join(team, ".amc"), join(team, "parked")); };
+    await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow("backup inputs changed");
+    expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+  } finally { lockVault(team); }
+});
+
+test("overlapping backup selections produce one verifiable project file", async () => {
+  const f = fixture(), policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = ["backup-source", "./backup-source/a4-projects/"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(f.workspace, "backup-source", "a4-projects", "receipt.json"), "one", 0o600);
+  const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+  const { manifest } = inspect(f, result.outFile);
+  expect(manifest.files.map((r: { path: string }) => r.path)).toEqual(["backup-source/a4-projects/receipt.json", "backup-source/owned.txt"]);
+});
+
+test("a live Enforce writer leaves no lock in the restored workspace or an agent's snapshot folder", async () => {
+  const f = fixture();
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    const paths = [".amc/enforce/resources", ".amc/agents/alpha/enforce/resources"];
+    for (const path of paths) writeFileAtomic(join(team, path, ".lifecycle-locks", "record.json"), "neighbor", 0o600);
+    await withControlFileLockAsync({ root: join(team, paths[0]!), name: "lifecycle", operation: () =>
+      withControlFileLockAsync({ root: join(team, paths[1]!), name: "lifecycle", operation: async () => {
+        const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+        const { extracted } = inspect(f, result.outFile);
+        for (const path of paths) {
+          const copy = join(extracted, "backup-source", "team", path);
+          expect(existsSync(join(team, path, ".lifecycle.lock"))).toBe(true);
+          expect(existsSync(join(copy, ".lifecycle.lock"))).toBe(false);
+          expect(readdirSync(join(copy, ".lifecycle-locks"))).toEqual(["record.json"]);
+        }
+      } }) });
+  } finally { lockVault(team); }
 });
 
 test("a nested workspace leaves its live writer with the source and keeps neighboring files", async () => {

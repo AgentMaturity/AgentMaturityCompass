@@ -413,10 +413,10 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     const assertInputsCurrent = (allowStudioDrift = false): void => {
       const current = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
       const currentPaths = new Set(current);
-      // Overlapping selections and literal path separators can create duplicate normalized paths.
-      const duplicateDrift = (selected.size !== files.length || currentPaths.size !== current.length) && JSON.stringify(current) !== JSON.stringify(files);
-      if (duplicateDrift) throw new Error("backup inputs changed while preparing. Check the backup policy for overlapping selections.");
       if (files.some(path => !currentPaths.has(path))) throw new Error("backup inputs changed while preparing. A selected file disappeared.");
+      if (canonicalize(sourceWorkspaces) !== canonicalize(captureManifestSources(workspace, files))) {
+        throw new Error("backup inputs changed while preparing. Check the source workspaces.");
+      }
       const changed = current.filter(path => !selected.has(path));
       const added = changed.some(path => !STUDIO_BACKUP_INPUT.test(path));
       for (const [path, before] of original) {

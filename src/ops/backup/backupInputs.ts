@@ -32,6 +32,7 @@ const studioLocks = [
   /^studio\/operator-factors\/\.operator$/,
   /^studio\/operator-links\/\.[0-9a-f]{64}$/,
   /^studio-native-tasks\/\.admission$/,
+  /^(?:agents\/[^/]+\/)?enforce\/resources\/\.lifecycle$/,
   /^transparency\/\.workspace-transparency$/,
   /^residency\/legal-holds\/\.holds$/
 ];
@@ -50,7 +51,7 @@ function isWriterLock(root: string, path: string): boolean {
 }
 
 export function collectFiles(root: string, include: string[], exclude: string[]): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   const selection = backupSelection(include, exclude);
   const isExcluded = (rel: string): boolean => selection.excludes(rel) ||
     rel.split("/").some(segment => segment.startsWith(".amc-backup-scratch-"));
@@ -70,7 +71,7 @@ export function collectFiles(root: string, include: string[], exclude: string[])
       if (entry.isDirectory()) {
         walk(rel);
       } else if (entry.isFile() && !isWriterLock(root, relNorm)) {
-        out.push(relNorm);
+        out.add(relNorm);
       }
     }
   };
@@ -81,7 +82,7 @@ export function collectFiles(root: string, include: string[], exclude: string[])
     }
     walk(clean);
   }
-  return out.sort((a, b) => a.localeCompare(b));
+  return [...out].sort((a, b) => a.localeCompare(b));
 }
 
 export function copySelectedFiles(params: {
@@ -110,16 +111,27 @@ export function evidenceSnapshotSha(workspace: string, snapshots: ReturnType<typ
 
 function manifestSources(workspace: string, files: readonly string[]): string[] {
   const roots = new Set([workspace]);
+  const projectOwners = new Set<string>();
   const nested = new Map<string, Set<string>>();
   for (const path of files) {
     if (isAbsolute(path) || path.split("/").includes("..")) throw new Error("backup manifest contains an invalid source path");
     const dir = path.split("/");
     for (let i = 1; i < dir.length - 1; i++) {
+      if (dir[i] === "a4-projects" || dir[i] === "a4-releases") projectOwners.add(dir.slice(0, i).join("/"));
       if (dir[i] !== ".amc") continue;
       const folder = dir.slice(0, i).join("/");
       if (!nested.has(folder)) nested.set(folder, new Set());
       nested.get(folder)!.add(dir.slice(i).join("/"));
     }
+  }
+  // Selecting a team's projects or releases also selects its storage and hold obligations,
+  // even if the policy deliberately omits every file in that team's .amc directory.
+  for (const folder of projectOwners) {
+    const owner = join(workspace, folder);
+    const marker = lstatSync(join(owner, ".amc"), { throwIfNoEntry: false });
+    if (!marker) continue;
+    if (!marker.isDirectory()) throw new Error("backup workspace has an invalid .amc directory");
+    roots.add(owner);
   }
   for (const [folder, selected] of nested) {
     roots.add(resourceCopyOwner(workspace, folder, selected) ?? join(workspace, folder));
