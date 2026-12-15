@@ -1,3 +1,6 @@
+import { emptyRolloutCounters, emptyRuleCounters, rolloutCountersConsistent,
+  type RuntimeFirewallRolloutCounters, type RuntimeFirewallRolloutRuleCounters,
+  type RuntimeFirewallRolloutEvidenceCounts } from "./firewallRolloutCounters.js";
 import { redactNullableWorkspacePath } from "../utils/workspacePathRedaction.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -118,36 +121,6 @@ interface RuntimeFirewallRolloutBinding {
   candidateAction: RuntimeFirewallAction;
   actualAction: RuntimeFirewallAction;
   enforcementSuppressed: boolean;
-}
-
-interface RuntimeFirewallRolloutEvidenceCounts {
-  totalEvaluations: number;
-  trustedEvaluations: number;
-  invalidEvaluations: number;
-  legacyUnclassifiedEvaluations: number;
-  otherPolicyEvaluations: number;
-}
-
-interface RuntimeFirewallRolloutCounters {
-  evaluations: number;
-  matchedEvaluations: number;
-  nonMatchedEvaluations: number;
-  candidateAllow: number;
-  wouldWarn: number;
-  wouldBlock: number;
-  actualAllow: number;
-  actualWarn: number;
-  actualBlock: number;
-  enforcementSuppressed: number;
-}
-
-interface RuntimeFirewallRolloutRuleCounters {
-  matches: number;
-  wouldWarn: number;
-  wouldBlock: number;
-  actualWarn: number;
-  actualBlock: number;
-  enforcementSuppressed: number;
 }
 
 export interface RuntimeFirewallRolloutStatus {
@@ -1244,47 +1217,6 @@ function redactRuntimeFirewallDecision(decision: RuntimeFirewallDecision): Runti
     eventPath: redactPath(decision.eventPath, decision.workspace),
     signaturePath: redactPath(decision.signaturePath, decision.workspace)
   };
-}
-
-function emptyRolloutCounters(): RuntimeFirewallRolloutCounters {
-  return {
-    evaluations: 0,
-    matchedEvaluations: 0,
-    nonMatchedEvaluations: 0,
-    candidateAllow: 0,
-    wouldWarn: 0,
-    wouldBlock: 0,
-    actualAllow: 0,
-    actualWarn: 0,
-    actualBlock: 0,
-    enforcementSuppressed: 0,
-  };
-}
-
-function emptyRuleCounters(): RuntimeFirewallRolloutRuleCounters {
-  return {
-    matches: 0,
-    wouldWarn: 0,
-    wouldBlock: 0,
-    actualWarn: 0,
-    actualBlock: 0,
-    enforcementSuppressed: 0,
-  };
-}
-
-function rolloutCountersConsistent(input: {
-  evidence: RuntimeFirewallRolloutEvidenceCounts;
-  counters: RuntimeFirewallRolloutCounters;
-}): boolean {
-  const { evidence, counters } = input;
-  return evidence.totalEvaluations === evidence.trustedEvaluations + evidence.invalidEvaluations
-    && evidence.trustedEvaluations === (
-      evidence.legacyUnclassifiedEvaluations + evidence.otherPolicyEvaluations + counters.evaluations
-    )
-    && counters.evaluations === counters.matchedEvaluations + counters.nonMatchedEvaluations
-    && counters.evaluations === counters.candidateAllow + counters.wouldWarn + counters.wouldBlock
-    && counters.evaluations === counters.actualAllow + counters.actualWarn + counters.actualBlock
-    && counters.enforcementSuppressed <= counters.wouldWarn + counters.wouldBlock;
 }
 
 function rolloutThresholdsEqual(

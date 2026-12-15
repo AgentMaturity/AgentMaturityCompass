@@ -839,16 +839,13 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
     const before = {
       config: snapshot(paths.config),
-      ignore: ignoreBefore,
       token: snapshot(paths.token),
       manifest: snapshot(paths.manifest),
       signature: snapshot(paths.signature),
-      approval: approvalBefore,
-      approvalSignature: approvalSigBefore,
     };
     let savedPolicy = false;
     try {
-      if (mode === "control" && !before.approval.existed) {
+      if (mode === "control" && !approvalBefore.existed) {
         createFirstApprovalPolicySync(workspace);
         savedPolicy = true;
       }
@@ -866,7 +863,7 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
       }
     } catch (error) {
       restore(paths.config, before.config);
-      restore(paths.ignore, before.ignore);
+      restore(paths.ignore, ignoreBefore);
       restore(paths.token, before.token);
       restore(paths.manifest, before.manifest);
       restore(paths.signature, before.signature);
@@ -880,15 +877,15 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     }
     const files = [
       fileChange(paths.config, false, before.config, configBytes, false),
-      fileChange(paths.ignore, false, before.ignore, desiredIgnoreBytes, false),
+      fileChange(paths.ignore, false, ignoreBefore, desiredIgnoreBytes, false),
       fileChange(paths.token, true, before.token, Buffer.from(`${token}\n`), false),
       fileChange(paths.manifest, false, before.manifest, manifestBytes, false),
       { path: paths.signature, action: before.signature.existed ? "update" as const : "create" as const, sensitive: false },
     ];
     if (mode === "control") {
       files.push(
-        fileChange(approvalPath, false, before.approval, snapshot(approvalPath).bytes, false),
-        fileChange(approvalSigPath, false, before.approvalSignature, snapshot(approvalSigPath).bytes, false),
+        fileChange(approvalPath, false, approvalBefore, snapshot(approvalPath).bytes, false),
+        fileChange(approvalSigPath, false, approvalSigBefore, snapshot(approvalSigPath).bytes, false),
       );
     }
     return {
@@ -1083,14 +1080,13 @@ export function removeHookIntegration(options: RemoveHookIntegrationOptions): Ho
       : Buffer.from(nextIgnoreText, "utf8");
     const before = {
       config: snapshot(paths.config),
-      ignore: ignoreBefore,
       token: snapshot(paths.token),
       manifest: snapshot(paths.manifest),
       signature: snapshot(paths.signature)
     };
     const files = [
       fileChange(paths.config, false, before.config, nextConfig, options.dryRun === true),
-      fileChange(paths.ignore, false, before.ignore, nextIgnore, options.dryRun === true),
+      fileChange(paths.ignore, false, ignoreBefore, nextIgnore, options.dryRun === true),
       fileChange(paths.token, true, before.token, null, options.dryRun === true),
       fileChange(paths.manifest, false, before.manifest, null, options.dryRun === true),
       fileChange(paths.signature, false, before.signature, null, options.dryRun === true)
@@ -1120,7 +1116,7 @@ export function removeHookIntegration(options: RemoveHookIntegrationOptions): Ho
       revokeLeaseForCli({ workspace, leaseId: manifest.leaseId, reason: "AMC provider hook integration removed" });
     } catch (error) {
       restore(paths.config, before.config);
-      restore(paths.ignore, before.ignore);
+      restore(paths.ignore, ignoreBefore);
       throw error;
     }
     for (const path of [paths.token, paths.manifest, paths.signature]) if (existsSync(path)) unlinkSync(path);

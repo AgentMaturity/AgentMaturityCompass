@@ -389,7 +389,7 @@ The 4 October 2026 review covered 176 entries. Seven US entries joined the regis
 
 The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 116 entries. Another 68 entries have open questions or unconfirmed details.
 
-The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the register](../src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.
+The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the source register](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.
 
 | Jurisdiction | Entries | Verified |
 |---|---|---|

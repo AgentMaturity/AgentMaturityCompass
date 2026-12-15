@@ -273,7 +273,7 @@ Use [AmcAgent](../sdk/python/README.md) to drive a local agent, resume its work 
 
 ### Connect an existing app to the Bridge
 
-Use a short-lived `gateway:inference` lease limited to the approved route and model. For application reports, use a separate `bridge:report` lease. Reports remain self-reported after signing. The [Bridge guide](../sdk/python/BRIDGE.md) covers reporting, optional FastAPI, Flask and LangChain adapters, and receipt metadata.
+Use a short-lived `gateway:inference` lease limited to the approved route and model. For application reports, use a separate `bridge:report` lease. Reports remain self-reported after signing. Open `BRIDGE.md` in the folder created by `amc python-sdk` for reporting, optional FastAPI, Flask and LangChain adapters, and receipt metadata.
 
 Set `AMC_BRIDGE_URL` to your Bridge. Use HTTPS outside this computer.
 
