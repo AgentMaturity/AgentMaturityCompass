@@ -2,7 +2,7 @@
 import { captureControls, restoreControls } from "./controlArchive.mjs";
 import { spawn } from "node:child_process";
 import { createBackup, criterion, fullname, imageUnderTest, inPod, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, probeReport, restoreInPod, restoreNamespace, restoreWarnings,
-  startToolPod, summary, verdict, verifyRecoveryHead, withDeploymentOperator } from "./lib.mjs";
+  startToolPod, summary, takeBackupPair, verdict, verifyRecoveryHead, withDeploymentOperator } from "./lib.mjs";
 
 /** The restore namespace with its own volume and the one out-of-band passphrase it needs. */
 function prepareRestoreNamespace(ctx) {
@@ -47,7 +47,7 @@ export function countTurnWrites(source, backup, sessionId) {
 }
 
 /** Keep potential windows until Helm has identified the submitted session. A failed attempt is terminal. */
-export async function recordBackupWindow(capture, readSource, windows, load) {
+export async function recordBackupWindow(capture, readSource, windows, load, measured = 1) {
   let turn;
   const confirmation = load.then(report => { turn = report; });
   const candidates = [];
@@ -78,7 +78,7 @@ export async function recordBackupWindow(capture, readSource, windows, load) {
     if (index === 4) await confirmation;
     else await new Promise(resolve => setImmediate(resolve));
     const selected = choose();
-    if (selected || index === 4) return selected ?? result;
+    if ((selected && index >= measured) || index === 4) return selected ?? result;
   }
   throw new Error("No backup attempt was recorded.");
 }
@@ -115,8 +115,10 @@ async function br1(ctx) {
       const pod = `pod/${fullname(ctx)}-governed-turn`;
       const running = kubectl(ctx, ["wait", "--for=create", pod, "--timeout=60s"]).status === 0
         && kubectl(ctx, ["wait", "--for=condition=Ready", pod, "--timeout=60s"]).status === 0;
-      backup = running ? await recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint, index === 1 ? since : null),
-        () => ledgerSnapshot(ctx), windows, load)
+      const monitor = ctx.state.monitor?.fingerprint;
+      const pair = running ? takeBackupPair(ctx, monitor, since) : [];
+      backup = running ? await recordBackupWindow(index => pair[index - 1] ?? createBackup(ctx, `under-load-${index}`, monitor),
+        () => ledgerSnapshot(ctx), windows, load, pair.length)
         : { ok: false, error: "The governed workload did not start." };
     } finally {
       turn = await load;

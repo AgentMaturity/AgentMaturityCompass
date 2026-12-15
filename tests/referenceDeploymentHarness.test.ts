@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
 import { checks as backupChecks, countTurnWrites, recordBackupWindow, refusalReason, retireRestoredOperator, verifyRestoredWorkspace } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
-import { createBackup, governedTurn, isPrefix, isRestoredPrefix, probeReport, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
+import { createBackup, takeBackupPair, governedTurn, isPrefix, isRestoredPrefix, probeReport, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
 import { checks as upgradeChecks } from "../qualification/reference-deployment/checks/upgrade.mjs";
 import { buildReceipt, evaluateResults, loadMatrix, main, MATRIX_DIR, parseArgs, runChecks, targetProblems } from "../scripts/qualify-reference-deployment.mjs";
@@ -411,6 +411,26 @@ describe("which image each check qualifies (H1, H2)", () => {
     await silenced(() => rollbackChecks["RB-2"](cluster.ctx));
     expect(cluster.podImages()).toEqual([A]);
     expect(cluster.podClaims()).toEqual(["amc-rd-upg-amc"]);
+  });
+
+  it("starts consecutive measured captures before copying files and keeps the gap outside both windows", () => {
+    const calls: string[] = [];
+    const ctx = { run: (_cmd: string, args: string[]) => {
+      const line = args.at(-1)!;
+      calls.push(line);
+      if (line.includes("amc backup create")) return { status: 0, stdout: "started=10\nbackupId=one\nfinished=22\nstarted=24\nbackupId=two\nfinished=34\n" };
+      if (line.includes("auditor_ed25519.pub")) return { status: 0, stdout: "-----BEGIN PUBLIC KEY-----" };
+      return { status: 0, stdout: Buffer.from(line) };
+    } };
+    const pair = takeBackupPair(ctx, "a".repeat(64), 1);
+    expect(calls[0]?.match(/amc backup create/g)).toHaveLength(2);
+    expect(calls.filter(line => line.includes("amc backup create"))).toHaveLength(1);
+    expect(pair).toMatchObject([{ backupId: "one", started: 10, finished: 22 }, { backupId: "two", started: 24, finished: 34 }]);
+    expect(pair[0].sha256).not.toEqual(pair[1].sha256);
+    const writes = { turnWrites: [23, 25].map(ts => ({ ts, sessionId: "task" })) };
+    expect(pair.map((row: { started: number; finished: number }) => countTurnWrites(writes, row, "task"))).toEqual([0, 1]);
+    const broken = { run: () => ({ status: 0, stdout: "started=1\nfinished=2\nstarted=2\n" }) };
+    expect(takeBackupPair(broken, "a".repeat(64), 1)).toMatchObject([{ ok: false }]);
   });
 
   it("runs the current backup CLI with an initialized operator and the independently pinned monitor", () => {

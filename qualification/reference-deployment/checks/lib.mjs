@@ -237,9 +237,19 @@ const BACKUP_ENV = `${VAULT_ENV} AMC_BACKUP_PASSPHRASE_FILE="$AMC_VAULT_PASSPHRA
  * the auditor public key that signs it (trust on first use, read through the cluster API).
  */
 export function createBackup(ctx, label, monitor, afterAdmission = null) {
+  return captureBackups(ctx, [label], monitor, afterAdmission)[0];
+}
+
+/** Each command has its own window. Copying to the runner between commands can miss the entire task. */
+export function takeBackupPair(ctx, monitor, afterAdmission) {
+  return captureBackups(ctx, ["under-load-1", "under-load-2"], monitor, afterAdmission);
+}
+
+function captureBackups(ctx, labels, monitor, afterAdmission) {
+  const fail = error => [{ ok: false, error }];
   // Wait outside the measured interval. Only signed session events inside the CLI interval count.
   if (afterAdmission !== null && (!Number.isSafeInteger(afterAdmission) || afterAdmission < 1))
-    return { ok: false, error: "Missing Studio pod clock before admission." };
+    return fail("Missing Studio pod clock before admission.");
   const wait = afterAdmission === null ? "" : `node -e '
     const fs = require("node:fs"), dir = ".amc/studio-native-tasks", since = Number(process.argv[1]);
     const deadline = Date.now() + 60000;
@@ -250,16 +260,29 @@ export function createBackup(ctx, label, monitor, afterAdmission = null) {
       setTimeout(tick, 15);
     };
     tick();' ${afterAdmission} && `;
-  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return { ok: false, error: "No pinned monitor for backup and recovery." };
-  const path = `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`;
-  const created = inPod(ctx, `cd /data/amc && ${wait}echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
-  if (created.status !== 0) return { ok: false, error: created.stderr.trim().split("\n").at(-1) ?? "backup create failed" };
-  const bytes = inPod(ctx, `cat ${path}`, { binary: true, quiet: true });
+  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return fail("No pinned monitor for backup and recovery.");
+  if (labels.some(label => !/^[a-z0-9-]+$/.test(label))) return fail("Invalid backup label.");
+  const paths = labels.map(label => `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`);
+  const commands = paths.map(path => `echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
+  const created = inPod(ctx, `cd /data/amc && ${wait}${commands.join(" && ")}`);
+  if (created.status !== 0) return fail(created.stderr.trim().split("\n").at(-1) || "backup create failed");
+  const measurements = [...created.stdout.matchAll(/^(started|finished)=(\d+)$/gm)];
+  if (measurements.length !== paths.length * 2) return fail("Incomplete backup timing.");
   const auditor = inPod(ctx, "cat /data/amc/.amc/keys/auditor_ed25519.pub", { quiet: true });
-  if (bytes.status !== 0 || bytes.stdout.length === 0 || !auditor.stdout.includes("PUBLIC KEY")) return { ok: false, error: "could not copy the backup out" };
-  const [started, finished] = [/^started=(\d+)$/m, /^finished=(\d+)$/m].map(pattern => Number(pattern.exec(created.stdout)?.[1]));
-  return { ok: true, monitor, started, finished, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId: /backupId=(\S+)/.exec(created.stdout)?.[1] ?? null,
-    sha256: createHash("sha256").update(bytes.stdout).digest("hex"), createdAt: Date.now() };
+  if (auditor.status !== 0 || !auditor.stdout.includes("PUBLIC KEY")) return fail("Could not read the backup signer.");
+  const captured = [];
+  for (const [index, path] of paths.entries()) {
+    const begin = measurements[2 * index], end = measurements[2 * index + 1];
+    const started = Number(begin[2]), finished = Number(end[2]);
+    if (begin[1] !== "started" || end[1] !== "finished" || !Number.isSafeInteger(started) || !Number.isSafeInteger(finished)
+        || started < 1 || started > finished || (index && captured[index - 1].finished > started)) return fail("Invalid backup timing.");
+    const backupId = /backupId=(\S+)/.exec(created.stdout.slice(begin.index, end.index))?.[1];
+    const bytes = inPod(ctx, `cat ${path}`, { binary: true, quiet: true });
+    if (!backupId || bytes.status !== 0 || !bytes.stdout.length) return fail("Could not copy the backup out with its ID.");
+    captured.push({ ok: true, monitor, started, finished, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId,
+      sha256: createHash("sha256").update(bytes.stdout).digest("hex"), createdAt: Date.now() });
+  }
+  return captured;
 }
 
 const OPERATOR = "/data/.p206-operator";
