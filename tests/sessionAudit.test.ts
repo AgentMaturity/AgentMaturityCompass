@@ -12,6 +12,8 @@ import { redactSecrets } from "../src/shield/redaction/redactSecrets.js";
 import { initApprovalPolicy, loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { buildSessionExport, verifySessionExport } from "../src/observability/sessionExport.js";
 import { renderSessionExportHtml } from "../src/observability/sessionExportHtml.js";
+import { issueLeaseToken } from "../src/leases/leaseSigner.js";
+import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
@@ -178,7 +180,7 @@ describe("session audit for the console", () => {
     "PENDING", { isAdmin: false, userId: "owner", roles: ["OWNER"] });
 
 
-  const SAMPLES: Record<string, [sample: string, core: string]> = {
+  const staticSamples: Record<string, [sample: string, core: string]> = {
     aws_key: ["AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"],
     aws_secret: ["aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMI/K7MDENG"],
     github_token: [`ghp_${"a1".repeat(18)}`, "a1a1a1a1a1a1"],
@@ -206,12 +208,17 @@ describe("session audit for the console", () => {
 
   it("security: a call with any secret-shaped text in any argument is withheld whole, named by kind, with its digest", async () => {
     const { SECRET_PATTERNS } = await import("../src/shield/redaction/secretPatterns.js");
-    expect(SECRET_PATTERNS.map((entry) => entry.type).filter((type) => !Object.hasOwn(SAMPLES, type)), "a sample per detector").toEqual([]);
+    const lease = issueLeaseToken({
+      workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "default", ttlMs: 60_000, scopes: ["bridge:report"],
+      routeAllowlist: ["/bridge"], modelAllowlist: ["*"], maxRequestsPerMinute: 1, maxTokensPerMinute: 100, maxCostUsdPerDay: null
+    }).token;
+    const samples: typeof staticSamples = { ...staticSamples, amc_signed_lease: [lease, lease.slice(-24)] };
+    expect(SECRET_PATTERNS.map((entry) => entry.type).filter((type) => !Object.hasOwn(samples, type)), "a sample per detector").toEqual([]);
     const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
     s.open({ sessionId: "cli-chat-0002", agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
     s.startTurn({ trigger: "user" }); s.startStep();
     const failures: string[] = [];
-    for (const [type, [sample, core]] of Object.entries(SAMPLES)) {
+    for (const [type, [sample, core]] of Object.entries(samples)) {
       const placements: Array<[string, string, string]> = [
         ["command", "bash", JSON.stringify({ command: `echo ${sample}; rm -rf x` })],
         ["file content", "fs.write", JSON.stringify({ path: "notes.txt", content: `config:\n${sample}\n` })],
@@ -226,8 +233,9 @@ describe("session audit for the console", () => {
           "PENDING", { isAdmin: false, userId: "owner", roles: ["OWNER"] });
         const text = JSON.stringify(shown);
         const call = shown.call as { withheld?: string[]; digest?: string } | undefined;
+        if (type === "amc_signed_lease") expect(call?.withheld).toContain("amc signed lease");
         if (!call?.withheld?.length || !/^[0-9a-f]{64}$/.test(call.digest ?? "") || text.includes(core) || text.includes("rm -rf") || text.includes("notes.txt")) {
-          failures.push(`${type} in ${where}: ${text.slice(0, 200)}`);
+          failures.push(`${type} in ${where}`);
         }
       }
     }
