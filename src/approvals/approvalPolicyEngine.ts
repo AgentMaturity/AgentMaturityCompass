@@ -9,7 +9,7 @@ import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type
 import { merkleCurrentRootPath, merkleCurrentRootSigPath, merkleRootsPath } from "../transparency/merklePaths.js";
 import { appendTransparencyEntry, transparencyLogPath, transparencySealPath, transparencySealSigPath } from "../transparency/logChain.js";
 
-import { captureRawConfigPairForAsync, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
+import { captureRawConfigPairForAsync, withConfigSignaturePairLock, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
@@ -188,6 +188,11 @@ export function requireFirstApprovalPolicy(workspace: string): void {
 
 const firstRules = "# AMC approval setup v1 ";
 
+function firstPolicyBytes(studioOwnerId?: string): Buffer {
+  const actor = studioOwnerId ? "owner-sha256=" + sha256Hex(studioOwnerId) : "local-setup";
+  return Buffer.from(firstRules + actor + "\n" + YAML.stringify(defaultApprovalPolicy()));
+}
+
 /** A signed setup must also have its signing event. Check the same signed
  * predecessor as the writer. Older standalone policies have no setup marker. */
 function assertSetupComplete(workspace: string, bytes: Buffer, digest: string): void {
@@ -205,8 +210,7 @@ export async function createFirstApprovalPolicy(workspace: string, checkActor?: 
   beforePublish();
   const previous = captureOrgPairs([approvalPolicyPath(workspace)]);
   requireFirstApprovalPolicy(workspace);
-  const actor = studioOwnerId ? "owner-sha256=" + sha256Hex(studioOwnerId) : "local-setup";
-  const bytes = Buffer.from(firstRules + actor + "\n" + YAML.stringify(defaultApprovalPolicy()));
+  const bytes = firstPolicyBytes(studioOwnerId);
   const prepared = await captureApprovalPolicyPublication(workspace, bytes, { previous, beforePublish }).prepare();
   requireFirstApprovalPolicy(workspace);
   const saved = prepared.publish();
@@ -214,6 +218,21 @@ export async function createFirstApprovalPolicy(workspace: string, checkActor?: 
   prepared.assertCurrent();
   assertSetupComplete(workspace, bytes, prepared.digestSha256);
   return saved;
+}
+
+/** Hook installers run synchronously. Use the same creation lock and signed setup
+ * marker as Studio. A failed append leaves the pair on hold for recovery. */
+export function createFirstApprovalPolicySync(workspace: string) {
+  return withConfigSignaturePairLock(workspace, () => {
+    assertOwnerMode(workspace, "policy approval init");
+    requireFirstApprovalPolicy(workspace);
+    const bytes = firstPolicyBytes(), path = approvalPolicyPath(workspace);
+    writeFileAtomic(path, bytes, 0o644);
+    const sigPath = signApprovalPolicy(workspace);
+    assertSetupComplete(workspace, bytes, sha256Hex(bytes));
+    if (!verifyApprovalPolicySignature(workspace).valid || !readFileSync(path).equals(bytes)) throw new ApprovalSetupConflict(false);
+    return { path, sigPath };
+  });
 }
 
 export function initApprovalPolicy(workspace: string, policy?: ApprovalPolicy): {

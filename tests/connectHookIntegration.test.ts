@@ -39,7 +39,8 @@ import { loadLeaseRevocations } from "../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { initWorkspace } from "../src/workspace.js";
-import { approvalPolicyPath, approvalPolicySigPath, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import * as logChain from "../src/transparency/logChain.js";
+import { approvalPolicyPath, approvalPolicySigPath, initApprovalPolicy, verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
 import { signFileWithAuditor } from "../src/org/orgSigner.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -520,6 +521,23 @@ describe("AMC provider hook integration", () => {
       code: "HOOK_CONTROL_REMOTE_UNSUPPORTED",
     }));
   });
+
+  test.each(["claude-code", "pi"] as const)("holds signed setup if %s cannot log the signing event", provider => {
+    const workspace = newWorkspace();
+    const input = { workspace, provider, agentId: "interrupted-hooks", mode: "control" as const };
+    const append = logChain.appendTransparencyEntry;
+    const broken = vi.spyOn(logChain, "appendTransparencyEntry").mockImplementation(entry => {
+      if (entry.type === "APPROVAL_POLICY_SIGNED") throw new Error("policy history unavailable");
+      return append(entry);
+    });
+    try { expect(() => installHookIntegration(input)).toThrow(/policy history unavailable/); }
+    finally { broken.mockRestore(); }
+    const signature = readFileSync(approvalPolicySigPath(workspace));
+    expect(verifyApprovalPolicySignature(workspace).valid).toBe(false);
+    expect(() => installHookIntegration(input)).toThrow(/signing event|original signed|policy signature/i);
+    expect(readFileSync(approvalPolicySigPath(workspace))).toEqual(signature);
+  });
+
 
   test.each(["claude-code", "pi"] as const)("keeps the first signed rules on a late %s failure so retry is safe", provider => {
     const workspace = newWorkspace();

@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { initApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { createFirstApprovalPolicySync } from "../../approvals/approvalPolicyEngine.js";
 import { CONTROL_HOOK_ROUTE } from "../../bridge/hookControl.js";
 import { NOT_GOVERNED_NOTE, piGovernance, type PiGovernance } from "../../bridge/piSessionRegistry.js";
 import { revokeLeaseForCli } from "../../leases/leaseCli.js";
@@ -198,7 +198,7 @@ export function installPiHook(options: InstallHookIntegrationOptions, modulePath
     let savedPolicy = false;
     try {
       if (mode === "control" && !approval.before.existed) {
-        initApprovalPolicy(workspace);
+        createFirstApprovalPolicySync(workspace);
         savedPolicy = true;
       }
       writeFileAtomic(paths.ignore, ignoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);

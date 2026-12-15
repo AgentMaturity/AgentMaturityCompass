@@ -18,7 +18,7 @@ import {
   claudeCodeBindingSchema, claudeObserveWithoutSessionHooks, measureClaudeCode, type ClaudeCodeBinding, type ClaudeCodeInstall,
 } from "./hookProviders/claudeCode.js";
 import { cachedFileSha256, clearPiDigestCache } from "./pi/piInstall.js";
-import { approvalPolicyPath, approvalPolicySigPath, initApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, approvalPolicySigPath, createFirstApprovalPolicySync } from "../approvals/approvalPolicyEngine.js";
 import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { revokeLeaseForCli } from "../leases/leaseCli.js";
 import { verifyManagedLease } from "./managedHookLease.js";
@@ -849,7 +849,7 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     let savedPolicy = false;
     try {
       if (mode === "control" && !before.approval.existed) {
-        initApprovalPolicy(workspace);
+        createFirstApprovalPolicySync(workspace);
         savedPolicy = true;
       }
       writeFileAtomic(paths.ignore, desiredIgnoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);
