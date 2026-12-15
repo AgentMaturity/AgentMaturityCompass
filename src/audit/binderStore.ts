@@ -3,8 +3,10 @@ import { prepareFileSignatureWithAuditor, signSerializedPayloadWithAuditor } fro
 import { publishAuditFiles, type AuditPublicationOptions } from "./binderPublication.js";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { pathExists, readUtf8 } from "../utils/fs.js";
-import { verifyAuditBundlePair } from "./binderFileVerification.js";
+import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
+import { verifiedExportsDirectory } from "./binderExportReader.js";
+import { readAuditBundlePair, verifyAuditBundlePair } from "./binderFileVerification.js";
+import { hashAuditId } from "./binderRedaction.js";
 import { binderJsonSchema, type AuditBinderJson } from "./binderSchema.js";
 import { auditBindersCacheDir, auditBindersExportsDir } from "./auditPolicyStore.js";
 
@@ -47,10 +49,18 @@ export function loadBinderCache(params: {
   scopeId: string;
 }): AuditBinderJson | null {
   const path = binderCachePath(params.workspace, params.scopeType, params.scopeId);
-  if (!pathExists(path)) {
-    return null;
+  const { verification, bytes } = readAuditBundlePair(params.workspace, path);
+  if (verification.valid && bytes === null) return null;
+  if (bytes) {
+    try {
+      const binder = binderJsonSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+      const { type, idHash } = binder.scope;
+      // Workspace reports may hide the local directory name. Other reports pin their exact subject.
+      if (type === params.scopeType && (type === "WORKSPACE" ||
+        idHash === hashAuditId(params.scopeId, idHash.length / 2))) return binder;
+    } catch { /* A signed but malformed report is still unusable. */ }
   }
-  return binderJsonSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+  throw new UnverifiedRecordError("BINDER_UNVERIFIED", "AMC could not verify the audit working copy. Check the signed files before using its results.");
 }
 
 export function verifyBinderCacheSignature(params: {
@@ -59,15 +69,6 @@ export function verifyBinderCacheSignature(params: {
   scopeId: string;
 }) {
   const path = binderCachePath(params.workspace, params.scopeType, params.scopeId);
-  if (!pathExists(path)) {
-    return {
-      valid: true,
-      signatureExists: false,
-      reason: null,
-      path,
-      sigPath: `${path}.sig`
-    };
-  }
   return verifyAuditBundlePair(params.workspace, path);
 }
 
@@ -77,12 +78,12 @@ export function listBinderExports(workspace: string): Array<{
   scopeId: string;
 }> {
   const root = auditBindersExportsDir(workspace);
-  if (!pathExists(root)) {
+  if (!verifiedExportsDirectory(workspace)) {
     return [];
   }
   const out: Array<{ file: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId: string }> = [];
   const walkScope = (scopeType: "WORKSPACE" | "NODE" | "AGENT", dir: string): void => {
-    if (!pathExists(dir)) {
+    if (!verifiedExportsDirectory(workspace, scopeSegment(scopeType))) {
       return;
     }
     for (const idDir of readdirSync(dir, { withFileTypes: true })) {
@@ -91,6 +92,7 @@ export function listBinderExports(workspace: string): Array<{
       }
       const scopeId = idDir.name;
       const fullIdDir = join(dir, scopeId);
+      if (!verifiedExportsDirectory(workspace, scopeSegment(scopeType), scopeId)) continue;
       for (const file of readdirSync(fullIdDir, { withFileTypes: true })) {
         if (!file.isFile() || !file.name.endsWith(".amcaudit")) {
           continue;

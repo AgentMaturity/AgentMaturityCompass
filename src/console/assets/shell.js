@@ -23,8 +23,8 @@ export const CANONICAL_NAV = [
   { href: "./home", label: "Home", icon: "home", tab: true },
   { href: "./a4", label: "Build an agent", id: "a4NavLink", icon: "build", tab: true, short: "Build" },
   { href: "./native-tasks", label: "Run a task", icon: "run", tab: true, short: "Run" },
-  { href: "./agent", label: "My agent", icon: "agent", tab: true },
-  { href: "./approvals", label: "Approvals", icon: "approvals", tab: true },
+  { href: "./agent", label: "My agent", icon: "agent", tab: true, short: "Agent" },
+  { href: "./approvals", label: "Approvals", icon: "approvals", tab: true, short: "Review", name: "Review approvals" },
   { href: "./evidence", label: "Records", icon: "records" },
   { href: "./industrypacks", label: "Industry Packs", icon: "packs", divide: true },
   { href: "./runtime", label: "Live runs", icon: "live" },
@@ -110,6 +110,7 @@ const navLink = (link) => {
   const { href, label, id, hidden, desc } = link;
   const classes = linkClass(link);
   return `<a href="${esc(href)}"${id ? ` id="${esc(id)}"` : ""}${classes ? ` class="${classes}"` : ""}${hidden ? " hidden" : ""}`
+    + (link.name ? ` aria-label="${esc(link.name)}"` : "")
     + ` title="${esc(desc || label)}">${icon(link.icon || "file")}<span class="nav-label">${esc(label)}</span>`
     + `${link.short ? `<span class="nav-short" aria-hidden="true">${esc(link.short)}</span>` : ""}`
     + `${desc ? `<small class="nav-desc">${esc(desc)}</small>` : ""}</a>`;

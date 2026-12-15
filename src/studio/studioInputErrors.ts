@@ -1,3 +1,4 @@
+import { AuditSelectionError } from "../audit/auditSelection.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
 import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
@@ -13,6 +14,7 @@ const SAID_PLAINLY = /^Username must be /;
 const STORE_ID_ESCAPES = /^path escapes the (?:value scope|value contracts|passport cache) folder(?:$|: )/;
 
 export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
+  if (error instanceof AuditSelectionError) return { status: error.status, body: { error: error.message, code: "AUDIT_SELECTION" } };
   if (error instanceof RunReportReadError) return { status: error.statusCode, body: { error: error.message } };
   if (error instanceof AdminTokenApprovalRefusedError) return { status: 403, body: { error: error.message, code: error.code } };
   const message = error instanceof Error ? error.message : String(error);

@@ -70,8 +70,7 @@ function parseJsonOrYaml(raw: string): unknown {
 function parseRequestedItems(items: string): string[] {
   return items
     .split(",")
-    .map((row) => row.trim())
-    .filter((row) => row.length > 0);
+    .map((row) => row.trim());
 }
 
 export function auditApplyPolicyCli(params: {

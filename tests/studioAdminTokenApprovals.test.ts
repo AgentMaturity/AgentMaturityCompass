@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureLogin } from "./helpers/ownerFactor.js";
@@ -203,6 +203,89 @@ describe("the admin token cannot approve in Studio", () => {
     expect(released.status, await released.clone().text()).toBe(201);
     expect((await released.json() as { data: { releasedBy: string } }).data.releasedBy).toBe("fixture-owner");
     expect(killSwitchStatus(workspace).kills.some((kill) => kill.killId === killId)).toBe(false);
+  });
+
+  it("requires an identified auditor for new evidence requests", async () => {
+    const before = auditRequestListForApi(workspace);
+    const response = await asAdmin("/audit/requests/create", { requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"] });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED" });
+    expect(auditRequestListForApi(workspace)).toEqual(before);
+  });
+
+  it("refuses ambiguous scope and partial evidence selectors before signing an audit request", async () => {
+    const before = auditRequestListForApi(workspace);
+    const requestedItems = ["control:ACCESS_CONTROL.SSO_SCIM"];
+    const wrong = [
+      { scopeType: "STATION", scopeId: "health" }, { scopeType: false }, { scopeType: null },
+      { scope: "AGENT", id: "claims" }, { scopeId: "claims" }, { scopeType: "NODE" },
+      { scopeType: "AGENT", scopeId: "workspace" }, { scopeType: "AGENT", scopeId: " " },
+      { scopeType: "WORKSPACE", scopeId: "claims" }, { scopeType: "NODE", scopeId: ["a"] },
+      { requestedItems: ["artifact:evidence"] }, { requestedItems: ["artifact:evidence@123"] },
+      { requestedItems: ["artifact:evidence@" + "a".repeat(65)] },
+      { requestedItems: ["artifact:evidence@" + "a".repeat(64) + "@extra"] },
+      { requestedItems: [{ kind: "ARTIFACT_HASH", id: "evidence", sha256: "z".repeat(64) }] },
+      { requestedItems: ["proof:lookup"] }, { requestedItems: ["control:"] }, { requestedItems: [null] },
+      { items: ["control:another"] }, { requestedItems: [requestedItems[0], ""] }
+    ];
+    for (const input of wrong) {
+      const response = await asUser("/audit/requests/create", auditorA, { requestedItems, ...input });
+      expect(response.status, JSON.stringify(input)).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.any(String) });
+    }
+    expect(auditRequestListForApi(workspace)).toEqual(before);
+    const valid = await asUser("/audit/requests/create", auditorA, {
+      scopeType: "agent", scopeId: "default", items: requestedItems
+    });
+    expect(valid.status).toBe(201);
+    expect(await valid.json()).toMatchObject({ request: { scope: { type: "AGENT", id: "default" },
+      requestedItems: [{ kind: "CONTROL", controlId: "ACCESS_CONTROL.SSO_SCIM" }] } });
+  });
+
+  it("tracks a single signed request through two distinct reviews and private Studio fulfillment", async () => {
+    const response = await asUser("/audit/requests/create", auditorA, { requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"] });
+    expect(response.status).toBe(201);
+    const { request: { requestId } } = await response.json() as { request: { requestId: string } };
+    const card = async (actor: Session) => {
+      const result = await fetch(origin + "/audit/requests", { headers: { cookie: `amc_session=${actor.token}` } });
+      expect(result.status).toBe(200);
+      const rows = await result.json() as { requests: Array<{ requestId: string; pendingApprovalRequestId: string | null; review: {
+        state: string; requestSha256: string; approvalDigestSha256?: string; canReview: boolean } }> };
+      return rows.requests.find(row => row.requestId === requestId)!;
+    };
+    const initial = await card(owner);
+    expect(initial.review).toMatchObject({ state: "NEEDS_OWNER", requestSha256: expect.stringMatching(/^[a-f0-9]{64}$/), canReview: true });
+    const path = "/audit/requests/" + requestId;
+    const stale = await asUser(path + "/approve", owner, { expectedEvidenceDigestSha256: "0".repeat(64) });
+    expect(stale.status).toBe(409);
+    expect((await card(owner)).pendingApprovalRequestId).toBeNull();
+    expect((await asUser(path + "/approve", owner, { expectedEvidenceDigestSha256: initial.review.requestSha256 })).status).toBe(200);
+    const next = await card(auditorB);
+    expect(next.review).toMatchObject({ state: "PENDING", required: 2, received: 1, canReview: true });
+    expect(next.review.approvalDigestSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect((await card(owner)).review.canReview).toBe(false);
+    expect((await card(auditorA)).review.canReview).toBe(false);
+    const approval = await asUser("/approvals/requests/" + next.pendingApprovalRequestId + "/decide", auditorB,
+      { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: next.review.approvalDigestSha256, reason: "checked the items" });
+    expect(approval.status).toBe(200);
+    expect((await card(owner)).review).toMatchObject({ state: "READY", received: 2 });
+    expect((await asUser(path + "/fulfill", owner, { outFile: "wrong.place" })).status).toBe(400);
+    const finished = await asUser(path + "/fulfill", owner, {});
+    expect(finished.status).toBe(200);
+    expect(await finished.json()).toMatchObject({ request: { status: "FULFILLED" }, export: { binder: { v: 2, disclosure: { requestId } } } });
+    expect((await card(owner)).review).toMatchObject({ state: "CLOSED", canReview: false });
+  }, 60000);
+
+  it("holds an altered request before the first approval is opened", async () => {
+    const { request, path } = auditRequestCreateForApi({ workspace, scopeType: "WORKSPACE", scopeId: "workspace",
+      requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"], requesterUserId: auditorA.payload.username });
+    const before = listApprovalRequests({ workspace }).length;
+    const saved = readFileSync(path);
+    try {
+      writeFileSync(path, JSON.stringify({ ...request, scope: { type: "AGENT", id: "other" } }));
+      expect((await asUser("/audit/requests/" + request.requestId + "/approve", owner, {})).status).toBe(409);
+      expect(listApprovalRequests({ workspace })).toHaveLength(before);
+    } finally { writeFileSync(path, saved); }
   });
 
   it("refuses an admin-token approval of an evidence request before it files anything; two signed-in people still reach quorum", async () => {

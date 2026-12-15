@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readdirSync, renameSync } from "node:fs";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
+import { captureOrgFiles, orgPairBytes, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
+import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
+import { safeIdSchema } from "../utils/pathSafety.js";
+import { controlMapDigest } from "./evidenceReview.js";
+import { AuditSelectionError } from "./auditSelection.js";
+import { signFileWithAuditor } from "../org/orgSigner.js";
 import { auditRequestsClosedDir, auditRequestsOpenDir, ensureAuditDirs } from "./auditPolicyStore.js";
 import { evidenceRequestSchema, type EvidenceRequest } from "./evidenceRequestSchema.js";
 
@@ -16,9 +21,7 @@ function closedRequestPath(workspace: string, requestId: string): string {
   return join(auditRequestsClosedDir(workspace), `${requestId}.json`);
 }
 
-function loadRequestAt(path: string): EvidenceRequest {
-  return evidenceRequestSchema.parse(JSON.parse(readUtf8(path)) as unknown);
-}
+
 
 export function createEvidenceRequest(params: {
   workspace: string;
@@ -26,6 +29,7 @@ export function createEvidenceRequest(params: {
   scopeId: string;
   requestedItems: EvidenceRequest["requestedItems"];
   requesterUserIdHash: string;
+  expectedMapSha256?: string;
 }): {
   request: EvidenceRequest;
   path: string;
@@ -41,6 +45,7 @@ export function createEvidenceRequest(params: {
       id: params.scopeId
     },
     requestedItems: params.requestedItems,
+    controlMapSha256: controlMapDigest(params.workspace, params.requestedItems, params.expectedMapSha256),
     status: "OPEN",
     requesterUserIdHash: params.requesterUserIdHash
   });
@@ -64,39 +69,41 @@ export function createEvidenceRequest(params: {
   };
 }
 
+/** Verify the bytes that drive the review, including the request identity. A
+ * partial move between the open and closed folders cannot select a winner. */
+export function captureVerifiedEvidenceRequest(workspace: string, requestId: string) {
+  try {
+    safeIdSchema.parse(requestId);
+    const open = openRequestPath(workspace, requestId), closed = closedRequestPath(workspace, requestId);
+    const before = captureOrgFiles([open, open + ".sig", closed, closed + ".sig"], workspace);
+    const [path, other] = orgPairBytes(before, open) !== null ? [open, closed] as const : [closed, open] as const;
+    const bytes = orgPairBytes(before, path), signature = orgPairBytes(before, path + ".sig");
+    if (!bytes || !signature || orgPairBytes(before, other) || orgPairBytes(before, other + ".sig")
+      || !verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid) throw new Error();
+    const request = evidenceRequestSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+    if (request.requestId !== requestId || (path === open) !== (request.status === "OPEN" || request.status === "APPROVED"))
+      throw new Error();
+    const assertCurrent = () => assertOrgPairsCurrent(before);
+    assertCurrent();
+    return { request, assertCurrent, paths: before.members.map(row => row.path) };
+  } catch {
+    throw new AuditSelectionError("AMC could not verify the signed evidence request. Check the original and its signature before reviewing it.", 409);
+  }
+}
+
 export function listEvidenceRequests(workspace: string): EvidenceRequest[] {
-  ensureAuditDirs(workspace);
-  const dirs = [auditRequestsOpenDir(workspace), auditRequestsClosedDir(workspace)];
   const out: EvidenceRequest[] = [];
-  for (const dir of dirs) {
-    if (!pathExists(dir)) {
-      continue;
-    }
+  for (const dir of [auditRequestsOpenDir(workspace), auditRequestsClosedDir(workspace)]) {
+    if (!pathExists(dir)) continue;
     for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".json")) {
-        continue;
-      }
-      const path = join(dir, name);
-      const verify = verifySignedFileWithAuditor(workspace, path);
-      if (!verify.valid) {
-        continue;
-      }
-      out.push(loadRequestAt(path));
+      if (name.endsWith(".json")) out.push(loadEvidenceRequest(workspace, name.slice(0, -5)));
     }
   }
   return out.sort((a, b) => b.createdTs - a.createdTs);
 }
 
 export function loadEvidenceRequest(workspace: string, requestId: string): EvidenceRequest {
-  const openPath = openRequestPath(workspace, requestId);
-  if (pathExists(openPath)) {
-    return loadRequestAt(openPath);
-  }
-  const closedPath = closedRequestPath(workspace, requestId);
-  if (pathExists(closedPath)) {
-    return loadRequestAt(closedPath);
-  }
-  throw new Error(`evidence request not found: ${requestId}`);
+  return captureVerifiedEvidenceRequest(workspace, requestId).request;
 }
 
 export function updateEvidenceRequest(params: {

@@ -1,7 +1,7 @@
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { prepareFileSignatureWithAuditor, signSerializedPayloadWithAuditor } from "../org/orgSigner.js";
-import { binderSignatureSchema, type AuditBinderJson } from "./binderSchema.js";
+import { binderSignatureSchema, type AuditBinderDocument } from "./binderSchema.js";
 
 /** Canonical JSON signed by the workspace auditor key (vault or notary, per the trust config), as binder.sig is. */
 function signAuditorJson(workspace: string, value: unknown) {
@@ -16,7 +16,7 @@ function signAuditorJson(workspace: string, value: unknown) {
   });
 }
 
-export function signBinderJson(workspace: string, binder: AuditBinderJson) {
+export function signBinderJson(workspace: string, binder: AuditBinderDocument) {
   return signAuditorJson(workspace, binder);
 }
 
@@ -25,7 +25,7 @@ export function signIndustryPackAuditJson(workspace: string, body: unknown) {
   return signAuditorJson(workspace, body);
 }
 
-export async function prepareBinderSignatureAsync(workspace: string, binder: AuditBinderJson, beforeSign: () => void) {
+export async function prepareBinderSignatureAsync(workspace: string, binder: AuditBinderDocument, beforeSign: () => void) {
   const bytes = Buffer.from(canonicalize(binder), "utf8");
   const prepared = await prepareFileSignatureWithAuditor(workspace, "binder.json", bytes, "BUNDLE", beforeSign);
   const signature = binderSignatureSchema.parse(JSON.parse(prepared.signatureBytes) as unknown);

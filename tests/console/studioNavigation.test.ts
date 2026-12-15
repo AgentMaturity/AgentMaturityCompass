@@ -332,6 +332,74 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       finally { ledger.close(); }
     });
   }, 90_000);
+  test("a named audit request moves from control selection through review to a restricted binder on mobile", async () => {
+    await withStudio(async (page, base, workspace) => {
+      initApprovalPolicy(workspace);
+      const actors = ["requester", "reviewer", "first-owner"].map(username => {
+        const password = randomUUID();
+        addUser({ workspace, username, password, roles: [username === "first-owner" ? "OWNER" : "AUDITOR"] });
+        return async () => {
+          await page.context().clearCookies();
+          expect((await page.request.post(base + "/auth/login", { data: { username, password, ...fixtureLogin(workspace, username) } })).status()).toBe(200);
+          await page.goto(base + "/console/auditRequests");
+          await page.locator("#auditReqRefresh").waitFor({ timeout: 12000 });
+        };
+      });
+      await page.setViewportSize({ width: 320, height: 740 });
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const shot = async (name: string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name).toBe(true);
+        if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ fullPage: true, path: join(process.env.AMC_TRIAL_SHOTS, name + ".png") });
+      };
+      await actors[0]!();
+      await page.goto(base + "/console/home");
+      await page.locator(".mobile-nav-toggle").click({ timeout: 10000 });
+      await page.getByRole("searchbox", { name: "Find a page" }).fill("Audit");
+      await page.locator('.nav-more a[href="./audit"]').click({ timeout: 7000 });
+      await page.locator("#auditRefreshCache").waitFor({ timeout: 10000, state: "attached" });
+      await shot("request-overview");
+      const openRequests = page.locator('#app a[href="./auditRequests"]');
+      expect(await openRequests.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThan(668);
+      await openRequests.click({ timeout: 7000 });
+      await page.locator("#auditReqRefresh").waitFor({ timeout: 10000 });
+      const labels = page.locator("nav:not(.mobile-nav-open) > a.nav-tab :is(.nav-label, .nav-short)");
+      expect(await labels.evaluateAll(nodes => nodes.filter(node => node.clientWidth > 1 && node.scrollWidth > node.clientWidth)
+        .map(node => node.textContent))).toEqual([]);
+      const select = page.locator("#auditReqControl");
+      await select.waitFor({ timeout: 6000 });
+      await select.selectOption("ACCESS_CONTROL.SSO_SCIM");
+      await shot("request-control");
+      await button("Request selected evidence").click();
+      await page.getByText("Waiting for the workspace owner.", { exact: true }).waitFor({ timeout: 7000 });
+      await actors[2]!();
+      await shot("request-owner");
+      await button("Approve these items").click();
+      await button("Press again to approve these items").click();
+      await page.getByText("1 of 2 approvals recorded.", { exact: true }).waitFor({ timeout: 7000 });
+      expect(await button("Approve these items").count()).toBe(0);
+      await actors[0]!();
+      expect(await button("Approve these items").count()).toBe(0);
+      await actors[1]!();
+      await shot("request-review");
+      await button("Approve these items").click();
+      await button("Press again to approve these items").click();
+      await page.getByText("2 of 2 approvals recorded.", { exact: true }).waitFor({ timeout: 7000 });
+      await actors[2]!();
+      await button("Save selected evidence").click();
+      await page.getByRole("link", { name: "Check the saved file" }).waitFor({ timeout: 25000 });
+      await shot("request-saved");
+      await page.getByRole("link", { name: "Check the saved file" }).click();
+      await page.getByText("Selected evidence", { exact: true }).first().waitFor({ timeout: 9000 });
+      expect(await page.locator("#app").innerText()).toContain("ACCESS_CONTROL.SSO_SCIM");
+      expect(await page.locator("#app").innerText()).toContain("File integrity");
+      expect(await page.locator("#auditBinderExport").count()).toBe(0);
+      await page.getByText("File location", { exact: true }).click();
+      await shot("request-path");
+      await page.getByText("File location", { exact: true }).click();
+      await shot("request-file");
+    });
+  }, 90_000);
+
   test("Studio write controls follow the signed role, while report reads and approval filters stay available", async () => {
     await withStudio(async (page, base, workspace) => {
       const pages = {

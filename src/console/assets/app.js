@@ -4258,7 +4258,7 @@ async function renderPage() {
     }
     if (page === "auditRequests") {
       return await renderAuditRequestsPage({
-        root,
+        root, onAction,
         card,
         apiGet,
         apiPost,

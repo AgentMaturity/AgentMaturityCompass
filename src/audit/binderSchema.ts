@@ -1,7 +1,8 @@
 import { signatureEnvelopeSchema } from "../crypto/signing/signatureEnvelope.js";
 import { z } from "zod";
 import { evidenceCoverageSchema } from "../bench/benchSchema.js";
-import { auditFamilyResultSchema } from "./auditMapSchema.js";
+import { safeIdSchema } from "../utils/pathSafety.js";
+import { auditControlResultSchema, auditFamilyResultSchema } from "./auditMapSchema.js";
 import { conformanceStatusSchema } from "../domains/conformance/conformanceSchema.js";
 
 export const binderScopeSchema = z.object({
@@ -117,6 +118,39 @@ export const binderJsonSchema = z.object({
 });
 
 export type AuditBinderJson = z.infer<typeof binderJsonSchema>;
+
+// A request cannot carry the full v1 record. Define an explicit allowlist for the
+// new signed format so unrelated evidence never rides along in a spread object.
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const restrictedControl = auditControlResultSchema.pick({ controlId: true, status: true }).strict();
+const restrictedFamily = auditFamilyResultSchema.pick({ familyId: true, statusSummary: true }).extend({
+  controls: z.array(restrictedControl).min(1)
+}).strict();
+
+export const restrictedBinderSchema = binderJsonSchema.pick({
+  binderId: true, generatedTs: true, scope: true, proofBindings: true
+}).extend({
+  v: z.literal(2),
+  proofFilesSha256: digest,
+  disclosure: z.strictObject({
+    requestId: safeIdSchema, requestSha256: digest, controlMapSha256: digest.optional(),
+    controlIds: z.array(safeIdSchema).max(40),
+    proofIds: z.array(z.string().regex(/^inc_[0-9a-f]{16}$/)).max(40),
+    artifacts: z.array(z.strictObject({ idSha256: digest, sha256: digest, eventHash: digest })).max(40),
+    sourceEventHashes: z.array(digest).max(40)
+  }),
+  sections: z.strictObject({
+    controls: z.strictObject({ mapId: z.string().min(1), families: z.array(restrictedFamily) })
+  })
+}).strict();
+export type RestrictedBinder = z.infer<typeof restrictedBinderSchema>;
+export type AuditBinderDocument = AuditBinderJson | RestrictedBinder;
+
+/** Preserve version 1 diagnostics for existing callers, including incomplete or unversioned files. */
+export function parseAuditDocument(value: unknown): AuditBinderDocument {
+  if (typeof value === "object" && value !== null && "v" in value && value.v === 2) return restrictedBinderSchema.parse(value);
+  return binderJsonSchema.parse(value);
+}
 
 export const binderSignatureSchema = z.object({
   digestSha256: z.string().length(64),

@@ -1,45 +1,52 @@
-# Evidence Requests
+# Share selected evidence
 
-Evidence Requests provide controlled auditor-to-owner disclosure without exposing raw prompts, raw tool I/O, secrets, or PII.
+An auditor needs to see the result of one access check. The workspace also holds unrelated results and private activity. Use **Evidence requests** to ask for that one check. Keep the full workspace report private unless you mean to share all of it.
 
-## Workflow
+## In Studio
 
-1. Auditor creates a request for specific hashed artifacts/proofs/controls.
-2. Owner starts approval flow (GOVERNANCE/SECURITY policy path).
-3. Dual-control quorum is satisfied.
-4. Owner/operator fulfills request by exporting a restricted `.amcaudit` binder.
+1. Sign in with an **Auditor** account. Open **More**, choose **Audit**, then **Evidence requests**. Choose the workspace, an agent or a group. Pick a control and read the full name below the selector. Select **Request selected evidence**.
+2. A different person signs in as **Owner**. Open the same page and check the scope, items and request record. Select **Approve these items** twice to confirm, or reject the request.
+3. Check the approval count. Under the starting rules a second eligible reviewer must sign in and confirm the same items. The requester cannot approve. Give each person their own account. A shared admin token cannot stand in for a person.
+4. Once the approvals count, an **Owner** or **Operator** selects **Save selected evidence**. Open **Check the saved file**. Expand **File location** to find the file on the Studio computer. Saving a file does not send it to anyone.
 
-Agents (lease-auth) are blocked from this workflow.
+If the request is on hold, check the signed request and the current control list. A change to the signed definitions requires a new request and new approvals. This also applies to older requests for controls that have no map digest. Do not switch to a full export to bypass a hold.
 
-## Requested Item Types
+## What the file shows
 
-- `CONTROL:<controlId>`
-- `PROOF:<proofId>`
-- `ARTIFACT_HASH:<id>@<sha256>`
+The selected report uses version 2 of `.amcaudit`. It includes request and scope references, the selected results or hashes, signing information and the proof files needed for the selected events. Full reports use version 1. Update the reader before sharing a version 2 file.
 
-## Commands
+- A control result describes what the collector could establish over the last 30 days at collection time. Some checks use shared workspace settings. **Insufficient evidence** means AMC did not establish the result. It is not a pass.
+- An event proof checks inclusion in a recorded history. The signer reports how an event relates to a file. To check the actual file, obtain it separately through an authorized channel and compare its SHA-256 hash.
+- **File integrity** checks the signed contents. **Signer trust** depends on which keys the verifier accepts. Confirm the key with the issuer through an independent channel. Neither check certifies regulatory compliance, correct model behavior or completeness of the history.
+
+Inspect identifiers and hashes for sensitivity before sharing. The request record in Studio can contain account digests and file identifiers. Keep it private. If the signed working copy fails verification, AMC hides its results. Preserve the original files and check separately saved reports.
+
+## From a terminal
+
+Use the same workspace. Each person signs in separately and keeps their own session file private. The examples use a workspace control. Substitute actual IDs wherever you see angle brackets.
 
 ```bash
 amc approvals login --username <auditor> --token-file ./auditor.session
 amc audit request create --scope workspace --items control:ACCESS_CONTROL.SSO_SCIM --session-token-file ./auditor.session
 amc audit request list
-amc approvals login --username <owner> --token-file ./owner.session
-amc audit request approve <requestId> --session-token-file ./owner.session --reason "approved"
-amc audit request fulfill <requestId> --out ./request-export.amcaudit
 ```
 
-`create` and `approve` take their user from the session token file that `amc approvals login` writes, and refuse to run
-without one. The requester is the signed-in user, who must hold the AUDITOR role; the approver must hold the OWNER role
-and is recorded as an authenticated decision. `--requester` and `--actor` are optional and, when given, must name the
-signed-in user (id or username); any other name is refused and nothing is written. The requester can never approve
-their own request, and the second approval comes from another signed-in reviewer (`amc approvals approve`).
+Provide 1 to 40 distinct items separated by commas. Use a control ID from the active signed map, an event proof ID such as `proof:inc_0123456789abcdef`, or `artifact:<id>@<64-hex-digit-SHA-256>`. The proof example illustrates the format only. A proof or file reference needs one matching event in the collection window. Choose workspace or a matching agent for these references. Group requests can ask for controls. A missing, ambiguous or malformed item stops fulfillment.
 
-## Security Properties
+The owner reviews the request before starting approval.
 
-- requests are signed and transparently logged
-- approval decisions are bound to intent hashes
-- fulfillment is verified against executable approvals
-- a fulfilled request lists only the approvals the quorum counted; an approval that did not count toward release is not named in it
-- outputs remain privacy-safe and evidence-bound
+```bash
+amc approvals login --username <owner> --token-file ./owner.session
+amc audit request approve <requestId> --session-token-file ./owner.session --reason "Share the selected access check"
+```
 
-This keeps audit disclosure deterministic, tamper-evident, and aligned with continuous recurrence operations.
+The first approval prints an approval ID. A different authorized reviewer uses that ID and the digest shown by `amc approvals show` in the [approval workflow](APPROVALS.md), or confirms in Studio. Repeating the owner's command does not add a vote. Optional `--requester` and `--actor` values must match the signed-in user.
+
+An authorized operator with local owner access uses the **evidence request ID** and a new file name. The recipient uses a public key obtained separately.
+
+```bash
+amc audit request fulfill <requestId> --out ./selected.amcaudit
+amc audit binder verify ./selected.amcaudit --pubkey ./confirmed-auditor.pub
+```
+
+Use `audit request fulfill` for a request. The full report commands refuse `--request-id`. Agent mode cannot approve or fulfill requests.

@@ -3,7 +3,7 @@
  * Studio answers 409 with these words and code, so a page never shows such a record as a trusted result.
  */
 export class UnverifiedRecordError extends Error {
-  constructor(readonly code: "RUN_UNVERIFIED" | "TARGETS_UNVERIFIED", message: string) {
+  constructor(readonly code: "RUN_UNVERIFIED" | "TARGETS_UNVERIFIED" | "BINDER_UNVERIFIED", message: string) {
     super(message);
     this.name = "UnverifiedRecordError";
   }

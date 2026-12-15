@@ -13,7 +13,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { verifyProofsAgainstSignedRoot } from "../bench/benchProofs.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, workspaceSelfTrust, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
-import { binderJsonSchema, binderPiiScanSchema, binderSignatureSchema, type AuditBinderJson } from "./binderSchema.js";
+import { disclosureMatchesArchive } from "./disclosureVerification.js";
+import { parseAuditDocument, binderPiiScanSchema, binderSignatureSchema, type AuditBinderDocument } from "./binderSchema.js";
 import { listBinderExports, verifyBinderCacheSignature } from "./binderStore.js";
 import { verifyAuditMapActiveSignature, verifyAuditMapBuiltinSignature } from "./auditMapStore.js";
 import { verifyAuditPolicySignature, verifyAuditSchedulerSignature } from "./auditPolicyStore.js";
@@ -43,7 +44,7 @@ interface AuditBinderVerifyError {
 
 export interface AuditBinderVerifyResult {
   ok: boolean;
-  binder: AuditBinderJson | null;
+  binder: AuditBinderDocument | null;
   errors: AuditBinderVerifyError[];
   fileSha256: string;
   report: VerifierReportV1;
@@ -78,7 +79,7 @@ export function verifyAuditBinderFile(params: {
   const fileSha256 = sha256Hex(bytes);
   const tmp = mkdtempSync(join(tmpdir(), "amc-audit-verify-"));
   const tree = join(tmp, "tree");
-  let binder: AuditBinderJson | null = null;
+  let binder: AuditBinderDocument | null = null;
   const finish = (): AuditBinderVerifyResult => {
     const report = buildVerifierReport({ artifact: { kind: "audit-binder", path: file, sha256: fileSha256 }, context: params.trust,
       integrityErrors: errors.map((error) => `${error.code}: ${error.message}`), signatures, anchoring });
@@ -102,7 +103,7 @@ export function verifyAuditBinderFile(params: {
       return finish();
     }
 
-    binder = binderJsonSchema.parse(JSON.parse(readUtf8(binderPath)) as unknown);
+    binder = parseAuditDocument(JSON.parse(readUtf8(binderPath)) as unknown);
     const signature = binderSignatureSchema.parse(JSON.parse(readUtf8(sigPath)) as unknown);
     const digest = sha256Hex(Buffer.from(canonicalize(binder), "utf8"));
     if (digest !== signature.digestSha256) {
@@ -130,6 +131,8 @@ export function verifyAuditBinderFile(params: {
     });
 
     const inclusion = readSignedArtifactInclusionProofs(root);
+    if (binder.v === 2 && !disclosureMatchesArchive(tree, root, binder, signature, inclusion))
+      errors.push({ code: "DISCLOSURE_MISMATCH", message: "Archive members differ from the signed evidence selection." });
     const proofs = verifyProofsAgainstSignedRoot({ root, proofs: inclusion, trust: params.trust, candidates, claimedSignedAt: signature.signedTs });
     errors.push(...proofs.errors.map((message) => ({ code: "PROOF_INVALID", message })));
     if (proofs.admission) signatures.push(proofs.admission);

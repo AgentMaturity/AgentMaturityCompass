@@ -12,10 +12,19 @@ import { physicalPathWithMissingSuffix, safeIdSchema } from "../utils/pathSafety
 import { captureAuditApiAuthority, captureBinderFulfillment, AuditBinderExecutionError } from "./binderRequestBoundary.js";
 import { createAuditBinderArtifactAttempt, defaultAuditPublicationPath, type AuditBinderArtifactAttempt } from "./binderArtifact.js";
 import { captureEvidenceRequestFulfillmentPublication } from "./evidenceRequestPublication.js";
+import { evidenceIntentHash } from "./evidenceReview.js";
+import { AuditSelectionError } from "./auditSelection.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import type { EvidenceRequest } from "./evidenceRequestSchema.js";
 import { inCheckPass } from "../utils/checkPass.js";
+
+// Only this module grants the one-shot handoff, after matching the signed
+// request and the approved grant. A copied request object confers no authority.
+const authorizedExports = new WeakSet<EvidenceRequest>();
+export function claimApprovedExport(request: EvidenceRequest): void {
+  if (!authorizedExports.delete(request)) throw new Error("Use Fulfill on an approved evidence request.");
+}
 
 function enabled() { if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing"); }
 export interface AuditFulfillmentProgress {
@@ -53,7 +62,7 @@ export async function fulfillAuditEvidenceRequestAsync(input: { workspace: strin
   const pendingPath = join(workspace, ".amc", "audit", "requests", "pending", `${requestId}.approval.json`);
   selected.assertPendingCurrent(); let expectedPending = captureOrgFiles([pendingPath]); const pendingPhysical = physicalPathWithMissingSuffix(pendingPath); selected.assertPendingCurrent();
   const policies = captureOrgPairs(["approval-policy.yaml", "action-policy.yaml", "tools.yaml", "budgets.yaml"].map(path => join(workspace, ".amc", path)));
-  const expectedIntentHash = sha256Hex(canonicalize({ requestId: request.requestId, scopeType: request.scope.type, scopeId: request.scope.id, requestedItems: request.requestedItems }));
+  const expectedIntentHash = evidenceIntentHash(request);
   const execution = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
     expectedIntentHash, expectedToolName: "audit.request.fulfill", expectedActionClass: "SECURITY" as const };
   let phase = "binder", binder: AuditBinderArtifactAttempt | null = null;
@@ -85,7 +94,9 @@ export async function fulfillAuditEvidenceRequestAsync(input: { workspace: strin
     consumeAcknowledged, consumeProgress: consume.progress(), consumption: consumption === null ? null : Object.freeze({ ...consumption }),
     pendingRemoveAttempted, pendingRemoveReturned, pendingRemoveAcknowledged });
   try {
+    authorizedExports.add(request);
     binder = await createAuditBinderArtifactAttempt({ workspace, scopeType, scopeId, outFile: resolve(workspace, outFile), request }, {
+      studioExport: caller.studioExport,
       beforePublish() { base(); selected.assertCurrent(); publication.assertPreparingCurrent(); },
       assertPreparationInputsCurrent: caller.assertPreparationInputsCurrent,
       assertOutputsSafe(paths) { caller.assertOutputsSafe?.(paths); consume.assertOutputsSafe(paths); selected.assertOutputsSafe(paths); publication.assertBinderOutputsSafe(paths); base(); selected.assertCurrent(); publication.assertPreparingCurrent(); }
@@ -104,7 +115,7 @@ export async function fulfillAuditEvidenceRequestAsync(input: { workspace: strin
     phase = "complete"; requestAttempt.assertCurrent(); base(); consume.assertCommittedCurrent();
     return { request: requestAttempt.request, approvalRequestId: pending.approvalRequestId, export: binder.result, consumption: { ...consumption } };
   } catch (cause) {
-    if (binder === null && cause instanceof AuditBinderPublicationError) throw cause;
+    if (binder === null && (cause instanceof AuditBinderPublicationError || cause instanceof AuditSelectionError)) throw cause;
     throw new AuditEvidenceFulfillmentError(progress(), binder, cause);
   }
 }

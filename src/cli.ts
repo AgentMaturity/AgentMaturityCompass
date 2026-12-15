@@ -16832,7 +16832,7 @@ auditBinder
   .requiredOption("--scope <scope>", "workspace|node|agent")
   .requiredOption("--out <file.amcaudit>", "output artifact path")
   .option("--id <id>", "scope id for node/agent")
-  .option("--request-id <id>", "restricted evidence request id")
+  .option("--request-id <id>", "retired here, use amc audit request fulfill <requestId> --out <file.amcaudit>")
   .action(async (opts: { scope: string; out: string; id?: string; requestId?: string }) => {
     assertAuditCliOwnerMode(process.cwd(), "audit binder create");
     const scope = opts.scope.toLowerCase();
@@ -16885,7 +16885,7 @@ auditBinder
   .requiredOption("--agent <agentId>", "approval agent id")
   .requiredOption("--out <file.amcaudit>", "output artifact path")
   .option("--id <id>", "scope id for node/agent")
-  .option("--request-id <id>", "restricted evidence request id")
+  .option("--request-id <id>", "retired here, use amc audit request fulfill <requestId> --out <file.amcaudit>")
   .action((opts: { scope: string; agent: string; out: string; id?: string; requestId?: string }) => {
     assertOwnerMode(process.cwd(), "audit binder export-request");
     const scope = opts.scope.toLowerCase();
@@ -16925,7 +16925,7 @@ auditRequest
   .command("create")
   .description("Create auditor evidence request")
   .requiredOption("--scope <scope>", "workspace|node|agent")
-  .requiredOption("--items <csv>", "e.g. control:ACCESS_CONTROL.SSO_SCIM,proof:inc_abc")
+  .requiredOption("--items <csv>", "one to 40 exact items, e.g. control:ACCESS_CONTROL.SSO_SCIM")
   .option("--id <id>", "scope id for node/agent")
   .option("--session-token-file <path>", "private session token from `amc approvals login`; the requester is its user (AUDITOR)")
   .option("--requester <id>", "must name the signed-in user (id or username)")

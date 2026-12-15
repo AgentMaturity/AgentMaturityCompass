@@ -8,12 +8,15 @@ import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { cgxLatestGraphPath, cgxLatestPackPath } from "../cgx/cgxStore.js";
 import { promptPolicyPath } from "../prompt/promptPolicyStore.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
+import { AuditSelectionError } from "./auditSelection.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { collectAuditBinderLocalData, completeAuditBinderCollection, type AuditBinderCollectionInput } from "./binderCollector.js";
+import { collectAuditBinderLocalData, completeAuditBinderCollection, type AuditBinderCollectionInput, type BinderCollectResult } from "./binderCollector.js";
 import { auditPolicyPath } from "./auditPolicyStore.js";
 import { auditPolicySchema } from "./auditPolicySchema.js";
 import { auditMapActivePath, auditMapBuiltinPath } from "./auditMapStore.js";
 import { auditMapSchema } from "./auditMapSchema.js";
+import { requestedProofs } from "./auditDisclosure.js";
 import { buildBinderProofs } from "./binderProofs.js";
 import { inCheckPass } from "../utils/checkPass.js";
 
@@ -36,6 +39,8 @@ export function captureAuditBinderPolicies(workspace: string, includeBuiltin: bo
 /** All local facts/selected window rows are observed before the first actual notary await. */
 export function prepareAuditBinderCollection(input: AuditBinderCollectionInput, assertOriginal: () => void, includeProofs: boolean) {
   const params = structuredClone(input);
+  if (params.request?.controlMapSha256 && params.request.controlMapSha256 !== sha256Hex(canonicalize(params.map)))
+    throw new AuditSelectionError("The control definitions changed. Review them and request the items again.", 409);
   if (params.trust === undefined) try { params.trust = structuredClone(loadTrustContext()); } catch { /* Existing conformance reader returns unavailable when the operator context cannot load. */ }
   params.nowTs = Number.isFinite(Number(params.nowTs)) ? Number(params.nowTs) : Date.now();
   const cgx = params.scope.type === "AGENT" ? cgxLatestPackPath(params.workspace, params.scope.id)
@@ -47,12 +52,15 @@ export function prepareAuditBinderCollection(input: AuditBinderCollectionInput, 
     join(params.workspace, ".amc", "transparency", "merkle", "current.root.json"), join(params.workspace, ".amc", "transparency", "merkle", "current.root.sig")]);
   assertOriginal();
   const local = collectAuditBinderLocalData(params, true), observed = canonicalize(local);
-  const proofs = includeProofs ? buildBinderProofs({ workspace: params.workspace, includeEventKinds: local.includedEventKinds }) : null;
+  const readProofs = () => params.request
+    ? requestedProofs(params.workspace, params.scope, params.request, local.sourceEventHashes)
+    : { disclosure: null, proofs: buildBinderProofs({ workspace: params.workspace, includeEventKinds: local.includedEventKinds }) };
+  const proofSelection = includeProofs ? readProofs() : null;
   const assertCurrent = inCheckPass(() => {
     assertOriginal(); assertOrgPairsCurrent(fixed);
     // Re-read only this operation's used projection and exact selected time-window rows; new unrelated valid rows may progress.
     if (canonicalize(collectAuditBinderLocalData(params, true)) !== observed) throw new Error("audit collection inputs changed while signing");
-    if (proofs !== null && canonicalize(buildBinderProofs({ workspace: params.workspace, includeEventKinds: local.includedEventKinds })) !== canonicalize(proofs))
+    if (proofSelection && canonicalize(readProofs()) !== canonicalize(proofSelection))
       throw new Error("audit inclusion proof inputs changed while signing");
     assertOriginal(); assertOrgPairsCurrent(fixed);
   });
@@ -63,7 +71,8 @@ export function prepareAuditBinderCollection(input: AuditBinderCollectionInput, 
       "mechanic/tuning.yaml", "forecast/scheduler.json", "assurance/scheduler.json"].flatMap(path => {
         const body = join(params.workspace, ".amc", path); return path.endsWith(".sqlite") || path.includes(".sqlite-") ? [body] : [body, `${body}.sig`];
       })]);
-  return { proofs, inputPaths, assertCurrent, async collect() {
+  return { proofs: proofSelection?.proofs ?? null, disclosure: proofSelection?.disclosure ?? null, inputPaths, assertCurrent, async collect(): Promise<BinderCollectResult> {
+    if (proofSelection?.disclosure) { assertCurrent(); return structuredClone(local); }
     const collected = await completeAuditBinderCollection(structuredClone(local), params.workspace);
     assertCurrent(); return collected;
   } };

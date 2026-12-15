@@ -1,22 +1,28 @@
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
 import { collectAuditBinderData } from "../src/audit/binderCollector.js";
 import { createAuditBinderArtifact } from "../src/audit/binderArtifact.js";
+import { appendTransparencyEntry } from "../src/transparency/logChain.js";
+import { binderCachePath, loadBinderCache } from "../src/audit/binderStore.js";
 import { verifyAuditBinderFile } from "../src/audit/binderVerifier.js";
-import { loadAuditMapBuiltin, loadAuditMapActive, auditMapActivePath } from "../src/audit/auditMapStore.js";
+import { loadAuditMapBuiltin, loadAuditMapActive, saveAuditMapActive, auditMapActivePath } from "../src/audit/auditMapStore.js";
 import { loadAuditPolicy, auditPolicySigPath } from "../src/audit/auditPolicyStore.js";
 import { scanBinderForPii } from "../src/audit/binderRedaction.js";
 import type { AuditBinderJson } from "../src/audit/binderSchema.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import {
+  auditBinderCreateForApi,
+  auditBindersForApi,
+  auditBinderExportForApi,
   auditRequestApproveForApi,
+  auditRequestListForApi,
   auditRequestCreateForApi,
   auditRequestFulfillForApi
 } from "../src/audit/auditApi.js";
@@ -187,13 +193,10 @@ describe("audit binder + compliance maps", () => {
     expect(canonicalize(first.binder.sections.controls)).toBe(canonicalize(second.binder.sections.controls));
   });
 
-  test("auditor request -> owner approval -> fulfill export; lease-auth denied on audit endpoints", async () => {
-    const ws = workspace();
+  function approvedRequest(ws: string, requestedItems: string[], scopeType = "WORKSPACE", scopeId = "workspace") {
     const request = auditRequestCreateForApi({
       workspace: ws,
-      scopeType: "WORKSPACE",
-      scopeId: "workspace",
-      requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"],
+      scopeType, scopeId, requestedItems,
       requesterUserId: "auditor-user"
     });
     const approval = auditRequestApproveForApi({
@@ -218,12 +221,162 @@ describe("audit binder + compliance maps", () => {
       userRoles: ["AUDITOR"]
     });
 
+    return request.request.requestId;
+  }
+
+  test("the exported file includes just the requested proof and artifact, without the workspace report", async () => {
+    const ws = workspace();
+    const confidential = appendTransparencyEntry({ workspace: ws, type: "AUDIT_POLICY_APPLIED", agentId: "other",
+      artifact: { kind: "policy", id: "another-audit", sha256: "0".repeat(64) } });
+    const selected = appendTransparencyEntry({ workspace: ws, type: "AUDIT_POLICY_APPLIED", agentId: "default",
+      artifact: { kind: "policy", id: "policy-1", sha256: "a".repeat(64) } });
+    const proof = appendTransparencyEntry({ workspace: ws, type: "AUDIT_MAP_APPLIED", agentId: "default",
+      artifact: { kind: "policy", id: "proof-only", sha256: "b".repeat(64) } });
+    const proofId = "inc_" + proof.hash.slice(0, 16);
+    const requestId = approvedRequest(ws, ["proof:" + proofId, "artifact:policy-1@" + "a".repeat(64)], "AGENT", "default");
+    const result = await auditRequestFulfillForApi({ workspace: ws, requestId });
+    const { outFile, binder } = result.export;
+    expect(verifyAuditBinderFile({ file: outFile, workspace: ws, trust: workspaceKeyTrust(ws) }).ok).toBe(true);
+    expect(binder.proofBindings.includedEventProofIds.sort()).toEqual([proofId, "inc_" + selected.hash.slice(0, 16)].sort());
+    expect(binder).toMatchObject({ v: 2, disclosure: { requestId }, sections: { controls: { families: [] } } });
+    const bytes = spawnSync("tar", ["-xOzf", outFile], { encoding: "utf8" });
+    expect(bytes.status).toBe(0);
+    for (const privateFact of [confidential.hash, "another-audit", "proof-only", "SSO_SCIM", "unknownQuestionsCount",
+      "conformance-run", "notary", "riskAssuranceScore"]) expect(bytes.stdout, privateFact).not.toContain(privateFact);
+    expect(bytes.stdout).toContain(selected.hash);
+    expect(bytes.stdout).toContain(proof.hash);
+    expect(bytes.stdout).toContain("a".repeat(64));
+    expect(existsSync(binderCachePath(ws, "AGENT", "default"))).toBe(false);
+    const checkDir = mkdtempSync(join(ws, "check-"));
+    const tampered = join(ws, "altered.amcaudit");
+    const read = spawnSync("tar", ["-xzf", outFile, "-C", checkDir]);
+    expect(read.status).toBe(0);
+    const repack = () => {
+      expect(spawnSync("tar", ["-czf", tampered, "-C", checkDir, "amc-audit"]).status).toBe(0);
+      return verifyAuditBinderFile({ file: tampered, workspace: ws, trust: workspaceKeyTrust(ws) });
+    };
+    const member = join(checkDir, "amc-audit", "proofs", "inclusion", proofId + ".json");
+    const original = readFileSync(member, "utf8");
+    writeFileSync(member, JSON.stringify({ ...JSON.parse(original), note: "unapproved note" }));
+    expect(repack().errors).toContainEqual(expect.objectContaining({ code: "DISCLOSURE_MISMATCH" }));
+    writeFileSync(member, original);
+    writeFileSync(join(checkDir, "amc-audit", "meta", "extra.txt"), "unapproved note");
+    expect(repack().errors).toContainEqual(expect.objectContaining({ code: "DISCLOSURE_MISMATCH" }));
+    if (process.platform !== "win32") expect(statSync(outFile).mode & 0o077).toBe(0);
+  });
+
+  test("fulfillment does not substitute a broader or partial report for a missing selection", async () => {
+    const ws = workspace();
+    const other = appendTransparencyEntry({ workspace: ws, type: "AUDIT_MAP_APPLIED", agentId: "other",
+      artifact: { kind: "policy", id: "only-elsewhere", sha256: "c".repeat(64) } });
+    const cases = [
+      ["proof:inc_" + other.hash.slice(0, 16)],
+      ["artifact:only-elsewhere@" + "c".repeat(64)],
+      ["control:ACCESS_CONTROL.SSO_SCIM", "control:UNKNOWN.ABSENT"],
+      ["control:ACCESS_CONTROL.SSO_SCIM", "artifact:rejected@" + "d".repeat(64)]
+    ];
+    for (const items of cases) {
+      const requestId = approvedRequest(ws, items, "AGENT", "default");
+      const outFile = join(ws, requestId + ".amcaudit");
+      await expect(auditRequestFulfillForApi({ workspace: ws, requestId, outFile })).rejects.toThrow();
+      expect(existsSync(outFile)).toBe(false);
+      expect(existsSync(outFile + ".sha256")).toBe(false);
+    }
+  });
+
+  test("a signed change to the active map cannot reinterpret already approved controls", async () => {
+    const ws = workspace();
+    const requestId = approvedRequest(ws, ["control:ACCESS_CONTROL.SSO_SCIM"]);
+    const map = loadAuditMapActive(ws);
+    map.auditMap.name = "New interpretation of the same controls";
+    saveAuditMapActive(ws, map);
+    const outFile = join(ws, "changed-map.amcaudit");
+    expect(auditRequestListForApi(ws).find(row => row.requestId === requestId)?.review.state).toBe("HELD");
+    await expect(auditRequestFulfillForApi({ workspace: ws, requestId, outFile })).rejects.toThrow();
+    expect(existsSync(outFile)).toBe(false);
+  });
+
+  test("keeps private Studio exports in the approved folder and refuses either existing output", async () => {
+    const ws = workspace();
+    const folder = join(ws, ".amc/audit/binders/exports/workspace/workspace");
+    const archive = join(folder, "summary.amcaudit");
+    const exportTo = (outFile: string) => auditBinderExportForApi({ workspace: ws, outFile }, { studioExport: true });
+    await expect(exportTo(join(ws, "outside.amcaudit"))).rejects.toThrow(/export folder/i);
+    await expect(exportTo(join(ws, ".amc/audit/binders/exports/agent/a/wrong.amcaudit"))).rejects.toThrow(/export folder/i);
+    mkdirSync(folder, { recursive: true });
+    const other = join(folder, "disclosure.amcaudit");
+    writeFileSync(other + ".sha256", "prior receipt");
+    await expect(exportTo(other)).rejects.toThrow(/already exists/i);
+    expect(readFileSync(other + ".sha256", "utf8")).toBe("prior receipt");
+    expect(existsSync(other)).toBe(false);
+    const saved = await exportTo(archive);
+    expect(saved.binder.v).toBe(1);
+    const workingCopy = saved.cachePath!;
+    const scope = { workspace: ws, scopeType: "WORKSPACE", scopeId: "workspace" } as const;
+    const original = readFileSync(workingCopy);
+    expect(loadBinderCache(scope)?.binderId).toBe(saved.binder.binderId);
+    const edited = { ...JSON.parse(original.toString("utf8")), generatedTs: saved.binder.generatedTs + 100 };
+    writeFileSync(workingCopy, JSON.stringify(edited));
+    expect(() => loadBinderCache(scope)).toThrow(/working copy/i);
+    const held = auditBindersForApi(ws);
+    expect(held.cache).toMatchObject({ workspace: null, status: "HELD" });
+    expect(held.exports.map(item => item.binderId)).toContain(saved.binder.binderId);
+    writeFileSync(workingCopy, original);
+    expect(auditBindersForApi(ws).cache).toMatchObject({ status: "VERIFIED", workspace: { binderId: saved.binder.binderId } });
+    expect(verifyAuditBinderFile({ file: saved.outFile, workspace: ws, trust: workspaceKeyTrust(ws) }).ok).toBe(true);
+    const initial = readFileSync(archive);
+    await expect(exportTo(archive)).rejects.toThrow(/already exists/i);
+    expect(readFileSync(archive)).toEqual(initial);
+    if (process.platform !== "win32") {
+      expect(statSync(archive).mode & 0o077).toBe(0);
+      expect(statSync(archive + ".sha256").mode & 0o077).toBe(0);
+      const target = mkdtempSync(join(ws, "elsewhere-"));
+      const outside = join(target, "copy.amcaudit");
+      writeFileSync(outside, initial);
+      linkSync(outside, join(folder, "unapproved.amcaudit"));
+      const node = join(target, "hidden");
+      mkdirSync(node);
+      writeFileSync(join(node, "outside.amcaudit"), initial);
+      symlinkSync(target, join(ws, ".amc/audit/binders/exports/node"), "dir");
+      expect(auditBindersForApi(ws).exports.map(entry => entry.file)).toEqual([archive]);
+      const alias = join(ws, ".amc/audit/binders/exports/agent/default");
+      mkdirSync(dirname(alias), { recursive: true });
+      symlinkSync(target, alias, "dir");
+      await expect(auditBinderExportForApi({ workspace: ws, scopeType: "AGENT", scopeId: "default",
+        outFile: join(alias, "summary.amcaudit") }, { studioExport: true })).rejects.toThrow(/shortcuts/i);
+      expect(existsSync(join(target, "summary.amcaudit"))).toBe(false);
+    }
+  });
+
+  test("only the approval flow can issue a binder against an evidence request", async () => {
+    const ws = workspace();
+    const { request } = auditRequestCreateForApi({ workspace: ws, scopeType: "AGENT", scopeId: "default",
+      requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"], requesterUserId: "auditor-user" });
+    const outFile = join(ws, "unapproved.amcaudit");
+    await expect(createAuditBinderArtifact({ workspace: ws, scopeType: "AGENT", scopeId: "default", outFile, request }))
+      .rejects.toThrow();
+    for (const scopeType of ["WORKSPACE", "AGENT"]) {
+      const input = { workspace: ws, requestId: request.requestId, scopeType, scopeId: scopeType === "WORKSPACE" ? "workspace" : "default" };
+      await expect(auditBinderExportForApi({ ...input, outFile })).rejects.toThrow(/fulfill/i);
+      await expect(auditBinderCreateForApi(input)).rejects.toThrow(/fulfill/i);
+    }
+    expect(existsSync(outFile)).toBe(false);
+  });
+
+  test("auditor request -> owner approval -> fulfill export; lease-auth denied on audit endpoints", async () => {
+    const ws = workspace();
+    const requestId = approvedRequest(ws, ["control:ACCESS_CONTROL.SSO_SCIM"]);
     const fulfilled = await auditRequestFulfillForApi({
       workspace: ws,
-      requestId: request.request.requestId,
+      requestId,
       outFile: ".amc/audit/binders/exports/workspace/workspace/requested.amcaudit"
     });
     expect(fulfilled.request.status).toBe("FULFILLED");
+    expect(fulfilled.export.binder).toMatchObject({ v: 2, disclosure: { requestId } });
+    expect(fulfilled.export.binder.sections.controls.families.flatMap(family =>
+      family.controls.map(control => control.controlId))).toEqual(["ACCESS_CONTROL.SSO_SCIM"]);
+    expect(fulfilled.export.binder.proofBindings.includedEventProofIds).toEqual([]);
+    expect(verifyAuditBinderFile({ file: fulfilled.export.outFile, workspace: ws, trust: workspaceKeyTrust(ws) }).ok).toBe(true);
     expect(fulfilled.export.sha256).toMatch(/^[a-f0-9]{64}$/);
 
     const port = await pickPort();

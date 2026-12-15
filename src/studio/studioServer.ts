@@ -37,7 +37,9 @@ import {
   auditSchedulerEnableForApiAsync,
   auditSchedulerRunNowForApi,
   auditSchedulerStatusForApi
-} from "../audit/auditApi.js"; import { captureAuditPolicyMapReadiness } from "../audit/auditPolicyMapPublication.js";
+} from "../audit/auditApi.js";
+import { approvalSelection, auditRequestId, binderSelection, exportSelection, fulfillmentSelection, parseAuditBody, parseScope, requestSelection } from "../audit/auditSelection.js";
+import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js"; import { captureAuditPolicyMapReadiness } from "../audit/auditPolicyMapPublication.js";
 import { verifyAuditMapActiveSignature } from "../audit/auditMapStore.js";
 import { auditBindersExportsDir, verifyAuditPolicySignature } from "../audit/auditPolicyStore.js";
 import { containedPath } from "../utils/pathSafety.js";
@@ -1816,7 +1818,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       };
       const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, () => options.token, auth, roles);
       const assurancePublication = (roles: UserRole[], readOnly = false, vault = false) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (readOnly && requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; };
-      const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
+      const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { studioExport: true, beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
       const refreshConsole = async () => {
         const recheck = signingAuthority(["OWNER"]);
         try { await writeConsoleSnapshot(options.workspace, recheck); return {}; }
@@ -4061,12 +4063,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown; requestId?: unknown }) : {};
+        const parsed = parseAuditBody(binderSelection, body);
         const out = await auditBinderCreateForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
+          ...parseScope(parsed)
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4087,18 +4087,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              scopeType?: unknown;
-              scopeId?: unknown;
-              outFile?: unknown;
-              requestId?: unknown;
-              externalShare?: unknown;
-              approvalRequestId?: unknown;
-            })
-          : {};
+        const parsed = parseAuditBody(exportSelection, body);
         const externalShare = parsed.externalShare === true;
-        if (typeof parsed.approvalRequestId === "string" && parsed.approvalRequestId.trim().length > 0) {
+        if (parsed.approvalRequestId) {
           const out = await auditBinderExportExecuteForApi({
             workspace: options.workspace,
             approvalRequestId: parsed.approvalRequestId.trim()
@@ -4114,20 +4105,16 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           const requested = auditBinderExportRequestForApi({
             workspace: options.workspace, initiator,
             agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
-            scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-            scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-            outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined,
-            requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
+            ...parseScope(parsed),
+            outFile: parsed.outFile
           });
           json(res, 202, requested);
           return;
         }
         const out = await auditBinderExportForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined,
-          requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
+          ...parseScope(parsed),
+          outFile: parsed.outFile
         }, auditPublication(["OWNER"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4189,21 +4176,15 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["AUDITOR"])) {
           return;
         }
+        if (auth.isAdmin || !auth.username) throw new AdminTokenApprovalRefusedError("Sign in as an auditor to request evidence. A shared token cannot identify the requester.");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown; requestedItems?: unknown[]; items?: unknown[] })
-          : {};
-        const requestedItems = Array.isArray(parsed.requestedItems)
-          ? parsed.requestedItems
-          : Array.isArray(parsed.items)
-            ? parsed.items
-            : [];
+        const parsed = parseAuditBody(requestSelection, body);
         const out = await auditRequestCreateForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          requestedItems: requestedItems as Array<string | { kind: "ARTIFACT_HASH"; id: string; sha256: string } | { kind: "PROOF"; id: string } | { kind: "CONTROL"; controlId: string }>,
-          requesterUserId: auth.username ?? auth.agentId ?? "auditor"
+          ...parseScope(parsed),
+          expectedMapSha256: parsed.expectedMapSha256,
+          requestedItems: parsed.requestedItems ?? parsed.items!,
+          requesterUserId: auth.username
         }, auditPublication(["AUDITOR"], false)).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4221,7 +4202,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, {
-          requests: auditRequestListForApi(options.workspace)
+          requests: auditRequestListForApi(options.workspace, auth.username ?? undefined)
         });
         return;
       }
@@ -4234,17 +4215,18 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER"])) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestApproveMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestApproveMatch[1] ?? "");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { reason?: unknown; agentId?: unknown }) : {};
+        const parsed = parseAuditBody(approvalSelection, body);
         const out = auditRequestApproveForApi({
           workspace: options.workspace,
           requestId,
-          agentId: typeof parsed.agentId === "string" ? parsed.agentId : undefined,
+          agentId: parsed.agentId,
+          expectedEvidenceDigestSha256: parsed.expectedEvidenceDigestSha256,
           actorUserId: auth.username ?? "owner",
           actorUsername: auth.username ?? "owner",
           actorRoles: Array.from(auth.roles) as Array<"OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" | "AGENT">,
-          reason: typeof parsed.reason === "string" && parsed.reason.trim().length > 0 ? parsed.reason.trim() : "owner approved evidence request",
+          reason: parsed.reason ?? "owner approved evidence request",
           actorAuthentication: auth.isAdmin ? "admin-token" : "authenticated" // requireRouteRoles resolved the session; the admin token is refused
         });
         emitAuditSse({
@@ -4263,7 +4245,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER"])) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestRejectMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestRejectMatch[1] ?? "");
         const out = await auditRequestRejectForApi({
           workspace: options.workspace,
           requestId
@@ -4287,13 +4269,13 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireUnlockedVaultForSigning()) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestFulfillMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestFulfillMatch[1] ?? "");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { outFile?: unknown }) : {};
+        const parsed = parseAuditBody(fulfillmentSelection, body);
         const out = await auditRequestFulfillForApi({
           workspace: options.workspace,
           requestId,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+          outFile: parsed.outFile
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4329,11 +4311,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown }) : {};
+        const parsed = parseAuditBody(binderSelection, body);
         const out = await auditSchedulerRunNowForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined
+          ...parseScope(parsed)
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,

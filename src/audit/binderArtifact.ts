@@ -7,8 +7,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { binderExportsScopeDir, listBinderExports } from "./binderStore.js";
 import { scanBinderForPii } from "./binderRedaction.js";
 import type { signBinderJson } from "./binderSigner.js";
-import type { AuditBinderJson } from "./binderSchema.js";
-import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
+import { parseAuditDocument, type AuditBinderDocument } from "./binderSchema.js";
+import { readExportedBinderBytes } from "./binderExportReader.js";
+import { extractValidatedTarGzipArchive, readTarGzipFiles, type TarArchiveLimits } from "../security/safeTarArchive.js";
 export { createAuditBinderArtifact, createAuditBinderArtifactAttempt, type AuditBinderArtifactAttempt } from "./binderArtifactAsync.js";
 
 const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
@@ -59,17 +60,17 @@ function scopePathId(scopeId: string): string {
 export interface AuditBinderCreateResult {
   outFile: string;
   sha256: string;
-  binder: AuditBinderJson;
+  binder: AuditBinderDocument;
   signature: ReturnType<typeof signBinderJson>;
   piiScan: ReturnType<typeof scanBinderForPii>;
   transparencyCreatedHash: string;
   transparencyExportedHash: string;
-  cachePath: string;
-  cacheSigPath: string;
+  cachePath: string | null;
+  cacheSigPath: string | null;
 }
 
 export function inspectAuditBinder(file: string): {
-  binder: AuditBinderJson;
+  binder: AuditBinderDocument;
   signature: ReturnType<typeof signBinderJson>;
   piiScan: ReturnType<typeof scanBinderForPii> | null;
   sha256: string;
@@ -79,7 +80,7 @@ export function inspectAuditBinder(file: string): {
   try {
     tarExtract(bundle, tmp);
     const root = resolveAuditRoot(tmp);
-    const binder = JSON.parse(readUtf8(join(root, "binder.json"))) as AuditBinderJson;
+    const binder = parseAuditDocument(JSON.parse(readUtf8(join(root, "binder.json"))) as unknown);
     const signature = JSON.parse(readUtf8(join(root, "binder.sig"))) as ReturnType<typeof signBinderJson>;
     const piiPath = join(root, "checks", "pii-scan.json");
     const piiScan = pathExists(piiPath) ? (JSON.parse(readUtf8(piiPath)) as ReturnType<typeof scanBinderForPii>) : null;
@@ -106,14 +107,21 @@ export function listExportedAuditBinders(workspace: string): Array<{
   return rows
     .map((row) => {
       try {
-        const inspected = inspectAuditBinder(row.file);
+        // Metadata is for navigation. Verification reads a fresh confined snapshot before showing results.
+        const bytes = readExportedBinderBytes(workspace, row.file);
+        if (!bytes) return null;
+        const files = readTarGzipFiles(bytes, "audit report", AMC_ARCHIVE_LIMITS);
+        const header = files.get("amc-audit/binder.json") ?? files.get("binder.json");
+        if (!header) return null;
+        const binder = parseAuditDocument(JSON.parse(header.bytes.toString("utf8")) as unknown);
+        if (binder.scope.type !== row.scopeType) return null;
         return {
           file: row.file,
           scopeType: row.scopeType,
           scopeId: row.scopeId,
-          binderId: inspected.binder.binderId,
-          generatedTs: inspected.binder.generatedTs,
-          sha256: inspected.sha256
+          binderId: binder.binderId,
+          generatedTs: binder.generatedTs,
+          sha256: sha256Hex(bytes)
         };
       } catch {
         return null;

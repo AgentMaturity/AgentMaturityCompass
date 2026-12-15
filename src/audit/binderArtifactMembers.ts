@@ -8,7 +8,8 @@ import { wrapPdfLines } from "../utils/textPdf.js";
 import { benchProofFileBytes } from "../bench/benchProofs.js";
 import type { AuditMapFile } from "./auditMapSchema.js";
 import type { AuditPolicy } from "./auditPolicySchema.js";
-import type { AuditBinderJson } from "./binderSchema.js";
+import { disclosureManifest } from "./auditDisclosure.js";
+import type { AuditBinderDocument, AuditBinderJson } from "./binderSchema.js";
 import type { signBinderJson } from "./binderSigner.js";
 import type { scanBinderForPii } from "./binderRedaction.js";
 import type { buildBinderProofs } from "./binderProofs.js";
@@ -101,24 +102,29 @@ export function renderSummaryPdf(markdown: string): Buffer {
 
 
 /** Existing archive member recipes: canonical JSON + LF, pretty proof JSON, and optional original PDF bytes. */
-export function writeAuditBinderStaging(input: { root: string; binder: AuditBinderJson; signature: ReturnType<typeof signBinderJson>;
+export function writeAuditBinderStaging(input: { root: string; binder: AuditBinderDocument; signature: ReturnType<typeof signBinderJson>;
   publicKeyPem: string; piiScan: ReturnType<typeof scanBinderForPii>; policy: AuditPolicy; map: AuditMapFile;
   scopeId: string; collected: Awaited<ReturnType<typeof collectAuditBinderData>>; proofs: ReturnType<typeof buildBinderProofs> }) {
   const { root, binder, signature, publicKeyPem, piiScan, policy, map, scopeId, collected, proofs } = input;
-  const rows = benchProofFileBytes(proofs).files;
+  const prepared = benchProofFileBytes(proofs).files;
+  const rows = binder.v === 1 ? prepared : prepared.filter(row => row.path.startsWith("proofs/"));
   const add = (path: string, bytes: string | Buffer) => rows.push({ path, bytes: Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes) });
   add("binder.json", `${canonicalize(binder)}\n`); add("binder.sig", `${canonicalize(signature)}\n`); add("signer.pub", `${publicKeyPem}\n`);
   const scan = `${canonicalize(piiScan)}\n`; add("checks/pii-scan.json", scan); add("checks/pii-scan.sha256", `${sha256Hex(scan)}\n`);
-  for (const [path, sha] of [["policy", binder.bindings.auditPolicySha256], ["map", binder.bindings.auditMapSha256], ["canon", binder.bindings.canonSha256],
-    ["bank", binder.bindings.bankSha256], ["cgx.pack", binder.bindings.cgxPackSha256], ["prompt.policy", binder.bindings.promptPolicySha256], ["mechanic.targets", binder.bindings.mechanicTargetsSha256]] as const)
-    add(`meta/${path}.sha256`, `${sha}\n`);
-  add("meta/calculation-manifest.json", `${canonicalize(collected.calculationManifest)}\n`);
-  const build = `${canonicalize({ v: 1, generatedTs: binder.generatedTs, binderId: binder.binderId, scopeType: binder.scope.type, scopeId,
-    includedEventKinds: collected.includedEventKinds, sourceEventHashes: collected.sourceEventHashes })}\n`;
-  add("meta/build.json", build); add("meta/build.sha256", `${sha256Hex(build)}\n`);
-  const summary = markdownSummary({ binder, map }); add("summaries/summary.md", `${summary}\n`);
-  if (policy.auditPolicy.export.allowPdfSummary) add("summaries/summary.pdf", renderSummaryPdf(summary));
-  if (collected.conformanceFiles) { add("checks/conformance-run.json", collected.conformanceFiles.json); add("summaries/conformance-run.md", collected.conformanceFiles.markdown); }
+  if (binder.v === 2) {
+    add("meta/calculation-manifest.json", canonicalize(disclosureManifest(binder.disclosure)) + "\n");
+  } else {
+    for (const [path, sha] of [["policy", binder.bindings.auditPolicySha256], ["map", binder.bindings.auditMapSha256], ["canon", binder.bindings.canonSha256],
+      ["bank", binder.bindings.bankSha256], ["cgx.pack", binder.bindings.cgxPackSha256], ["prompt.policy", binder.bindings.promptPolicySha256], ["mechanic.targets", binder.bindings.mechanicTargetsSha256]] as const)
+      add(`meta/${path}.sha256`, `${sha}\n`);
+    add("meta/calculation-manifest.json", `${canonicalize(collected.calculationManifest)}\n`);
+    const build = `${canonicalize({ v: 1, generatedTs: binder.generatedTs, binderId: binder.binderId, scopeType: binder.scope.type, scopeId,
+      includedEventKinds: collected.includedEventKinds, sourceEventHashes: collected.sourceEventHashes })}\n`;
+    add("meta/build.json", build); add("meta/build.sha256", `${sha256Hex(build)}\n`);
+    const summary = markdownSummary({ binder, map }); add("summaries/summary.md", `${summary}\n`);
+    if (policy.auditPolicy.export.allowPdfSummary) add("summaries/summary.pdf", renderSummaryPdf(summary));
+    if (collected.conformanceFiles) { add("checks/conformance-run.json", collected.conformanceFiles.json); add("summaries/conformance-run.md", collected.conformanceFiles.markdown); }
+  }
   for (const row of rows) { const file = join(root, row.path); ensureDir(dirname(file)); writeFileAtomic(file, row.bytes, 0o644); }
 }
 export function createStagedAuditTar(sourceDir: string, outFile: string): void {

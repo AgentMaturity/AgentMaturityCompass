@@ -21,6 +21,31 @@ function payload(row: OpenApiOperation, format = "application/json") {
 }
 
 describe("unversioned Studio and host operations", () => {
+  test("requires named reviewers and describes the same bounded selections for requests and reports", () => {
+    const request = route("/audit/requests/create", "post", "201");
+    expect(request.security).toEqual([{ sessionCookie: [] }]);
+    expect(request["x-amc-roles"]).toEqual(["AUDITOR"]);
+    const create = payload(request);
+    const choice = { requestedItems: ["control:ACCESS_CONTROL.SSO_SCIM"] };
+    expect(create(choice)).toBe(true);
+    expect(create({ items: [{ kind: "PROOF", id: "inc_0123456789abcdef" }], scopeType: "AGENT", scopeId: "support" })).toBe(true);
+    for (const invalid of [{}, { items: [] }, { ...choice, items: choice.requestedItems }, { ...choice, scopeType: "AGENT" },
+      { ...choice, scopeId: "support" }, { ...choice, user: "other" }, { items: ["proof:inc_abc"] },
+      { items: ["control:ONE", "control:ONE"] }, { items: Array.from({ length: 41 }, (_, i) => "control:c" + i) }])
+      expect(create(invalid)).toBe(false);
+    expect(route("/audit/requests/{requestId}/approve", "post").security).toEqual([{ sessionCookie: [] }]);
+    const save = payload(route("/audit/requests/{requestId}/fulfill", "post"));
+    expect(save({})).toBe(true);
+    expect(save({ outFile: "outside.amcaudit" })).toBe(false);
+    expect(save({ outFile: ".amc/audit/binders/exports/workspace/workspace/selected.amcaudit" })).toBe(true);
+    const full = route("/audit/binder/export", "post");
+    expect(full.responses).toHaveProperty("202");
+    expect(payload(full)({ requestId: "req_01" })).toBe(false);
+    expect(payload(full)({ approvalRequestId: "apr_01", scopeType: "WORKSPACE" })).toBe(false);
+    expect(payload(full)({ approvalRequestId: "apr_01" })).toBe(true);
+    expect(route("/audit/binders/{binderId}/verify").responses).toHaveProperty("422");
+  });
+
   test("describes temporary pairing and validation without promising command execution", () => {
     const pair = route("/pair/create", "post");
     expect(pair["x-amc-roles"]).toEqual(["OPERATOR", "OWNER"]);
