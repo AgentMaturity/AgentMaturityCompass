@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { vaultStatus } from "../vault/vault.js";
-import { lstatSync, readdirSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getSigningKey, getPublicKeyHistory } from "../crypto/keys.js";
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
 import { assertOwnerMode } from "../mode/mode.js";
-import { readContainedOrNull } from "../utils/containedFs.js";
+import { listContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { parseDelegation, verifyDelegation } from "../keys/delegation.js";
 import { DELEGATION_REL, getPurposeKeyHistory, getSigningPublicKeyPem, keyFile, readHistory } from "../keys/signingKeys.js";
 import { assertPolicySignerCurrent, describePolicySigner } from "../crypto/signing/signer.js";
@@ -42,7 +42,7 @@ import { distrustAt } from "../trust/admissionRule.js";
 import { withDelegationUseLock } from "../keys/delegationUsage.js";
 import type { TimestampAuthority } from "../trust/trustList.js";
 import type { EvidenceEvent } from "../types.js";
-import { ensureDir, pathExists } from "../utils/fs.js";
+import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -72,7 +72,11 @@ const checkpointSchema = z.strictObject({
 const checkpointFileSchema = z.strictObject({ checkpoint: checkpointSchema, sha256, signature: z.string().min(1), providerKeyId: sha256.optional() });
 export type LedgerCheckpointV1 = z.infer<typeof checkpointSchema>;
 
-export const checkpointsDir = (workspace: string): string => join(workspace, ".amc", "time", "checkpoints");
+const CHECKPOINT_DIR = ".amc/time/checkpoints";
+export const checkpointsDir = (workspace: string): string => join(workspace, CHECKPOINT_DIR);
+export function checkpointSequences(workspace: string): number[] {
+  return listContainedDir(workspace, CHECKPOINT_DIR).flatMap(name => /^([1-9][0-9]*)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
+}
 const tokenPath = (workspace: string, sequence: number): string => join(checkpointsDir(workspace), `${sequence}.tsr`);
 
 interface VerifiedCheckpoint { checkpoint: LedgerCheckpointV1; sha256: string }
@@ -83,7 +87,7 @@ interface VerifiedCheckpoint { checkpoint: LedgerCheckpointV1; sha256: string }
  */
 function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; authority: DelegationCheckpoint[] } {
   const dir = checkpointsDir(workspace);
-  const sequences = (pathExists(dir) ? readdirSync(dir) : []).flatMap(name => /^([1-9][0-9]*)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
+  const sequences = checkpointSequences(workspace);
   const authority: DelegationCheckpoint[] = [];
   const chain: VerifiedCheckpoint[] = [];
   for (const [index, sequence] of sequences.entries()) {
@@ -156,7 +160,7 @@ function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: nu
 function verifiedLedgerHead(workspace: string, trust: TrustContext): { count: number; hash: string } {
   // Read before the view below begins (ledger/sealRefusals.ts says why).
   const files = readCheckpointFilesForComparison(workspace, trust);
-  const ledger = openLedger(workspace);
+  const ledger = openLedger(workspace, { readonly: true });
   try {
     return ledger.db.transaction(() => {
       assertLedgerHoldsCheckpoints(checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust, files)));
@@ -202,7 +206,7 @@ async function stampCheckpoint(workspace: string, entry: VerifiedCheckpoint, tru
   // Event first: if the token file then fails to land, the checkpoint stays pending and a later tick retries; an
   // event naming a token nobody stored only bounds nothing.
   appendCheckpointEvent(workspace, { checkpointSequence: sequence, checkpointSha256: entry.sha256, tokenSha256: sha256Hex(grant.tokenDer) });
-  writeFileSync(tokenPath(workspace, sequence), grant.tokenDer, { flag: "wx", mode: 0o644 });
+  writeContained(workspace, `${CHECKPOINT_DIR}/${sequence}.tsr`, grant.tokenDer, 0o644, "create");
   return { sequence, status: "timestamped", failures };
 }
 
@@ -253,12 +257,11 @@ export async function checkpointLedger(workspace: string, trust?: TrustContext):
     if ((latest?.sha256 ?? null) !== checkpoint.previousCheckpointSha256 || (latest?.checkpoint.sequence ?? 0) + 1 !== checkpoint.sequence) {
       throw new Error("the checkpoint head changed while the next checkpoint was signed; retry");
     }
-    ensureDir(checkpointsDir(workspace));
     // Omit the optional member for the file provider, preserving existing unbound JSON bytes/order.
-    writeFileSync(join(checkpointsDir(workspace), `${checkpoint.sequence}.json`),
+    writeContained(workspace, `${CHECKPOINT_DIR}/${checkpoint.sequence}.json`,
       `${JSON.stringify({ checkpoint, sha256: digest, signature: signed.signature.toString("base64"),
         ...(signed.provider === "file" ? {} : { providerKeyId: signed.keyId }) }, null, 2)}\n`,
-      { flag: "wx", mode: 0o644 });
+      0o644, "create");
   });
   const result = await stampCheckpoint(workspace, { checkpoint, sha256: digest }, trust);
   if (result.status === "pending" && config.required) {

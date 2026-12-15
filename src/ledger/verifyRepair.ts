@@ -13,7 +13,7 @@ import { dirname, join, relative, sep } from "node:path";
 import type { SignedDigest } from "../crypto/signing/signerTypes.js";
 import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { listContainedDir, readContainedOrNull, ensureContainedDir } from "../utils/containedFs.js";
+import { isPlainRelativePath, listContainedDir, readContainedOrNull, ensureContainedDir } from "../utils/containedFs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { sha256Hex } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
@@ -41,7 +41,7 @@ export interface RepairPlan {
   sealRefused?: string[];
   /** CLI-03: payloads whose key a locked vault (or an unreachable key provider) holds; while any exist, nothing is proposed. */
   payloadsNotEvaluated?: number;
-  /** Entries in the store's folders that are not regular files (links included): the archive refuses them, so a person removes them first. */
+  /** Entries the archive cannot safely read or move. A person must review them before applying the plan. */
   byHand?: string[];
 }
 export interface RepairReceipt {
@@ -76,24 +76,38 @@ function classify(message: string): RepairErrorClass {
   return CLASS_BY_TEXT.find(([text]) => message.includes(text))?.[1] ?? "other_chain";
 }
 
-function hashFile(workspace: string, path: string): StoreFile {
-  const bytes = fs.readFileSync(join(workspace, path));
-  return { path, bytes: bytes.byteLength, sha256: sha256Hex(bytes) };
+/** A plan can report unsafe paths for review. Applying that plan must reject them. */
+function containedTree(workspace: string, dir: string, byHand?: string[]): string[] {
+  let names: string[];
+  try { names = listContainedDir(workspace, dir).sort(); }
+  catch (error) {
+    if (!byHand) throw error;
+    byHand.push(dir);
+    return [];
+  }
+  return names.flatMap(name => {
+    const path = `${dir}/${name}`;
+    if (!isPlainRelativePath(path)) {
+      if (!byHand) throw new RepairRefused("The evidence store contains an unsafe filename. Review the repair plan.");
+      byHand.push(path);
+      return [];
+    }
+    const stat = fs.lstatSync(join(workspace, path));
+    return stat.isDirectory() ? containedTree(workspace, path, byHand) : [path];
+  }).sort();
 }
 
-/**
- * Regular files under `dir`, found without following a link, so the plan reads nothing outside the workspace. Every
- * other entry that is not a folder (a link, a socket) is added to `byHand`: the archive moves regular files only.
- */
-function filesUnder(workspace: string, dir: string, byHand: string[]): string[] {
-  const top = fs.lstatSync(join(workspace, dir), { throwIfNoEntry: false });
-  if (!top) return [];
-  if (!top.isDirectory()) { byHand.push(dir); return []; }
-  const files: string[] = [];
-  for (const rel of fs.readdirSync(join(workspace, dir), { recursive: true }).map(String).sort()) {
-    const stat = fs.lstatSync(join(workspace, dir, rel), { throwIfNoEntry: false });
-    if (stat?.isFile()) files.push(`${dir}/${posix(rel)}`);
-    else if (stat && !stat.isDirectory()) byHand.push(`${dir}/${posix(rel)}`);
+function describeFiles(workspace: string, paths: string[], byHand?: string[]): StoreFile[] {
+  const files: StoreFile[] = [];
+  for (const path of paths) {
+    let bytes: Buffer | null;
+    try { bytes = readContainedOrNull(workspace, path, Number.MAX_SAFE_INTEGER); }
+    catch (error) {
+      if (!byHand) throw error;
+      byHand.push(path);
+      continue;
+    }
+    if (bytes !== null) files.push({ path, bytes: bytes.length, sha256: sha256Hex(bytes) });
   }
   return files;
 }
@@ -112,15 +126,15 @@ export function archivedRecordCounts(files: ReadonlyArray<Pick<StoreFile, "path"
 
 /** The evidence store and the records that describe it: the SQLite ledger with its sidecars, the blob store, JSONL session logs, and LEDGER_RECORD_DIRS. */
 function evidenceStoreFiles(workspace: string, byHand: string[]): StoreFile[] {
-  const ledger = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm"]
-    .filter((path) => fs.existsSync(join(workspace, path)));
-  const jsonlByHand: string[] = [];
-  const jsonl = readSessionStoreMarker(workspace) === "jsonl"
-    ? filesUnder(workspace, ".amc/jsonl", jsonlByHand).filter((path) => path.endsWith(".jsonl"))
-    : [];
-  byHand.push(...jsonlByHand.filter((path) => path.endsWith(".jsonl")));
-  return [...ledger, ...filesUnder(workspace, ".amc/blobs", byHand), ...jsonl, ...LEDGER_RECORD_DIRS.flatMap((dir) => filesUnder(workspace, dir, byHand))]
-    .map((path) => hashFile(workspace, path));
+  const backend = readSessionStoreMarker(workspace);
+  return describeFiles(workspace, evidencePaths(workspace, backend === "jsonl", byHand), byHand);
+}
+
+function evidencePaths(workspace: string, jsonl: boolean, byHand?: string[]): string[] {
+  return [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm",
+    ...containedTree(workspace, ".amc/blobs", byHand),
+    ...(jsonl ? containedTree(workspace, ".amc/jsonl", byHand).filter(path => path.endsWith(".jsonl")) : []),
+    ...LEDGER_RECORD_DIRS.flatMap(dir => containedTree(workspace, dir, byHand))];
 }
 
 /** Runs the read-only verifier and says what `--apply` would do. Changes nothing. */
@@ -161,7 +175,7 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
     errors: errors.slice(0, MAX_PLAN_ERRORS),
     action: archive ? "archive_evidence_store" : "none",
     files,
-    ...(byHand.length ? { byHand } : {}),
+    ...(byHand.length ? { byHand: byHand.sort() } : {}),
     ...(interrupted ? { sealRefused: interrupted.refused } : {})
   };
 }
@@ -282,12 +296,8 @@ function holdClear(legalHolds: () => HoldState): void {
   if (hold.state === "unknown") throw new RepairRefused(`legal hold state unknown: ${hold.reason}`);
   if (hold.state === "active") throw new RepairRefused(`legal hold active: ${hold.holdIds.join(", ")}`);
 }
-function containedTree(workspace: string, dir: string): string[] {
-  return listContainedDir(workspace, dir).sort().flatMap(name => {
-    const path = `${dir}/${name}`, stat = fs.lstatSync(join(workspace, path));
-    return stat.isDirectory() && !stat.isSymbolicLink() ? containedTree(workspace, path) : [path];
-  }).sort();
-}
+
+
 function currentStore(workspace: string) {
   const marker = readContainedOrNull(workspace, ".amc/session-store.json", 64 * 1024);
   let backend: "sqlite" | "jsonl" | null = null;
@@ -299,16 +309,9 @@ function currentStore(workspace: string) {
     if (!parsed || typeof parsed !== "object" || !("backend" in parsed) || (parsed.backend !== "sqlite" && parsed.backend !== "jsonl")) throw new RepairRefused("session-store marker is invalid");
     backend = parsed.backend;
   }
-  const files: StoreFile[] = [];
-  const paths = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm",
-    ...containedTree(workspace, ".amc/blobs"), ...(backend === "jsonl" ? containedTree(workspace, ".amc/jsonl").filter(path => path.endsWith(".jsonl")) : []),
-    ...LEDGER_RECORD_DIRS.flatMap(dir => containedTree(workspace, dir))];
-  for (const path of paths) {
-    const bytes = readContainedOrNull(workspace, path, Number.MAX_SAFE_INTEGER);
-    if (bytes !== null) files.push({ path, bytes: bytes.length, sha256: sha256Hex(bytes) });
-  }
-  return { marker, files };
+  return { marker, files: describeFiles(workspace, evidencePaths(workspace, backend === "jsonl")) };
 }
+
 function prepareRepair(workspace: string, input: RepairPlan, deps: RepairDependencies) {
   const legalHolds = deps.legalHolds, now = deps.now ?? (() => new Date());
   // Capture nested arguments before a signer can yield; no later caller mutation supplies the receipt.

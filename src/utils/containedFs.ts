@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -140,10 +140,11 @@ export function readContained(root: string, rel: string, maxBytes: number): Buff
 }
 
 /** Atomically replaces (or creates) the contained file through a fresh O_EXCL temporary in the same directory. */
-export function writeContained(root: string, rel: string, data: string | Buffer, mode: number): void {
+export function writeContained(root: string, rel: string, data: string | Buffer, mode: number, publication: "create" | "replace" = "replace"): void {
   noteCheckPassWrite();
   const { path, dir, parts } = resolveContained(root, rel, true);
   const temporary = join(dir!, `.${randomBytes(8).toString("hex")}.tmp`);
+  let renamed = false;
   const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
   try {
     try {
@@ -159,10 +160,11 @@ export function writeContained(root: string, rel: string, data: string | Buffer,
       closeSync(fd);
     }
     directoryChain(root, parts.slice(0, -1), false);
-    renameSync(temporary, path);
-  } catch (error) {
-    try { unlinkSync(temporary); } catch { /* already renamed or never created */ }
-    throw error;
+    // Immutable records become visible only after all bytes are durable. Never replace a concurrent publisher.
+    if (publication === "create") linkSync(temporary, path);
+    else { renameSync(temporary, path); renamed = true; }
+  } finally {
+    if (!renamed) try { unlinkSync(temporary); } catch { /* never mask a failed publication */ }
   }
 }
 

@@ -82,15 +82,16 @@ function printPlan(plan: RepairPlan): void {
   console.log("Recovery plan: archive the evidence store. --apply would move these files:");
   for (const file of plan.files) console.log(`  ${oneLineText(file.path, 1024)} (${file.bytes} bytes)`);
   for (const path of plan.byHand ?? []) {
-    console.log(chalk.yellow(`  ${oneLineText(path, 1024)} is not a regular file and is not moved; remove it by hand before --apply.`));
+    console.log(chalk.yellow(`  ${oneLineText(path, 1024)} cannot be moved safely. Inspect this entry before --apply.`));
   }
   console.log(`  ${plan.files.length} file(s), ${total} bytes, to ${QUARANTINE_DIR}/<id>/ with a signed receipt. .amc/reports and every other file stay in place.`);
   const records = ledgerRecordsSentence(plan.files, "move");
   if (records) console.log(`  ${records}`);
   if (onlyWorkspaceIdMismatch(plan)) {
-    console.log(chalk.yellow("  Nothing is missing from this ledger: its checkpoint files were written under another workspace id than the one this folder's path names."
-      + " Move or copy the folder to a path that ends in workspaces/<id>, where <id> is the workspaceId in .amc/time/checkpoints/1.json, and run amc verify there;"
-      + " archive only if the workspace has to stay at this path, because the archive ends this checkpoint chain and starts a new one."));
+    console.log(chalk.yellow("  AMC cannot tell whether any records are missing. This folder's workspace ID differs from the ID on the checkpoints."
+      + " Confirm the original ID from a trusted record. Verify a copy at the original path with the original monitor key."
+      + " Keep both copies while investigating. Archiving ends the current checkpoint chain."));
+
     return;
   }
   if (plan.errorCounts.checkpoint_contradiction) {

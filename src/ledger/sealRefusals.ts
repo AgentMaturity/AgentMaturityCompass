@@ -12,8 +12,7 @@
  * operator confirms by typing.
  */
 import type Database from "better-sqlite3";
-import { existsSync, readdirSync } from "node:fs";
-import { checkpointsDir, readCheckpointChain } from "../time/checkpoint.js";
+import { checkpointSequences, readCheckpointChain } from "../time/checkpoint.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import type { Ledger } from "./ledger.js";
 
@@ -101,8 +100,7 @@ export function checkpointComparisonErrors(comparison: CheckpointComparison): st
  * ledger they commit to is gone. A session log kept elsewhere (JSONL, PostgreSQL) does not stand in for it.
  */
 export function checkpointsWithoutLedger(workspace: string): string[] {
-  const dir = checkpointsDir(workspace);
-  return existsSync(dir) && readdirSync(dir).some((name) => name.endsWith(".json"))
+  return checkpointSequences(workspace).length > 0
     ? ["Signed ledger checkpoints: the checkpoints commit to an SQLite evidence ledger that this workspace no longer holds"] : [];
 }
 

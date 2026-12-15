@@ -61,11 +61,12 @@ describe("release notes generator (P0-34)", () => {
     const root = fixture({
       auth: ["minor", "Changes login. This is a breaking change for old scripts."],
       net: ["patch", "Changes a default.\n\nBreaking change: update the host list."],
+      bullet: ["minor", "- Breaking: change an existing default."],
       preface: ["patch", "Breaking: remove a flag."],
       docs: ["minor", "This is not a breaking change."]
     }, NOTES(""));
     expect(generateReleaseNotes(root, "2.0.0").problems).toEqual([
-      expect.stringMatching(/auth.*major/), expect.stringMatching(/net.*major/), expect.stringMatching(/preface.*major/)
+      expect.stringMatching(/auth.*major/), expect.stringMatching(/bullet.*major/), expect.stringMatching(/net.*major/), expect.stringMatching(/preface.*major/)
     ]);
   });
 

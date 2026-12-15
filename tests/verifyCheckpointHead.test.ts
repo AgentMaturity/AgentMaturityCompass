@@ -247,6 +247,14 @@ test("a workspace whose session log is JSONL never reads as compared with its ch
     expect.stringMatching(/^Evidence end: no public log anchor verifies here\. Signed ledger checkpoint 1 /)]);
 });
 
+test("refusing to sign with a lost ledger never creates an empty SQLite replacement", async () => {
+  const root = await checkpointedWorkspace(roots);
+  for (const file of ["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-shm"]) rmSync(join(root, ".amc", file), { force: true });
+  await expect(checkpointLedger(root)).rejects.toThrow();
+  expect(existsSync(join(root, ".amc", "evidence.sqlite"))).toBe(false);
+  expect(existsSync(join(checkpointsDir(root), "2.json"))).toBe(false);
+});
+
 test("checkpoint files kept while the SQLite ledger they commit to is gone fail verify, also with a JSONL session log", async () => {
   const root = await checkpointedWorkspace(roots);
   writeFileSync(join(root, ".amc", "session-store.json"), JSON.stringify({ backend: "jsonl" }));
@@ -255,6 +263,10 @@ test("checkpoint files kept while the SQLite ledger they commit to is gone fail 
   const result = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root), headAnchor: true });
   expect(result.chain.errors).toContain("Signed ledger checkpoints: the checkpoints commit to an SQLite evidence ledger that this workspace no longer holds");
   expect(result.checkpointNotes ?? []).toEqual([]);
+  unlinkSync(join(checkpointsDir(root), "1.json"));
+  writeFileSync(join(checkpointsDir(root), "notes.json"), "{}");
+  expect(verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root), headAnchor: true }).chain.errors.join(" "))
+    .not.toContain("the checkpoints commit to an SQLite evidence ledger");
 });
 
 test("session compaction and queued-message withdrawal, which write rows, do not refuse on a contradicted checkpoint", async () => {

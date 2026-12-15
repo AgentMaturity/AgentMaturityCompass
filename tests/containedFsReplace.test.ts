@@ -22,7 +22,7 @@ vi.mock("node:fs", async (importOriginal) => {
   }) as typeof actual.fstatSync;
   return { ...actual, lstatSync, fstatSync, default: { ...actual, lstatSync, fstatSync } };
 });
-const { readContainedOrNull } = await import("../src/utils/containedFs.js");
+const { readContainedOrNull, writeContained } = await import("../src/utils/containedFs.js");
 
 // LIVE-RUNTIME-22 (fix3 P-2): a read racing an atomic replace retries on the path; a hard link is still refused.
 const roots: string[] = [];
@@ -36,6 +36,13 @@ function root(): string {
   roots.push(dir);
   return dir;
 }
+
+test("exclusive publication leaves the first complete checkpoint in place", () => {
+  const dir = root();
+  writeContained(dir, "time/1.json", "first complete report", 0o644, "create");
+  expect(() => writeContained(dir, "time/1.json", "competing report", 0o644, "create")).toThrow();
+  expect(readContainedOrNull(dir, "time/1.json", 1024)?.toString()).toBe("first complete report");
+});
 
 describe("contained reads across an atomic replace", () => {
   test("a file renamed over the name reads as the new contents", () => {
