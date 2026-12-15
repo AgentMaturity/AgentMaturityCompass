@@ -30,6 +30,9 @@ export class EgressBlocked extends Error {
 /** A preflight refusal from checkEgress: a residency block or an active kill. Either means nothing was sent. */
 export const isEgressRefusal = (error: unknown): error is EgressBlocked | KillSwitchDenied =>
   error instanceof EgressBlocked || error instanceof KillSwitchDenied;
+// Only a local held catalog comparison can construct this marker. It neither requests
+// a session nor attempts a write. No externally supplied egress option can set it.
+const heldComparison = Symbol("held catalog comparison");
 let auditingBlock = false;
 /**
  * `cause` is appended to the EgressBlocked message only. That message leaves the process: the gateway returns it in its
@@ -39,6 +42,7 @@ let auditingBlock = false;
 function block(input: CheckEgressInput, reason: Blocked["reason"], detail: string, rules: readonly ResidencyRuleV1[] = [], destinationId?: string, cause?: string): never {
   const decision: Blocked = { verdict: "blocked", reason, detail, ruleIds: rules.map(rule => rule.ruleId), ...(destinationId ? { destinationId } : {}) };
   const controlResult: ResidencyControlResult = { status: "not_evaluated", controlIds: [...new Set(rules.map(rule => rule.controlId))], reason };
+  if (heldComparison in input) throw new EgressBlocked(decision, controlResult, cause);
   let routeHash: string | null = null;
   try { const url = new URL(input.url); routeHash = sha256Hex(`${url.protocol}//${url.host}${url.pathname}`); } catch { /* no raw URL or error is emitted */ }
   // While a refusal's event is being written (the dual-write stage opens the ledger, and so runs storage admission), a
@@ -193,8 +197,17 @@ export function assertStorageAdmission(workspace: string): Accepted {
  * against the active signed journal, never a caller-supplied profile.
  */
 export function inspectPlanStorage(workspace: string, profileSha256: string, draft?: DeploymentProfile) {
+  return candidateStorage(workspace, profileSha256, false, draft);
+}
+
+/** Restricted Studio can compare existing settings, but never append a synthetic storage attempt to a closed ledger. */
+export function compareHeldStorage(workspace: string, profileSha256: string) {
+  return candidateStorage(workspace, profileSha256, true);
+}
+
+function candidateStorage(workspace: string, profileSha256: string, held: boolean, draft?: DeploymentProfile) {
   if (!workspace.trim() || !/^[a-f0-9]{64}$/.test(profileSha256) || (draft && sha256Hex(canonicalize(draft)) !== profileSha256)) throw new Error("A verified deployment profile is required");
-  const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "" };
+  const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "", ...(held ? { [heldComparison]: true } : {}) };
   const registry = loadDestinationRegistrySnapshot(input.workspace);
   const state = context(input, false, { profileSha256, registry, draft });
   const decision = storageDecision(input, state);

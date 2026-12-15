@@ -11,6 +11,7 @@ export async function studioProject(journey: Journey, card: string, inspect: (pa
   const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
   const { workspace } = journey.t;
   const web = process.env.AMC_SOURCE_WEBKIT === "1";
+  const jump = card === "activation" ? "&stage=adapt" : "";
   const server = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
   try {
     const browser = await (web ? webkit : chromium).launch({ headless: true });
@@ -21,7 +22,7 @@ export async function studioProject(journey: Journey, card: string, inspect: (pa
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
-      await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + "&card=" + encodeURIComponent(card));
+      await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + "&card=" + encodeURIComponent(card) + jump);
       await verify(page.locator(`[data-card="${card}"]`)).toBeVisible({ timeout: 15_000 });
       await inspect(page, verify);
       verify(errors).toEqual([]);

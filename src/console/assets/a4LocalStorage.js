@@ -95,6 +95,7 @@ export function declaredStorageHtml(view) {
   if (!view) return "";
   if (!view.registrySha256) return `<p class="status-bad">The storage destination could not be verified. Ask the workspace owner to check the settings.</p>`;
   const why = view.matchesReview ? "These settings match the review request." :
+    view.needsNewVote ? "The previous activation failed. Open a fresh review of this version before trying again." :
     view.status === "REVIEW_CHANGED" ? "Storage settings changed after the request. Ask an owner to open a fresh review." :
     view.status === "PROFILE_REQUIRED" ? "The signed storage settings do not include this version of the plan yet." :
     "Check these settings before opening the plan review.";
@@ -108,7 +109,9 @@ export function declaredStorageHtml(view) {
     <p>Declared channels · ${view.channels.map(esc).join(", ")}</p>
     <details data-a4-open="storage-record"><summary>Check destinations and fingerprint</summary>
       <ul>${view.destinations.map(row => `<li>${esc(row.id)} · ${esc(row.jurisdiction ?? "Location unknown")} ·
-        ${esc(row.region ?? "Region unknown")} · ${row.channels.map(esc).join(", ")}</li>`).join("")}</ul>
+        ${esc(row.region ?? "Region unknown")} · ${row.channels.map(esc).join(", ")}
+        ${row.hosts ? `<br>Hosts · <code>${row.hosts.map(esc).join(", ")}</code>
+          <br>Paths · <code>${row.pathPrefixes.map(path => path === "/" ? "All paths" : esc(path)).join(", ")}</code>` : ""}</li>`).join("")}</ul>
       <p>Registry SHA-256<br><code>${esc(view.registrySha256)}</code></p>
     </details>
   </div>`;

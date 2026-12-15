@@ -8,39 +8,53 @@ import { loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile } from "..
 import { OFFLINE_REHEARSAL } from "../residency/types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import type { A4Principal } from "./a4Schema.js";
+import { assertMember } from "./a4Identity.js";
+import { failedActivationGate } from "./a4Effects.js";
 import type { A4ReadinessState } from "./a4Readiness.js";
 import { A4StoreError } from "./a4Store.js";
 import { boundPlanOf } from "./adaptPolicy.js";
 import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 
-export function planStorageView(workspace: string, state: A4ReadinessState) {
-  if (state.project.stage !== "adapt") return undefined;
-  const revision = state.project.revision_no;
-  const opened = [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
+function canInspectRoutes(state: A4ReadinessState, viewer: A4Principal | null | undefined) {
+  if (!viewer) return false;
+  try { assertMember(state.members, viewer, ["owner", "approver", "reviewer"]); return true; }
+  catch { return false; }
+}
+
+export function planStorageView(workspace: string, state: A4ReadinessState, viewer?: A4Principal | null) {
+  const retry = failedActivationGate(state);
+  if (state.project.stage !== "adapt" && !retry) return undefined;
+  const revision = retry?.gate.revision_no ?? state.project.revision_no;
+  const opened = retry?.opened ?? [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" &&
     row.revisionNo === revision && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
-  const unavailable = { status: "SETTINGS_UNAVAILABLE" as const, matchesReview: false };
+  const binding = { approvalRequestId: opened?.body.approvalRequestId ?? null,
+    retryGateId: retry?.gate.gate_id ?? null, needsNewVote: retry?.needsNewVote ?? false };
+  const unavailable = { ...binding, status: "SETTINGS_UNAVAILABLE" as const, matchesReview: false };
   try {
     const snapshot = loadDestinationRegistrySnapshot(workspace);
-    if (snapshot.state !== "verified") return undefined;
+    if (snapshot.state !== "verified") return opened ? unavailable : undefined;
     const { registry, digestSha256 } = snapshot;
     const selected = declaredStorageDestination(registry);
     if (!selected?.region) return unavailable;
-    const { plan } = boundPlanOf(state, state.project);
+    const { plan } = boundPlanOf(state, retry?.gate ?? state.project);
     const channels = [...new Set(registry.destinations.flatMap(row => [...row.channels]))].sort();
+    const mayReadScope = canInspectRoutes(state, viewer);
     const providers = registry.destinations.filter(row => row.channels.includes("provider"));
-    const declared = {
+    const declared = { ...binding,
       offlineOnly: providers.length === 1 && providers[0]?.destinationId === OFFLINE_REHEARSAL,
       destinationId: selected.destinationId, jurisdiction: selected.region.jurisdiction, region: selected.region.code,
       registrySha256: digestSha256, channels, providerAccess: channels.includes("provider"),
       destinations: registry.destinations.map(row => ({ id: row.destinationId, channels: row.channels,
-        jurisdiction: row.region?.jurisdiction ?? null, region: row.region?.code ?? null }))
+        jurisdiction: row.region?.jurisdiction ?? null, region: row.region?.code ?? null,
+        ...(mayReadScope ? { hosts: row.match.hosts, pathPrefixes: row.match.pathPrefixes ?? ["/"] } : {}) }))
     };
     try { loadPinnedDeploymentProfile(workspace, registry, plan.profile.sha256); }
     catch { return { ...declared, status: "PROFILE_REQUIRED" as const, matchesReview: false }; }
     const intent = planReviewIntent(plan, digestSha256);
-    const matchesReview = opened?.body.intentHash === sha256Hex(canonicalize(intent.intentPayload));
-    return { ...declared, status: !opened ? "CONFIGURED" as const : matchesReview ? "REVIEWED_SETTINGS" as const : "REVIEW_CHANGED" as const,
-      approvalRequestId: opened?.body.approvalRequestId ?? null, matchesReview };
+    const matchesReview = !binding.needsNewVote && opened?.body.intentHash === sha256Hex(canonicalize(intent.intentPayload));
+    return { ...declared, status: !opened ? "CONFIGURED" as const : binding.needsNewVote ? "RETRY_REQUIRED" as const : matchesReview ? "REVIEWED_SETTINGS" as const : "REVIEW_CHANGED" as const,
+      matchesReview };
   } catch (error) {
     if (!opened && error instanceof A4StoreError && error.code === "PLAN_NOT_BOUND") return undefined;
     return unavailable;

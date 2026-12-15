@@ -67,7 +67,8 @@ test("the owner can set up the first local destination and the normal completion
   await j.openEffect("adapt", "completion", gate);
   const view = (await j.p.get(audrey)).body.data!.planStorage;
   expect(view).toMatchObject({ status: "REVIEWED_SETTINGS", destinationId: "a4-local", jurisdiction: "US",
-    registrySha256: result.body.data!.registrySha256, channels: ["storage"], providerAccess: false, matchesReview: true });
+    registrySha256: result.body.data!.registrySha256, channels: ["storage"], providerAccess: false, matchesReview: true,
+    destinations: [{ hosts: ["workspace.invalid"], pathPrefixes: ["/evidence"] }] });
   const completed = await j.complete("adapt", gate);
   expect(completed.status).toBeLessThan(300);
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
@@ -98,7 +99,52 @@ test("changes to approved storage or to its profile are checked again before con
   expect((await j.complete("adapt", gate)).status).toBe(409);
   expect(activeControlPlan(workspace)).toBeNull();
   expect((await j.transitions()).some(row => row.kind === "GATE_CONSUMED" && row.body.gateId === gate.gateId)).toBe(false);
-});
+  // After the proper second vote, simulate one write failure at the plan journal boundary.
+  await j.openEffect("adapt", "completion", gate);
+  const catalog = await import("../../src/catalog/compiler/activate.js");
+  const fault = vi.spyOn(catalog, "activateControlPlan").mockImplementationOnce(() => { throw new Error("simulated persistence failure"); });
+  try {
+    expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
+    expect(fault).toHaveBeenCalledOnce();
+  } finally { fault.mockRestore(); }
+  expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FAILED");
+  expect(activeControlPlan(workspace)).toBeNull();
+  const screen = process.env.AMC_PUBLIC_TASK_BROWSER === "1";
+  if (screen) {
+    const { studioProject } = await import("./studioProject.js");
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      const start = card.getByRole("button", { name: "Re-open the plan review" });
+      await check(start, (await card.innerText()).slice(0, 660)).toBeEnabled();
+      const opened = page.waitForResponse(response => response.url().endsWith("/effects/a4.adapt.activate_plan/open"));
+      await start.click();
+      const response = await opened;
+      expect(response.status(), (await response.text()).slice(0, 260)).toBeLessThan(300);
+      await check(card).not.toContainText("The previous activation failed", { timeout: 15_000 });
+      await check(card.locator('[name="engine-reason"]'), (await card.innerText()).slice(-850)).toBeVisible({ timeout: 6_000 });
+    });
+    await j.p.sync();
+  } else await j.openEffect("adapt", "completion", gate, []);
+  const renewed = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body.approvalRequestId;
+  const visible = (await j.p.get(j.t.bob)).body.data!;
+  expect(visible.planStorage).toMatchObject({ approvalRequestId: renewed, matchesReview: true });
+  const opened = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  for (const approver of [j.t.bob, j.t.owner]) expect((await j.engineDecide(approver, opened)).status).toBeLessThan(300);
+  if (screen) {
+    const { studioProject } = await import("./studioProject.js");
+    await studioProject(j, "activation", async (page, check) => {
+      const card = page.locator('[data-card="activation"]');
+      const run = card.getByRole("button", { name: "Retry activation" });
+      await check(run, (await card.innerText()).slice(0, 660)).toBeEnabled();
+      await run.click();
+      await check.poll(() => activeControlPlan(workspace)?.profile.deployment?.deploymentId, { timeout: 15_000 }).toBe(j.p.projectId);
+    });
+    await j.p.sync();
+  } else expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
+  expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
+  expect((await j.transitions()).filter(row => row.kind === "GATE_CONSUMED" && row.body.gateId === gate.gateId)).toHaveLength(1);
+  expect(activeControlPlan(workspace)?.profile.deployment?.deploymentId).toBe(j.p.projectId);
+}, 240_000);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real storage location before enabling plan review in Studio", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
@@ -192,6 +238,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await check(view).toContainText("a4-local");
       await check(view).toContainText("US");
       expect(await view.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const project = (await j.p.get(j.t.audrey)).body.data!;
+      const id = String((project.planStorage as { approvalRequestId: string }).approvalRequestId);
+      const agent = encodeURIComponent(String(project.agentId));
+      await page.goto(server.url + `/console/approvals?agent=${agent}&approval=${encodeURIComponent(id)}`);
+      const row = page.locator(`[data-appr="${id}"]`);
+      await check(row).toBeVisible({ timeout: 15_000 });
+      await check(row.locator("[data-approve], [data-deny]")).toHaveCount(0);
+      await row.getByRole("link", { name: "Review plan and storage" }).click();
+      await check(view).toContainText("These settings match the review request", { timeout: 15_000 });
+      await view.locator("summary").click();
+      await check(view).toContainText("workspace.invalid");
+      await check(view).toContainText("/evidence");
       expect(activeControlPlan(workspace)).toBeNull();
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
@@ -289,3 +347,28 @@ test("a new revision keeps the active profile usable until a separate vote switc
   expect(assertStorageAdmission(workspace)).toMatchObject({ destinationId: "a4-local" });
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
 }, 300_000);
+
+test("a storage edit between votes needs a new review but cannot erase a member’s denial", async () => {
+  const j = await financeProject();
+  const { workspace, alice, owner, bob } = j.t;
+  const gate = await j.approve("adapt", "completion");
+  const preview = await j.p.ok(alice, path, { action: "inspect", jurisdiction: "US" });
+  await j.p.ok(alice, path, { action: "prepare", jurisdiction: "US", reviewDigest: preview.body.data!.reviewDigest, confirmLocalStorage: true });
+  const old = loadDestinationRegistrySnapshot(workspace);
+  if (old.state !== "verified") throw new Error("missing signed storage");
+  const update = (id: string) => initDestinationRegistry(workspace, { ...old.registry,
+    rules: old.registry.rules.map(row => ({ ...row, ruleId: id })) });
+  const id = await j.openEffect("adapt", "completion", gate, [bob]);
+  const opened = async () => (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  const pending = await opened();
+  update("rechecked");
+  expect((await j.engineDecide(owner, pending)).body.code).toBe("A4_PLAN_STORAGE_HELD");
+  const freshId = await j.openEffect("adapt", "completion", gate, []);
+  expect(freshId).not.toBe(id);
+  expect((await j.engineDecide(bob, await opened(), "deny")).status).toBeLessThan(300);
+  update("same-place");
+  const reopen = await j.p.post(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open", { gateId: gate.gateId });
+  expect(reopen.body.code, JSON.stringify(reopen.body).slice(0, 175)).toBe("EFFECT_GATE_OPEN");
+  expect((await opened()).approvalRequestId).toBe(freshId);
+  expect(activeControlPlan(workspace)).toBeNull();
+}, 180_000);

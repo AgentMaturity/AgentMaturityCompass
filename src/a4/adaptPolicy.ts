@@ -29,7 +29,7 @@ import { getRegisterEntriesForStation } from "../compliance/regulatory/index.js"
 import type { Station } from "../domains/stations.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
-import { EgressBlocked, inspectPlanStorage } from "../residency/checkEgress.js";
+import { compareHeldStorage, EgressBlocked, inspectPlanStorage } from "../residency/checkEgress.js";
 import { pathExists } from "../utils/fs.js";
 import { clockCandidates } from "./adaptClocks.js";
 import type { A4GateRow, A4ReadinessState } from "./a4Readiness.js";
@@ -252,8 +252,9 @@ export function signAdaptPlan(workspace: string, state: A4ReadinessState, plan: 
 
 /** A4 may only activate a plan whose own profile admits storage for its evidence.
  * A plan review pins the exact signed destination registry. Recheck at execution. */
-export function activationStorage(workspace: string, plan: CompiledPlan): string {
-  try { return inspectPlanStorage(workspace, plan.profile.sha256).registrySha256; }
+export function activationStorage(workspace: string, plan: CompiledPlan, mode?: "held-comparison"): string {
+  const inspect = mode === "held-comparison" ? compareHeldStorage : inspectPlanStorage;
+  try { return inspect(workspace, plan.profile.sha256).registrySha256; }
   catch (error) {
     throw fail(409, "A4_PLAN_STORAGE_HELD", "Check where AMC can keep this project's evidence before opening or applying a plan review.",
       { reason: error instanceof EgressBlocked ? error.decision.detail : "storage_unavailable" });

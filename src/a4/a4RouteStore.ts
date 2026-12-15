@@ -63,19 +63,24 @@ export function localCatalogHold(workspace: string): boolean {
 /** A storage hold permits inspection of existing signed records. No producer runs on a read-only store. */
 export function openA4RouteStore(workspace: string, method: string, project: RegExpExecArray | null,
   assertVisible: (members: readonly A4Member[]) => void, catalogReview = false): A4Store {
-  if (catalogReview) {
+  const diagnosticRead = method === "GET" && project !== null && [undefined, "/readiness", "/verify"].includes(project[2]);
+  if (catalogReview || method === "GET") {
     try {
-      if (localCatalogHold(workspace)) return readA4Store(openLedger(workspace, { readonly: true }), undefined, "ACTIVE_PLAN_LOCK_MISMATCH");
-    } catch {
+      if (localCatalogHold(workspace)) {
+        if (catalogReview || diagnosticRead) return readA4Store(openLedger(workspace, { readonly: true }), undefined, "ACTIVE_PLAN_LOCK_MISMATCH");
+        throw new A4StoreError(403, "AMC_RESIDENCY_EGRESS_BLOCKED", "Storage is paused until the owner reviews the catalog update.",
+          { reason: "registry_unverifiable", detail: "active_policy_unverifiable" });
+      }
+    } catch (error) {
+      if (error instanceof A4StoreError) throw error;
       throw new A4StoreError(403, "AMC_RESIDENCY_EGRESS_BLOCKED", "A local ledger and verified local keys are required for this review.");
     }
-    throw new A4StoreError(409, "CATALOG_REFRESH_UNAVAILABLE", "This workspace has no eligible local catalog update.");
+    if (catalogReview) throw new A4StoreError(409, "CATALOG_REFRESH_UNAVAILABLE", "This workspace has no eligible local catalog update.");
   }
   try { return openA4Store(workspace); }
   catch (error) {
     if (!(error instanceof EgressBlocked)) throw error;
     const nativeBuild = method === "POST" && project?.[2] === "/stages/assemble/build";
-    const diagnosticRead = method === "GET" && project !== null && [undefined, "/readiness", "/verify"].includes(project[2]);
     if (!diagnosticRead && !nativeBuild) throw error;
     assertLocalDiagnostic(workspace, error);
     let store: A4Store;

@@ -92,7 +92,7 @@ function comparison(route: A4Route) {
   const next = compilePlan({ profile, catalog, asOf: new Date().toISOString(), ...compileInputs(workspace, profile) });
   assertCatalogRefresh(before, next);
   const refresh = { projectId, projectHead: project.head_digest, gateId: gate.gate_id, previousPlanDigest: before.digest,
-    previousEntrySha256: snapshot.entrySha256, storageRegistrySha256: activationStorage(workspace, next), approvalPolicySha256 };
+    previousEntrySha256: snapshot.entrySha256, storageRegistrySha256: activationStorage(workspace, next, "held-comparison"), approvalPolicySha256 };
   const intent = catalogRefreshIntent(next, refresh);
   const reviewDigest = sha256Hex(canonicalize(intent.intentPayload));
   const agentId = project.agent_id;

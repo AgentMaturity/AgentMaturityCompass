@@ -1766,6 +1766,7 @@ async function renderApprovals(fromEvent = false) {
       }])
     : [...(activity.requests || []), ...a4Rows];
   const integrityValid = selectedApprovalId || activity?.integrity?.valid === true;
+  const planLinks = integrityValid ? await a4.planReviewLinks(rows, a4Projects, agentId) : new Map();
   const statusOptions = ["", "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED"];
   const actionClasses = ["", "READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
   const showing = approvalActivityState.status;
@@ -1844,6 +1845,7 @@ async function renderApprovals(fromEvent = false) {
       row.requestIntegrity?.valid === true &&
       row.chainIntegrity?.valid === true &&
       row.contextIntegrity?.valid === true;
+    if (canDecide && planLinks.has(row.approvalRequestId)) return planLinks.get(row.approvalRequestId);
     if (canDecide) {
       return `<div class="row" data-agent="${htmlEscape(row.agentId || agentId)}" data-intent="${htmlEscape(row.intentId || "")}" data-digest="${htmlEscape(row.requestDigestSha256 || "")}">
             ${approveControlsHtml(row, { isProjectRequest: a4Rows.includes(row) || Boolean(a4.a4ProjectOf(row.intentId)) || row.approvalRequestId.startsWith("a4gate_"), adminToken: Boolean(getAdminToken()) })

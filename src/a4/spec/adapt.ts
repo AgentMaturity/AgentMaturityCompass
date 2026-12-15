@@ -383,6 +383,11 @@ function signingItems(state: A4ReadinessState, query: A4ReadinessQuery, spec: Re
   const attempts = new Set(state.chain.filter((link) => link.kind === "EFFECT_STARTED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID
     && completionGateId !== undefined && link.body.gateId === completionGateId).map((link) => link.body.effectId));
   const finished = state.chain.some((link) => link.kind === "EFFECT_FINISHED" && attempts.has(link.body.effectId));
+  // A new request can receive votes after a failed activation, before the retry starts.
+  // Only the original opening or one used by a new attempt can count towards activation itself.
+  const failed = !finished && [...state.chain].reverse().find(row => row.kind === "EFFECT_FAILED" && attempts.has(row.body.effectId));
+  const displayed = (failed && [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED"
+    && row.body.gateId === completionGateId && row.body.effect === ACTIVATE_PLAN_EFFECT_ID && row.seq > failed.seq)) || opened;
   const conformance = review?.conformance ?? null;
   const counts = conformance?.counts ?? {};
   const plan = currentPlan(spec, answers);
@@ -429,10 +434,10 @@ function signingItems(state: A4ReadinessState, query: A4ReadinessQuery, spec: Re
       : item("conformance_statement", "READY", { reasonCodes: ["pass", "fail", "not_evaluated", "not_applicable", "unresolved"]
         .map((key) => `${key.toUpperCase()}:${Number(counts[key]) || 0}`) }),
     // Opened: the engine request's own status as Studio read it (APPROVAL_STATUS, as Assemble's effect_gate), REVIEW_STATUS_NOT_READ when unread.
-    opened !== undefined && typeof opened.body.requestDigestSha256 === "string"
+    displayed !== undefined && typeof displayed.body.requestDigestSha256 === "string"
       ? item("plan_review_opened", "READY", { section: "governance", mandatory: false, reasonCodes: ["EFFECT_GATE_OPENED",
-        query.live.engineRequests?.[String(opened.body.approvalRequestId)] ? `APPROVAL_STATUS:${query.live.engineRequests[String(opened.body.approvalRequestId)]}` : "REVIEW_STATUS_NOT_READ",
-        `APPROVAL_REQUEST:${String(opened.body.approvalRequestId)}:${opened.body.requestDigestSha256}`, `GATE:${String(opened.body.gateId)}`] })
+        query.live.engineRequests?.[String(displayed.body.approvalRequestId)] ? `APPROVAL_STATUS:${query.live.engineRequests[String(displayed.body.approvalRequestId)]}` : "REVIEW_STATUS_NOT_READ",
+        `APPROVAL_REQUEST:${String(displayed.body.approvalRequestId)}:${displayed.body.requestDigestSha256}`, `GATE:${String(displayed.body.gateId)}`] })
       : item("plan_review_opened", "WAITING", { kind: "review_pending", section: "governance", mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"],
         nextAction: { label: `Once the completion gate has its quorum, an owner opens ${ACTIVATE_PLAN_EFFECT_ID}: a second, separately decided plan review` } }),
     finished ? item("plan_activated", "READY", { reasonCodes: ["PLAN_ACTIVATED"] })

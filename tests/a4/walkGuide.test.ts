@@ -314,6 +314,19 @@ test("a regulated Adapt: the plan review is opened, then its approvers are asked
   const approver = move(ctx({ ...base, me: { userId: "u2", roles: ["APPROVER", "AUDITOR"] }, allowed: { requestChanges: { allowed: true, reasonCodes: [] } } }, opened));
   expect(approver.now).toContain("which activates the plan");
   expect(approver.act?.focus).toBe('[data-card="activation"] [name="engine-reason"]');
+  const changed = { ...base, project: { ...base.project, destinationRegistry: "verified", planStorage: { status: "REVIEW_CHANGED", matchesReview: false } } };
+  for (const stage of ["PENDING", "QUORUM_MET"]) {
+    const stale = { ...opened, items: opened.items.map(row => ({ ...row, reasonCodes: row.reasonCodes.map(code =>
+      code === "APPROVAL_STATUS:PENDING" ? "APPROVAL_STATUS:" + stage : code) })) };
+    const owner = move(ctx({ ...changed, allowed: { openEffect: { allowed: true, reasonCodes: [] } } }, stale));
+    expect(owner.act?.press).toBe("open-effect");
+    const wait = move(ctx({ ...changed, me: { userId: "u2", roles: ["APPROVER"] } }, stale));
+    expect(wait.act?.focus).toBeUndefined();
+    expect(wait.now).toContain("fresh plan review");
+  }
+  const outdated = move(ctx({ ...changed, inboxReviewId: "different-request" }, opened));
+  expect(outdated.now).toContain("replaced");
+  expect(outdated.act).toBeUndefined();
   // A non-regulated Adapt completes without the plan review.
   expect(move(ctx(base, { gates: met, items: [{ id: "plan_review_opened", status: "WAITING", mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"], acknowledged: null, nextAction: null }] })).act?.press)
     .toBe("complete");

@@ -339,7 +339,8 @@ test("a stricter signed approval rule and a demoted reviewer both invalidate old
 });
 
 test("catalog recovery probes and comparisons keep even the CUTOVER ledger unchanged", async () => {
-  const { workspace, alice } = (await activatedFinanceProject()).t;
+  const j = await activatedFinanceProject();
+  const { workspace, alice } = j.t;
   const { default: Database } = await import("better-sqlite3");
   const { closeGuardDb } = await import("../../src/enforce/evidenceEmitter.js");
   const { catalogRecoveryHead } = await import("../../src/studio/catalogRecovery.js");
@@ -356,6 +357,20 @@ test("catalog recovery probes and comparisons keep even the CUTOVER ledger uncha
   expect(catalogRecoveryHead(workspace, "127.0.0.1", false)).toBeTruthy();
   expect((await a4(workspace, alice, "GET", route)).status).toBe(200);
   expect(count()).toBe(before);
+  const options = await a4(workspace, alice, "GET", "/api/v1/a4/options");
+  expect(options.body.code).toBe("AMC_RESIDENCY_EGRESS_BLOCKED");
+  for (const tail of ["", "/readiness", "/verify"]) {
+    const diagnostic = await j.p.get(alice, tail);
+    expect(diagnostic.status, tail + JSON.stringify(diagnostic.body).slice(0, 122)).toBe(200);
+  }
+  expect(count()).toBe(before);
+  const path = join(workspace, "fixture-profile.json");
+  const bytes = readFileSync(path);
+  writeFileSync(path, "{}");
+  try {
+    expect((await a4(workspace, alice, "GET", route)).body.code).toBe("A4_PLAN_STORAGE_HELD");
+    expect(count()).toBe(before);
+  } finally { writeFileSync(path, bytes); }
   // A real attempt to open a new writable session must still emit its denial.
   expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
   expect(count()).toBeGreaterThan(before);

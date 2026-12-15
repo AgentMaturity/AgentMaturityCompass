@@ -193,6 +193,20 @@ function nonVoterMayComplete(store: A4Store, state: A4ReadinessState, gate: A4Ga
     && roleRefusals(state, gate.stage, action, { key: candidate.principalKey, roles: liveRolesFor(store.workspace, candidate) }).length === 0);
 }
 
+/** After a journal failure the project has advanced, but another signed review must still name the consumed Adapt gate. */
+export function failedActivationGate(state: A4ReadinessState) {
+  if (state.project.stage !== "activate") return undefined;
+  const opened = [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
+  if (!opened) return undefined;
+  const gate = gateRowOf(state, String(opened.body.gateId));
+  const failure = failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID).at(-1);
+  if (!failure || failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID, "EFFECT_FINISHED").length) return undefined;
+  try { assertNotRedone(state, "adapt", failure); } catch { return undefined; }
+  const busy = state.chain.some(row => row.seq > failure.seq && row.kind === "EFFECT_STARTED" && row.body.gateId === gate.gate_id);
+  if (busy) return undefined;
+  return { gate, opened, needsNewVote: opened.seq < failure.seq };
+}
+
 /**
  * Re-open is allowed only while the previous engine request is EXPIRED or CANCELLED, after an executor that consumes its
  * own grant failed (activateControlPlan: the only path after its failure), when it is DENIED only by principals A4 never
@@ -210,11 +224,11 @@ function assertReopenable(store: A4Store, state: A4ReadinessState, gate: A4GateR
   }
   const opened = latestOpened(state, gate.gate_id, def.id);
   if (opened === undefined) return;
-  // A signed storage change makes the old plan review unusable, even while pending.
-  if (def.id === ACTIVATE_PLAN_EFFECT_ID && opened.body.intentHash !==
-    sha256Hex(canonicalize(effectIntent(def, state, gate, store.workspace)))) return;
   const approvalId = String(opened.body.approvalRequestId);
   const status = approvalStatusPayload({ workspace: store.workspace, agentId: state.project.agent_id, approvalId }).status;
+  // A changed storage declaration can supersede an unfinished request. Never override a member’s denial.
+  if (status === "PENDING" && def.id === ACTIVATE_PLAN_EFFECT_ID && opened.body.intentHash !==
+    sha256Hex(canonicalize(effectIntent(def, state, gate, store.workspace)))) return;
   if (status === "EXPIRED" || status === "CANCELLED") return;
   if (def.consumes === "executor" && state.chain.some((link) => link.kind === "EFFECT_FAILED" && link.body.approvalRequestId === approvalId)) return;
   if (status === "DENIED" && deniedOnlyByNonMembers(store, state, approvalId)) return;

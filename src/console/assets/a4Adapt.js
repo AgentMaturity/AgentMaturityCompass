@@ -5,6 +5,7 @@
 // declared-versus-enforced table (slice B). Read from the newest Adapt revision and the readiness Studio returns. Renderers
 // are pure: every server string goes through esc(), statuses, reason codes and the catalog's notice are printed as Studio
 // returned them, and no card names a maturity level or a percentage.
+import { planStep } from "./a4PlanStep.js";
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
@@ -103,10 +104,13 @@ function renderActivation(ctx) {
   const [request] = coded(item, "APPROVAL_REQUEST");
   const completion = ctx.readiness?.gates?.completion;
   const storage = ctx.project.planStorage;
-  const storageHold = ctx.project.residencyHeld || (ctx.project.destinationRegistry && ctx.project.destinationRegistry !== "verified") ||
-    ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status);
-  const currentRequest = request && storage?.matchesReview && storage.approvalRequestId === request[0];
-  const openable = storageHold ? view.held("Set up evidence storage first") : completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval does not have enough approvals yet");
+  const step = planStep(ctx);
+  const currentRequest = request && step.current && step.status === "PENDING";
+  const openable = step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
+    step.denied ? view.held("A reviewer declined. Revise the plan first.") :
+    step.current && !step.needsReview ? view.held("The current request is already open.") :
+    step.retry || completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval needs enough votes first");
+
   // The second request in one line; how activation and its lockout work, word for word as before, one click away.
   return `<p>An owner opens a separate review to apply these rules across the workspace. Project approvers check the plan and its storage settings.</p>
     <details class="more-info" data-a4-open="activation:how"><summary>How activation works</summary><div class="more-info-body"><p class="muted">Build signs the plan (a local audit trail under this workspace's keys). Activation is a second, separately decided plan review
@@ -124,10 +128,14 @@ function renderActivation(ctx) {
       <code>PRINCIPAL_UNRESOLVED</code> before its session opens or a child starts. Tasks started before activation carry none and are denied.
       A non-regulated project therefore completes with the plan signed and not activated.</p></div></details>
     ${["plan_signed", "plan_activated", "plan_review_opened", "adapt.plan.nativeSessionsAllowed"].map((id) => status(ctx, id)).join("")}
+    ${step.wrongLink ? '<p class="status-bad">This link is for an earlier request. Open the current request in the inbox.</p>' : ""}
+    ${step.denied ? '<p class="status-bad">A reviewer declined this plan. Check the reason and revise the project.</p>' : ""}
     ${registryHoldHtml(ctx)}
     ${declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
-      `data-gate="${esc(completion?.gateId ?? "")}"`)}</div>
+      `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
+      ${step.retry && step.current && step.status === "QUORUM_MET" ? view.actionButton("Retry activation", "retry-activation",
+        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}"`) : ""}</div>
     ${currentRequest ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}
@@ -258,6 +266,10 @@ export function register() {
   registerStageCard("adapt", "activation", renderActivation, "Plan activation");
   registerStageCard("adapt", "conformance", renderConformance, "Conformance statement");
   registerStageAction("adapt", "probe", ({ headBinding, projectPath }) => ({ label: "Run the context probe", path: projectPath("/stages/adapt/probe"), body: headBinding() }));
+  registerStageAction("adapt", "retry-activation", ({ button, headBinding, projectPath }) => {
+    if (!button.dataset.gate) throw new Error("Refresh to see the earlier review before trying again.");
+    return { label: "Retry activation", path: projectPath("/stages/adapt/complete"), body: { gateId: button.dataset.gate, ...headBinding() } };
+  });
   registerStageAction("adapt", "open-effect", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("No approved completion gate is shown. Refresh first. Nothing was sent.");
     return { label: "Open the plan review", path: projectPath(`/stages/adapt/effects/${EFFECT}/open`), body: { gateId: button.dataset.gate, ...headBinding() } };

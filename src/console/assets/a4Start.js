@@ -2,6 +2,7 @@
 // and one primary action), who must approve a gate, errors in sentences, the preview-off and demo pages, and example
 // answers. Pure: data in, HTML or plain values out; every server string goes through esc(). Studio re-checks every
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
+import { planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
 import { SELF_APPROVE, decidedByMe, selfApproves, selfCountsOnce } from "./a4Who.js";
 import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
@@ -75,6 +76,8 @@ const PRESS_ALLOWED = { understand: "understand", confirm: "understand", explain
 function rawMove(ctx) {
   const { project, readiness, stage } = ctx;
   if (project.stage === "retired") return { now: "This project is retired. Its records stay readable." };
+  const retry = retryMove(ctx);
+  if (retry) return retry;
   if (stage !== project.stage) {
     return { now: `This is ${STAGE_SHORT[stage] ?? title(stage)}. The project is at ${STAGE_SHORT[project.stage] ?? title(project.stage)}: ${STEP_PLAIN[project.step] ?? project.step}.`,
       act: { label: `Go to ${STAGE_SHORT[project.stage] ?? title(project.stage)}`, href: `./a4Project?project=${encodeURIComponent(project.projectId)}&stage=${project.stage}` } };
@@ -262,11 +265,16 @@ function gateMove(ctx, kind) {
     const cardName = adapt ? "Plan activation card" : "Completion effect card";
     const cardSel = adapt ? '[data-card="activation"]' : '[data-card="effect"]';
     const needed = !adapt || list(ctx.allowed?.progress?.reasonCodes).includes("plan_activated") || codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION");
-    if (adapt && needed && effect.includes("EFFECT_GATE_NOT_OPEN") && ctx.project.destinationRegistry && (ctx.project.destinationRegistry !== "verified" || ctx.project.planStorage?.status === "PROFILE_REQUIRED")) {
+    const review = adapt && needed ? planStep(ctx) : null;
+    if (review?.wrongLink) return { now: "This review link has been replaced. Open the current request in your inbox.", waits: true };
+    if (review?.denied) return { now: "A reviewer declined this plan. Check the reason and revise it before asking again.", waits: true };
+    if (review?.held) {
       if (!me?.roles?.includes("OWNER")) return { now: "A workspace owner needs to confirm where evidence may be stored before the plan review.", waits: true };
       return { now: "Before opening the plan review, confirm where this workspace can keep evidence.",
         act: { label: "Check storage settings", focus: cardSel } };
     }
+    if (review?.needsReview) return ctx.allowed?.openEffect?.allowed ? { effect: true, now: "The earlier review no longer covers these settings. Check them and open a fresh request.",
+      act: { label: "Re-open the plan review", press: "open-effect" } } : { now: "The owner needs to open a fresh plan review before you can vote.", waits: true };
     if (needed && effect.includes("EFFECT_GATE_NOT_OPEN")) return { effect: true, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
       + `a project owner opens it, then two approvers approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
     const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0];

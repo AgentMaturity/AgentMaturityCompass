@@ -36,12 +36,39 @@ export const engineDecision = (projectId, approvalRequestId, verb, reason, diges
 export async function a4EngineRequest(projectIds, approvalRequestId) {
   for (const projectId of projectIds) {
     const project = await apiNativeRequest(`${API}/${encodeURIComponent(projectId)}`);
+    if (project?.planStorage?.approvalRequestId === approvalRequestId) {
+      throw new Error("Review the plan and storage on the project’s Plan activation card before deciding.");
+    }
     const stage = project?.project?.stage ?? project?.stage;
     const readiness = await apiNativeRequest(`${API}/${encodeURIComponent(projectId)}/readiness?stage=${encodeURIComponent(stage)}`);
     const digest = publishedDigest(readiness?.readiness ?? readiness, approvalRequestId);
     if (digest !== null) return { projectId, stage, digest };
   }
   return null;
+}
+
+/** A plan vote belongs on its signed declaration. A stale inbox row must never decide a later request. */
+export async function planReviewLinks(rows, projects, defaultAgent) {
+  const links = new Map();
+  const pending = rows.filter(row => row.status === "PENDING" &&
+    (row.toolName === "catalog.plan.activate" || /^control-plan-[a-f0-9]{32}$/.test(row.intentId)));
+  if (!pending.length) return links;
+  const unique = new Map(projects.map(project => [project.projectId, project]));
+  for (const { projectId, agentId } of unique.values()) {
+    const related = pending.filter(row => (row.agentId || defaultAgent) === agentId);
+    if (!related.length) continue;
+    const data = await apiNativeRequest(`${API}/${encodeURIComponent(projectId)}`).catch(() => null);
+    for (const row of related) {
+      const id = row.approvalRequestId;
+      if (data?.planStorage?.approvalRequestId === id) {
+        const args = new URLSearchParams({ project: projectId, stage: "adapt", card: "activation", review: id });
+        links.set(id, `<a class="button" href="./a4Project?${esc(args.toString())}">Review plan and storage</a>`);
+      } else if (!data && !links.has(id)) {
+        links.set(id, '<a href="./a4">Open agent projects to check this review</a>');
+      }
+    }
+  }
+  return links;
 }
 
 /** Records the inbox's decision on an A4 engine request through the project route, bound to the published digest. */
