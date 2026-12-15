@@ -166,7 +166,7 @@ const m = vi.hoisted(() => ({
   getRegulatoryChanges: vi.fn(() => [{ framework: "EU AI Act" }]),
   initActionPolicy: vi.fn(() => ({ policyPath: "action.yaml", signaturePath: "action.sig" })),
   verifyActionPolicySignature: vi.fn(() => ({ valid: true, sigPath: "action.sig" })),
-  initApprovalPolicy: vi.fn(() => ({ path: "approval.yaml", sigPath: "approval.sig" })),
+  createFirstApprovalPolicy: vi.fn(async () => ({ path: "approval.yaml", sigPath: "approval.sig" })),
   verifyApprovalPolicySignature: vi.fn(() => ({ valid: true, sigPath: "approval.sig" })),
   buildControlProjection: vi.fn(() => ({
     schemaVersion: "2026-07-11",
@@ -582,7 +582,8 @@ vi.mock("../src/governor/actionPolicyEngine.js", () => ({
   verifyActionPolicySignature: m.verifyActionPolicySignature
 }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", () => ({
-  initApprovalPolicy: m.initApprovalPolicy,
+  createFirstApprovalPolicy: m.createFirstApprovalPolicy,
+  ApprovalSetupConflict: class extends Error {},
   verifyApprovalPolicySignature: m.verifyApprovalPolicySignature
 }));
 vi.mock("../src/enforce/controlProjection.js", () => ({

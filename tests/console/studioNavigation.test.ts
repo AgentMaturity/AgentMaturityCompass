@@ -1,4 +1,5 @@
-import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
+import { existsSync, readFileSync, appendFileSync } from "node:fs";
+import { approvalPolicyPath, verifyApprovalPolicySignature, initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -41,6 +42,42 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
+  test("the owner sees the approval rules before saving, and a second tab cannot replace them", async () => {
+    await withStudio(async (page, base, workspace) => {
+      const first = base + "/console/a4?new=1&pack=digital-health-record";
+      await page.setViewportSize({ width: 320, height: 810 });
+      await page.goto(first);
+      const create = page.getByRole("button", { name: "Save these approval rules" });
+      await create.waitFor({ timeout: 7000 });
+      const route = base + "/api/v1/policy/approval/init";
+      expect((await page.request.post(route, { data: {} })).status()).toBe(403);
+      const path = approvalPolicyPath(workspace);
+      expect(existsSync(path)).toBe(false);
+      expect(await page.locator("#app").innerText()).toContain("Two different people");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const other = await page.context().newPage();
+      await other.goto(base + "/console/a4?try=1&pack=digital-health-record");
+      const stale = other.getByRole("button", { name: "Save these approval rules" });
+      await stale.waitFor({ timeout: 7000 });
+      await create.click();
+      await page.locator("#a4CreateForm").waitFor();
+      expect(new URL(page.url()).searchParams.get("pack")).toBe("digital-health-record");
+      expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
+      const saved = readFileSync(path, "utf8");
+      const signature = readFileSync(path + ".sig", "utf8");
+      await stale.click();
+      await other.getByText(/already has approval rules/).first().waitFor({ timeout: 7000 });
+      expect(readFileSync(path + ".sig", "utf8")).toBe(signature);
+      await other.close();
+      appendFileSync(path, "\n# altered in this test\n");
+      await page.goto(first);
+      await page.getByText(/could not verify the approval rules/).first().waitFor({ timeout: 7000 });
+      expect(await create.count()).toBe(0);
+      expect(readFileSync(path, "utf8")).toBe(saved + "\n# altered in this test\n");
+      expect(readFileSync(path + ".sig", "utf8")).toBe(signature);
+    });
+  }, 90000);
+
   test("compliance keeps the requested station, framework and unanswered checks on a phone", async () => {
     await withStudio(async (page, base, workspace) => {
       initApprovalPolicy(workspace); // The full Studio launcher prepares this before opening the API.
@@ -321,6 +358,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
             data: { id: "forbidden", description: "Not a signed owner" }
           });
           expect(proposal.status()).toBe(403);
+          const rules = await page.request.post(base + "/api/v1/policy/approval/init", {
+            headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token }, data: {}
+          });
+          expect(rules.status()).toBe(403);
           const denied = await page.request.delete(base + "/api/v1/memory?agentId=default", {
             headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
             data: { memoryId: randomUUID(), reviewEventId: randomUUID() }

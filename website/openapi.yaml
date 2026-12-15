@@ -9316,13 +9316,7 @@ paths:
         '200':
           description: Verification result
 
-  /v1/policy/approval/init:
-    post:
-      tags: [compliance]
-      summary: Create and sign approval policy
-      responses:
-        '201':
-          description: Approval policy created
+
 
   /v1/policy/approval/verify:
     get:
@@ -25283,6 +25277,71 @@ paths:
           description: The current identity does not have permission.
         "409":
           description: Busy, unable to sign, or unable to verify the saved record.
+  /v1/policy/approval/init:
+    post:
+      summary: Save the first signed approval rules
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: A signed-in owner in a writable workspace may create the standard rules once. Requires the Studio
+        origin and session proof. This action cannot replace or repair an existing policy.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+              additionalProperties: false
+      responses:
+        "201":
+          description: Save the first signed approval rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      path:
+                        type: string
+                      sigPath:
+                        type: string
+                    required:
+                      - path
+                      - sigPath
+        "400":
+          description: Check the required fields and their values.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Check current rules and signed history before trying again.
   # END GENERATED RESULT ROUTE PATHS
   # BEGIN GENERATED PROJECT TRACE PATHS
   /v1/decision-reads/dataset-revision:

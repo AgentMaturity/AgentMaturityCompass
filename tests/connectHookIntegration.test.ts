@@ -38,7 +38,7 @@ import { loadLeaseRevocations } from "../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { initWorkspace } from "../src/workspace.js";
-import { approvalPolicyPath, approvalPolicySigPath } from "../src/approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, approvalPolicySigPath, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { signFileWithAuditor } from "../src/org/orgSigner.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -518,6 +518,19 @@ describe("AMC provider hook integration", () => {
     })).toThrowError(expect.objectContaining<Partial<HookIntegrationError>>({
       code: "HOOK_CONTROL_REMOTE_UNSUPPORTED",
     }));
+  });
+
+  test("control install holds when earlier signed rules have disappeared", () => {
+    const workspace = newWorkspace();
+    initApprovalPolicy(workspace);
+    rmSync(approvalPolicyPath(workspace));
+    rmSync(approvalPolicySigPath(workspace));
+    for (const dryRun of [true, false]) {
+      expect(() => installHookIntegration({ workspace, provider: "claude-code", agentId: "prior-control", mode: "control", dryRun }))
+        .toThrow(expect.objectContaining({ code: "HOOK_CONTROL_POLICY_INVALID" }));
+    }
+    expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+    expect(existsSync(hookPaths(workspace, "claude-code").token)).toBe(false);
   });
 
   test("upgrades observation to control by rotating and revoking the narrow lease exactly once", () => {

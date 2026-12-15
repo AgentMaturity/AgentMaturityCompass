@@ -5,7 +5,7 @@ import { STATIONS, STATION_TITLES } from "../src/domains/stations.js";
 import { complianceFrameworkFamilies } from "../src/compliance/frameworks.js";
 import { FRAMEWORK_STATIONS } from "../src/compliance/stationTags.js";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -33,6 +33,16 @@ async function get(path: string, token: string | null = TOKEN): Promise<{ status
 }
 
 describe("studio read routes", () => {
+  it("the shared admin token cannot create approval rules", async () => {
+    const path = join(root, ".amc", "approval-policy.yaml");
+    expect(existsSync(path)).toBe(false);
+    const response = await fetch(runtime.url + "/api/v1/policy/approval/init", {
+      method: "POST", body: "{}", headers: { "x-amc-admin-token": TOKEN, "x-amc-native-intent": "task-workspace-v1", "content-type": "application/json" }
+    });
+    expect(response.status).toBe(403);
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("refuses a request without the admin token", async () => {
     expect((await get("/ops/backup/status", null)).status).toBe(401);
     expect((await get("/ops/backup/status", "wrong-token")).status).toBe(401);

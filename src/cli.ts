@@ -381,7 +381,7 @@ import { signBomFileAsync, verifyBomSignature } from "./bom/bomVerifier.js";
 import { registerApprovalCliCommands } from "./approvals/approvalCliCommands.js";
 import { registerActionCliCommands } from "./actions/actionCliCommands.js";
 import { registerCatalogCommands } from "./catalog/catalogCli.js";
-import { initApprovalPolicy, verifyApprovalPolicySignature } from "./approvals/approvalPolicyEngine.js";
+import { createFirstApprovalPolicy, verifyApprovalPolicySignature } from "./approvals/approvalPolicyEngine.js";
 import { simulateTargetWhatIf } from "./simulator/targetWhatIf.js";
 import { parseSetPairs, parseTargetMappingFile } from "./simulator/whatIfCli.js";
 import { exportBenchmarkArtifactAsync } from "./benchmarks/benchExport.js";
@@ -7584,8 +7584,8 @@ policyAction
 policyApproval
   .command("init")
   .description("Create and sign .amc/approval-policy.yaml")
-  .action(() => {
-    const created = initApprovalPolicy(process.cwd());
+  .action(async () => {
+    const created = await createFirstApprovalPolicy(process.cwd());
     console.log(chalk.green(`Approval policy created: ${created.path}`));
     console.log(`Signature: ${created.sigPath}`);
   });

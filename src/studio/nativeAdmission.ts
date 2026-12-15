@@ -83,9 +83,13 @@ export function isSignedObservation(pathname: string, method: string) {
     (pathname === "/api/v1/compliance/regulatory/check" || pathname === "/api/v1/watch/profiler/event");
 }
 
+export function isOwnerSetupWrite(pathname: string, method: string): boolean {
+  return method.toUpperCase() === "POST" && (pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init");
+}
+
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
   return isSignedObservation(pathname, method) || isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
-    || (pathname === "/api/v1/agents/proposals" && method.toUpperCase() === "POST")
+    || isOwnerSetupWrite(pathname, method)
     || (pathname === "/api/v1/memory" && method.toUpperCase() === "DELETE");
 }
 

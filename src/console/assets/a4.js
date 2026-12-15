@@ -15,7 +15,7 @@ import { register as registerAdapt } from "./a4Adapt.js";
 import { register as registerActivate } from "./a4Activate.js";
 import { API, claimSink, errorText, guarded, listOf, me, notice, one, params, previewOptions, root, send, setClaimSink, setMe, setShowClaims,
   showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
-import { bindCreateForm, renderListPage } from "./a4ListPage.js";
+import { bindCreateForm, renderListPage, showApprovalSetup } from "./a4ListPage.js";
 import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
@@ -804,6 +804,7 @@ async function main() {
     strip?.reset();
     if (claims.length > 0) deliver?.(claims);
   });
+  if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
   if (page === "a4" && params.has("try") && canCreate(me, options) && me.roles.includes("OWNER")) {
     const { mountTrial } = await import("./a4Trial.js");
     return mountTrial();

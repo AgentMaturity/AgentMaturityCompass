@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
 import { readReportText, validReportPath } from './complianceFiles.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 import { bodyJson, bodyJsonSchema, RequestBodyError, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
@@ -107,9 +107,9 @@ async function sourceError(res: ServerResponse, error: unknown) {
   else apiRequestError(res, error, 'The source check could not be completed.');
 }
 
-function reportBody<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
+function bodyWithoutQuery<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
   if (new URL(req.url ?? "/", "http://studio").searchParams.size > 0)
-    throw new RequestBodyError("Send compliance options in the JSON body. Query options are not accepted.");
+    throw new RequestBodyError("Send options in the JSON body. Query options are not accepted.");
   return bodyJsonSchema(req, schema);
 }
 
@@ -152,7 +152,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/report — generate evidence-linked compliance report
     if (pathname === '/api/v1/compliance/report' && method === 'POST') {
       try {
-        const body = await reportBody(req, reportSelection);
+        const body = await bodyWithoutQuery(req, reportSelection);
         const format = body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md');
         const { complianceReportCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
@@ -179,7 +179,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/fleet — generate fleet compliance summary
     if (pathname === '/api/v1/compliance/fleet' && method === 'POST') {
       try {
-        const body = await reportBody(req, fleetSelection);
+        const body = await bodyWithoutQuery(req, fleetSelection);
         const { complianceFleetReportCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
         const report = complianceFleetReportCli({ workspace, ...body });
@@ -194,7 +194,7 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/diff — diff two compliance report JSON files
     if (pathname === '/api/v1/compliance/diff' && method === 'POST') {
       try {
-        const body = await reportBody(req, reportComparison);
+        const body = await bodyWithoutQuery(req, reportComparison);
         const { complianceDiffCli } = await import('../compliance/complianceCli.js');
         if (revalidateAuthority?.() === false) return true;
         const a = readReportText(workspace, body.reportA), b = readReportText(workspace, body.reportB);
@@ -393,13 +393,25 @@ export async function handleComplianceRoute(
 
     // POST /api/v1/policy/approval/init — create and sign approval policy
     if (pathname === '/api/v1/policy/approval/init' && method === 'POST') {
+      const { createFirstApprovalPolicy, ApprovalSetupConflict } = await import("../approvals/approvalPolicyEngine.js");
+      let refused = false;
+      const requireCurrent = () => {
+        if (refused || revalidateAuthority?.() === false) {
+          refused = true;
+          throw new Error("The workspace owner session changed.");
+        }
+      };
       try {
-        const { initApprovalPolicy } = await import('../approvals/approvalPolicyEngine.js');
-        const created = initApprovalPolicy(workspace);
+        await bodyWithoutQuery(req, z.strictObject({}));
+        const created = await createFirstApprovalPolicy(workspace, requireCurrent);
         apiSuccess(res, { path: created.path, sigPath: created.sigPath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Approval policy init failed');
+        if (refused || res.headersSent) return true;
+        if (err instanceof ApprovalSetupConflict) apiError(res, 409, err.message, "APPROVAL_SETUP_CONFLICT");
+        else if (isRequestBodyError(err)) apiError(res, err.statusCode, err.message);
+        else apiError(res, 409, "AMC could not finish saving the approval rules. Reload and verify the rules and signing history before trying again.");
       }
+
       return true;
     }
 

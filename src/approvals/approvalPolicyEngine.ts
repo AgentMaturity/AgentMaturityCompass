@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { getSigningKey, getPublicKeyHistory, getAuthenticatedKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
@@ -6,11 +6,12 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import type { ActionClass } from "../types.js";
 import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type ApprovalClassPolicy, type ApprovalPolicy } from "./approvalPolicySchema.js";
-import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { merkleCurrentRootPath, merkleCurrentRootSigPath, merkleRootsPath } from "../transparency/merklePaths.js";
+import { appendTransparencyEntry, transparencyLogPath, transparencySealPath, transparencySealSigPath, verifiedTransparencyLog } from "../transparency/logChain.js";
 
 import { captureRawConfigPairForAsync, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
-import { captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
 import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
 
@@ -156,6 +157,47 @@ export function signApprovalPolicy(workspace: string, explicitPath?: string): st
     }
   });
   return sigPath;
+}
+
+export class ApprovalSetupConflict extends Error {
+  constructor(existing: boolean) {
+    super(existing ? "This workspace already has approval rules. Reload the page to see them."
+      : "AMC could not verify the approval rules or their history. Ask the workspace owner to recover the signed policy before starting a project.");
+    this.name = "ApprovalSetupConflict";
+  }
+}
+
+/** A missing policy can be a broken installation. Never seed defaults over an
+ * orphaned member, a prior signing entry, or history we cannot verify. */
+export function canCreateFirstApprovalPolicy(workspace: string): boolean {
+  try {
+    const present = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+    if (present(approvalPolicyPath(workspace)) || present(approvalPolicySigPath(workspace))) return false;
+    if (![transparencyLogPath(workspace), transparencySealPath(workspace), transparencySealSigPath(workspace)].some(present))
+      return ![merkleCurrentRootPath(workspace), merkleCurrentRootSigPath(workspace), merkleRootsPath(workspace)].some(present);
+    const log = verifiedTransparencyLog(workspace, { readOnly: true });
+    return log.ok && !log.entries.some(row => row.type === "APPROVAL_POLICY_SIGNED");
+  } catch { return false; }
+}
+
+export function requireFirstApprovalPolicy(workspace: string): void {
+  if (!canCreateFirstApprovalPolicy(workspace)) throw new ApprovalSetupConflict(loadVerifiedApprovalPolicy(workspace).verdict === "valid");
+}
+
+/** Publish only against the exact empty pair selected at entry. The shared
+ * config publisher checks both paths under the same lock before writing. */
+export async function createFirstApprovalPolicy(workspace: string, beforePublish?: () => void) {
+  beforePublish?.();
+  const previous = captureOrgPairs([approvalPolicyPath(workspace)]);
+  if (previous.members.some(row => row.bytes !== null) || !canCreateFirstApprovalPolicy(workspace))
+    throw new ApprovalSetupConflict(loadVerifiedApprovalPolicy(workspace).verdict === "valid");
+  const bytes = Buffer.from(YAML.stringify(defaultApprovalPolicy()));
+  const prepared = await captureApprovalPolicyPublication(workspace, bytes, { previous, beforePublish }).prepare();
+  requireFirstApprovalPolicy(workspace);
+  const saved = prepared.publish();
+  await prepared.appendSigned();
+  prepared.assertCurrent();
+  return saved;
 }
 
 export function initApprovalPolicy(workspace: string, policy?: ApprovalPolicy): {

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
 import { initActionPolicyAsync, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
 import { initToolsConfigAsync, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
-import { initApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
+import { createFirstApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import { verifyAgentConfigSignature, verifyFleetConfigSignature } from "../fleet/registry.js";
 import { getWorkspacePaths } from "../workspace.js";
 import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
@@ -423,7 +423,7 @@ export async function runStudioForeground(params: {
     await initToolsConfigAsync(workspace, undefined, { onlyIfMissing: true });
   }
   if (!existsSync(join(workspace, ".amc", "approval-policy.yaml"))) {
-    initApprovalPolicy(workspace);
+    await createFirstApprovalPolicy(workspace);
   }
   const lan = loadLanMode(workspace);
   const lanSig = verifyLanModeSignature(workspace);

@@ -13,6 +13,16 @@ Start with one job you can check. For example, ask your agent to draft a reminde
 
 AMC keeps a signed project history. Each approval names the exact version someone reviewed. A person’s assessment stays labelled as self-reported. Check correctness, safety and legal requirements separately before any real use. [See what deployment involves](#deployment-boundary).
 
+## First approval rules
+
+Studio normally signs the first rules during setup. If A4 Forge offers **Save these approval rules**, sign in as a workspace owner and review what will apply to everyone. Check the workspace name before you save. Your chosen pack stays selected when the page reloads.
+
+- Under the starting policy, read-only operations require no approval. Small writes require one approval. High-risk writes, releases, security changes, financial actions, external connections, data exports and identity changes require two different people. Project and tool restrictions can require more.
+- These checks apply to actions that pass through AMC. Keep direct access to providers, data and tools under your own controls. A practice approval cannot authorize a live release.
+- If another owner saved rules, reload and review those rules. If AMC cannot verify them, pause new work. Compare the workspace with a trusted backup. Recover the approved `.amc/approval-policy.yaml` and its matching `.sig` together. Run `amc policy approval verify` before resuming. Setup cannot repair a broken signature or recover proof that was lost with the workspace.
+
+Automation that calls `POST /api/v1/policy/approval/init` must use a signed-in owner session, the Studio origin and the session's intent and CSRF headers. Send an empty JSON object. A conflict requires checking the current state. The local command `amc policy approval init` is for a first policy only.
+
 ## Try one task before asking for approval
 
 1. Sign in directly on this computer as the local Studio owner of a writable workspace. On Home, select **Build an agent**. From Agent projects, select **Choose a task**.

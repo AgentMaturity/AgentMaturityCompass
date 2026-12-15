@@ -17,7 +17,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
   a4FloorFor, approvalRuleForAction, evaluateApprovalRequestPolicy, intersectApprovalRules,
-  initApprovalPolicy, approvalPolicyPath, defaultApprovalPolicy, captureApprovalPolicyPublication,
+  initApprovalPolicy, requireFirstApprovalPolicy, approvalPolicyPath, defaultApprovalPolicy, captureApprovalPolicyPublication,
   loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
 import {
@@ -241,6 +241,7 @@ function createApproval(input: ApprovalRequestInput, authority?: SubjectErasureA
     // Either way the answer is to refuse and say so, never to repair it.
     const noPolicyAtAll = !policySig.signatureExists && policySig.reason === "approval policy missing";
     if (noPolicyAtAll) {
+      requireFirstApprovalPolicy(input.workspace);
       initApprovalPolicy(input.workspace);
       policySig = verifyApprovalPolicySignature(input.workspace);
     }
@@ -365,11 +366,12 @@ export async function createApprovalForIntentAsync(input: ApprovalRequestInput, 
     let policySig = verifyApprovalPolicySignature(workspace);
     baseCurrent();
     if (!policySig.valid && !policySig.signatureExists && policySig.reason === "approval policy missing") {
+      requireFirstApprovalPolicy(workspace);
       // Missing bootstrap moves this actual two-read/fallback/throw recipe before its first await, never after it.
       hashes = captureHashes(); capturePublication();
       const bootstrap = captureApprovalPolicyPublication(workspace, Buffer.from(YAML.stringify(defaultApprovalPolicy())),
         { previous: expected, beforePublish: baseCurrent });
-      const prepared = await bootstrap.prepare(); baseCurrent();
+      const prepared = await bootstrap.prepare(); baseCurrent(); requireFirstApprovalPolicy(workspace);
       prepared.publish(path => {
         const own = captureOrgFiles([path]).members[0]!;
         expected = { members: expected.members.map(row => row.path === path ? own : row) };

@@ -8,7 +8,7 @@ import { initUsersConfig, usersConfigPath, verifyUsersConfigSignature } from "..
 import { actionPolicyPath, initActionPolicy } from "../governor/actionPolicyEngine.js";
 import { initToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { budgetsPath } from "../budgets/budgets.js";
-import { approvalPolicyPath, initApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, createFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { adaptersConfigPath } from "../adapters/adapterConfigStore.js";
 import { bridgeConfigPath, initBridgeConfig } from "../bridge/bridgeConfigStore.js";
 import { initModelTaxonomy, modelTaxonomyPath } from "../bridge/modelTaxonomy.js";
@@ -140,7 +140,7 @@ async function ensureSignedConfigs(workspace: string, originalCold: WorkspaceCol
     created["budgets.yaml"] = true;
   }
   if (!pathExists(approvalPolicyPath(workspace))) {
-    initApprovalPolicy(workspace);
+    await createFirstApprovalPolicy(workspace);
     created["approval-policy.yaml"] = true;
   }
   if (!pathExists(adaptersConfigPath(workspace))) {

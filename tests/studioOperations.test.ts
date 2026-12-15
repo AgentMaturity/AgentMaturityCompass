@@ -29,6 +29,16 @@ function body(path: string, status?: string) {
 }
 
 describe("published Studio operations", () => {
+  test("only a signed-in owner can save the first rules with a session proof", () => {
+    const path = "/policy/approval/init";
+    const row = operation(path, "post", "201");
+    expect(row.security).toEqual([{ sessionCookie: [] }]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.responses).toHaveProperty("409");
+    expect(body(path, "201")({})).toBe(true);
+    expect(body(path, "201")({ overwrite: true })).toBe(false);
+  });
+
   test("shows the exact preset review, browser proof and signed approval fields", () => {
     const route = "/agents/proposals";
     const valid = body(route);

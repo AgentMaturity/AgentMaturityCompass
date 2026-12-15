@@ -9,6 +9,16 @@ const invalid = { "400": { description: "Check the required fields and their val
 const adapter = { agentId: text, adapterId: text };
 const mode = { ...text, enum: ["SUPERVISE", "SANDBOX"] };
 
+export function firstApprovalOperations(): Paths {
+  return protectedEndpoints("Workspace policy", [
+    { method: "POST", path: "/policy/approval/init", status: 201, summary: "Save the first signed approval rules",
+      description: "A signed-in owner in a writable workspace may create the standard rules once. Requires the Studio origin and session proof. This action cannot replace or repair an existing policy.",
+      sessionOnly: true, nativeIntent: true, bodyOptional: true, body: { ...object({}), additionalProperties: false },
+      data: object({ path: text, sigPath: text }, ["path", "sigPath"]),
+      responses: { ...invalid, "409": { description: "Check current rules and signed history before trying again." } } }
+  ]);
+}
+
 export function adapterOperations(): Paths {
   return protectedEndpoints("Agents and adapters", [
     { method: "POST", path: "/agents/proposals", summary: "Preview a preset or approve its exact settings",

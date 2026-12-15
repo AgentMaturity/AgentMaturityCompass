@@ -12,6 +12,7 @@ import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { addUserAsync, listUsers } from "../auth/authApi.js";
 import { hostingNow } from "./a4Deploy.js";
+import { canCreateFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { signedA4Floor } from "./a4Gates.js";
 import { liveRolesFor, principalPopulation } from "./a4Identity.js";
 import { a4Fail, assertNoSecrets, callOf, mutationResult, precheck, priorReplay, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
@@ -25,6 +26,7 @@ const SECOND_PERSON_NOT_INDEPENDENT = "A second person in the same workspace mee
 export interface A4StartFacts {
   /** People who can sign in now (ACTIVE local users plus live host sessions); null when a source could not be read. */
   readonly people: number | null;
+  readonly approvalSetup?: "ready" | "new" | "repair";
   readonly practiceAvailable: boolean;
   /** Why a practice project is not offered here, in words; null when it is. */
   readonly practiceRefusal: string | null;
@@ -45,14 +47,15 @@ export function startFacts(workspace: string, principal: A4Principal | null, hos
   const people = population.activeLocal === null || population.hostPrincipals === null ? null : population.activeLocal.length + population.hostPrincipals;
   const alone = deriveSelfApprovalAllowed({ activeLocal: population.activeLocal, hostPrincipals: population.hostPrincipals, hostedRouter, regulated: false,
     workspaceFloor: floor?.allowSelfApproval, ratcheted: false, decidingPrincipal: principal });
-  const practiceRefusal = floor === null ? "This workspace's approval policy could not be checked, so a practice project is not offered. Run `amc policy approval init` in the workspace folder."
+  const practiceRefusal = floor === null ? "A workspace owner must check the signed approval rules before you can create a project."
     : floor.regulated === true ? "This workspace's signed approval policy treats every project as regulated, so a practice project is not offered here."
       : floor.allowSelfApproval === false ? "This workspace's signed approval policy lets nobody approve their own work, so a practice project is not offered here."
         : alone ? null
           : people !== null && people > 1 ? `A practice project is for one person trying AMC alone. ${people} people can sign in to this workspace, so start a normal project and let the others approve.`
             : "A practice project is for the one person who can sign in to a workspace on this computer. AMC could not confirm that here, so start a normal project.";
   const hosting = hostingNow().kind;
-  return { people, practiceAvailable: practiceRefusal === null, practiceRefusal, deployFromHere: hosting !== null,
+  const approvalSetup = floor ? "ready" : canCreateFirstApprovalPolicy(workspace) ? "new" : "repair";
+  return { people, approvalSetup, practiceAvailable: practiceRefusal === null, practiceRefusal, deployFromHere: hosting !== null,
     deployNote: hosting !== null ? null : "This AMC runs directly on this computer. A project here can go through Aspire, Assemble and Adapt and answer Activate's "
       + `questions, but it cannot request a release or record a deployment. ${COMPOSE_STEPS}` };
 }

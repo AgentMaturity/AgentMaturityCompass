@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync, readFileSync, unlinkSync, existsSync } from "node:fs";
+import { transparencyLogPath, transparencySealPath, transparencySealSigPath } from "../src/transparency/logChain.js";
+import { merkleCurrentRootPath, transparencyMerkleDir } from "../src/transparency/merklePaths.js";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync, unlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -59,6 +61,33 @@ describe("approval policy verification fails closed", () => {
       const created = createApprovalForIntent(intent(workspace));
       expect(created.approval.status).toBe("PENDING");
       expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
+    });
+  });
+
+  it("holds when only the earlier transparency root survives", () => {
+    withWorkspace(workspace => {
+      initApprovalPolicy(workspace);
+      mkdirSync(transparencyMerkleDir(workspace), { recursive: true });
+      const marker = merkleCurrentRootPath(workspace);
+      if (!existsSync(marker)) writeFileSync(marker, "{}");
+      for (const file of [approvalPolicyPath(workspace), approvalPolicyPath(workspace) + ".sig", transparencyLogPath(workspace),
+        transparencySealPath(workspace), transparencySealSigPath(workspace)]) rmSync(file, { force: true });
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/policy|rules/i);
+      expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+    });
+  });
+
+  it.each([false, true])("will not bootstrap over a previously signed policy even when its file is gone (signature removed %s)", removeSignature => {
+    withWorkspace(workspace => {
+      initApprovalPolicy(workspace);
+      const path = approvalPolicyPath(workspace);
+      const signature = readFileSync(path + ".sig");
+      unlinkSync(path);
+      if (removeSignature) unlinkSync(path + ".sig");
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/policy|rules/i);
+      expect(existsSync(path)).toBe(false);
+      if (removeSignature) expect(existsSync(path + ".sig")).toBe(false);
+      else expect(readFileSync(path + ".sig")).toEqual(signature);
     });
   });
 

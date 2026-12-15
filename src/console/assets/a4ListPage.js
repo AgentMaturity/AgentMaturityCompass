@@ -8,6 +8,46 @@ import { canCreate, isOwner } from "./a4Who.js";
 import { bindQuestions } from "./a4Journey.js";
 import { API, claimSink, guarded, listOf, me, notice, one, params, root, send, setClaimSink, showClaims, showError, storePack, uuid } from "./a4Send.js";
 
+/** A direct API workspace may predate the launcher's first signed policy. */
+export async function showApprovalSetup(options) {
+  const state = options?.workspace?.start?.approvalSetup;
+  if (state !== "new" && state !== "repair") return false;
+  const owner = isOwner(me) && canCreate(me, options) && me?.userId && me.userId !== "local-demo" && !me.isAdmin;
+  const choices = state === "repair" ? `<h2>Check the approval rules</h2>
+    <p>AMC could not verify the approval rules or their history. New projects are paused.</p>
+    <p>Ask your owner to recover the signed policy and its signature from a trusted backup, then reload this page. AMC keeps the existing files in place.</p>`
+    : owner ? `<h2>Choose who approves actions</h2>
+    <p>Before starting your first project, review these rules for the whole workspace. AMC will sign and save them.</p>
+    <ul><li>Two different people must approve releases, exports, external connections and other high-risk actions.</li>
+    <li>One person must approve small changes. Reading alone needs no approval under these rules.</li></ul>
+    <p>Project rules can add more checks. Practice approvals stay labeled as practice and cannot authorize a live release.</p>
+    <button type="button" id="saveFirstRules">Save these approval rules</button>
+    <p id="approvalSetupNotice" role="status"></p>`
+    : `<h2>Approval rules are missing</h2><p>A workspace owner needs to sign in and save the approval rules before you can start a project.</p>`;
+  root.innerHTML = `<section class="card">${choices}<a href="./home">Back to Home</a></section>`;
+  const save = root.querySelector("#saveFirstRules");
+  save?.addEventListener("click", async () => {
+    const status = root.querySelector("#approvalSetupNotice");
+    save.disabled = true;
+    status.textContent = "Saving the signed rules…";
+    try {
+      await apiNativeRequest("/api/v1/policy/approval/init", { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body: {} });
+      location.reload();
+    } catch (error) {
+      status.textContent = error.code === "APPROVAL_SETUP_CONFLICT" ? error.message :
+        "AMC could not confirm that the rules were saved. Reload to check the signed policy before trying again.";
+      const reload = document.createElement("button");
+      reload.type = "button";
+      reload.textContent = "Reload and check";
+      reload.addEventListener("click", () => location.reload());
+      save.replaceWith(reload);
+    }
+  });
+  const projects = listOf(await apiNativeRequest(`${API}/projects`), "projects");
+  if (projects.length) root.insertAdjacentHTML("beforeend", view.renderProjectList(projects, new Map(), null));
+  return true;
+}
+
 /**
  * A start form's submit: inline validation in sentences, then one create request; on success the new project opens (with
  * ?pack= when an industry was picked). A refusal is shown in the form, as a sentence and the next step.
