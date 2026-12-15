@@ -118,6 +118,8 @@ export interface NativeTaskPlan {
   readonly evidence: "committed"; readonly scope: "current-record";
 }
 export interface NativeTaskHistory {
+  /** A writer moved the head during this read. Retry only the read, never the submission. */
+  readonly retryable?: boolean;
   readonly status: "not-started" | "authenticated" | "unavailable";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;
   readonly headEventHash: string | null;

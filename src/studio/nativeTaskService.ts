@@ -34,23 +34,19 @@ import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
-import { completionForTask, readNativeTaskProjection, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
+import { completionForTask, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
-import { sessionReceipts } from "../execution/executionStatus.js";
+import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { isTrialOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 const SWEEP_MS = 10_000;
-/** P0-62: how long reads may keep meeting a moving store (CHANGED) before Studio fails closed and names that cause. */
-const SETTLE_MS = 30_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
-const MOVING = "Committed history was changing while it was read, so no authenticated snapshot is shown yet. Nothing was concluded from a partial read; refresh in a moment.";
-const UNSETTLED = "Committed history kept changing while it was read, for 30 s, so no authenticated snapshot could be taken. Nothing was concluded from a partial read; refresh once writers are quiet.";
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 export interface NativeTaskServiceOptions {
   readonly workspace: string;
@@ -203,46 +199,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.delegationChainDigest = lease.chain?.digest;
     return lease;
   }
-  /**
-   * Read the session's authenticated projection; true only for a fresh, complete read. CHANGED (another writer appended
-   * while this read ran) is not unauthenticated evidence (P0-62): the last authenticated snapshot stays for display
-   * until SETTLE_MS of continuous change, which fails closed with that cause. Every other refusal fails closed at once.
-   * Decisions (dispatch, a turn's outcome, verification, resume) use only fresh reads.
-   */
-  function refresh(entry: Entry): boolean {
-    if (!entry.descriptor.sessionId || Date.now() - entry.projectionAt < 250) return entry.projection !== undefined;
-    try {
-      entry.projection = readNativeTaskProjection(workspace, entry.descriptor.sessionId, entry.descriptor.agentId);
-      entry.receipts = sessionReceipts(workspace, entry.descriptor.sessionId);
-      entry.projectionError = undefined; entry.changedSince = undefined;
-      // A later read never softens a failed verdict; it only withdraws a positive one whose head moved.
-      if (entry.verification !== "failed" && entry.verificationStoreHead !== entry.projection.storeHeadEventHash) entry.verification = "not-verified";
-      entry.projectionAt = Date.now();
-      return true;
-    } catch (error) {
-      const moving = error instanceof SessionHistoryRefused && error.code === "CHANGED";
-      entry.changedSince = moving ? entry.changedSince ?? Date.now() : undefined;
-      if (entry.verification !== "failed") entry.verification = "not-verified";
-      entry.verificationStoreHead = undefined;
-      if (moving && Date.now() - entry.changedSince! < SETTLE_MS) {
-        if (!entry.projection) entry.projectionError = MOVING;
-        return false;
-      }
-      entry.projection = undefined; entry.receipts = undefined;
-      entry.projectionError = moving ? UNSETTLED : "Committed native evidence could not be authenticated or exceeded the display bound. No transcript or approval is shown. Restore the original evidence and refresh; no alternate history was substituted.";
-      return false;
-    }
-  }
-  /** A fresh read that waits, with bounded backoff, for a moving store to settle (P0-62); false when none was taken. */
-  async function settledRefresh(entry: Entry): Promise<boolean> {
-    const deadline = Date.now() + SETTLE_MS;
-    for (let delay = 25; ; delay = Math.min(delay * 2, 1_000)) {
-      entry.projectionAt = 0;
-      if (refresh(entry)) return true;
-      if (entry.changedSince === undefined || Date.now() + delay > deadline) return false;
-      await new Promise(done => setTimeout(done, delay));
-    }
-  }
+  const { refresh, settledRefresh, observedTrialClose } = nativeTaskReads(workspace);
   function reconcileClosedClient(entry: Entry): void {
     // Never infer process death from elapsed time or an RPC failure. Preparation,
     // turn settlement and explicit cleanup retain their own handles until done.
@@ -273,10 +230,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     reconcileClosedClient(entry);
     refresh(entry);
     const d = entry.descriptor, p = entry.projection;
-    const history: NativeTaskView["history"] = p?.history ?? { status: d.sessionId ? "unavailable" : "not-started",
-      backend: null, headEventHash: null, eventCount: 0,
-      message: d.sessionId ? entry.projectionError ?? "Persisted history is unavailable. Refresh after restoring the original evidence."
-        : "No native session has been recorded yet. Admission is not task completion." };
+    const history = p?.history ?? unavailableTaskHistory(!!d.sessionId, entry.projectionError,
+      entry.changedSince !== undefined && Date.now() - entry.changedSince < SETTLE_MS);
+
     const recovery = !entry.client && d.sessionId && !d.closed && !p?.closed && p?.history.backend === "jsonl"
       ? inspectJsonlSessionRecovery({ workspace, sessionId: d.sessionId, agentId: d.agentId }) : null;
     const resumeBlockedReason = d.trial ? "Review a new example in A4 Forge. This run allows one turn." : !entry.client && d.sessionId && !d.closed && !p?.closed
@@ -420,6 +376,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     try {
       if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
         if (await settledRefresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
+      if (await observedTrialClose(entry)) persist(entry, { closed: true });
       const d = entry.descriptor, trust = operatorTrust();
       if ((d.trial?.practice || d.trial?.checksDigest) && d.closed && d.sessionId && !d.lastFailure)
         await (await import("./nativeTrialManifest.js")).finalizeReviewedTrial(workspace, d, trust);

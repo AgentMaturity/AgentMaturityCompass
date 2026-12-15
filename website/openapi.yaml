@@ -3329,6 +3329,9 @@ components:
           minimum: 0
         message:
           type: string
+        retryable:
+          type: boolean
+          description: The record changed during this read. Retry the read only.
       description: Actual selected-backend session metadata status; never a private payload access grant or JSONL
         writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays.
         eventCount zero then means unknown, not verified empty history.

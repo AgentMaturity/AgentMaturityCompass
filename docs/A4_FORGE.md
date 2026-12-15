@@ -57,6 +57,8 @@ Use this when you want the same job tried on two different inputs. For example, 
 4. Read both replies and compare them with the inputs. Open **See the records** to save each signed record and check code separately. Keep this tab open for the combined download. You can reopen individual runs under **Previous runs**.
 5. If you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. Select **Keep replies separate** to finish without a ZIP. The combined download closes 30 minutes after starting. After a restart, Studio checks abandoned reviews on its next sweep and discards only worktrees matching the signed directory record.
 
+If both drafts finish together, AMC may still be checking the records. Keep the review open. If the record cannot be verified, check the original sessions in **Previous runs**. Do not submit the same work again to recover a record. AMC will not combine unverified replies.
+
 AMC records a parent task and two child tasks in the signed workspace ledger. Only fingerprints of the reviewed inputs go into the queue. Each trial keeps its own transcript. A signature can show that a recorded reply changed. It cannot tell you whether the reply is correct. The ZIP contains two plain text files without signatures. Keep its SHA-256 and the signed records if you need to check it later.
 
 When you approve the two replies, AMC writes each text file in its own temporary Git worktree, then combines the two commits in a private, empty repository. Your own files and repositories stay untouched. The temporary copies close with this operation. If the names collide, the parent records a blocked merge. No text is overwritten. Combining drafts never grants permission to deploy.

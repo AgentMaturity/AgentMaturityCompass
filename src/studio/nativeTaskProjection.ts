@@ -75,6 +75,15 @@ function standingPlan(update: AcpSessionUpdate): NativeTaskPlan | null {
   const text = [typeof meta.summary === "string" ? meta.summary : "", ...entries.map((entry, index) => `[${statuses[index] ?? entry.status}] ${entry.content}`)].filter(Boolean).join("\n");
   return { kind: meta.listKind, revision: Number(meta.revision), recordSha256: meta.recordSha256, text: redactSdkText(text), evidence: "committed", scope: "current-record" };
 }
+export function unavailableTaskHistory(hasSession: boolean, error: string | undefined, retryable: boolean): NativeTaskHistory {
+  return {
+    status: hasSession ? "unavailable" : "not-started", backend: null, headEventHash: null, eventCount: 0,
+    ...(hasSession && retryable ? { retryable: true } : {}),
+    message: hasSession ? error ?? "Persisted history is unavailable. Refresh after restoring the original evidence."
+      : "No native session has been recorded yet. Admission is not task completion."
+  };
+}
+
 export interface NativeTaskProjection {
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
