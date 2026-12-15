@@ -8,7 +8,7 @@ Backups are signed by the workspace auditor key and encrypted with `AMC_BACKUP_P
     kubectl -n <ns> exec -i deploy/<fullname> -c amc-studio -- sh -c 'umask 077; cat > /tmp/amc-backup-pass; cd /data/amc && AMC_BACKUP_PASSPHRASE_FILE=/tmp/amc-backup-pass AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --workspace /data/amc --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup; status=$?; rm -f /tmp/amc-backup-pass /tmp/amc-backup.amcbackup; exit $status' < ./backup-passphrase.txt > ./amc-<ts>.amcbackup
     ```
 
-    The bundle does not contain the signed-control checkpoints, which chart 0.4.1 keeps on the state claim (`<amcHomeState.mountPath>/control-checkpoints`, by default `/home/amc/.config/amc/state/control-checkpoints`). Archive them with the bundle:
+    The bundle does not contain the signed-control checkpoints, which the chart keeps on the state claim (`<amcHomeState.mountPath>/control-checkpoints`, by default `/home/amc/.config/amc/state/control-checkpoints`). Archive them with the bundle:
 
     ```bash
     kubectl -n <ns> exec deploy/<fullname> -c amc-studio -- tar -czf - -C /home/amc/.config/amc/state control-checkpoints > ./amc-control-checkpoints-<ts>.tgz
@@ -19,14 +19,14 @@ Backups are signed by the workspace auditor key and encrypted with `AMC_BACKUP_P
     The bundle and this archive must come from one moment: make no firewall, guardrail, legal-hold or compiled-control change from the start of the bundle to the end of the archive, and take both again if one was made. Keep the two files together; a restore needs both.
 
     These Helm forms ran on a throwaway kind cluster on 2026-11-09 ([What was run](#what-was-run)); the Compose forms are in [COMPOSE.md](COMPOSE.md#backup).
-2. Prepare a new isolated namespace with the same image, projected secrets and an empty workspace volume. Restore the checkpoint archive and any sibling shards to the private state claim first. Mount it at the original location. Restoring a workspace without its checkpoint archive leaves every signed control that requires a checkpoint failing closed. Extract only a trusted archive into the empty, isolated state claim.
+2. Prepare a new isolated namespace with the same image, only the required vault and backup secrets, and an empty workspace volume. Mount that volume at `/data` so the target `/data/amc` does not exist yet. Use `/tmp` as the working directory. Restore the checkpoint archive and any sibling shards to the private state claim first. Mount it at the original location. Restoring a workspace without its checkpoint archive leaves every signed control that requires a checkpoint failing closed. Extract only a trusted archive into the empty, isolated state claim.
 
     ```bash
     kubectl -n <ns> exec -i <recovery-pod> -- tar -xzf - -C /home/amc/.config/amc/state < ./amc-control-checkpoints-<ts>.tgz
     ```
 
     In the recovery pod, run `amc backup verify <file> --checkpoint-workspace /data/amc --pubkey <auditor.pub> --json` with the passphrase file set. Use an auditor key recorded separately from the backup. A standalone archive with signed journals fails this check. (check BR-1)
-3. Use a separate initialized operator workspace and supply the original monitor fingerprint through `AMC_EXPECTED_MONITOR_FINGERPRINT`. Run `amc backup restore <file> --workspace <operator> --to /data/amc --pubkey <auditor.pub>`. Keep the source's absolute path because it is part of the signed checkpoint identity. Inspect any `RESTORE_WARNING.txt`, then run `amc verify --json` in the restored workspace before starting Studio. Investigate missing seals or other failures. (check BR-1)
+3. Initialize a separate operator workspace such as `/data/.operator` outside the target on the same filesystem. The restore commits by renaming the staged directory. Keep the target absent until restore and supply the original monitor fingerprint through `AMC_EXPECTED_MONITOR_FINGERPRINT`. Run `amc backup restore <file> --workspace <operator> --to /data/amc --pubkey <auditor.pub>`. Keep the source's absolute path because it is part of the signed checkpoint identity. Inspect any `RESTORE_WARNING.txt`, then run `amc verify --json` in the restored workspace before starting Studio. Investigate missing seals or other failures. (check BR-1)
 4. Confirm the restored chain is a prefix of the source chain and `PRAGMA integrity_check` returns `ok`. (check BR-1)
 5. Measure recovery: one backup cadence after a backup, delete the volume, restore, and record RPO and RTO against [RECOVERY_TARGETS.md](RECOVERY_TARGETS.md). (check BR-2)
 6. Expect refusals with an error and no partial workspace: a backup with one flipped byte, a restore without the backup key, and a restore with `--force` into another tenant's workspace. (check BR-3)

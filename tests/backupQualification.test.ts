@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
-import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { runtimeFirewallStatus, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { runKillSwitchDrill, signDrillReceipt, verifyDrillReceipt } from "../src/runtime/killSwitchDrill.js";
 import { lockVault, unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -50,6 +50,23 @@ test("offline backup verify refuses signed control history missing external chec
   writeRuntimeFirewallPolicy({ workspace, mode: "block" });
   expect(verifyBackup(input).ok).toBe(false);
   await expect(restoreBackup({ ...input, workspace, toDir: join(root, "stale"), inspectionSource: workspace })).rejects.toThrow(/checkpoint/i);
+});
+
+test("a separate operator restores a signed firewall at the original workspace path with its matching external checkpoint", async () => {
+  writeRuntimeFirewallPolicy({ workspace, mode: "block" });
+  const backupFile = createBackup({ workspace, outFile: join(root, "same-path.amcbackup") }).outFile;
+  const operator = join(root, "operator");
+  const trust = workspaceKeyTrust(workspace);
+  lockVault(workspace);
+  renameSync(workspace, join(root, "preserved-original"));
+  mkdirSync(operator);
+  initWorkspace({ workspacePath: operator, trustBoundaryMode: "isolated" });
+  try {
+    const restored = await restoreBackup({ workspace: operator, backupFile, toDir: workspace, trust, passphrase });
+    expect(restored.warnings.filter(warning => !warning.startsWith("INFO"))).toEqual([]);
+    expect(verifyBackup({ backupFile, passphrase, trust, checkpointWorkspace: workspace }).ok).toBe(true);
+    expect(runtimeFirewallStatus(workspace)).toMatchObject({ integrity: "trusted", mode: "block", policyRevision: 1 });
+  } finally { lockVault(operator); }
 });
 
 test("possession of the vault file and backup password cannot unlock the vault", () => {

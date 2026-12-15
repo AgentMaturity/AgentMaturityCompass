@@ -177,12 +177,16 @@ describe("one documented way to run AMC for live users (LIVE-DEPLOY-17)", () => 
     expect(backup).toContain("tar -xzf - -C /home/amc/.config/amc/state < ./amc-control-checkpoints-<ts>.tgz");
     expect(backup).toMatch(/without its checkpoint archive leaves every signed control[^.]*failing closed/);
     const rollback = read("docs/deploy/reference/ROLLBACK.md");
-    const cleanup = (doc: string) => /find [^ ]+\/control-checkpoints (.+?) && tar -xzf - -C /.exec(doc)?.[1];
-    const composeCleanup = cleanup(read("docs/deploy/reference/COMPOSE.md"));
-    expect(composeCleanup).toContain('! -path "*/kill-switch/*"');
-    expect(cleanup(rollback)).toBe(composeCleanup);
-    expect(rollback).toContain("tar -xzf - -C /home/amc/.config/amc/state' < ./amc-control-checkpoints-<ts>.tgz");
     expect(rollback).toContain("Start a tool pod on the same workspace and state claims");
+    for (const doc of [rollback, read("docs/deploy/reference/COMPOSE.md").split("## Rollback\n")[1]!.split("## TLS for a public hostname")[0]!]) {
+      expect(doc).toContain("--to /data/amc --pubkey");
+      expect(doc).toContain("--checkpoint-workspace /data/amc");
+      expect(doc).toContain("kill-switch");
+      expect(doc).not.toMatch(/-delete|--to \/data\/amc\/\.restore/);
+    }
+    expect(backup).toContain("same filesystem");
+    expect(read("deploy/compose/docker-compose.recovery.yml")).toMatch(/amc_data:\/data\n/);
+
     expect(read("docs/deploy/reference/UPGRADE.md")).toContain("archive the signed-control checkpoints with it");
   });
 });
