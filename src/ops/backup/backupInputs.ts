@@ -24,12 +24,24 @@ export function packageVersion(workspace: string): string {
 
 // These are process ownership tokens. Restoring them would claim locks on behalf of a different host.
 // Restrict both the directory and the queue entry shape so a similarly named business file is still selected.
-const studioLocks = /^\.amc\/(?:\.(?:blob-index|human-action-log|users-config|org-auditor-pairs)|studio-native-tasks\/\.admission|transparency\/\.workspace-transparency|residency\/legal-holds\/\.holds)(.*)$/;
+const studioLocks = [
+  /^\.(?:blob-index|human-action-log|users-config|org-auditor-pairs)$/,
+  /^studio\/\.(?:agent-tokens|bootstrap-token|console-snapshot|pairing-codes)$/,
+  /^studio\/operator-factors\/\.operator$/,
+  /^studio\/operator-links\/\.[0-9a-f]{64}$/,
+  /^studio-native-tasks\/\.admission$/,
+  /^transparency\/\.workspace-transparency$/,
+  /^residency\/legal-holds\/\.holds$/
+];
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
-const contender = new RegExp(`^-locks/${uuid}(?:\\.reap-[0-9]+-${uuid})?\\.json$`);
+const lockSuffix = new RegExp(`(?:\\.lock|-locks/${uuid}(?:\\.reap-[0-9]+-${uuid})?\\.json)$`);
 function isWriterLock(path: string): boolean {
-  const suffix = studioLocks.exec(path)?.[1];
-  return suffix === ".lock" || (suffix !== undefined && contender.test(suffix));
+  const suffix = lockSuffix.exec(path);
+  if (!suffix) return false;
+  // Each selected .amc tree is a distinct workspace, as in manifestSources below.
+  const name = "/" + path.slice(0, suffix.index);
+  const directory = name.lastIndexOf("/.amc/");
+  return directory !== -1 && studioLocks.some(pattern => pattern.test(name.slice(directory + "/.amc/".length)));
 }
 
 export function collectFiles(root: string, include: string[], exclude: string[]): string[] {

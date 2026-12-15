@@ -274,6 +274,64 @@ test("a Studio backup keeps durable records and leaves both process locks with t
   });
 });
 
+test("a Studio backup leaves pairing, device and sign-in locks on the original host", async () => {
+  const f = fixture();
+  const studio = join(f.workspace, ".amc", "studio");
+  const locks = [
+    { root: studio, name: "pairing-codes" },
+    { root: studio, name: "agent-tokens" },
+    { root: studio, name: "console-snapshot" },
+    { root: studio, name: "bootstrap-token" },
+    { root: join(studio, "operator-factors"), name: "operator" },
+    { root: join(studio, "operator-links"), name: "d".repeat(64) },
+  ];
+  const policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = [".amc"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(studio, "pairing.codes.json"), "paired", 0o600);
+  writeFileAtomic(join(studio, ".pairing-codes-locks", "not-a-token.json"), "keep", 0o600);
+  writeFileAtomic(join(studio, "operator-links", ".customer.lock"), "keep", 0o600);
+  const hold = async (index: number): Promise<void> => {
+    const lock = locks[index];
+    if (lock) return withControlFileLockAsync({ ...lock, operation: () => hold(index + 1) });
+    await backupCreateCliAsync(f.workspace, f.params.outFile);
+    const { extracted } = inspect(f, join(f.workspace, f.params.outFile));
+    const copy = join(extracted, ".amc", "studio");
+    expect(readFileSync(join(copy, "pairing.codes.json"), "utf8")).toBe("paired");
+    expect(readFileSync(join(copy, "operator-links", ".customer.lock"), "utf8")).toBe("keep");
+    for (const { root, name } of locks) {
+      const dir = root === studio ? copy : join(copy, basename(root));
+      expect(existsSync(join(root, `.${name}.lock`))).toBe(true);
+      expect(existsSync(join(dir, `.${name}.lock`)), name).toBe(false);
+      if (name === "pairing-codes") expect(readdirSync(join(dir, ".pairing-codes-locks"))).toEqual(["not-a-token.json"]);
+      else expect(existsSync(join(dir, `.${name}-locks`)), name).toBe(false);
+    }
+  };
+  await hold(0);
+});
+
+test("a nested workspace leaves its live writer with the source and keeps neighboring files", async () => {
+  const f = fixture();
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  const root = join(team, ".amc");
+  try {
+    writeFileAtomic(join(team, "customer.amc", ".blob-index.lock"), "keep", 0o600);
+    writeFileAtomic(join(root, ".blob-index-locks", "notes.txt"), "keep", 0o600);
+    await withControlFileLockAsync({ root, name: "blob-index", operation: async () => {
+      await backupCreateCliAsync(f.workspace, f.params.outFile);
+      const { extracted, manifest } = inspect(f, join(f.workspace, f.params.outFile));
+      expect(manifest.sourceWorkspaces).toContainEqual(expect.objectContaining({ path: realpathSync(team) }));
+      const copy = join(extracted, "backup-source", "team");
+      expect(readFileSync(join(copy, "customer.amc", ".blob-index.lock"), "utf8")).toBe("keep");
+      expect(existsSync(join(root, ".blob-index.lock"))).toBe(true);
+      expect(existsSync(join(copy, ".amc", ".blob-index.lock"))).toBe(false);
+      expect(readdirSync(join(copy, ".amc", ".blob-index-locks"))).toEqual(["notes.txt"]);
+    } });
+  } finally { lockVault(team); }
+});
+
 test("identifies an additional file without including its name or contents", async () => {
   const f = fixture();
   boundary.afterSign = async () => {
