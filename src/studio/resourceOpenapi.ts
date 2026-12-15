@@ -32,10 +32,10 @@ export function resourceOperations(): Paths {
     read("/inspect", "Inspect a resource by its selector", inspected),
     read("/get", "Read a resource by its selector", inspected),
     { method: "POST", path: base + "/snapshot", summary: "Write a resource manifest and rollback bundle",
-      body: { ...object({ agentId: selector }), additionalProperties: false }, status: 201, responses: invalid },
+      bodyOptional: true, body: { ...object({ agentId: selector }), additionalProperties: false }, status: 201, responses: invalid },
     { method: "POST", path: base + "/restore", summary: "Preview or confirm a resource restore",
       description: "Start with apply omitted or false. Review the preview. To change files, send apply true and the exact targetManifestId from that preview as confirmManifestId. A mismatch prevents the write.",
-      body: restore, responses: { ...invalid, ...blocked } },
+      bodyOptional: true, body: restore, responses: { ...invalid, ...blocked } },
     { method: "POST", path: "/enforce/formal/tla-spec", summary: "Generate the TLA+ specification as text",
       description: "Generating a specification does not check the model.", data: object({ spec: text }, ["spec"]) }
   ]);

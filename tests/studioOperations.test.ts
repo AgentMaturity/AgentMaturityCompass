@@ -41,6 +41,7 @@ describe("published Studio operations", () => {
     expect(valid({ id: "helper", clone: "signed", tools: ["write"] })).toBe(false);
     expect(valid({ id: "helper", clone: "signed", approve: "yes" })).toBe(false);
     const run = body("/adapters/run");
+    expect(operation("/adapters/run").responses).toHaveProperty("404");
     expect(run({ command: [] })).toBe(false);
     expect(run({ command: ["sample"], mode: "SANDBOX" })).toBe(true);
     expect(run({ command: ["sample"], mode: "FREE" })).toBe(false);
@@ -77,6 +78,9 @@ describe("published Studio operations", () => {
   test("makes the restore preview, confirmation and blocked states explicit", () => {
     const path = "/enforce/resources";
     const restore = body(path + "/restore");
+    for (const action of ["snapshot", "restore"]) {
+      expect(operation(path + "/" + action, "post", action === "snapshot" ? "201" : "200").requestBody?.required).toBe(false);
+    }
     expect(restore({})).toBe(true);
     expect(restore({ apply: true })).toBe(false);
     expect(restore({ apply: true, confirmManifestId: "other" })).toBe(false);
@@ -138,6 +142,10 @@ describe("published Studio operations", () => {
     }
     expect(body("/watch/live-drift")({ baselineWindow: { rows: [] } })).toBe(false);
     expect(body("/watch/judge-calibration")({ rubric: {}, calibrationSet: {}, judgments: [] })).toBe(false);
+    const judge = operation("/watch/judge-calibration").requestBody?.content as Record<string, { schema: { properties: object } }>;
+    for (const name of ["graphProof", "agentStockBenchmarkProof", "appeals", "sourceRefs"]) {
+      expect(judge["application/json"]!.schema.properties).toHaveProperty(name);
+    }
     expect(body("/watch/replay-corpus")({ rows: [] })).toBe(false);
   });
 

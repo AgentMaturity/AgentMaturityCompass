@@ -622,3 +622,41 @@ describe("provider drift waiver evidence trust boundary", () => {
     },
   );
 });
+
+describe("documented drift evidence", () => {
+  test.each(providerWrappers)("$name accepts a complete comparison assembled from documented fields", async ({ watchPath, apiBody }) => {
+    const { driftOperations } = await import("../src/studio/driftOpenapi.js");
+    const { Ajv } = await import("ajv");
+    const operation = driftOperations()[watchPath]!.post!;
+    type RecordSchema = { properties: Record<string, { items?: RecordSchema }> };
+    const content = operation.requestBody?.content as Record<string, { schema: RecordSchema }>;
+    const schema = content["application/json"]!.schema;
+    const properties = schema.properties;
+    for (const side of ["baseline", "candidate"]) {
+      expect(properties[side]!.items!.properties).toHaveProperty("version");
+      expect(properties[side]!.items!.properties).toHaveProperty("signedEvidenceRefs");
+    }
+    const before = { ...baseline, sampleSize: 50 };
+    const after = { ...stableCandidate, sampleSize: 50, signedEvidenceRefs: ["ledger:candidate"], evidenceRefs: ["trace:candidate"] };
+    const body = apiBody({ baseline: [before], candidate: [after] });
+    const key = Object.keys(body).find(k => !["agentId", "baseline", "candidate", "waivers"].includes(k))!;
+    const metadata = properties[key] as unknown as RecordSchema;
+    // Only synthetic local fixtures. Validation here checks input coverage, never an outside source.
+    function proof(side: string, row: ProviderDriftCanaryRow) {
+      const fields = metadata.properties[side]!.items!.properties;
+      const generated = Object.fromEntries(Object.keys(fields).map(k => [k, k.endsWith("Hash") ? "a".repeat(64) : "fixture"]));
+      return { ...generated, provider: row.provider, model: row.model, providerVersion: row.version, canaryId: row.canaryId,
+        metricIds: ["score", "refusal_rate", "latency", "cost", "guardrail_pass_rate"], metricCount: 5,
+        ...("scorerIds" in fields ? { scorerIds: ["model_graded_qa"] } : {}) };
+    }
+    body[key] = { baseline: [proof("baseline", before)], candidate: [proof("candidate", after)] };
+    const validate = new Ajv({ strict: false }).compile(schema);
+    expect(validate(body), JSON.stringify(validate.errors)).toBe(true);
+    const { res, state } = mockResponse();
+    expect(await handleWatchRoute(watchPath, "POST", mockRequest(body, watchPath), res, process.cwd())).toBe(true);
+    expect(state.statusCode).toBe(200);
+    const result = JSON.parse(state.body).data;
+    expect(result.failClosed, JSON.stringify(result.report.alerts).slice(0, 300)).toBe(false);
+    expect(result[key + "EvidenceHash"]).toMatch(/^[a-f0-9]{64}$/);
+  });
+});

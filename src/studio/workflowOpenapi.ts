@@ -25,10 +25,11 @@ export function adapterOperations(): Paths {
       body: object({ adapterId: label, agentId: text, route: text }, ["adapterId"]),
       data: object({ dir: text, entry: text }), responses: invalid },
     { method: "POST", path: "/adapters/run", summary: "Run an adapter with a temporary lease",
-      description: "This starts a process. Review the executable and arguments before submitting them. Keep credentials out of the argument list. Inspect the exit code and recorded coverage.",
+      description: "Available only in standalone Studio. This starts a process. Review the executable and arguments before submitting them. Keep credentials out of the argument list. Inspect the exit code and recorded coverage.",
       body: object({ ...adapter, mode, command: { ...stringList, minItems: 1 }, workOrderId: text }, ["command"]),
       data: object({ sessionId: text, adapterId: text, mode, routeUrl: text, model: text,
-        leaseExpiresTs: number, exitCode: integer, captureCoverage: object({}) }), responses: invalid }
+        leaseExpiresTs: number, exitCode: integer, captureCoverage: object({}) }),
+      responses: { ...invalid, "404": { description: "Adapter execution is unavailable on the workspace host." } } }
   ]);
 }
 
