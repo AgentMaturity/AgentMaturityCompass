@@ -6,6 +6,10 @@ import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../src/ledger/ledger.js";
 
 const API = "/api/v1/native-tasks";
+function expectNoDispatch(f: Awaited<ReturnType<typeof publicTaskHttpFixture>>, session: string) {
+  expect(f.history(session).events.some(row => ["request/header", "turn/start", "tool/call"].includes(row.event_type))).toBe(false);
+}
+
 test.each([[false, false], [true, false], [false, true], [true, true]])(
   "a local owner can leave a task, restart Studio and see one sealed outcome with teardown (protected %s, after claim %s)", async (protectedLedger, afterClaim) => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true, protectedLedger });
@@ -25,7 +29,7 @@ test.each([[false, false], [true, false], [false, true], [true, true]])(
     if (deferred) {
       expect(paused.queue).toMatchObject({ state: "INTERRUPTED", attempt: 1 });
       expect(paused.sessionId).toBeTruthy();
-      expect(f.history(paused.sessionId!).events.some(row => ["request/header", "turn/start", "tool/call"].includes(row.event_type))).toBe(false);
+      expectNoDispatch(f, paused.sessionId!);
     } else expect(paused.queue).toMatchObject({ state: "QUEUED", attempt: 0 });
     const attempt = deferred ? 2 : 1;
     const retry = await f.request(API, { body });
@@ -143,6 +147,6 @@ test("cancelling a paused first dispatch prevents any model request, even after 
     await f.restart();
     expect((await f.request(API, { body })).body.data.taskId).toBe(taskId);
     expect((await queue())?.state).toBe("CANCELLED");
-    expect(f.history(paused.sessionId!).events.some(row => ["turn/start", "request/header", "tool/call"].includes(row.event_type))).toBe(false);
+    expectNoDispatch(f, paused.sessionId!);
   } finally { await f.close(); }
 }, 90_000);
