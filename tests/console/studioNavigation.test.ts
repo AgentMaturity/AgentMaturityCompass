@@ -39,6 +39,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
+  test("the temporary access screen renders the selected agent as text in both places", async () => {
+    await withStudio(async (page, base) => {
+      const agent = "Research <team> & review";
+      await page.goto(base + "/console/leases?agent=" + encodeURIComponent(agent));
+      const heading = page.getByRole("heading", { name: "Temporary access for " + agent, exact: true });
+      await heading.waitFor();
+      expect(await heading.locator("*").count()).toBe(0);
+      const grant = page.locator("#issueLeaseBtn");
+      expect(await grant.textContent()).toBe("Grant access to " + agent);
+      expect(await grant.locator("*").count()).toBe(0);
+      expect(await grant.isVisible()).toBe(false);
+    });
+  }, 90000);
+
   test("an owner can issue and explicitly revoke a lease, and edit a budget without JSON", async () => {
     await withStudio(async (page, base, workspace) => {
       const grants: string[] = [];

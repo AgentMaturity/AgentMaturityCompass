@@ -285,7 +285,10 @@ describe("load failures and untrusted text (2026-11-14 source audit)", () => {
   });
 
   test("the agent id from the URL and Ops server text are escaped; removing old records asks first", () => {
-    expect(app).toContain("Issue lease for ${htmlEscape(currentAgent())}");
+    const leases = app.slice(app.indexOf('if (page === "leases") {'));
+    expect(leases).toContain("const agent = currentAgent()");
+    expect(leases).toContain("Temporary access for ${htmlEscape(agent)}");
+    expect(leases).toContain("Grant access to ${htmlEscape(agent)}");
     const ops = readFileSync("src/console/assets/ops.js", "utf8");
     expect(ops).not.toMatch(/\+ String\(error\) \+/);
     expect(ops).not.toMatch(/"<pre>" \+ JSON\.stringify/);
