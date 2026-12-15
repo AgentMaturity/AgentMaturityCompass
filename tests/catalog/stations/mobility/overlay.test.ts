@@ -18,7 +18,7 @@ describe("Mobility experimental catalog overlay (P3-17)", () => {
     const catalog = loadCatalog();
     expect(validateCatalog(catalog).errors).toEqual([]);
     const pack = catalog.packs.get("overlay.mobility")?.manifest;
-    expect(pack).toMatchObject({ support: "experimental", version: "0.1.0", layer: 1 });
+    expect(pack).toMatchObject({ support: "experimental", version: "0.1.1", layer: 1 });
     expect(pack?.controls.slice().sort()).toEqual(ids);
     for (const id of ids) {
       const control = catalog.controls.get(id);

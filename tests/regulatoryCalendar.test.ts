@@ -201,12 +201,12 @@ describe("published register in the framework guide", () => {
     for (const entry of entries) {
       const row = rows.filter(line => line.endsWith(" | `" + entry.id + "` |"));
       expect(row, entry.id).toHaveLength(1);
-      for (const date of entry.keyDates.filter(item => !item.observation)) {
-        expect(row[0]).toContain(date.date + (date.verified ? "" : " (unconfirmed)"));
-      }
+      const dates = entry.keyDates.filter(item => !item.observation);
+      const expected = dates.map(item => item.verified ? item.date : item.date + " (unconfirmed)").join(", ");
+      expect(row[0]!.split(" | ")[3], entry.id).toBe(expected || "—");
     }
     const observed = rows.find(line => line.includes("`us-reg-e`"))!;
-    expect(observed.split(" | ")[3]).not.toContain("2026-10-12");
+    expect(observed.split(" | ")[3]).toBe("—");
   });
 
   test("only the bounded table changes and missing, reversed or duplicate markers stop the writer", () => {

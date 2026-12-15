@@ -1317,20 +1317,20 @@
       "instrument": "Product Liability Directive (software and AI as products)",
       "citation": "Directive (EU) 2024/2853 (CELEX 32024L2853)",
       "bindingForce": "binding",
-      "status": "enacted-not-yet-applicable",
+      "status": "in-force",
       "stations": ["mobility", "technology", "health"],
       "agentObligations": [
-        { "ref": "Art. 8", "summary": "Manufacturers (incl. software and AI system providers) are liable for damage caused by defective products.", "verified": true, "basis": "Article 8 heading in OJ text (CELEX 32024L2853) read 2026-10-04: Economic operators liable for defective products" },
-        { "ref": "Art. 9", "summary": "Courts may order disclosure of evidence by defendants.", "verified": true, "basis": "Article 9 heading in OJ text (CELEX 32024L2853) read 2026-10-04: Disclosure of evidence" }
+        { "ref": "Arts. 4 and 8", "summary": "A manufacturer can be liable for damage from a defective product, including software. Check product scope, causation and defences.", "verified": true, "basis": "Arts. 4, 8, 10 and 11 address products, economic operators, proof and exemptions. (read 2026-12-15)" },
+        { "ref": "Art. 9", "summary": "On a supported request a court can order disclosure of relevant evidence. Limit disclosure to what is necessary and proportionate and protect confidential information.", "verified": true, "basis": "Art. 9 provides for court-supervised disclosure by both sides. (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2024-12-08", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L2853", "retrievedAt": "2026-10-04T05:07:21Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "transpositionAndScope", "date": "2026-12-09", "event": "Transposition deadline; applies to products placed on the market after this date", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L2853", "retrievedAt": "2026-10-04T05:07:23Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" }
+        { "id": "entryIntoForce", "date": "2024-12-08", "event": "Entry into force", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853", "retrievedAt": "2026-12-15", "basis": "Art. 23 and EUR-Lex date of effect, twenty days after the 18 November 2024 publication (read 2026-12-15)" },
+        { "id": "transpositionAndScope", "date": "2026-12-09", "event": "Transposition deadline. Scope covers products placed on the market or put into service after this date.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853", "retrievedAt": "2026-12-15", "basis": "Arts. 2(1) and 22. Confirm which national rules apply (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024L2853", "url": "https://publications.europa.eu/resource/celex/32024L2853", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:21Z", "fetched": true }
+        { "title": "Directive (EU) 2024/2853, text and dates", "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-15",
       "verified": true,
       "openQuestions": [],
       "affectedPacks": ["freight-3pl-warehouse", "privacy-security-mobility"],
@@ -1732,21 +1732,21 @@
       "instrument": "Platform Work Directive",
       "citation": "Directive (EU) 2024/2831 (CELEX 32024L2831)",
       "bindingForce": "binding",
-      "status": "enacted-not-yet-applicable",
+      "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Art. 9", "summary": "Transparency to platform workers about automated monitoring and decision-making systems.", "verified": true, "basis": "Article 9 heading in OJ text (CELEX 32024L2831) read 2026-10-04: Transparency with regard to automated monitoring systems and automated decision-making systems" },
-        { "ref": "Art. 10", "summary": "Human oversight of automated monitoring and decision-making systems.", "verified": true, "basis": "Article 10 heading in OJ text (CELEX 32024L2831) read 2026-10-04: Human oversight of automated monitoring systems and automated decision-making systems" },
-        { "ref": "Art. 11", "summary": "Right to human review of decisions taken or supported by automated systems.", "verified": true, "basis": "Article 11 heading in OJ text (CELEX 32024L2831) read 2026-10-04: Human review" }
+        { "ref": "Art. 9", "summary": "Inform people performing platform work about automated monitoring and decision systems, including which decisions they take or support.", "verified": true, "basis": "Art. 9 covers transparency about both kinds of system. (read 2026-12-15)" },
+        { "ref": "Art. 10", "summary": "Provide human oversight and regularly evaluate the effects of automated systems on people performing platform work.", "verified": true, "basis": "Art. 10 addresses oversight, evaluation and remedial action. (read 2026-12-15)" },
+        { "ref": "Art. 11", "summary": "Provide explanations and a route to human review for decisions taken or supported by automated systems, subject to the article’s scope and exceptions.", "verified": true, "basis": "Art. 11 addresses reasons, review and correction. (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2024-12-01", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L2831", "retrievedAt": "2026-10-04T05:07:31Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "transpositionAndPresumption", "date": "2026-12-02", "event": "Transposition deadline; presumption of employment applies from this date", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L2831", "retrievedAt": "2026-10-04T05:07:33Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" }
+        { "id": "entryIntoForce", "date": "2024-12-01", "event": "Entry into force", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng", "retrievedAt": "2026-12-15", "basis": "The entry into force provision sets the twentieth day after publication on 11 November 2024 (read 2026-12-15)" },
+        { "id": "transpositionAndPresumption", "date": "2026-12-02", "event": "Transposition deadline. For existing relationships the employment presumption only covers periods from this date.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng", "retrievedAt": "2026-12-15", "basis": "Arts. 5 and 29. Check national procedures and facts indicating direction and control (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024L2831", "url": "https://publications.europa.eu/resource/celex/32024L2831", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:31Z", "fetched": true }
+        { "title": "Directive (EU) 2024/2831, platform work", "url": "https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-15",
       "verified": true,
       "openQuestions": [],
       "affectedPacks": ["future-of-work"],
@@ -2007,21 +2007,21 @@
       "instrument": "Consumer Credit Directive (recast)",
       "citation": "Directive (EU) 2023/2225 (CELEX 32023L2225)",
       "bindingForce": "binding",
-      "status": "enacted-not-yet-applicable",
+      "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Art. 18", "summary": "Creditworthiness assessment; where it involves automated processing, consumers may request and obtain human intervention from the creditor.", "verified": true, "basis": "phrase found in OJ text (CELEX 32023L2225) read 2026-10-04" },
-        { "ref": "Art. 13", "summary": "Consumers are informed when offers are personalised on the basis of automated processing.", "verified": true, "basis": "Article 13 heading in OJ text (CELEX 32023L2225) read 2026-10-04: Personalised offers on the basis of automated processing" }
+        { "ref": "Art. 18(8)", "summary": "For creditworthiness assessments using automated processing of personal data, tell consumers how to obtain human intervention, an explanation and a review, and how to express their view.", "verified": true, "basis": "Art. 18(8) covers the assessment and the lending decision. Check national implementation and scope. (read 2026-12-15)" },
+        { "ref": "Art. 13", "summary": "Inform consumers about personalised offers based on automated processing of personal data.", "verified": true, "basis": "Art. 13 requires clear information about the personalisation. (read 2026-12-15)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2023-11-19", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023L2225", "retrievedAt": "2026-10-04T05:07:39Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "transposition", "date": "2025-11-20", "event": "Transposition deadline", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023L2225", "retrievedAt": "2026-10-04T05:07:40Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" },
-        { "id": "application", "date": "2026-11-20", "event": "National measures apply; Directive 2008/48/EC repealed", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023L2225", "retrievedAt": "2026-10-04T05:07:40Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" }
+        { "id": "entryIntoForce", "date": "2023-11-19", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1", "retrievedAt": "2026-12-15", "basis": "Art. 49 sets the twentieth day after publication on 30 October 2023 (read 2026-12-15)" },
+        { "id": "transposition", "date": "2025-11-20", "event": "Deadline to adopt and publish national measures", "verified": true, "url": "https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1", "retrievedAt": "2026-12-15", "basis": "Art. 48(1), first paragraph (read 2026-12-15)" },
+        { "id": "application", "date": "2026-11-20", "event": "National measures apply. Check transitional rules for existing agreements.", "verified": true, "url": "https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1", "retrievedAt": "2026-12-15", "basis": "Arts. 47 and 48(1). The repeal preserves rules for existing agreements with exceptions for specified open-end credit (read 2026-12-15)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32023L2225", "url": "https://publications.europa.eu/resource/celex/32023L2225", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:39Z", "fetched": true }
+        { "title": "Directive (EU) 2023/2225, English text of 30 October 2023", "url": "https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-15", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-15",
       "verified": true,
       "openQuestions": [],
       "affectedPacks": ["digital-payments", "no-poverty"],

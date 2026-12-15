@@ -307,9 +307,9 @@ export const EU_INSTRUMENTS: readonly RegulatoryInstrument[] = [
   },
   {
     id: "eu-ccd2", citation: "Directive (EU) 2023/2225 (Consumer Credit Directive)", jurisdiction: "EU", kind: "law",
-    status: "in-force", lastReviewed: "2026-10-04", url: "https://data.europa.eu/eli/dir/2023/2225/oj", retrievedAt: "2026-10-03",
+    status: "in-force", lastReviewed: "2026-12-15", url: "https://data.europa.eu/eli/dir/2023/2225/oj", retrievedAt: "2026-12-15",
     aliases: ["Directive (EU) 2023/2225"],
-    milestones: milestones(["2026-11-20", "National measures apply; Directive 2008/48/EC repealed (Art. 48(1), Art. 49)"]),
+    milestones: milestones(["2026-11-20", "National measures apply. Check transitional rules for existing agreements (Arts. 47 and 48(1))."]),
     note: "Arts 18(1), 18(8) and 48(1) read as CELLAR text of CELEX 32023L2225.",
   },
   {

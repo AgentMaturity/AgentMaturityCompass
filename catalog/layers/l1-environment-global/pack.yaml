@@ -2,7 +2,7 @@
 # Existing catalog licence retained; D-04 and per-domain stewardship remain unresolved.
 {
   "id": "overlay.environment",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "layer": 1,
   "title": "Environment overlay draft: energy, utilities, water and supply chains",
   "stations": [
@@ -13,7 +13,7 @@
     "EU",
     "IN"
   ],
-  "compilerCompat": "^0.1.0",
+  "compilerCompat": "1.2.0 || 2.0.0",
   "publisher": "AgentMaturity (agent-maturity-compass)",
   "maintainers": [
     {

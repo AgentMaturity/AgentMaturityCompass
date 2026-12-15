@@ -1,7 +1,7 @@
 # Draft (P1-14): experimental, agent-drafted and not independently reviewed. Expert sign-off waits for D-08;
 # citations are unverified until fetched and hashed. A result under this control is evidence of conformity, never proof of compliance.
 id: L0-EXP-03
-version: "0.1.0"
+version: "0.1.1"
 support: experimental
 layer: 0
 family: explanation-notice-and-appeal
@@ -50,26 +50,27 @@ citations:
   - key: eu-ccd2-art-18
     registerId: eu-ccd2
     instrument: Consumer Credit Directive, Directive (EU) 2023/2225
-    clause: Art. 18
+    clause: Art. 18(8)
     edition: Directive (EU) 2023/2225 (CELEX 32023L2225)
     jurisdiction: EU
-    statusType: binding-future
+    statusType: binding-now
     superseded: null
     effectiveDate: "2026-11-20"
     complianceDueDate: "2026-11-20"
-    dateNote: null
-    url: https://publications.europa.eu/resource/celex/32023L2225
+    dateNote: >-
+      National measures apply from this date under Article 48(1). The directive entered into force on
+      19 November 2023. Check the implementing law and transition rules for the agreement.
+    url: https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1
     retrieval:
-      state: unverified
-      reason: >-
-        Not fetched in P1-14: the task allows no network access. Register entry eu-ccd2 records the source
-        as read in its review; fetch and hash this url before expert review (D-08).
+      state: verified
+      retrievedAt: "2026-12-15"
+      contentSha256: d41980cc3781106377745a194e04e5010c49deb5eb83626e515bab56ef74db44
     appliesWhen:
       all: [{ fact: jurisdictions, includesAny: [EU] }, { fact: useCases, includesAny: [credit_decision] }]
     legalReview: null
     note: >-
-      Register: where a creditworthiness assessment involves automated processing, consumers may request
-      human intervention. A directive: national transposition applies.
+      For creditworthiness assessments using automated processing of personal data, tell consumers how to
+      obtain human intervention, request an explanation, give their view and ask for a review.
   - key: us-co-sb26-189-deployers
     registerId: us-co-sb26-189
     instrument: Colorado SB26-189 (Part 17 of Article 1 of Title 6, C.R.S.)

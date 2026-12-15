@@ -94,7 +94,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2023-10-19 | `us-ferc-order-901` | FERC Order 901 issued | yes | <https://www.nerc.com/globalassets/standards/resources/documents/standards-development-mapping-of-ferc-order-901-directives-and-other-guidance-to-standards-development-project_031725.pdf>, retrieved 2026-10-03 |
 | 2023-10-30 | `us-eo-14110` | EO 14110 signed (date as listed in the EO 14148 revocation notes) | yes | <https://www.federalregister.gov/api/v1/documents/2025-01901.json>, retrieved 2026-10-04T05:05:00Z |
 | 2023-11-01 | `us-nydfs-part-500` | Second Amendment to Part 500 takes effect, with phased obligations | yes | <https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf>, retrieved 2026-12-15 |
-| 2023-11-19 | `eu-ccd2` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023L2225>, retrieved 2026-10-04T05:07:39Z |
+| 2023-11-19 | `eu-ccd2` | Entry into force | yes | <https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1>, retrieved 2026-12-15 |
 | 2023-12 | `us-fda-dht-2023` | Final guidance issue date per FDA page | yes | <https://www.fda.gov/regulatory-information/search-fda-guidance-documents/digital-health-technologies-remote-data-acquisition-clinical-investigations>, retrieved 2026-10-03 |
 | 2023-12-12 | `eu-sdg-regulation` | Art. 6 and Art. 14 apply | yes | <https://publications.europa.eu/resource/celex/32018R1724>, retrieved 2026-10-04T05:07:25Z |
 | 2023-12-18 | `intl-iso-iec-42001` | Publication date (ISO Open Data id 81230, per cross-framework digest) | no | <https://www.iso.org/standard/42001>, retrieved 2026-10-04 |
@@ -157,9 +157,9 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-11 | `us-ed-ai-resources-2024` | OCR AI non-discrimination resource published | no | <https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf>, retrieved 2026-10-03 |
 | 2024-11-07 | `eu-nis2` | Implementing Regulation (EU) 2024/2690 in force | yes | <https://publications.europa.eu/resource/celex/32024R2690>, retrieved 2026-10-04T05:06:55Z |
 | 2024-12 | `intl-iso-pas-8800` | Published (Edition 1) | no | <https://www.iso.org/standard/83303.html>, retrieved 2026-10-03 |
-| 2024-12-01 | `eu-platform-work` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024L2831>, retrieved 2026-10-04T05:07:31Z |
+| 2024-12-01 | `eu-platform-work` | Entry into force | yes | <https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng>, retrieved 2026-12-15 |
 | 2024-12-04 | `us-fda-pccp-ai` | Final guidance notice of availability (89 FR 96259) | yes | <https://www.federalregister.gov/documents/2024/12/04/2024-28361/marketing-submission-recommendations-for-a-predetermined-change-control-plan-for-artificial>, retrieved 2026-10-03 |
-| 2024-12-08 | `eu-pld` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024L2853>, retrieved 2026-10-04T05:07:21Z |
+| 2024-12-08 | `eu-pld` | Entry into force | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853>, retrieved 2026-12-15 |
 | 2024-12-10 | `eu-cra` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R2847>, retrieved 2026-10-04T05:06:58Z |
 | 2024-12-13 | `eu-nccs-electricity` | Member States designate competent authority | yes | <https://eur-lex.europa.eu/eli/reg_del/2024/1366/oj/eng>, retrieved 2026-10-03 |
 | 2024-12-18 | `eu-gdpr` | EDPB Opinion 28/2024 on personal data in AI models adopted | yes | <https://www.edpb.europa.eu/our-work-tools/our-documents/opinion-board-art-64/opinion-282024-certain-data-protection-aspects_en>, retrieved 2026-10-03 |
@@ -268,7 +268,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-11-13 | `us-ecoa-reg-b` | Proposed rule | yes | <https://www.federalregister.gov/documents/2025/11/13/2025-19864/equal-credit-opportunity-act-regulation-b>, retrieved 2026-10-03 |
 | 2025-11-14 | `in-dpdp` | Announcement of the 2025 Rules by the Press Information Bureau. The Gazette sets out separate commencement periods. | yes | <https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&reg=3&lang=2>, retrieved 2026-12-14 |
 | 2025-11-19 | `eu-gdpr` | Digital Omnibus proposal COM(2025) 837 (2025/0360(COD)) published; it would amend GDPR, ePrivacy and the Data Act and is pending | yes | <https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2025%2F0360%28COD%29>, retrieved 2026-10-03 |
-| 2025-11-20 | `eu-ccd2` | Transposition deadline | yes | <https://publications.europa.eu/resource/celex/32023L2225>, retrieved 2026-10-04T05:07:40Z |
+| 2025-11-20 | `eu-ccd2` | Deadline to adopt and publish national measures | yes | <https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1>, retrieved 2026-12-15 |
 | 2025-11-20 | `us-eo-14319` | OMB guidance due (120 days, computed); issued as M-26-04 on 2025-12-11 | yes | <https://www.federalregister.gov/documents/full_text/text/2025/07/28/2025-14217.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2025-11-27 | `eu-psr-psd3` | Provisional political agreement | yes | <https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001>, retrieved 2026-10-03 |
 | 2025-12-03 | `us-sec-reg-s-p` | Compliance, larger entities (derived: publication + 18 months) | yes | <https://www.federalregister.gov/documents/2024/06/03/2024-11116/regulation-s-p-privacy-of-consumer-financial-information-and-safeguarding-customer-information>, retrieved 2026-10-03 |
@@ -404,13 +404,13 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-10-19 | `us-genius-act` | Comment deadline for Treasury NPRM | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |
 | 2026-10-20 | `us-sec-regulation-crypto-assets` | Comment deadline | yes | <https://www.federalregister.gov/documents/2026/08/21/2026-17183/regulation-crypto-assets>, retrieved 2026-10-03 |
 | 2026-10-26 | `us-co-hb26-1263` | AG formal comment deadline (extends if hearing continues) | yes | <https://coag.gov/ai/>, retrieved 2026-10-03T17:02:19Z |
-| 2026-11-20 | `eu-ccd2` | National measures apply; Directive 2008/48/EC repealed | yes | <https://publications.europa.eu/resource/celex/32023L2225>, retrieved 2026-10-04T05:07:40Z |
+| 2026-11-20 | `eu-ccd2` | National measures apply. Check transitional rules for existing agreements. | yes | <https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1>, retrieved 2026-12-15 |
 | 2026-11-28 | `us-eo-14434` | APST proposed legislative definition of Super Intelligence due (60 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2026/10/02/2026-20321.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2026-12 | `eu-efti` | Remaining implementing specifications targeted | yes | <https://transport.ec.europa.eu/transport-themes/logistics-and-multimodal-transport/efti-regulation_en>, retrieved 2026-10-03 |
 | 2026-12-02 | `eu-ai-act` | Art. 5(1)(ba),(bb), 5(1a),(1b) apply; Art. 50(2) deadline for synthetic-content systems placed on the market before 2 August 2026 (Art. 111(4)) | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
 | 2026-12-02 | `eu-ai-act-art50-guidance` | Art. 50(2) deadline for generative systems placed on the market before 2 August 2026 | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
-| 2026-12-02 | `eu-platform-work` | Transposition deadline; presumption of employment applies from this date | yes | <https://publications.europa.eu/resource/celex/32024L2831>, retrieved 2026-10-04T05:07:33Z |
-| 2026-12-09 | `eu-pld` | Transposition deadline; applies to products placed on the market after this date | yes | <https://publications.europa.eu/resource/celex/32024L2853>, retrieved 2026-10-04T05:07:23Z |
+| 2026-12-02 | `eu-platform-work` | Transposition deadline. For existing relationships the employment presumption only covers periods from this date. | yes | <https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng>, retrieved 2026-12-15 |
+| 2026-12-09 | `eu-pld` | Transposition deadline. Scope covers products placed on the market or put into service after this date. | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853>, retrieved 2026-12-15 |
 | 2026-12-14 | `eu-psr-psd3` | Indicative plenary sitting | yes | <https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023/0209(COD)>, retrieved 2026-10-03 |
 | 2026-12-15 | `us-bsa-sar` | Bank reporting provisions checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml>, retrieved 2026-12-15 |
 | 2026-12-15 | `us-glba-safeguards` | FTC Safeguards Rule checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml>, retrieved 2026-12-15 |

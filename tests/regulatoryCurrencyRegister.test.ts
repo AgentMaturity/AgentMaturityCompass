@@ -10,6 +10,17 @@ const ids = new Set(entries.map((e) => e.id));
 const keyDate = (entryId: string, dateId: string) => getRegisterEntry(entryId)?.keyDates.find((k) => k.id === dateId);
 
 describe("register entries carry per-date provenance", () => {
+  it.each([
+    ["eu-ccd2", "application", "2026-11-20", /existing agreements/i],
+    ["eu-platform-work", "transpositionAndPresumption", "2026-12-02", /periods from this date/i],
+    ["eu-pld", "transpositionAndScope", "2026-12-09", /put into service after this date/i]
+  ] as const)("reflects the elapsed EU milestone and its scope for %s", (id, milestone, date, transition) => {
+    const entry = getRegisterEntry(id)!;
+    expect(entry.status).toBe("in-force");
+    expect(keyDate(id, milestone)).toMatchObject({ date, verified: true, event: expect.stringMatching(transition) });
+    expect(entry.agentObligations.every(duty => duty.verified && duty.basis)).toBe(true);
+  });
+
   it("every keyDate cites an official url and a retrievedAt", () => {
     for (const e of entries) {
       for (const k of e.keyDates) {
