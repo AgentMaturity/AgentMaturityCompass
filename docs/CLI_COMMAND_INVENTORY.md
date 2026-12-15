@@ -933,7 +933,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc observe otel-setup` | Inspect instrumentation, route traces locally and verify retained evidence | - | - |
 | `amc observe otel-setup collector-config` | Print a loopback trace pipeline for Collector core 0.143.0 | - | - |
 | `amc observe otel-setup inspect` | Inspect bounded manifests and registration hints without running the app | `--app <directory>` | - |
-| `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--out <path>`<br>`--error-categories`<br>`--structured-retrieval-ranks`<br>`--retrieval-ranks`<br>`--synthetic` | - |
+| `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--out <path>`<br>`--link-sessions`<br>`--error-categories`<br>`--structured-retrieval-ranks`<br>`--retrieval-ranks`<br>`--synthetic` | - |
 | `amc observe otel-setup probe` | Submit a single synthetic span to local Studio and verify the matching signed receipt | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--fingerprint <sha256>` | - |
 | `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--span-id <id>`<br>`--synthetic`<br>`--fingerprint <sha256>` | - |
 | `amc observe prices` | Record effective-dated project rates and reconcile bounded usage exports | - | - |
@@ -1250,7 +1250,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |
 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions | `--orphans`<br>`--quarantine <id>`<br>`--unquarantine <id>`<br>`--session-token-file <file>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
-| `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint | `--accept-unverifiable-content`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
+| `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code | `--accept-unverifiable-content`<br>`--expect-artifact <sha256>`<br>`--source-session <id>`<br>`--source-bundle <file>`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | View and analyze user sessions | - | - |
 | `amc sessions list` | List native agent-loop sessions (with resume hints) and observability sessions | `--agent <agentId>`<br>`--limit <n>`<br>`--sort <by>`<br>`--json` | - |
@@ -1386,12 +1386,12 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trace share issue` | - | `--project <id>`<br>`--agent <id>`<br>`--lease <id>`<br>`--event <id>`<br>`--event-hash <sha>`<br>`--subject <user-id>`<br>`--expires <unix-ms>`<br>`--session-token-file <path>` | - |
 | `amc trace share open` | - | `--session-token-file <path>` | - |
 | `amc trace span` | Resolve an exact sealed project span from this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--event <id>`<br>`--availability` | - |
-| `amc trace spans` | Query locally authorized, signed project span projections | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--cursor <cursor>` | - |
+| `amc trace spans` | Query locally authorized, signed project span projections | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--conversation <digest>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--cursor <cursor>` | - |
 | `amc trace stats` | Show trace statistics — event counts by type, trust tier, tool usage | `--since <hours>`<br>`--json` | - |
 | `amc trace view` | Save and reopen local project investigations | - | - |
 | `amc trace view list` | List saved filter sets in one project and agent scope | `--agent <id>`<br>`--project <id>` | - |
 | `amc trace view open` | Run the saved filter and print the permitted results | `--agent <id>`<br>`--project <id>`<br>`--cursor <cursor>`<br>`--html` | - |
-| `amc trace view save` | Save filter parameters in this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--columns <list>` | - |
+| `amc trace view save` | Save filter parameters in this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--conversation <digest>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--columns <list>` | - |
 | `amc transform` | Transformation OS (4C plans, tracking, attestations) | - | - |
 | `amc transform attest` | - | `--agent <agentId>`<br>`--node <nodeId>`<br>`--task <taskId>`<br>`--statement <text>`<br>`--role <role>`<br>`--files <paths...>`<br>`--evidence-links <refs...>` | - |
 | `amc transform attest-verify` | - | - | - |

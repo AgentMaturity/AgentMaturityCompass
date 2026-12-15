@@ -98,11 +98,11 @@ function untrusted(reasons: readonly string[], overrides: readonly string[]): vo
  * artifact that did not verify vouches for nothing, so its claim then reads untrusted evidence and no pass.
  */
 export function finishVerify(label: string, report: VerifierReportV1,
-  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string; incomplete?: string }): void {
+  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string; incomplete?: string; signatureInvalid?: boolean }): void {
   // HP-44: a check the operator asked for that could not be made (TSA revocation data stale or too old) is exit 3, never a pass.
   const code = verdictExitCode(report) === 0 && opts.incomplete ? 3 : verdictExitCode(report);
   const reasons = untrustedReasons(report);
-  const claim = opts.claim && code !== 0 ? envelopeForFailedVerification(opts.claim, code === 1) : opts.claim;
+  const claim = opts.claim && code !== 0 ? envelopeForFailedVerification(opts.claim, code === 1 && opts.signatureInvalid !== false) : opts.claim;
   if (opts.json) {
     const result = opts.result ?? report;
     console.log(JSON.stringify(claim ? withClaimFields(result, claim) : result, null, 2));

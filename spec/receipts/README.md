@@ -8,6 +8,25 @@ amc session export "$session" --out portable.json --portable --expect-monitor "$
 
 Keep the original evidence. Use the existing sealed session bundle and `amc session verify-export` for native row verification. A portable file is a signed projection. It omits payload text and may disclose provider and model names, event count, recorded times and linkable digests. Review these before sharing.
 
+## Check a file offline
+
+Keep the signing fingerprint shown during export somewhere separate from the file. A recipient needs that value from the signer through an independent channel. Use the fingerprint for `$signer` below.
+
+```sh
+amc session verify-export portable.json --expect-artifact "$signer"
+```
+
+This checks the TRACE signature and profile, the signing key, each receipt statement and their order. A file with zero receipts still needs a valid TRACE signature. The JSON result shows `sourceVerified: false` and `eventCount: null` because the count in the outer file is unsigned. Read the session hash to distinguish two sessions from the same signer. Anyone with the signing key could issue a different signed record.
+
+For a source check, obtain the original monitor fingerprint independently. Use the first command inside the original workspace, with its vault unlocked for encrypted records. Use the second with a separately supplied native session bundle that carries signed session envelopes and no separate receipt strings. That bundle can contain sensitive text. Keep it private.
+
+```sh
+amc session verify-export portable.json --expect-artifact "$signer" --expect-monitor "$pin" --source-session "$session" --json
+amc session verify-export portable.json --expect-artifact "$signer" --expect-monitor "$pin" --source-bundle source.json --json
+```
+
+Both paths check the session seal and event hashes, reconstruct the signed projection and compare the event count. A successful source check shows `sourceVerified: true`. Use the workspace path for gateway receipt signatures. An unavailable or mismatched source fails the check. An agent cannot choose the source path through the portable file. Files must be regular JSON files, up to 32 MiB for a portable file or 64 MiB for a source bundle. The verifier does not independently authenticate the historical build, establish what happened before capture or consult a transparency service.
+
 ## What to check
 
 The v1 container has kind `amc.portable-session`, an event count, an artifact key ID, an ordered `receipts` array and one `trace` object. Treat the container itself as untrusted. Get the exporter's artifact-seal public key through a separate channel. Its ID is the SHA-256 of the SPKI PEM bytes. A key carried by the file cannot establish trust. A valid signature establishes the signer and integrity of the signed bytes. It cannot establish a correct action, safe outcome or compliance.
@@ -40,4 +59,4 @@ The [Agent Evidence Levels draft](https://pipelab.org/learn/agent-evidence-level
 | OBSERVED_HARDENED | Check the preceding properties, then test omission across domains for AEL-2 and independent anchoring for AEL-3. Local hardening alone proves neither. |
 | ATTESTED | Check the attester's authority and all prior properties. AEL-4 additionally needs confirmation of the particular operation from its counterparty. |
 
-Source review date is 13 December 2026. [Format decision and review triggers](../../docs/adr/027-record-format-emit-not-migrate.md).
+On 15 December 2026 the [A2A task evidence proposal](https://github.com/a2aproject/A2A/issues/2576) remained open. The TRACE default branch still carried the pinned v0.2 schema (Git blob `0de908b2622192dc3bea835090f763b1b61a65a2`). The AEL comparison uses draft v0.1. [Format decision and review triggers](../../docs/adr/027-record-format-emit-not-migrate.md).

@@ -73,7 +73,7 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     const records = exportPortableSession(workspace, id, opts.expectMonitor, trustFromFlags({ expectMonitor: opts.expectMonitor }, ["ledger-row"]));
     writeFileSync(outFile, JSON.stringify(records, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     const summary = { outFile, eventCount: records.eventCount, receiptCount: records.receipts.length, artifactKeyId: records.artifactKeyId };
-    console.log(opts.json ? JSON.stringify(summary) : `Wrote one TRACE record and ${records.receipts.length} DSSE receipts to ${outFile}`);
+    console.log(opts.json ? JSON.stringify(summary) : escapeTerminalControls(`Saved a TRACE record and ${records.receipts.length} receipt statements to ${outFile}.\nKeep the signing fingerprint separately to check it later.\n${records.artifactKeyId}`));
     return;
   }
   if (opts.expectMonitor !== undefined) throw new Error("Use --expect-monitor with --portable or --manifest on export");
@@ -189,6 +189,68 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
   }
 }
 
+type ReviewOptions = TrustFlags & {
+  acceptUnverifiableContent?: boolean; runCode?: string; expectArtifact?: string; sourceSession?: string; sourceBundle?: string;
+};
+
+async function checkPortable(path: string, opts: ReviewOptions) {
+  const artifact = { kind: "portable-session", path, sha256: "" };
+  const anchoring = { status: "not-applicable" as const, detail: null };
+  const claim = artifactClaim("session:verify-export");
+  const pin = opts.expectArtifact?.trim().toLowerCase();
+  const monitor = opts.expectMonitor?.trim().toLowerCase();
+  const sources = Number(opts.sourceSession !== undefined) + Number(opts.sourceBundle !== undefined);
+  let context: ReturnType<typeof trustFromFlags> = {
+    mode: "pinned", asOf: new Date(), lists: [], explicitPins: [], distrust: [], allowUnanchored: false, allowUnpinned: false
+  };
+  const { verifyPortableSession, readPortableBundle, InvalidPortableSignature } = await import("./attest/portableSessionVerification.js");
+  let code = "INVALID_PORTABLE_OPTIONS";
+  let refusal = "Use --expect-artifact with a SHA-256 fingerprint saved separately. To check events, also supply --expect-monitor and either --source-session or --source-bundle.";
+  try {
+    if (!pin || !/^[0-9a-f]{64}$/.test(pin) || sources !== Number(monitor !== undefined) ||
+        (monitor !== undefined && !/^[0-9a-f]{64}$/.test(monitor)) || opts.runCode !== undefined ||
+        opts.allowUnanchored || opts.acceptUnverifiableContent || !path.toLowerCase().endsWith(".json")) throw new Error(refusal);
+
+    code = "PORTABLE_UNVERIFIED";
+    refusal = "Check the portable file, the signing fingerprint and the status of the trusted keys.";
+    context = withPins(trustFromFlags({ ...opts, expectMonitor: monitor }, ["artifact-seal", "ledger-row"]),
+      [{ keyId: pin, purposes: ["artifact-seal"], origin: "--expect-artifact" }]);
+    const bytes = boundedFile(path, 32 * 1024 * 1024);
+    artifact.sha256 = sha256Hex(bytes);
+    const { readPortableSource } = await import("./attest/portableSession.js");
+    const checked = verifyPortableSession(bytes, pin, monitor ? () => {
+      code = "SOURCE_UNVERIFIED";
+      refusal = "The artifact signatures checked. The source did not verify or match. Check the monitor fingerprint and sealed session. For encrypted records, unlock the original workspace. Gateway receipts need --source-session in that workspace.";
+      return opts.sourceBundle !== undefined ? readPortableBundle(boundedFile(resolve(opts.sourceBundle), 64 * 1024 * 1024), monitor)
+        : readPortableSource(process.cwd(), opts.sourceSession!, monitor, context);
+    } : undefined);
+    code = "PORTABLE_UNVERIFIED";
+    refusal = "Check the status of the trusted keys.";
+    const { pem, monitorPem, ...facts } = checked;
+    const signatures = [admitKey({ publicKeyPem: pem, purpose: "artifact-seal", signature: "TRACE and ordered receipt statements", context })];
+    if (monitorPem) signatures.push(admitKey({ publicKeyPem: monitorPem, purpose: "ledger-row", signature: "source rows and seal", context }));
+    const scope = checked.sourceVerified ? `Matched all ${checked.eventCount} events in the supplied sealed session.`
+      : "Source unchecked. The event count and completeness require the original session.";
+    const limit = "This cannot establish correctness, safety, legal compliance or whether anything was omitted before recording.";
+    const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,
+      warnings: checked.sourceVerified ? [limit] : [scope, limit], signatures });
+    const incomplete = opts.requireSealCheck && report.trusted ? "A portable file has no local seal checkpoint." : undefined;
+    const ok = report.trusted && !incomplete;
+    finishVerify("Portable session", report, { json: opts.json, incomplete, claim,
+      result: { ok, report: { ...report, trusted: ok }, ...(ok ? facts : {}), incomplete },
+      passedHeadline: `Verified the signed TRACE record and ${checked.receiptCount} receipt statements against your signing fingerprint.`,
+      details: [scope, limit] });
+  } catch (error) {
+    const signatureInvalid = error instanceof InvalidPortableSignature;
+    if (signatureInvalid) {
+      code = "INVALID_PORTABLE_SIGNATURE";
+      refusal = "The TRACE signature or a receipt envelope failed verification. Check the file and its signing fingerprint.";
+    }
+    const report = buildVerifierReport({ artifact, context, integrityErrors: [refusal], anchoring, signatures: [] });
+    finishVerify("Portable session", report, { json: opts.json, result: { ok: false, report, code }, signatureInvalid, claim });
+  }
+}
+
 export function registerSessionExportCommands(session: Command): void {
   session
     .command("export")
@@ -212,12 +274,18 @@ export function registerSessionExportCommands(session: Command): void {
 
   withTrustFlags(session
     .command("verify-export")
-    .description("Verify an exported session offline against a pinned monitor key fingerprint")
+    .description("Check a session export offline against an independently saved fingerprint or run code")
     .argument("<file>", "an .html or .htm viewer, a sealed .json bundle, or the .json written by --json-out")
     .option("--accept-unverifiable-content", "Accept redacted, truncated or spilled viewer content as display-only")
+    .option("--expect-artifact <sha256>", "Check a portable file against the signing fingerprint saved separately")
+    .option("--source-session <id>", "Also compare with a sealed session in this workspace. Requires --expect-monitor")
+    .option("--source-bundle <file>", "Also compare with a sealed native JSON bundle. Requires --expect-monitor")
     .option("--run-code <code>", "Verify a signed run summary using the code saved separately at export")
     .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, sealCheck: true })
-    .action(async (file: string, opts: TrustFlags & { acceptUnverifiableContent?: boolean; runCode?: string }) => {
+    .action(async (file: string, opts: ReviewOptions) => {
+      if (opts.expectArtifact !== undefined || opts.sourceSession !== undefined || opts.sourceBundle !== undefined) {
+        return checkPortable(resolve(file), opts);
+      }
       if (opts.runCode !== undefined) return checkRunCode(resolve(file), { ...opts, runCode: opts.runCode });
       const pin = opts.expectMonitor?.trim().toLowerCase();
       if (pin === undefined || !/^[0-9a-f]{64}$/.test(pin)) {
