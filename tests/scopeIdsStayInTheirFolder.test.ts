@@ -6,7 +6,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultPassportPolicy } from "../src/passport/passportPolicySchema.js";
-import { passportLatestCachePath, savePassportPolicy } from "../src/passport/passportStore.js";
+import { passportCreateForApiAsync } from "../src/passport/passportApi.js";
+import { loadPassportCache, passportLatestCachePath, savePassportCache, savePassportCacheAsync, savePassportPolicy } from "../src/passport/passportStore.js";
 import { studioInputError } from "../src/studio/studioInputErrors.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { valueContractInitForApi, valueInitForApi } from "../src/value/valueApi.js";
@@ -267,6 +268,32 @@ describe("a scope id stays inside its own store", () => {
     expect(() => valueAgentContractPath(workspace, `${relative(join(valueContractsDir(workspace), "agents"), scratch)}${sep}c`)).toThrow(/^path escapes/);
     expect(() => passportLatestCachePath(workspace, "NODE", cacheIdFor(workspace, scratch, "c"))).toThrow(/^path escapes/);
   });
+
+  test("the agent contract path refuses an id that nests a folder or steps through one", () => {
+    const { workspace } = prepareWorkspace();
+    expect(() => valueAgentContractPath(workspace, join("nested-folder", "contract"))).toThrow(/^path escapes the value contracts folder/);
+    expect(() => valueAgentContractPath(workspace, `step-through${sep}${relative("step-through", "default")}`)).toThrow(/^path escapes the value contracts folder/);
+  });
+
+  test("contract apply refuses an agent id that nests a folder inside the contracts folder", async () => {
+    const f = await studio();
+    const contract = valueContractTemplate({ scopeType: "AGENT", scopeId: "default", type: "code-agent" });
+    const response = await call(`${f.url}/value/contracts/apply`, f.owner, "POST", { contract, scopeType: "AGENT", scopeId: join("nested-folder", "contract") });
+    expect(response.status, response.text).toBe(400);
+    expect(JSON.parse(response.text)).toMatchObject(NOT_VALID);
+    expect(existsSync(join(valueContractsDir(f.workspace), "agents", "nested-folder"))).toBe(false);
+  }, 120_000);
+
+  test("the passport cache writers refuse an id that leaves the cache folder and write nothing there", async () => {
+    const { workspace, scratch } = prepareWorkspace();
+    await passportCreateForApiAsync({ workspace, scopeType: "NODE", scopeId: "node-1" });
+    const passport = loadPassportCache({ workspace, scopeType: "NODE", scopeId: "node-1" });
+    expect(passport).not.toBeNull();
+    const scopeId = cacheIdFor(workspace, scratch, "planted");
+    await expect(savePassportCacheAsync({ workspace, scopeType: "NODE", scopeId, passport: passport! })).rejects.toThrow(/^path escapes the passport cache folder/);
+    expect(() => savePassportCache({ workspace, scopeType: "NODE", scopeId, passport: passport! })).toThrow(/^path escapes the passport cache folder/);
+    expect(readdirSync(scratch)).toEqual([]);
+  }, 120_000);
 });
 
 describe("honest scopes behave as before", () => {
