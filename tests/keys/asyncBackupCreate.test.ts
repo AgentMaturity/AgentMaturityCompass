@@ -234,11 +234,25 @@ test.each(["settles", "output changes", "control changes", "keeps changing"] as 
     expect(JSON.parse(appended[0]!)).toMatchObject({ type: "BACKUP_CREATED" });
   } else {
     await expect(pending).rejects.toThrow(scenario === "output changes" ? "backup output changed while preparing" : "backup inputs changed while preparing");
+    if (scenario === "control changes") await expect(pending).rejects.toThrow(/workspace configuration/i);
+    if (scenario === "keeps changing") await expect(pending).rejects.toThrow(/Studio kept writing/i);
     if (scenario === "output changes") expect(readFileSync(output)).toEqual(competing);
     else expect(existsSync(output)).toBe(false);
     expect(boundary.calls).toHaveLength(scenario === "keeps changing" ? 4 : 1);
     expect(readFileSync(transparencyLogPath(f.workspace))).toEqual(originalLog);
   }
+});
+
+test("identifies an additional file without including its name or contents", async () => {
+  const f = fixture();
+  boundary.afterSign = async () => {
+    writeFileAtomic(join(f.workspace, "backup-source", "private-name.txt"), "private contents", 0o600);
+  };
+  const pending = backupCreateCliAsync(f.workspace, f.params.outFile);
+  await expect(pending).rejects.toThrow(/a selected file was added/i);
+  await expect(pending).rejects.not.toThrow(/private|backup-source/);
+  expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+  expect(boundary.calls).toHaveLength(1);
 });
 
 test.skipIf(process.platform === "win32")("a new normalized path collision cannot be retried as a Studio write", async () => {

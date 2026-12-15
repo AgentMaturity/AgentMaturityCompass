@@ -344,7 +344,7 @@ const STUDIO_BACKUP_INPUT = /^\.amc\/(?:blobs\/(?:blob_[a-z2-7]{26}\.blob|index\
 /** Selected workspace files moved before the archive write. Publication and cleanup errors are terminal. */
 class BackupInputDriftError extends Error {
   constructor(readonly assertStableInputs: () => void) {
-    super("backup inputs changed while preparing");
+    super("backup inputs changed while preparing. Studio kept writing to the selected records. Wait for a pause and run the backup again.");
   }
 }
 
@@ -402,7 +402,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     const extras = [policyPath, policySigPath, join(workspace, "package.json"), merkleCurrentRootPath(workspace),
       merkleCurrentRootSigPath(workspace), transparencySealSigPath(workspace), join(workspace, ".amc", "evidence.sqlite")];
     const original = new Map([...new Set([...files.map(path => join(workspace, path)), ...extras])].filter(path => !snapshotted(path)).map(path => [path, backupFileState(path)] as const));
-    if (!sameBackupFile(policyBytes, original.get(policyPath)!) || !sameBackupFile(policySigBytes, original.get(policySigPath)!)) throw new Error("backup inputs changed while preparing");
+    if (!sameBackupFile(policyBytes, original.get(policyPath)!) || !sameBackupFile(policySigBytes, original.get(policySigPath)!)) throw new Error("backup inputs changed while preparing. Check the workspace configuration and backup policy.");
     const selectedSources = [...original.keys(), ...[...snapshots.keys()].map(path => join(workspace, path)), ...(passphraseFile?.trim() ? [resolve(passphraseFile.trim())] : [])];
     output.assertNoAlias(selectedSources);
     const selected = new Set(files);
@@ -418,13 +418,20 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       const currentPaths = new Set(current);
       // Overlapping selections and literal path separators can create duplicate normalized paths.
       const duplicateDrift = (selected.size !== files.length || currentPaths.size !== current.length) && JSON.stringify(current) !== JSON.stringify(files);
-      if (duplicateDrift || files.some(path => !currentPaths.has(path))) throw new Error("backup inputs changed while preparing");
+      if (duplicateDrift) throw new Error("backup inputs changed while preparing. Check the backup policy for overlapping selections.");
+      if (files.some(path => !currentPaths.has(path))) throw new Error("backup inputs changed while preparing. A selected file disappeared.");
       const changed = current.filter(path => !selected.has(path));
+      const added = changed.some(path => !STUDIO_BACKUP_INPUT.test(path));
       for (const [path, before] of original) {
         if (!sameBackupFile(before, backupFileState(path))) changed.push(relative(workspace, path).replaceAll("\\", "/"));
       }
       if (changed.length === 0) return;
-      if (!retryInputDrift || !changed.every(path => STUDIO_BACKUP_INPUT.test(path))) throw new Error("backup inputs changed while preparing");
+      if (!retryInputDrift || !changed.every(path => STUDIO_BACKUP_INPUT.test(path))) {
+        const reason = changed.some(path => path === "package.json" || [policyPath, policySigPath].includes(join(workspace, path)))
+          ? "Check the workspace configuration and backup policy."
+          : added ? "A selected file was added." : "A selected record changed. Check for other writers.";
+        throw new Error(`backup inputs changed while preparing. ${reason}`);
+      }
       if (!allowStudioDrift) throw new BackupInputDriftError(assertStableInputs);
     };
     const assertPreparing = (signed?: SignedDigest) => {

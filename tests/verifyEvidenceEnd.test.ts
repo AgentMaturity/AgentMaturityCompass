@@ -175,7 +175,7 @@ test("evidence verify text keeps the note that a session log was not compared wi
   const notCompared = "Signed ledger checkpoints commit to the SQLite evidence ledger only; the JSONL session log was not compared with them.";
   const end = "Evidence end: no public log anchor verifies here. Signed ledger checkpoint 1 is signed by this workspace's own key.";
   const archive = "Found 1 unverified repair receipt file. Last path in name order: .amc/quarantine/x/repair-receipt.json";
-  const out = { status: "PASS", headAnchor: { checked: false }, checkpointNotes: [notCompared, end], repairArchiveNote: archive };
+  const out = { status: "PASS", headAnchor: { checked: false, status: "no-mark" as const }, checkpointNotes: [notCompared, end], repairArchiveNote: archive };
   const text = evidenceVerifyHeadline(out);
   expect(text).toContain(notCompared);
   expect(text).not.toContain("Evidence end:");

@@ -1643,7 +1643,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:writeFileAtomic:21a03b931c3aad8b:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 90,
+      "line": 91,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(chainIdPath(workspace), `${JSON.stringify({ v: 1, chainId }, null, 2)}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -1653,7 +1653,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:SyncPgClient:ba241f6a9e623276:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 136,
+      "line": 161,
       "call": "SyncPgClient",
       "source": "this.client = new SyncPgClient(readPostgresUrl(), options.pg);",
       "status": "blocked-pending",
@@ -1663,7 +1663,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:d0770d609f2932ee:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 140,
+      "line": 165,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1673,7 +1673,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:65f73ad2fdb79311:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 165,
+      "line": 188,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1683,7 +1683,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:362d6db308590980:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 188,
+      "line": 211,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1 FOR UPDATE\", [this.chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1693,7 +1693,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:729b51409ff08d9e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 191,
+      "line": 214,
       "call": "this.client.query",
       "source": "if (this.client.query(\"SELECT 1 AS hit FROM evidence_events WHERE id = $1 AND chain_id <> $2 LIMIT 1\", [id, this.chainId]).rows.length > 0) {",
       "status": "blocked-pending",
@@ -1703,9 +1703,9 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:36bfdbd2e03321b1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 194,
+      "line": 220,
       "call": "this.client.query",
-      "source": "const existing = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows[0];",
+      "source": "const retry = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows.length > 0;",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "Workspace-selected session event store, migration or ledger mirror hands SQL and record parameters to SyncPgClient. Its worker opens the optional pg driver on the URL read from AMC_POSTGRES_URL_FILE, not the signed storage destination; verify-full TLS checks identity, not residency."
@@ -1713,7 +1713,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:4fec2d95ff2f03b0:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 196,
+      "line": 228,
       "call": "this.client.query",
       "source": "const last = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1723,7 +1723,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:39ab75275894dfe1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 204,
+      "line": 240,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1733,7 +1733,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:575769b04205d2ce:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 208,
+      "line": 244,
       "call": "this.client.query",
       "source": "const moved = this.client.query(",
       "status": "blocked-pending",
@@ -1743,7 +1743,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:0f6bba6a1d509c46:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 225,
+      "line": 263,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq ASC`, [this.chainId, sessionId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1753,7 +1753,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:16c660bb42cc9d85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 231,
+      "line": 269,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 ORDER BY chain_seq ASC`, [this.chainId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1763,7 +1763,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:05ec7a3ba7d05c85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 237,
+      "line": 275,
       "call": "this.client.query",
       "source": "const row = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1773,7 +1773,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:fc10742a3c3c599e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 244,
+      "line": 282,
       "call": "this.client.query",
       "source": "const record = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2 FOR UPDATE`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1783,7 +1783,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:8835d6bad83d2b61:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 247,
+      "line": 285,
       "call": "this.client.query",
       "source": "const last = this.client.query(`SELECT event_hash FROM evidence_events WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1793,7 +1793,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:619a61bb08f0e0ba:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 254,
+      "line": 292,
       "call": "this.client.query",
       "source": "const sealed = this.client.query(",
       "status": "blocked-pending",
@@ -1803,7 +1803,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:6305b2d811488a17:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 280,
+      "line": 345,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1\", [chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1813,7 +1813,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:31df429376ad0734:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 281,
+      "line": 346,
       "call": "this.client.query",
       "source": "const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(\", \")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])",
       "status": "blocked-pending",
@@ -1823,7 +1823,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:46e7cb4c5ede0540:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 283,
+      "line": 348,
       "call": "this.client.query",
       "source": "const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);",
       "status": "blocked-pending",
@@ -1833,7 +1833,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:12374044a691aa0e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 298,
+      "line": 368,
       "call": "this.client.query",
       "source": "this.client.query(begin);",
       "status": "blocked-pending",
@@ -1843,7 +1843,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:f19d0b1edb4fcb31:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 301,
+      "line": 371,
       "call": "this.client.query",
       "source": "this.client.query(\"COMMIT\");",
       "status": "blocked-pending",
@@ -1853,12 +1853,22 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:81e94b3e2a53181d:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 305,
+      "line": 375,
       "call": "this.client.query",
       "source": "this.client.query(\"ROLLBACK\");",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "Workspace-selected session event store, migration or ledger mirror hands SQL and record parameters to SyncPgClient. Its worker opens the optional pg driver on the URL read from AMC_POSTGRES_URL_FILE, not the signed storage destination; verify-full TLS checks identity, not residency."
+    },
+    {
+      "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:1fab6fee32b22c0e:1",
+      "path": "src/persistence/postgres/postgresSessionEventStore.ts",
+      "line": 330,
+      "call": "this.client.query",
+      "source": "const tip = this.client.query(\"SELECT chain_seq, event_hash FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq DESC LIMIT 1\", [chainId]).rows[0];",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The locked-head check sends a parameterized SELECT with the chain ID to the configured SyncPgClient. It requires the same destination review as other PostgreSQL operations. TLS verification alone does not establish residency."
     },
     {
       "siteId": "src/persistence/postgres/syncPgClient.ts:embedded:c.connect:19e324ac63d4692a:1",

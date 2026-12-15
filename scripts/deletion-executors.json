@@ -1865,7 +1865,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 485,
+      "line": 492,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1875,7 +1875,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 714,
+      "line": 721,
       "call": "rmSync",
       "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
       "status": "gated",
