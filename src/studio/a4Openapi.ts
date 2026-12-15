@@ -79,6 +79,9 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       post: operation("Request a comparison review, approve or decline as a separate reviewer, or apply an unchanged policy as the requesting owner",
         "A4Response", { write: true, localOwnerResponse: "Local workspace only. Signed review status or the new control plan revision.", body: "A4CatalogRefresh" })
     },
+    [`${p}/stages/adapt/storage`]: { post: operation("Compare or sign a first storage-only rule for the exact local plan after Build",
+      "A4Response", { write: true, parameters: [project], body: "A4PlanStorage",
+        localOwnerResponse: "Local owner only. Review fingerprint or the signed registry fingerprint. No provider permission or plan activation. A second save requires checking the current settings." }) },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
       "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
@@ -277,6 +280,11 @@ export function a4Schemas(): Record<string, unknown> {
       projectId: string, seq: integer, kind: string, bodyDigest: digest, replay: { type: "boolean", enum: [false] },
       mechanic: object({ record: string, phases: integer })
     }) }),
+    A4PlanStorage: { oneOf: [
+      control({ action: { const: "inspect" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 } }),
+      control({ action: { const: "prepare" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
+        reviewDigest: digest, confirmLocalStorage: { const: true } })
+    ] },
     A4CatalogRefresh: { oneOf: [
       practiceAction("request", { reviewDigest: digest }),
       ...["approve", "deny", "apply"].map(action => practiceAction(action, {

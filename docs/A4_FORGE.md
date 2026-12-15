@@ -510,11 +510,11 @@ and re-approve.
 
 ### Resume work after a catalog update
 
-If **Agent projects** shows **Work is paused for a catalog review**, the current catalog differs from the one that was signed. Keep the original project and its receipts. Open the local Studio on the same computer with the original workspace and its keys.
+If **Agent projects** shows **Work is paused for a catalog review**, the current catalog differs from the one that was signed. Keep the original project and its receipts. Start Studio on the original computer with `amc up` or `amc studio start`. Use the original workspace and its keys. For a recognized update AMC starts a loopback-only review screen. Gateway traffic, integrations, routine token changes, scheduled jobs and ordinary writes stay paused.
 
-1. A workspace owner opens **Agent projects** and expands **Check what changed**. Check the project name, changed controls and source scope. A regulatory specialist still needs to assess what those sources mean for your work.
-2. Choose **Request review**. Two other eligible project approvers or owners must sign in separately. Each person opens **Agent projects**, checks the comparison and chooses **Approve update** or **Decline update**. The signed approval policy can require more reviewers. A person who built the original revision cannot review their own work.
-3. The requesting owner chooses **Check for decisions**. Once the requirement is met, choose **Apply reviewed update**. AMC checks membership, signatures, the original revision and the current policy again. Reopen Studio after applying the change.
+1. A workspace owner opens **Agent projects** and expands **Check what changed**. Check the project name, changed controls and source scope. Expand each changed reference to compare its original and updated publisher, edition, retrieval date and content fingerprint. A changed date can refer to identical material. A changed document can affect your obligations even when AMC reaches the same decision. A regulatory specialist still needs to assess what those sources mean for your work.
+2. Choose **Request review**. Two other eligible project approvers or owners must sign in separately. Each person opens **Agent projects**, checks the comparison and chooses **Approve update** or **Decline update**. The signed approval policy can require more reviewers. A person who built the original revision cannot review their own work. The second reviewer may have an auditor role if the signed rule allows it and the project names that account as an approver. Ask different people to review. AMC can check separate accounts, but cannot tell whether one person controls several of them.
+3. The requesting owner chooses **Check for decisions**. Once the requirement is met, choose **Apply reviewed update**. AMC checks membership, signatures, the original revision and the current policy again. Reopen Studio after applying the change. A changed approval policy needs a new review. If a reviewer loses eligibility, request a fresh vote. Decline the update if its scope is unclear. To correct an applied update, pause work and start a full review. Keep the signed history intact.
 4. Check readiness and verify the project. Open gates that depended on the old catalog or plan must be requested again. Updating the references runs no agent and grants no new permissions.
 
 This path covers the specific source and terminology changes from the recognized 0.1.7, 0.1.8 and 0.1.9 catalogs to 0.1.10. AMC checks complete catalog fingerprints and compares the full compiled decisions. A version number alone is insufficient. Unknown catalogs, changed permissions, different evidence requirements and exceptions need a full plan review. A storage hold can have other causes. An owner can run `amc residency status` to see what needs attention.
@@ -858,22 +858,17 @@ the agent's prompt pack.
   (P1-67), and CLI agent runs, SDK native client sessions, ACP sessions and in-process sessions with workspace tools
   mint their own for the OS account's active `users.yaml` user, which their delegated children inherit (P1-79); tasks
   started before it are denied every call.
-- **What activation requires of the workspace.** An active compiled plan makes every session in the workspace subject
-  to storage admission (`SessionService.open`; docs/OPS_HARDENING.md, Residency routing), for every agent and every A4
-  project, not only the one that activated it. Until the workspace has a signed destination registry that matches the
-  plan, every new session is held: Studio refuses Run a task and A4 Build before writing anything, with `409
-  NATIVE_RESIDENCY_REFUSED` and the reason in words, and `amc agent-loop run` says the same where it would otherwise
-  report the lease refusal. The Adapt card says so
-  next to "Open the plan review" while the workspace has no registry that verifies. The registry must name the exact
-  deployment profile the plan was compiled from, because the plan pins that profile's digest, and A4 keeps that profile
-  only in the project's own records: `amc residency profile --out .amc/residency/profile.yaml` writes it (it refuses
-  unless the digest matches). A hand-written profile matches only if every field is identical, including each fact's
-  source, which names the revision it was answered at; compiling again after an answer changed changes the digest, so
-  the registry then needs the new profile. The registry also needs at least one rule, a storage URL and destination for it, and a
-  destination for every model the sessions call: the stand-in model's dispatch names `stub.invalid` on the `provider`
-  channel even though it is never dialled. An owner writes the registry and signs it with `amc residency init --file
-  <registry.yaml>`; `amc residency status` says what is still missing. A laptop operator in the United States could
-  truthfully declare:
+- **Choose where evidence stays.** After **Build** in Adapt, go to **Plan activation**. Opening a plan review requires signed storage settings that match the exact project profile. AMC checks the approved settings again when you complete Adapt. A change needs another review. Once active, this plan affects every agent in the workspace.
+
+  For a new local workspace, an owner can select the location of this computer from the places already in the plan. Select **Review local storage**. Read the data classes and consider where backups and synced folders go. If the location is accurate and allowed, tick the confirmation and choose **Save local storage rule**. This creates a signed storage rule for the local ledger. The location is your declaration. AMC cannot independently establish where the device is.
+
+  **This rule allows storage only.** It grants no provider access and runs no agent. The rule uses `https://workspace.invalid/evidence` as a local identifier. AMC never contacts it. A model needs its own reviewed destination before it can be used under the plan. That includes local and stand-in providers when the rule applies. You can practice on a fictional example before activating a plan.
+
+  If a server or cloud service stores the evidence, or this workspace has settings already, ask the operator to verify the location, transfer permissions and provider destinations. Use `amc residency status` for details. For an active plan, `amc residency profile --out .amc/residency/profile.yaml` exports its pinned profile. An operator signs reviewed settings with `amc residency init --file <registry.yaml>`. Each profile includes the source of every answer, so changing an answer may change the profile digest.
+
+  If storage later stops matching the active plan, Studio holds new sessions for all projects. A4 Build and Run a task report `409 NATIVE_RESIDENCY_REFUSED`. Keep the plan paused while the owner checks the signed settings. The same restriction applies to `amc agent-loop run`.
+
+  The following example declares a local US location and a stand-in model. Check the real location and permission for your own task before using it.
 
   ```yaml
   schemaVersion: amc.residency-destinations/v1

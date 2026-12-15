@@ -46,7 +46,6 @@ const HUMAN_ANALYZER_PATHS = new Set([
 ]);
 
 const APPROVER_PATHS = new Set([
-  "/api/v1/a4/catalog-refresh",
   "/api/v1/tickets/issue"
 ]);
 
@@ -143,11 +142,11 @@ const A4_MEMBER = /^\/api\/v1\/a4\/projects\/[^/]+\/(comments|presence)$/;
 // workspace presets file and starts native build sessions; its external path writes a scaffold, mints a connect lease
 // and imports traces (P1-60). Adapt's build signs the compiled plan (CONTROL_PLAN) and re-signs the Enforce manifest, its
 // review signs the control results (CONTROL_RESULT, the auditor key) and its probe runs on what Build wrote (P1-61).
-const A4_OWNER = /^\/api\/v1\/a4\/projects\/[^/]+\/(hold|resume|reopen|tune|members|gate-policy|acknowledge|releases(\/.*)?|stages\/[^/]+\/effects\/[^/]+\/(open|retry)|stages\/(adapt|activate)\/complete|stages\/(aspire|assemble|adapt)\/build|stages\/adapt\/(review|probe)|stages\/assemble\/(scaffold|connect|import))$/;
+const A4_OWNER = /^\/api\/v1\/a4\/projects\/[^/]+\/(hold|resume|reopen|tune|members|gate-policy|acknowledge|releases(\/.*)?|stages\/[^/]+\/effects\/[^/]+\/(open|retry)|stages\/(adapt|activate)\/complete|stages\/(aspire|assemble|adapt)\/build|stages\/adapt\/(review|probe|storage)|stages\/assemble\/(scaffold|connect|import))$/;
 
 /** P1-57: an A4 gate decision takes the approve class with APPROVER, AUDITOR or OWNER (APPROVER_PATHS holds exact paths only). */
 export function isA4ApprovalPath(pathname: string): boolean {
-  return A4_APPROVAL.test(pathname);
+  return pathname === "/api/v1/a4/catalog-refresh" || A4_APPROVAL.test(pathname);
 }
 
 /** P1-57: request-changes on an A4 gate: APPROVER, AUDITOR or OWNER. */

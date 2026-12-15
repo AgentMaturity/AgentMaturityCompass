@@ -5,6 +5,8 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { parseDeploymentProfile } from "../catalog/compiler/compile.js";
+import { captureConfigSignatureAuthority, withConfigSignaturePairLock } from "../config/configSignaturePair.js";
+import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -114,4 +116,36 @@ export function initDestinationRegistry(workspace: string, registry: Destination
   const parsed = destinationRegistrySchema.parse(registry), path = destinationRegistryPath(workspace), bytes = YAML.stringify(parsed);
   if (Buffer.byteLength(bytes) > MAX_REGISTRY_BYTES) throw new Error("registry_unreadable");
   writeFileAtomic(path, bytes, 0o600); return { path, sigPath: signDestinationRegistry(workspace) };
+}
+
+/**
+ * First-use local setup only. Publish private files without replacing an
+ * operator's registry, profile or signature, including a concurrent creation.
+ * The signature covers the prepared bytes, never bytes re-read from a path.
+ */
+export function createLocalRegistry(workspace: string, registry: DestinationRegistryV1, profile: Uint8Array,
+  assertCurrent: () => void): void {
+  assertOwnerMode(workspace, "residency init");
+  const parsed = destinationRegistrySchema.parse(registry);
+  if (!parsed.profile || !/^\.amc\/residency\/a4-[0-9a-f]{64}\.json$/.test(parsed.profile.path) ||
+    profile.byteLength > MAX_REGISTRY_BYTES) throw new Error("Invalid local deployment profile");
+  const bytes = Buffer.from(YAML.stringify(parsed));
+  if (bytes.length > MAX_REGISTRY_BYTES) throw new Error("Registry too large");
+  const digestSha256 = sha256Hex(bytes);
+  const authority = captureConfigSignatureAuthority(workspace, assertCurrent);
+  const signature = signHexDigest(digestSha256, getSigningKey(workspace, "config-signature"));
+  const seal = JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" });
+  const location = parsed.profile.path;
+  withConfigSignaturePairLock(workspace, () => {
+    authority.assertCurrent();
+    if (loadDestinationRegistrySnapshot(workspace).state !== "missing") throw new Error("Registry already present");
+    const existing = readContainedOrNull(workspace, location, MAX_REGISTRY_BYTES);
+    if (existing === null) writeContained(workspace, location, Buffer.from(profile), 0o600, "create");
+    else if (!existing.equals(profile)) throw new Error("Profile changed");
+    authority.assertCurrent();
+    writeContained(workspace, ".amc/residency/destinations.yaml", bytes, 0o600, "create");
+    writeContained(workspace, ".amc/residency/destinations.yaml.sig", seal, 0o600, "create");
+    const published = loadDestinationRegistrySnapshot(workspace);
+    if (published.state !== "verified" || published.digestSha256 !== digestSha256) throw new Error("Local registry could not be verified");
+  });
 }

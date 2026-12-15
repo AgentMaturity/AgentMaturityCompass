@@ -304,6 +304,11 @@ test("a regulated Adapt: the plan review is opened, then its approvers are asked
   const opening = move(ctx({ ...base, allowed: { progress: { reasonCodes: ["plan_activated"] } } },
     { gates: met, items: [{ id: "plan_review_opened", status: "WAITING", mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"], acknowledged: null, nextAction: null }] }));
   expect(opening.act).toEqual({ label: "Open the plan review", press: "open-effect" });
+  const heldForStorage = (roles: string[]) => move(ctx({ ...base, project: { ...base.project, destinationRegistry: "missing" },
+    me: { roles }, allowed: { progress: { reasonCodes: ["plan_activated"] } } },
+  { gates: met, items: [{ id: "plan_review_opened", status: "WAITING", mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"] }] }));
+  expect(heldForStorage(["OWNER"]).act).toEqual({ label: "Check storage settings", focus: '[data-card="activation"]' });
+  expect(heldForStorage(["APPROVER"]).act).toBeUndefined();
   const opened = { gates: met, items: [{ id: "plan_review_opened", status: "READY", mandatory: false, reasonCodes: ["EFFECT_GATE_OPENED", "APPROVAL_STATUS:PENDING"], acknowledged: null, nextAction: null },
     { id: "plan_activated", status: "READY", mandatory: true, reasonCodes: ["ACTIVATED_AT_COMPLETION"], acknowledged: null, nextAction: null }] };
   const approver = move(ctx({ ...base, me: { userId: "u2", roles: ["APPROVER", "AUDITOR"] }, allowed: { requestChanges: { allowed: true, reasonCodes: [] } } }, opened));

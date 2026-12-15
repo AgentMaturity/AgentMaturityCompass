@@ -36,6 +36,12 @@ If the ops policy signature is invalid, retention/backup/maintenance flows fail 
 
 ## Residency routing (P2-01 source slice)
 
+A4 offers a first local setup after an owner builds a signed Adapt plan. It is available only before activation in a workspace with no registry. The owner reviews the plan's locations and declares where this computer stores evidence. Confirm the locations of synchronized folders, snapshots and backups separately. The operation does not infer residency from the device or issue network permissions.
+
+The first save records the request in the signed human action log and creates a private profile under `.amc/residency/a4-<profile digest>.json`. AMC creates `destinations.yaml` and its signature without overwriting existing files. The only permitted channel is storage. The host `workspace.invalid` is a label and is never dialled. The signed rule does not allow model dispatch.
+
+If setup is interrupted, use `amc residency status` and inspect the profile, registry and signature together. A partial or changed pair cannot authorize a plan. Retain the original files and human log. Have the workspace owner check the exact profile and permissions before signing a reviewed registry. The request log alone cannot establish that setup succeeded. Activation also checks the reviewed registry fingerprint before consuming the approval.
+
 The residency gate is implemented in `src/residency/checkEgress.ts`. Its destination declarations live in `.amc/residency/destinations.yaml`, with an auditor signature in `destinations.yaml.sig`. The verifier parses the same bounded byte snapshot whose SHA-256 and signature it verifies. A registry edit requires a new signature. No registry is created automatically and no jurisdiction is inferred from DNS, IP addresses, a URL, or a filesystem path.
 
 An active, verified compiled control plan makes a workspace regulated. The signed registry identifies the deployment profile used to compile that plan. AMC parses and normalizes the profile, then compares its canonical digest with the profile digest inside the verified plan. Data classes and source jurisdictions come from that profile's facts; network tools can additionally carry trusted authorization-record resource classes. Missing or unknown facts are evaluated conservatively. Model arguments and webhook payloads cannot choose their own data classification or policy workspace.

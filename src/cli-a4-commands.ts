@@ -330,6 +330,17 @@ function registerReads(a4: Command): void {
         console.log(`${safe(result.projectName)} · catalog ${safe(result.before)} → ${safe(result.after)} · ${safe(result.status)}`);
         console.log(`${safe(result.received)} of ${safe(result.required)} approvals. The compiled policy and evidence requirements match.`);
         for (const row of (result.changedControls as Data[])) console.log(`${safe(row.id)}  ${safe(row.title)} (${safe(row.applies)})`);
+        for (const row of (result.sourceChanges as Data[])) {
+          const updated = row.updated as Data;
+          console.log(`${safe(updated.controlId)} · ${safe(updated.citationKey)} · ${safe(row.applicability)} · citation in scope: ${safe(row.inScope)}`);
+          for (const [label, ref] of [["Previous", row.previous as Data], ["Updated", updated]] as const) {
+            console.log(`  ${label} · ${safe(ref.edition)} · ${safe(ref.url)} · ${ref.sha256 ? safe(ref.retrievedAt) + " · SHA-256 " + safe(ref.sha256) : "No verified copy"}`);
+          }
+        }
+        console.log("Review each source for this workspace. AMC checks separate accounts. Confirm who controls them.");
+        console.log("A revised source may change meaning. Decline if unsure. To correct an applied update, pause work and request a full plan review.");
+        if (result.expiresAt) console.log(`Review expires ${new Date(Number(result.expiresAt)).toISOString()}`);
+        console.log(`Storage settings ${safe(result.storageRegistrySha256)} · Approval rules ${safe(result.approvalPolicySha256)}`);
         console.log(`Policy ${safe(result.policyDigest)}`);
         if (result.status !== "APPLIED") {
           console.log(`--review-digest ${safe(result.reviewDigest)}`);

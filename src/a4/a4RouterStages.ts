@@ -507,6 +507,7 @@ async function observeHypothesis(route: A4Route, projectId: string, hypothesisId
 /** Stage, gate, effect and hypothesis POSTs. Returns false when none matches. */
 export async function handleA4StageRoute(route: A4Route, projectId: string, tail: string): Promise<boolean> {
   if (route.method !== "POST") return false;
+  if (tail === "/stages/adapt/storage") return (await import("./a4PlanStorage.js")).handlePlanStorage(route, projectId);
   if (await handleAssembleRoute(route, projectId, tail) || await handleAdaptRoute(route, projectId, tail) || await handleMechanicRoute(route, projectId, tail)) return true;
   const { store } = route;
   const step = /^\/stages\/([a-z]+)\/(answers|understand|confirm-understanding|explain|propose|build|review)$/.exec(tail);

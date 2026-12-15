@@ -20,7 +20,8 @@ import { loadAdmittedCatalog } from "../admission/gate.js";
 import { verifyCatalogLock } from "../lockfile.js";
 import { shownReviewStatus } from "../governance/support.js";
 import type { ControlRecord, EnforcementPoint } from "../types.js";
-import { assertCatalogRefresh, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
+import { assertCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
+import { inspectPlanStorage } from "../../residency/checkEgress.js";
 import { PARAMETERS } from "./runtimePolicy.js";
 import { CONTROL_PLAN_REVIEW_TOOL, assertSignedPlan, planReviewIntent, planWeakenings } from "./sign.js";
 import type { CompiledPlan, EffectiveRuntimePolicy, SignedPlan } from "./types.js";
@@ -37,6 +38,7 @@ interface Activation {
   compiledAt: string;
   approvalRequestId: string;
   refresh?: CatalogRefreshBinding;
+  storageRegistrySha256?: string;
 }
 
 /** A control the active plan puts in force, with its catalog binding and review state. */
@@ -166,6 +168,7 @@ export interface ActivateInput {
   allowWeakening?: boolean;
   /** A separately reviewed, pinned, decision-preserving catalog migration. */
   refresh?: CatalogRefreshBinding;
+  storageRegistrySha256?: string;
 }
 
 /**
@@ -177,7 +180,8 @@ export function activateControlPlan(input: ActivateInput): { revision: number; w
   const workspace = resolve(input.workspace);
   assertOwnerMode(workspace, "catalog compile");
   const next: Activation = { schema: "amc.control-plan-activation/v1", plan: input.signed.plan, signature: input.signed.signature,
-    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId, ...(input.refresh ? { refresh: input.refresh } : {}) };
+    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId, ...(input.refresh ? { refresh: input.refresh } : {}),
+    ...(input.storageRegistrySha256 ? { storageRegistrySha256: input.storageRegistrySha256 } : {}) };
   verifiedActivation(workspace, next);
   const lock = verifyCatalogLock(next.plan.lock, loadAdmittedCatalog());
   if (!lock.ok) throw new Error("the shipped catalog differs from the plan's lockfile; recompile against this catalog");
@@ -194,13 +198,23 @@ export function activateControlPlan(input: ActivateInput): { revision: number; w
     if (found.length > 0 && input.allowWeakening !== true) {
       throw new Error(`activating this plan weakens ${found.join("; ")}; pass --allow-weakening after review`);
     }
-    const intent = next.refresh ? catalogRefreshIntent(next.plan, next.refresh) : planReviewIntent(next.plan);
+    const intent = next.refresh ? catalogRefreshIntent(next.plan, next.refresh) : planReviewIntent(next.plan, next.storageRegistrySha256);
     const review = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       expectedIntentId: intent.intentId, expectedIntentHash: sha256Hex(canonicalize(intent.intentPayload)),
       expectedToolName: CONTROL_PLAN_REVIEW_TOOL, expectedActionClass: intent.actionClass });
     if (!review.ok) throw new Error(`plan review ${input.approvalRequestId} does not authorize this plan: ${review.error ?? "not approved"}`);
-    if (next.refresh && (!review.approval?.requireDistinctUsers || review.approval.requiredApprovals < 2 ||
-      !next.refresh.requesterUserId || review.approval.initiator !== next.refresh.requesterUserId)) throw new Error("Two distinct reviewers and the requesting owner are required");
+    if (next.refresh) {
+      const rules = catalogApprovalRules(workspace);
+      if (next.refresh.approvalPolicySha256 !== rules.approvalPolicySha256 ||
+        !review.approval?.requireDistinctUsers || review.approval.requiredApprovals < rules.required ||
+        !next.refresh.requesterUserId || review.approval.initiator !== next.refresh.requesterUserId) {
+        throw new Error("The review must match the current approval rules and the requesting owner");
+      }
+    }
+    const registryDigest = next.refresh?.storageRegistrySha256 ?? next.storageRegistrySha256;
+    if (registryDigest && inspectPlanStorage(workspace, next.plan.profile.sha256).registrySha256 !== registryDigest) {
+      throw new Error("The approved storage settings have changed. Review the plan again.");
+    }
     const spent = consumeApprovedExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       executionId: `activate-${hexOf(next.plan.digest).slice(0, 32)}` });
     if (!spent.consumed) throw new Error(`plan review ${input.approvalRequestId} was already used`);

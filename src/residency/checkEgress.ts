@@ -51,7 +51,7 @@ function block(input: CheckEgressInput, reason: Blocked["reason"], detail: strin
   throw new EgressBlocked(decision, controlResult, cause);
 }
 interface Context {
-  readonly active: ActiveCompiledPolicy | null;
+  readonly active: Pick<ActiveCompiledPolicy, "profileSha256"> | null;
   readonly registry: DestinationRegistryV1 | null;
   readonly facts: { readonly dataClasses: readonly string[] | null; readonly jurisdictions: readonly string[] | null; readonly storageUrl: string } | null;
 }
@@ -69,9 +69,10 @@ function activePolicy(input: CheckEgressInput): ActiveCompiledPolicy | null {
       : block(input, "registry_unverifiable", "active_policy_unverifiable");
   }
 }
-function context(input: CheckEgressInput, cwdFallback: boolean): Context {
-  const snapshot = loadDestinationRegistrySnapshot(input.workspace);
-  const active = activePolicy(input);
+function context(input: CheckEgressInput, cwdFallback: boolean,
+  proposed?: { profileSha256: string; registry: ReturnType<typeof loadDestinationRegistrySnapshot> }): Context {
+  const snapshot = proposed?.registry ?? loadDestinationRegistrySnapshot(input.workspace);
+  const active = proposed ?? activePolicy(input);
   if (cwdFallback && (active || snapshot.state !== "missing")) return block(input, "registry_unverifiable", "workspace_scope_required");
   if (snapshot.state === "invalid") return block(input, "registry_unverifiable", snapshot.reason);
   if (snapshot.state === "missing") {
@@ -173,7 +174,25 @@ export async function residencyFetch(workspace: string | undefined, channel: Egr
 export function assertStorageAdmission(workspace: string): Accepted {
   if (typeof workspace !== "string" || !workspace.trim()) return block({ workspace, channel: "storage", url: "" }, "registry_unverifiable", "workspace_scope_required");
   const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "" };
-  const state = context(input, false);
+  return storageDecision(input, context(input, false));
+}
+
+/**
+ * Check a candidate deployment without making its policy active. This returns
+ * a fingerprint for review only. Real sessions always call assertStorageAdmission
+ * against the active signed journal, never a caller-supplied profile.
+ */
+export function inspectPlanStorage(workspace: string, profileSha256: string) {
+  if (!workspace.trim() || !/^[a-f0-9]{64}$/.test(profileSha256)) throw new Error("A verified deployment profile is required");
+  const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "" };
+  const registry = loadDestinationRegistrySnapshot(input.workspace);
+  const state = context(input, false, { profileSha256, registry });
+  const decision = storageDecision(input, state);
+  if (registry.state !== "verified" || decision.verdict !== "allowed") return block(input, "registry_unverifiable", "rules_missing");
+  return { registrySha256: registry.digestSha256, destinationId: decision.destinationId, region: decision.region };
+}
+
+function storageDecision(input: CheckEgressInput, state: Context): Accepted {
   if (!state.registry) return Object.freeze({ verdict: "no_rule", destinationId: null });
   const storageUrl = state.facts?.storageUrl ?? state.registry.profile?.storageUrl;
   if (!storageUrl) return block(input, "registry_unverifiable", "storage_destination_missing", state.registry.rules);

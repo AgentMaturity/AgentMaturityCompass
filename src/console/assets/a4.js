@@ -335,7 +335,7 @@ function mountProject(projectId, options) {
     const step = state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
     // A move that sends a person to a card without a button there (the Members card) names it in data-a4-keep.
     const keep = [...(root.querySelector(".a4-start .a4-now")?.dataset.a4Keep ? [root.querySelector(".a4-start .a4-now").dataset.a4Keep] : []), ...(step === "asked" ? ['[data-card="conversation"]'] : []),
-      ...(params.get("card") === "members" ? [".a4-members"] : []),
+      ...start.projectCardsToKeep(params.get("card"), stage, step),
       ...(["proposed", "reviewed"].includes(step) ? ['[data-card="specification"]', ".a4-approvals"] : []),
       ...(["direction_approved", "built"].includes(step) ? ['[data-card="build"]'] : [])].join(", ");
     const rest = sections.filter((section) => !section.contains(target) && !(keep && section.matches(keep)) && !(also && section.matches(also)));

@@ -6,6 +6,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveApiRolePolicy } from "../../src/api/accessPolicy.js";
 import { openA4Store } from "../../src/a4/a4Store.js";
 import { loadA4State } from "../../src/a4/a4Gates.js";
 import { initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
@@ -118,6 +119,16 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   const preview = await get(alice);
   expect(preview.status, JSON.stringify(preview.body).slice(0, 400)).toBe(200);
   expect(preview.body.data).toMatchObject({ projectId: j.p.projectId, before: "0.1.7", after: "0.1.10", canRequest: true });
+  const changes = preview.body.data!.sourceChanges as Array<{ previous: CatalogLockfile["sources"][number]; updated: CatalogLockfile["sources"][number] }>;
+  expect(changes).toHaveLength(delta.sources.length);
+  expect(changes.map(row => row.previous)).toEqual(expect.arrayContaining(delta.sources));
+  expect(changes.every(row => row.updated.sha256 && row.updated.retrievedAt)).toBe(true);
+  // Five references have a new edition label and retrieval date for the same publisher bytes.
+  const metadata = changes.filter(row => row.updated.sha256 === row.previous.sha256);
+  expect(metadata).toHaveLength(5);
+  expect(metadata.every(row => row.updated.edition !== row.previous.edition && row.updated.retrievedAt !== row.previous.retrievedAt)).toBe(true);
+  expect(changes.filter(row => !row.previous.sha256 && row.updated.sha256)).toHaveLength(12);
+  expect(resolveApiRolePolicy(route, "POST").roles).toEqual(expect.arrayContaining(["AUDITOR", "APPROVER", "OWNER"]));
   const reviewDigest = preview.body.data!.reviewDigest;
   expect((await get("admin")).status).toBe(403);
   expect((await get("demo")).status).toBe(403);
@@ -199,7 +210,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
   let ownerCookie = "";
   const { verifyHumanActionLog } = await import("../../src/auth/humanLog.js");
   const entries = verifyHumanActionLog(workspace).entryCount;
-  const server = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: `fixture-${randomUUID()}` });
+  const { startRecoveryFromCli } = await import("./catalogListener.js");
+  const server = await startRecoveryFromCli(workspace, process.env.AMC_SOURCE_WEBKIT === "1" ? "up" : "start");
   try {
     const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
     const errors: string[] = [], posts: string[] = [], refused: number[] = [];
@@ -222,6 +234,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
         return page;
       }
       const requester = await enter("alice", "p235-alice-password", 320);
+      await requester.getByText("Check what changed", { exact: true }).click();
+      const references = requester.locator("#catalogReview .catalog-source");
+      await check(references).toHaveCount(delta.sources.length);
+      await references.first().locator("summary").click();
+      await check(references.first()).toContainText("Previous source");
+      await check(references.first()).toContainText("Updated source");
+      await check(references.first().getByRole("link").last()).toHaveAttribute("href", /^https:\/\//);
+      expect(await requester.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await requester.getByText("Check what changed", { exact: true }).click();
       expect(posts).toHaveLength(0);
       const other = await requester.request.get(server.url + "/api/v1/a4/projects");
       expect(other.status()).toBe(403);
@@ -278,4 +299,41 @@ test("CLI owners can inspect and request the same held review without Studio", a
     expect((await run()).approvalRequestId).toBe(request.approvalRequestId);
     expect(() => assertStorageAdmission(project.t.workspace)).toThrow(EgressBlocked);
   } finally { process.exitCode = code; log.mockRestore(); cwd.mockRestore(); }
+});
+
+test("a stricter signed approval rule and a demoted reviewer both invalidate old votes", async () => {
+  const j = await activatedFinanceProject();
+  const { workspace, alice, owner, bob, audrey } = j.t;
+  const { approvalPolicyPath, loadApprovalPolicy, signApprovalPolicy } = await import("../../src/approvals/approvalPolicyEngine.js");
+  const { setUserRoles } = await import("../../src/auth/authApi.js");
+  const inspect = async () => (await a4(workspace, alice, "GET", route)).body.data!;
+  const open = async () => {
+    const { reviewDigest } = await inspect();
+    const reply = await a4(workspace, alice, "POST", route, { action: "request", reviewDigest });
+    expect(reply.status).toBe(200);
+    return { reviewDigest, requestDigest: reply.body.data!.requestDigest, approvalRequestId: reply.body.data!.approvalRequestId };
+  };
+  const original = await open();
+  for (const voter of [bob, owner]) expect((await a4(workspace, voter, "POST", route, { action: "approve", ...original })).status).toBe(200);
+  expect(await inspect()).toMatchObject({ canApply: true, received: 2 });
+  const policy = loadApprovalPolicy(workspace);
+  policy.approvalPolicy.actionClasses.SECURITY!.requiredApprovals = 3;
+  writeFileSync(approvalPolicyPath(workspace), JSON.stringify(policy));
+  signApprovalPolicy(workspace);
+  expect(await inspect()).toMatchObject({ canApply: false, canRequest: true, required: 3 });
+  expect((await a4(workspace, alice, "POST", route, { action: "apply", ...original })).status).toBe(409);
+  const replacement = await open();
+  expect(replacement.reviewDigest).not.toBe(original.reviewDigest);
+  for (const voter of [audrey, owner, bob]) {
+    const preview = await a4(workspace, voter, "GET", route);
+    expect(preview.body.data?.canVote).toBe(true);
+    const vote = await a4(workspace, voter, "POST", route, { action: "approve", ...replacement });
+    expect(vote.status, JSON.stringify(vote.body).slice(0, 250)).toBe(200);
+  }
+  expect(await inspect()).toMatchObject({ canApply: true, received: 3 });
+  setUserRoles({ workspace, username: "bob", roles: ["VIEWER"] });
+  expect(await inspect()).toMatchObject({ status: "STALE", canApply: false, canRequest: true });
+  expect((await a4(workspace, alice, "POST", route, { action: "apply", ...replacement })).status).toBeGreaterThanOrEqual(400);
+  expect((await open()).approvalRequestId).not.toBe(replacement.approvalRequestId);
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
 });

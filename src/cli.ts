@@ -331,8 +331,9 @@ import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./s
 import { agentRunFiles, latestRunSummary, readRunReportBytes } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
-import { assertStandaloneWorkspace } from "./workspaces/workspacePaths.js";
-import { runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
+import { assertStandaloneWorkspace } from "./workspaces/standaloneWorkspace.js";
+import { catalogRecoveryHead } from "./studio/catalogRecovery.js";
+import { catalogRecoveryMessage, runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
 import { standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
 import { readAdminToken, readStudioState, studioLogsDir, studioProbeBase } from "./studio/studioState.js";
@@ -3640,12 +3641,18 @@ program
     // CLI-10: a running AMC needs no passphrase from this command; say so before any vault question.
     const running = studioStatus(workspace);
     if (running.running && running.state) {
+      if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);
       console.log(chalk.gray("  To restart it: amc down, then amc up."));
       return offerMonitorPin(workspace, false); // prints the pin step only when the key is not pinned
     }
     const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false);
+    if (catalogRecoveryHead(workspace, "127.0.0.1", false)) {
+      const listener = await startStudioDaemon(workspace);
+      if (!listener.catalogRecovery) throw new Error("This workspace changed. Check Studio status before starting again.");
+      return console.log(catalogRecoveryMessage(listener));
+    }
     await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     const actionPolicyFile = join(workspace, ".amc", "action-policy.yaml");
     if (!pathExists(actionPolicyFile)) {
@@ -4267,6 +4274,10 @@ studio
       queryLeaseCarrierEnabled: queryCarrierAllowed
     });
 
+    if (studioRuntime.state.catalogRecovery) {
+      console.log(catalogRecoveryMessage(studioRuntime.state));
+      return new Promise<never>(() => installStudioShutdown({ stop: () => studioRuntime.stop() }));
+    }
     console.log(chalk.green("Studio started"));
     console.log(`Studio API: http://${studioRuntime.state.host}:${studioRuntime.state.apiPort}`);
     if (!hostMode) {

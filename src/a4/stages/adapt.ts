@@ -44,7 +44,7 @@ import {
   operatingProfileActivationSha256, operatingProfileSha256, permissionItems, permissionsDryRun, permissionsOf, profileGeneratedAt, profileStation
 } from "../adaptPermissions.js";
 import {
-  activateBoundPlan, activationExecutionId, activationWeakenings, activePlanRecord, dataClassEnforcement, boundPlanOf, openPlanReview, proposalDiff, shippedLockDigest, signAdaptPlan,
+  activateBoundPlan, activationExecutionId, activationWeakenings, activationStorage, activePlanRecord, dataClassEnforcement, boundPlanOf, openPlanReview, proposalDiff, shippedLockDigest, signAdaptPlan,
   understandAdapt
 } from "../adaptPolicy.js";
 import {
@@ -98,7 +98,10 @@ export function register(registry: A4StageRegistry): void {
 const ACTIVATE_PLAN_EFFECT: A4EffectDef = {
   id: ACTIVATE_PLAN_EFFECT_ID, toolName: CONTROL_PLAN_REVIEW_TOOL, actionClass: "SECURITY", consumes: "executor", optional: true, completes: "adapt.completion",
   executionId: (state, gate) => activationExecutionId(boundPlanOf(state, gate).plan),
-  intent: (state, gate) => planReviewIntent(boundPlanOf(state, gate).plan).intentPayload,
+  intent: (state, gate, workspace) => {
+    const { plan } = boundPlanOf(state, gate);
+    return planReviewIntent(plan, activationStorage(workspace, plan)).intentPayload;
+  },
   openRequest: ({ workspace, state, gate, quorumFloor }) => openPlanReview({ workspace, state, gate, quorumFloor }),
   run: async ({ workspace, state, gate, approvalRequestId }) => activateBoundPlan({ workspace, state, gate, approvalRequestId })
 };

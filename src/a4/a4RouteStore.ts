@@ -2,7 +2,7 @@ import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { readDataKeyFile, withLocalLedgerKeys } from "../ledger/encryption/dataKeys.js";
-import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
+import { readSessionStoreMarker, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { openLedger } from "../ledger/ledger.js";
 import { residencyRefusalWords } from "../residency/admissionWords.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
@@ -25,6 +25,19 @@ export function withA4StoreAccess<T>(store: A4Store, read: () => T): T {
   return store.storageHold ? withLocalLedgerKeys(read) : read();
 }
 
+/** A local declaration cannot silently substitute a different store or use nonlocal evidence keys. */
+export function verifiedLocalBackend(workspace: string) {
+  const marker = readSessionStoreMarker(workspace);
+  const selected = process.env.AMC_SESSION_STORE?.trim().toLowerCase();
+  const backend = resolveSessionStoreBackend(workspace);
+  const entry = lstatSync(join(workspace, ".amc", "session-store.json"), { throwIfNoEntry: false });
+  if (backend === "postgres" || (selected && selected !== backend) || (marker && marker !== backend) ||
+      (entry && (!entry.isFile() || !marker)) || readDataKeyFile(workspace, true)?.keys.some(key => key.providerId !== "file")) {
+    throw new Error("A consistent local evidence store and local signing keys are required");
+  }
+  return backend;
+}
+
 export function assertLocalDiagnostic(workspace: string, refusal: EgressBlocked): void {
   const selected = process.env.AMC_SESSION_STORE?.trim().toLowerCase();
   const marker = readSessionStoreMarker(workspace);
@@ -33,10 +46,7 @@ export function assertLocalDiagnostic(workspace: string, refusal: EgressBlocked)
     throw new A4StoreError(403, "AMC_RESIDENCY_EGRESS_BLOCKED", "Storage admission refused the request. Postgres mirror parity cannot be verified.",
       { reason: refusal.decision.reason, detail: refusal.decision.detail, mirrorParity: "unavailable" });
   }
-  try {
-    if ((selected && !["sqlite", "jsonl"].includes(selected)) || (!marker && lstatSync(join(workspace, ".amc", "session-store.json"), { throwIfNoEntry: false }))) throw refusal;
-    if (readDataKeyFile(workspace, true)?.keys.some((key) => key.providerId !== "file")) throw refusal;
-  } catch { throw refusal; }
+  try { verifiedLocalBackend(workspace); } catch { throw refusal; }
 }
 
 /** A storage hold permits inspection of existing signed records. No producer runs on a read-only store. */

@@ -9,6 +9,8 @@ import type { LeasePayload } from "../leases/leaseSchema.js";
 import type { ActionClass } from "../types.js";
 
 export interface StudioState {
+  /** A local review listener only. Zero service ports are intentional. */
+  catalogRecovery?: true;
   pid: number;
   startedTs: number;
   apiPort: number;

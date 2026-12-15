@@ -43,6 +43,7 @@ import {
   writeStudioState,
   type StudioState
 } from "./studioState.js";
+import { catalogRecoveryHead } from "./catalogRecovery.js";
 import { startStudioApiServer } from "./studioServer.js";
 import { startMetricsServer } from "../ops/metrics/metricsServer.js";
 import { ensureMetricsBaseline, setBlobMetrics, setDbSizeMetric, setRetentionSegmentsMetric } from "../ops/metrics/metricsMiddleware.js";
@@ -50,7 +51,8 @@ import { maintenanceStats } from "../ops/maintenance/stats.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { startWorkspaceRouter } from "../workspaces/workspaceRouter.js";
 import { createWorkspaceRecord, getWorkspaceRecord, initHostDb } from "../workspaces/hostDb.js";
-import { assertStandaloneWorkspace, hostWorkspaceDir } from "../workspaces/workspacePaths.js";
+import { hostWorkspaceDir } from "../workspaces/workspacePaths.js";
+import { assertStandaloneWorkspace } from "../workspaces/standaloneWorkspace.js";
 import { isPublicBind } from "../config/loadConfig.js";
 import { assertProxyTrustNamed, assertPublicBindAcknowledged, resolveListenPolicy } from "./listenPolicy.js";
 import { assertPortFree, closeStartedThenThrow, listenOnPolicyPort } from "./studioLifecycle.js";
@@ -295,6 +297,42 @@ function writeStudioLifecycleAudit(workspace: string, agentId: string, auditType
   }
 }
 
+/** A verified catalog mismatch needs the local login page before any producer
+ * tries to open a writable session. No dashboard, gateway or scheduler starts. */
+async function startCatalogListener(params: Parameters<typeof runStudioForeground>[0], head: string): Promise<StudioRuntime> {
+  const { workspace } = params;
+  const lan = loadLanMode(workspace);
+  const listen = resolveListenPolicy({ env: params.env ?? {}, hostMode: false, lan: { ...lan, valid: verifyLanModeSignature(workspace).valid },
+    flags: { bind: params.apiHost, port: params.apiPort, metricsPort: params.metricsPort, allowedCidrs: params.allowedCidrs } });
+  if (listen.publicBind || !["localhost", "127.0.0.1", "::1"].includes(listen.apiHost) || params.trustedProxyHops || listen.trustedProxyCidrs.length) {
+    throw new Error("A catalog review can run only on this computer. Use a loopback address without a proxy.");
+  }
+  const notes: string[] = [];
+  const api = await listenOnPolicyPort({ label: "Catalog review", port: listen.apiPort, source: listen.apiPortSource,
+    preferredPort: previousStudioApiPort(workspace), log: line => notes.push(line),
+    start: port => startStudioApiServer({ workspace, host: listen.apiHost, port, expectedCatalogRecoveryHead: head,
+      token: randomBytes(32).toString("base64url"), allowedCidrs: listen.allowedCidrs, maxRequestBytes: params.maxRequestBytes }) });
+  try {
+    const state: StudioState = {
+      pid: process.pid, startedTs: Date.now(), host: api.host, apiPort: api.port, catalogRecovery: true,
+      gatewayPort: 0, dashboardPort: 0, metricsPort: 0, proxyPort: 0, currentAgent: resolveAgentId(workspace),
+      vaultUnlocked: vaultStatus(workspace).unlocked, untrustedConfig: false, logFile: join(studioLogsDir(workspace), "studio.log"),
+      ...(notes.length ? { portNotes: notes } : {})
+    };
+    writeStudioState(workspace, state);
+    return { state, stop: async () => { await api.close(); clearStudioState(workspace); } };
+  } catch (error) {
+    await api.close();
+    throw error;
+  }
+}
+
+export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPort">): string {
+  const host = state.host === "::1" ? "[::1]" : state.host;
+  return `Work is paused for a catalog review. Open http://${host}:${state.apiPort}/console/a4\nOnly local review is available. Restart Studio after applying the update.`;
+}
+
+
 export async function runStudioForeground(params: {
   firstOwnerTerminal?: (code: string) => void;
   workspace: string;
@@ -397,6 +435,8 @@ export async function runStudioForeground(params: {
   }
 
   const workspace = params.workspace;
+  const recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
+  if (recoveryHead) return startCatalogListener(params, recoveryHead);
   await ensureWorkspace(workspace);
   enforceStudioLogRetention(workspace, params.dataRetentionDays ?? 30);
   const agentId = resolveAgentId(workspace);
@@ -590,10 +630,9 @@ const STUDIO_DAEMON_START_MS = 60_000;
 export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState & { firstOwnerOffered?: true }> {
   assertStandaloneWorkspace(workspace);
   if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
-  if (!options.hostDir) {
-    await ensureWorkspace(workspace);
-  }
-  enforceStudioLogRetention(workspace, 30);
+  const recovery = !options.hostDir && catalogRecoveryHead(workspace, "127.0.0.1", false);
+  if (!options.hostDir && !recovery) await ensureWorkspace(workspace);
+  if (!recovery) enforceStudioLogRetention(workspace, 30);
   ensureDir(studioDir(workspace));
   ensureDir(studioLogsDir(workspace));
   const existing = readStudioState(workspace);

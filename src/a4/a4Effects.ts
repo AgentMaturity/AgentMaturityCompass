@@ -92,7 +92,7 @@ export interface A4EffectDef {
   /** Deterministic from the rows, e.g. `a4-apply-<manifestId>`. */
   readonly executionId: (state: A4ReadinessState, gate: A4GateRow) => string;
   /** The engine intent; the default binds the documentary gate's binding digest and the execution id. */
-  readonly intent?: (state: A4ReadinessState, gate: A4GateRow) => Record<string, unknown>;
+  readonly intent?: (state: A4ReadinessState, gate: A4GateRow, workspace: string) => Record<string, unknown>;
   /** Opens the engine request when createApprovalForIntent does not fit (activate_plan: signPlan({ requestReview, quorumFloor })). */
   readonly openRequest?: (ctx: { workspace: string; state: A4ReadinessState; gate: A4GateRow; intentPayload: Record<string, unknown>;
     quorumFloor: ApprovalRequestInput["quorumFloor"] }) => string;
@@ -128,8 +128,8 @@ const effectDef = (id: string): A4EffectDef => {
   if (def === undefined) throw fail(404, "A4_EFFECT_UNKNOWN", `no A4 effect ${id} is registered`);
   return def;
 };
-const effectIntent = (def: A4EffectDef, state: A4ReadinessState, gate: A4GateRow): Record<string, unknown> =>
-  def.intent?.(state, gate) ?? { schema: "amc.a4-effect-intent/v1", projectId: state.project.project_id, gateId: gate.gate_id, effect: def.id,
+const effectIntent = (def: A4EffectDef, state: A4ReadinessState, gate: A4GateRow, workspace: string): Record<string, unknown> =>
+  def.intent?.(state, gate, workspace) ?? { schema: "amc.a4-effect-intent/v1", projectId: state.project.project_id, gateId: gate.gate_id, effect: def.id,
     bindingDigest: gate.binding_digest, executionId: def.executionId(state, gate) };
 const latestOpened = (state: A4ReadinessState, gateId: string, effect: string): A4ChainLink | undefined =>
   [...state.chain].reverse().find((link) => link.kind === "EFFECT_GATE_OPENED" && link.body.gateId === gateId && link.body.effect === effect);
@@ -266,7 +266,7 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
   assertEffectOpenable(store, state0, principal, input, gate0, def, now);
   const regulated0 = isRegulated(state0, signedA4Floor(store.workspace));
   assertReopenable(store, state0, gate0, def, regulated0);
-  const intentPayload = effectIntent(def, state0, gate0);
+  const intentPayload = effectIntent(def, state0, gate0, store.workspace);
   const quorumFloor = regulated0 ? { requiredApprovals: 2, requireDistinctUsers: true } : undefined;
   const approvalRequestId = def.openRequest?.({ workspace: store.workspace, state: state0, gate: gate0, intentPayload, quorumFloor })
     ?? createApprovalForIntent({ workspace: store.workspace, agentId: state0.project.agent_id, intentId: `a4-${projectId}-${def.id}-${gate0.gate_id}`,
@@ -413,7 +413,7 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
   const { workspace } = store;
   const agentId = state.project.agent_id;
   const verified = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: agentId,
-    expectedIntentHash: sha256Hex(canonicalize(effectIntent(input.def, state, input.gate))), expectedToolName: input.def.toolName, expectedActionClass: input.def.actionClass });
+    expectedIntentHash: sha256Hex(canonicalize(effectIntent(input.def, state, input.gate, workspace))), expectedToolName: input.def.toolName, expectedActionClass: input.def.actionClass });
   if (!verified.ok || verified.approval === null) throw fail(409, "EFFECT_QUORUM_INSUFFICIENT", verified.error ?? "the effect is not approved");
   return checkedEffectApprovers(store, state, input, verified.approval);
 }

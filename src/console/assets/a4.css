@@ -19,6 +19,10 @@
 #app[aria-busy="true"] [data-a4-action] { pointer-events: none; opacity: 0.55; }
 /* Digests, reason codes and ids are long unbroken strings: wrap them instead of clipping them at phone width. */
 #app code { overflow-wrap: anywhere; }
+#catalogReview { overflow-wrap: anywhere; }
+#catalogReview .catalog-source { padding-block: 10px; border-top: 1px solid var(--border); }
+#catalogReview .catalog-source summary { cursor: pointer; line-height: 1.55; }
+#catalogReview .catalog-source a { text-decoration: underline; }
 
 /* First-run guidance (a4Start.js): the "What to do now" panel and its one primary action. */
 .a4-now { font-size: 1.05rem; }
@@ -167,3 +171,9 @@ body[data-page="a4Project"] #app button:not(.a4-primary):not(.danger) { backgrou
 .a4-draft-review button { margin: .25rem .5rem .25rem 0; min-height: 44px; white-space: normal; max-width: 100%; }
 .a4-draft-review[hidden] { display: none; }
 @media print { .a4-draft-review { display: none; } }
+
+.a4-storage-review { padding: 16px; margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
+.a4-storage-review select { display: block; max-width: 100%; min-height: 44px; margin: 8px 0 16px; }
+.a4-storage-confirm { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
+.a4-storage-confirm input[type=checkbox] { width: 20px; min-width: 20px; height: 20px; margin-top: 2px; }
+.a4-storage-review button { min-height: 44px; white-space: normal; }

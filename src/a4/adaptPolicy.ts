@@ -29,6 +29,7 @@ import { getRegisterEntriesForStation } from "../compliance/regulatory/index.js"
 import type { Station } from "../domains/stations.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
+import { EgressBlocked, inspectPlanStorage } from "../residency/checkEgress.js";
 import { pathExists } from "../utils/fs.js";
 import { clockCandidates } from "./adaptClocks.js";
 import type { A4GateRow, A4ReadinessState } from "./a4Readiness.js";
@@ -249,6 +250,16 @@ export function signAdaptPlan(workspace: string, state: A4ReadinessState, plan: 
   }
 }
 
+/** A4 may only activate a plan whose own profile admits storage for its evidence.
+ * A plan review pins the exact signed destination registry. Recheck at execution. */
+export function activationStorage(workspace: string, plan: CompiledPlan): string {
+  try { return inspectPlanStorage(workspace, plan.profile.sha256).registrySha256; }
+  catch (error) {
+    throw fail(409, "A4_PLAN_STORAGE_HELD", "Check where AMC can keep this project's evidence before opening or applying a plan review.",
+      { reason: error instanceof EgressBlocked ? error.decision.detail : "storage_unavailable" });
+  }
+}
+
 /** The plan and its signature a gate's revision binds, its digest recomputed; 409 PLAN_NOT_BOUND otherwise. */
 export function boundPlanOf(state: A4ReadinessState, gate: Pick<A4GateRow, "revision_no">): { plan: CompiledPlan; build: AdaptBuild } {
   const row = state.revisions.find((candidate) => candidate.revision_no === gate.revision_no);
@@ -307,10 +318,11 @@ export function openPlanReview(input: { workspace: string; state: A4ReadinessSta
       : "Activation would weaken the active plan (a workspace has one active plan for every agent); it would be refused.",
       { reasonCodes: ["PLAN_WEAKENS_ACTIVE_PLAN", ...(tools ? ["TOOLS_CONFIG_CHANGED"] : [])], weakenings: weakens.slice(0, 32) });
   }
+  const storageRegistrySha256 = activationStorage(input.workspace, plan);
   const previous = inForcePlan(input.workspace, input.state, plan.digest);
   let id: string | null;
   try {
-    id = signPlan({ workspace: input.workspace, plan, previous, allowWeakening: false, reviewAgentId: input.state.project.agent_id, quorumFloor: input.quorumFloor })
+    id = signPlan({ workspace: input.workspace, plan, previous, allowWeakening: false, reviewAgentId: input.state.project.agent_id, storageRegistrySha256, quorumFloor: input.quorumFloor })
       .signed.review.approvalRequestId;
   } catch (error) {
     throw fail(409, errorCodeOf(error, "PLAN_REVIEW_REFUSED"), "The plan review could not be filed (a weakening, owner mode, the signing key or the approval policy).");
@@ -337,7 +349,7 @@ export function activateBoundPlan(input: { workspace: string; state: A4Readiness
   try {
     const { plan, build } = boundPlanOf(input.state, input.gate);
     activateControlPlan({ workspace: input.workspace, signed: { plan, signature: build.signature as SignedPlan["signature"], compiledAt: build.compiledAt },
-      approvalRequestId: input.approvalRequestId, reviewAgentId: agentId });
+      approvalRequestId: input.approvalRequestId, reviewAgentId: agentId, storageRegistrySha256: activationStorage(input.workspace, plan) });
   } catch (error) {
     throw new Error(error instanceof A4StoreError ? error.code : activationCode(error));
   }

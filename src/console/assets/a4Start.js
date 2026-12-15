@@ -44,6 +44,12 @@ const toAcknowledge = (readiness) => list(readiness?.items).filter((item) => ite
  * What the viewed stage needs now and the one action that does it: `{ now, why?, act? }`. `act.press` names a page button
  * (data-a4-action) the primary action presses; `act.focus` a field it moves to; `act.href` a link. Pure, so it is tested.
  */
+export function projectCardsToKeep(card, stage, step) {
+  const cards = card === "members" ? [".a4-members"] : [];
+  if (stage === "adapt" && (card === "activation" || step === "reviewed")) cards.push('[data-card="activation"]');
+  return cards;
+}
+
 export function nextMove(ctx) {
   const move = rawMove(ctx);
   // A step this person's roles cannot take (an approver at Build, say) is not offered as their next action.
@@ -256,6 +262,11 @@ function gateMove(ctx, kind) {
     const cardName = adapt ? "Plan activation card" : "Completion effect card";
     const cardSel = adapt ? '[data-card="activation"]' : '[data-card="effect"]';
     const needed = !adapt || list(ctx.allowed?.progress?.reasonCodes).includes("plan_activated") || codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION");
+    if (adapt && needed && effect.includes("EFFECT_GATE_NOT_OPEN") && ctx.project.destinationRegistry && ctx.project.destinationRegistry !== "verified") {
+      if (!me?.roles?.includes("OWNER")) return { now: "A workspace owner needs to confirm where evidence may be stored before the plan review.", waits: true };
+      return { now: "Before opening the plan review, confirm where this workspace can keep evidence.",
+        act: { label: "Check storage settings", focus: cardSel } };
+    }
     if (needed && effect.includes("EFFECT_GATE_NOT_OPEN")) return { effect: true, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
       + `a project owner opens it, then two approvers approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
     const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0];

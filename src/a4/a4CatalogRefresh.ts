@@ -12,7 +12,7 @@ import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
 import { compileInputs } from "../catalog/compileInputs.js";
 import { activateControlPlan, activeControlSnapshot } from "../catalog/compiler/activate.js";
-import { assertCatalogRefresh, catalogRefreshIntent } from "../catalog/compiler/catalogRefresh.js";
+import { assertCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, changedSourceReferences } from "../catalog/compiler/catalogRefresh.js";
 import { compilePlan, parseDeploymentProfile } from "../catalog/compiler/compile.js";
 import { signPlan } from "../catalog/compiler/sign.js";
 import { signingRoute } from "../crypto/signing/signer.js";
@@ -21,12 +21,12 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { assertEffectVoteAllowed, checkedEffectApprovers } from "./a4Effects.js";
-import { gateRowOf, livePrincipal, loadA4State, signedA4Floor } from "./a4Gates.js";
+import { gateRowOf, livePrincipal, loadA4State } from "./a4Gates.js";
 import { assertMember } from "./a4Identity.js";
 import { a4Fail, assertQuery, callOf, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError, refreshVolatileFacts } from "./a4Store.js";
 import { verifyA4Chain } from "./a4Verify.js";
-import { activationExecutionId, boundPlanOf } from "./adaptPolicy.js";
+import { activationExecutionId, activationStorage, boundPlanOf } from "./adaptPolicy.js";
 import { ACTIVATE_PLAN_EFFECT_ID, profileIdOf } from "./spec/adapt.js";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -40,6 +40,22 @@ const unavailable = () => a4Fail(409, "CATALOG_REFRESH_UNAVAILABLE",
   "This plan needs a full review. Keep work paused and ask a workspace owner to compare the original plan with this catalog.");
 const stale = () => a4Fail(409, "CATALOG_REFRESH_STALE", "The plan or its review changed. Open the latest comparison before continuing.");
 const forbidden = () => a4Fail(403, "CATALOG_REFRESH_FORBIDDEN", "This action needs a different eligible person signed in to this workspace.");
+
+function validGrant(store: A4Route["store"], state: ReturnType<typeof loadA4State>, gate: ReturnType<typeof gateRowOf>,
+  request: ReturnType<typeof listApprovalRequests>[number], intent: ReturnType<typeof catalogRefreshIntent>) {
+  const approvalId = request.approvalRequestId;
+  const verified = verifyApprovalForExecution({ workspace: store.workspace, approvalId, expectedAgentId: state.project.agent_id,
+    expectedIntentId: intent.intentId, expectedIntentHash: sha256Hex(canonicalize(intent.intentPayload)),
+    expectedToolName: intent.toolName, expectedActionClass: intent.actionClass });
+  if (!verified.ok || !verified.approval || approvalRequestBindingDigest(verified.approval) !== approvalRequestBindingDigest(request)) return false;
+  try {
+    checkedEffectApprovers(store, state, { gate, approvalRequestId: approvalId, callerKey: `LOCAL_USER:${request.initiator}`, regulated: true }, verified.approval);
+    return true;
+  } catch (error) {
+    if (!(error instanceof A4StoreError)) throw error;
+    return false;
+  }
+}
 
 function comparison(route: A4Route) {
   const { workspace, store } = route;
@@ -58,7 +74,7 @@ function comparison(route: A4Route) {
   const live = refreshVolatileFacts(workspace, project);
   if (live.readOnly !== false || live.freeze?.active !== false || project.hold || project.stage === "retired" ||
     state.effects.some(row => row.state === "running") || state.practice) throw unavailable();
-  signedA4Floor(workspace);
+  const { approvalPolicySha256, required } = catalogApprovalRules(workspace);
   const verification = verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: false });
   if (verification.integrity.status !== "pass") throw unavailable();
   const finished = chain.find(link => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID &&
@@ -76,18 +92,20 @@ function comparison(route: A4Route) {
   const next = compilePlan({ profile, catalog, asOf: new Date().toISOString(), ...compileInputs(workspace, profile) });
   assertCatalogRefresh(before, next);
   const refresh = { projectId, projectHead: project.head_digest, gateId: gate.gate_id, previousPlanDigest: before.digest,
-    previousEntrySha256: snapshot.entrySha256 };
+    previousEntrySha256: snapshot.entrySha256, storageRegistrySha256: activationStorage(workspace, next), approvalPolicySha256 };
   const intent = catalogRefreshIntent(next, refresh);
   const reviewDigest = sha256Hex(canonicalize(intent.intentPayload));
   const agentId = project.agent_id;
   const request = listApprovalRequests({ workspace, agentId }).find(row => row.agentId === agentId && row.intentId === intent.intentId &&
     row.toolName === intent.toolName && row.actionClass === intent.actionClass &&
-    row.requireDistinctUsers && row.requiredApprovals >= 2 && !!row.initiator && row.boundHashes.intentHash ===
+    row.requireDistinctUsers && row.requiredApprovals >= required && !!row.initiator && row.boundHashes.intentHash ===
       sha256Hex(canonicalize(catalogRefreshIntent(next, { ...refresh, requesterUserId: row.initiator }).intentPayload)));
   const current = request && approvalStatusPayload({ workspace, agentId, approvalId: request.approvalRequestId });
   const requestDigest = request ? approvalRequestBindingDigest(request) : null;
   const requester = request?.initiator === principal.userId;
   const owner = principal.roles.includes("OWNER");
+  const invalid = request && current?.status === "QUORUM_MET" && (current.nextStep === "STOP" ||
+    !validGrant(store, state, gate, request, catalogRefreshIntent(next, { ...refresh, requesterUserId: request.initiator })));
   let canVote = false;
   if (request && !requester && current?.status === "PENDING" && request.rolesAllowed.some(role => principal.roles.includes(role))) {
     try { assertEffectVoteAllowed(workspace, state, gate, request.approvalRequestId, principal, true); canVote = true; }
@@ -96,13 +114,14 @@ function comparison(route: A4Route) {
   const view = {
     projectId, projectName: project.name, before: before.lock.catalog.version, after: next.lock.catalog.version,
     originalPlan: before.digest, updatedPlan: next.digest, policyDigest: before.runtimePolicy.policyDigest, reviewDigest,
+    sourceChanges: changedSourceReferences(before, next), approvalPolicySha256, storageRegistrySha256: refresh.storageRegistrySha256,
     changedControls: next.requirements.filter((row, index) => row.controlDigest !== before.requirements[index]?.controlDigest)
       .map(row => ({ id: row.controlId, title: catalog.controls.get(row.controlId)?.title, applies: row.applicability })),
     requirementCount: next.requirements.length,
-    canRequest: owner && (!current || ["EXPIRED", "DENIED", "CANCELLED", "CONSUMED"].includes(current.status)),
-    canVote, canApply: owner && requester && current?.status === "QUORUM_MET" && current.nextStep !== "STOP",
+    canRequest: owner && (!current || !!invalid || ["EXPIRED", "DENIED", "CANCELLED", "CONSUMED"].includes(current.status)),
+    canVote, canApply: owner && requester && !invalid && current?.status === "QUORUM_MET",
     requester, approvalRequestId: request?.approvalRequestId ?? null, requestDigest,
-    status: current?.status ?? "NEW", required: current?.quorum.required ?? 2, received: current?.quorum.received ?? 0,
+    status: invalid ? "STALE" : current?.status ?? "NEW", required: current?.quorum.required ?? required, received: current?.quorum.received ?? 0,
     expiresAt: request?.expiresTs ?? null
   };
   const bound = { ...refresh, requesterUserId: principal.userId };
@@ -119,17 +138,14 @@ function act(route: A4Route, input: Input) {
     createApprovalForIntent({
       workspace, agentId, ...intent, initiator: principal.userId, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
       leaseConstraints: { scopes: [], routeAllowlist: [], modelAllowlist: [] },
-      quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true }
+      quorumFloor: { requiredApprovals: view.required, requireDistinctUsers: true }
     });
   } else {
     if (!request || input.approvalRequestId !== view.approvalRequestId || input.requestDigest !== view.requestDigest) throw stale();
     const approvalId = request.approvalRequestId;
     if (input.action === "apply") {
       if (!view.canApply) throw forbidden();
-      const verified = verifyApprovalForExecution({ workspace, approvalId, expectedAgentId: agentId, expectedIntentId: intent.intentId,
-        expectedIntentHash: sha256Hex(canonicalize(intent.intentPayload)), expectedToolName: intent.toolName, expectedActionClass: intent.actionClass });
-      if (!verified.ok || !verified.approval || approvalRequestBindingDigest(verified.approval) !== input.requestDigest) throw stale();
-      checkedEffectApprovers(store, state, { gate, approvalRequestId: approvalId, callerKey: principal.key, regulated: true }, verified.approval);
+      if (!validGrant(store, state, gate, request, intent)) throw stale();
       const { signed } = signPlan({ workspace, plan: next, previous: null });
       const result = activateControlPlan({ workspace, signed, approvalRequestId: approvalId, reviewAgentId: agentId, refresh });
       return { ...view, status: "APPLIED", revision: result.revision, canApply: false };

@@ -6,6 +6,8 @@
  * are sufficient. The only unpinned metadata is the AMC binary version.
  */
 import { canonicalize } from "../../utils/json.js";
+import { sha256Hex } from "../../utils/hash.js";
+import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { digestOf } from "../digest.js";
 import { planReviewIntent } from "./sign.js";
 import type { CompiledPlan } from "./types.js";
@@ -50,6 +52,25 @@ export function assertCatalogRefresh(previous: CompiledPlan, next: CompiledPlan)
   if (policyDecision(previous) !== policyDecision(next)) throw new Error("The compiled decisions changed");
 }
 
+/** Include out-of-scope and excluded citations. A changed reference alone never makes a rule applicable. */
+export function changedSourceReferences(before: CompiledPlan, next: CompiledPlan) {
+  type Source = CompiledPlan["lock"]["sources"][number];
+  const key = (row: Source) => JSON.stringify([row.controlId, row.citationKey]);
+  const prior = new Map(before.lock.sources.map(row => [key(row), row]));
+  const requirements = new Map(next.requirements.map(row => [row.controlId, row]));
+  const changes = next.lock.sources.flatMap(updated => {
+    const previous = prior.get(key(updated));
+    if (!previous) throw new Error("A new citation needs a full review");
+    prior.delete(key(updated));
+    if (canonicalize(previous) === canonicalize(updated)) return [];
+    const decision = requirements.get(updated.controlId);
+    return [{ previous, updated, applicability: decision?.applicability ?? "outside_plan",
+      inScope: !!decision?.citationsInScope.includes(updated.citationKey) }];
+  });
+  if (prior.size) throw new Error("A removed citation needs a full review");
+  return changes;
+}
+
 /** Also stored in the signed activation journal. A grant cannot follow a later head or a different A4 revision. */
 export interface CatalogRefreshBinding {
   previousPlanDigest: string;
@@ -58,6 +79,15 @@ export interface CatalogRefreshBinding {
   projectHead: string;
   gateId: string;
   requesterUserId: string;
+  storageRegistrySha256: string;
+  approvalPolicySha256: string;
+}
+
+export function catalogApprovalRules(workspace: string) {
+  const { policy } = loadVerifiedApprovalPolicy(workspace);
+  if (!policy) throw new Error("A signed approval policy is required to review a catalog change");
+  const rule = approvalRuleForAction(policy, "SECURITY");
+  return { approvalPolicySha256: sha256Hex(canonicalize(policy)), required: Math.max(2, rule.requiredApprovals) };
 }
 
 export function catalogRefreshIntent(plan: CompiledPlan, binding: Omit<CatalogRefreshBinding, "requesterUserId"> & { requesterUserId?: string }) {

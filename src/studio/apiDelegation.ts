@@ -44,6 +44,7 @@ export interface StudioApiDelegationParams {
   privilegedApiLimiter: (key: string) => StudioApiRateLimitDecision;
   setRateLimitHeaders: (res: ServerResponse, decision: StudioApiRateLimitDecision) => void;
   nativeTaskService?: NativeTaskService;
+  catalogRecoveryOnly?: boolean;
   nativeAllowedOrigins?: readonly string[];
   nativeExecutionAllowed?: () => boolean;
 }
@@ -176,14 +177,18 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         }
         browserOwnerId = actor.userId;
       } else if (!signedObservation) {
-        if (!params.nativeTaskService) {
+        const service = params.nativeTaskService;
+        if (!service && !(params.catalogRecoveryOnly && params.pathname.startsWith("/api/v1/a4/"))) {
           params.json(params.res, 503, { error: "Native task service is unavailable." });
           return true;
         }
         // A renamed/recreated username must not inherit another user's task ownership.
         const principalId = apiAuth.isAdmin ? "bootstrap-admin"
           : `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
-        nativeTasks = { service: params.nativeTaskService, principalId, demo: actor.userId === "local-demo",
+        nativeTasks = { get service() {
+          if (!service) throw new Error("Native execution is unavailable while reviewing a catalog change.");
+          return service;
+        }, principalId, demo: actor.userId === "local-demo",
           nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
           executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }

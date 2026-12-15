@@ -96,7 +96,7 @@ import {
   describeAgentToken,
   readStudioState
 } from "./studioState.js";
-import { assertStandaloneWorkspace } from "../workspaces/workspacePaths.js";
+import { assertStandaloneWorkspace } from "../workspaces/standaloneWorkspace.js";
 import { studioAdminAuthority } from "./adminToken.js";
 import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
@@ -431,6 +431,8 @@ import {
 } from "../standard/standardApi.js";
 
 interface StudioApiOptions {
+  /** Require the same verified head the supervisor selected before starting any service. */
+  expectedCatalogRecoveryHead?: string;
   firstOwnerTerminal?: (code: string) => void;
   workspace: string;
   host: string;
@@ -1075,17 +1077,18 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 }> {
   const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
   if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
-  prepareAgentTokenIndex(options.workspace);
   const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
+  if (options.expectedCatalogRecoveryHead && recoveryHead !== options.expectedCatalogRecoveryHead) throw new Error("The recovery plan changed before startup.");
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
   if (recoveryHead) requireRecoveryVault(options.workspace);
   else {
+    prepareAgentTokenIndex(options.workspace);
     const passportStartup = capturePassportInitialization(options.workspace);
     await promptInitForApi(options.workspace);
     await passportStartup.initialize();
   }
-  const toolhub = new ToolHubService(options.workspace);
-  const nativeTaskService = createNativeTaskService({ workspace: options.workspace });
+  const toolhub = recoveryHead ? undefined : new ToolHubService(options.workspace);
+  const nativeTaskService = recoveryHead ? undefined : createNativeTaskService({ workspace: options.workspace });
   const orgSse = new OrgSseHub();
   const orgStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and principal, counted at the route (src/org is not edited)
   const remoteTraces = process.env.AMC_OTLP_REMOTE_TRACES === "1";
@@ -1364,7 +1367,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService,
+          nativeTaskService, catalogRecoveryOnly: !!recoveryHead,
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
@@ -5805,6 +5808,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (!toolhub) { json(res, 403, { error: "Only local catalog review is available." }); return; }
       if (pathname === "/toolhub/tools" && req.method === "GET") {
         if (!hasScope(auth, "toolhub:intent") && !hasAnyRole([...auth.roles], ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:intent"));
@@ -8320,7 +8324,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
     let nativeCleanupError: unknown;
     if (started) await endChatGPTConnections(options.workspace);
-    try { await nativeTaskService.close(); } catch (error) { nativeCleanupError = error; }
+    try { await nativeTaskService?.close(); } catch (error) { nativeCleanupError = error; }
     for (const socket of openSockets) {
       socket.setKeepAlive(false);
     }
@@ -8341,7 +8345,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     const release = settled.then(async () => {
       while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent();
       if (started) closeScoreSessionStores(options.workspace);
-      toolhub.close();
+      toolhub?.close();
     });
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -8360,11 +8364,13 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     const address = server.address();
     const host = typeof address === "object" && address ? address.address : options.host;
     const port = typeof address === "object" && address ? address.port : options.port;
-    setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
+    if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
       allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
         !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
-    drainIntegrationQueue();
-    schedulerTimer = setInterval(scheduledWork, 60_000);
+    if (!recoveryHead) {
+      drainIntegrationQueue();
+      schedulerTimer = setInterval(scheduledWork, 60_000);
+    }
     started = true;
     return { server, host, port, url: `http://${host}:${port}`, close: () => shutdown ??= stop() };
   } catch (error) {
