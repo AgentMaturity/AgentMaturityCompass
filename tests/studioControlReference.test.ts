@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { Ajv } from "ajv";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 
 const spec = generateFullOpenApiSpec();
-const ajv = new Ajv({ strict: false, formats: { password: true } });
+const ajv = new Ajv2020({ strict: false, validateFormats: false });
 function route(path: string, method = "get", status = "200") {
   const operation = spec.paths[path]?.[method] as OpenApiOperation | undefined;
   expect(operation, method + " " + path).toBeDefined();
@@ -86,6 +86,47 @@ describe("unversioned Studio and host operations", () => {
     expect(self.requestBody).toBeUndefined();
     expect(route("/diagnostic/auto-answer").responses).toHaveProperty("404");
     expect(route("/runs/{runId}/report.md").responses?.["200"]).toMatchObject({ content: { "text/markdown": {} } });
+  });
+
+  test("does not confuse agent permission, a human session and a tool lease", () => {
+    const intent = route("/toolhub/intent", "post");
+    expect(intent.security).toEqual([{ leaseToken: [] }]);
+    expect(intent.description).toContain("toolhub:intent");
+    expect(payload(intent)({ args: {} })).toBe(false);
+    expect(payload(intent)({ toolName: "read", requestedMode: "SIMULATE" })).toBe(true);
+    const execute = route("/toolhub/execute", "post");
+    expect(payload(execute)({ approvalId: "approved" })).toBe(false);
+    expect(payload(execute)({ intentId: "reviewed" })).toBe(true);
+    expect(route("/agent/approvals/{id}/status").description).toContain("toolhub:execute");
+    expect(route("/verify/receipt", "post").security).not.toContainEqual({ sessionCookie: [] });
+    expect(payload(route("/governor/check", "post"))({ actionClass: "UNKNOWN" })).toBe(false);
+  });
+
+  test("uses the stage and review inputs accepted by the browser controls", () => {
+    const read = route("/prompt-stages");
+    expect(read.security).toEqual([{ sessionCookie: [] }]);
+    expect(read.parameters?.filter(p => p.required).map(p => p.name)).toEqual(["agent", "project"]);
+    expect(read.responses?.["200"]).toMatchObject({ content: { "text/html": {} } });
+    const change = route("/prompt-stages", "post");
+    expect(change.parameters?.filter(p => p.in === "header" && p.required).map(p => p.name))
+      .toEqual(["x-amc-native-intent", "x-amc-native-csrf", "Origin"]);
+    const submit = payload(change);
+    const transition = { action: "apply", target: "draft", expected: null };
+    expect(submit(transition)).toBe(false);
+    expect(submit({ ...transition, subject: "4".repeat(64) })).toBe(true);
+    expect(submit({ action: "stream", event: "4".repeat(64), prompt: "Hello", maxTokens: 513 })).toBe(false);
+    const label = payload(route("/trace-reviews", "post"));
+    const vote = { id: "0".repeat(64), rubric: "1".repeat(64), sequence: 0 };
+    expect(label({ ...vote, action: { action: "recuse" } })).toBe(false);
+    expect(label({ ...vote, action: { action: "label", label: { kind: "abstain" } } })).toBe(true);
+    const draft = payload(route("/trace-reviews/drafts", "post", "201"));
+    const caseInput = { source: { agentId: "a", projectId: "p", leaseId: "l", eventId: "e" },
+      dataset: "set", expectedHead: "a".repeat(64), prompt: "Review the answer", reviewers: ["r1", "r2"] };
+    expect(draft(caseInput)).toBe(true);
+    expect(draft({ ...caseInput, reviewers: ["r1"] })).toBe(false);
+    const tryPrompt = payload(route("/trace-playground", "post"));
+    expect(tryPrompt({ baseline: "", candidate: "Hello", variables: {} })).toBe(true);
+    expect(tryPrompt({ baseline: "", candidate: "Hello", variables: { value: 123 } })).toBe(false);
   });
 
   test("separates an owner challenge from a Studio or host session", () => {

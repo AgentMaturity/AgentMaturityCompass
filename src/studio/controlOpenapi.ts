@@ -8,7 +8,7 @@ export const auditors = ["AUDITOR", "OWNER"] as const;
 
 // Host administration and Studio owner access are separate decisions. Host
 // sessions use the configured identity cookie, or the legacy host cookie.
-type Scheme = "public" | "pending" | "host" | "hostAdmin" | "signedIn" | "session" | "lease" | "agent" | "anyPrincipal";
+type Scheme = "public" | "pending" | "host" | "hostAdmin" | "signedIn" | "session" | "lease" | "agent" | "anyPrincipal" | "agentOrAdmin";
 const schemes: Record<Scheme, Record<string, unknown[]>[]> = {
   public: [],
   pending: [{ ownerChallenge: [] }],
@@ -17,6 +17,7 @@ const schemes: Record<Scheme, Record<string, unknown[]>[]> = {
   signedIn: [{ sessionCookie: [] }, { adminToken: [] }],
   session: [{ sessionCookie: [] }],
   lease: [{ leaseToken: [] }],
+  agentOrAdmin: [{ adminToken: [] }, { agentToken: [] }, { leaseToken: [] }],
   anyPrincipal: [{ sessionCookie: [] }, { adminToken: [] }, { agentToken: [] }, { leaseToken: [] }],
   agent: [{ agentToken: [] }, { leaseToken: [] }]
 };

@@ -1,7 +1,7 @@
 import { traceHead, traceBody, traceEnd } from "./traceShell.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { localPreviewModel, streamStagePreview } from "./stagePreviewStream.js";
-import { z } from "zod";
+import { stageAction as actions, stageName as name, stageDigest as sha } from "./tracePromptInputs.js";
 import { BrowserReviewSession } from "../casebooks/traceReviewIdentity.js";
 import { readBoundedBody } from "../gateway/requestBody.js";
 import { editStageSnapshot, listStageSnapshots, readStageSnapshot, stageSnapshotPath } from "../prompt/promptStageEdits.js";
@@ -12,15 +12,7 @@ import { TraceAccessDenied } from "../watch/projectTraceGrants.js";
 
 export class StageVaultLocked extends Error {}
 export const STAGE_EDITOR = "/prompt-stages";
-const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/), sha = z.string().regex(/^[a-f0-9]{64}$/);
-const selection = z.string().min(1).max(96);
-const transition = z.strictObject({ expected: sha.nullable(), target: selection });
-const actions = z.discriminatedUnion("action", [
-  z.strictObject({action:z.literal("stream"),event:sha,prompt:z.string().min(1).max(4096),maxTokens:z.number().int().min(1).max(512)}),
-  z.strictObject({ action: z.literal("open"), snapshot: selection }),
-  z.strictObject({ action: z.literal("save"), snapshot: selection, parentSha256: sha, instructions: z.string().min(1).max(16384) }),
-  transition.extend({ action: z.literal("prepare") }), transition.extend({ action: z.literal("apply"), subject: sha }),
-]);
+
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 export async function serveStageEditor(req: IncomingMessage, res: ServerResponse, workspace: string,

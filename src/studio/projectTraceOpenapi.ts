@@ -271,6 +271,8 @@ function read(name: "spans" | "span" | "export"): OpenApiOperation {
   };
 }
 
+export const traceFilterSchemas = Object.fromEntries(pageParams.map(({ name, schema }) => [name, schema]));
+
 export function projectTraceEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const base = "/api/v1/trace-projections/";
   return {

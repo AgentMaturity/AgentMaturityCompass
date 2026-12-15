@@ -5,17 +5,11 @@ import { PERSONA_REFUSAL_TEXT, personaDigest, personaRefusal } from "../evolve/e
 import { readBoundedBody } from "../gateway/requestBody.js";
 import { interpolatePromptText } from "../prompt/assembly/interpolate.js";
 import { PromptAssemblyError } from "../prompt/assembly/promptErrors.js";
-import { VARIABLE_NAME_PATTERN } from "../prompt/assembly/promptTypes.js";
+import { playgroundInput as input } from "./tracePromptInputs.js";
 import type { ProjectedSpan } from "../watch/traceProjection.js";
 
 export const TRACE_PLAYGROUND = "/trace-playground";
 export const playgroundFields = new Set(["agent", "project", "lease", "event"]);
-const text = z.string().max(16384);
-const input = z.strictObject({
-  baseline: text, candidate: text.min(1),
-  variables: z.record(z.string().max(64).regex(VARIABLE_NAME_PATTERN), z.string().max(1024))
-    .refine(values => Object.keys(values).length <= 32, "Use at most 32 variables."),
-});
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",

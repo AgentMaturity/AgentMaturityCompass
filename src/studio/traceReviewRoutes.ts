@@ -11,7 +11,7 @@ import {
   showTraceCase,
   traceCaseInbox,
 } from "../casebooks/traceCaseReview.js";
-import { traceLabels } from "../casebooks/traceCaseRubrics.js";
+import { reviewSubmission as submission } from "../casebooks/traceCaseInputs.js";
 import { readBoundedBody } from "../gateway/requestBody.js";
 import {
   assertNativeBrowserAdmission,
@@ -20,19 +20,7 @@ import {
   NativeAdmissionError,
 } from "./nativeAdmission.js";
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const submission = z.strictObject({
-  id: digest,
-  sequence: z.number().int().min(0).max(511),
-  rubric: digest,
-  action: z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("label"), label: traceLabels }),
-    z.strictObject({
-      action: z.literal("recuse"),
-      reason: z.string().trim().min(1).max(8192),
-    }),
-  ]),
-});
+const digest = submission.shape.id;
 const esc = (value: unknown) => escapeReportHtml(String(value));
 const shell = (title: string, body: string) =>
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +

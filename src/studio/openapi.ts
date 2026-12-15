@@ -32,6 +32,8 @@ import { hostOperations } from "./hostOpenapi.js";
 import { localControlOperations } from "./localControlOpenapi.js";
 import { accountAndApprovalOperations } from "./accountAndApprovalOpenapi.js";
 import { assessmentControls } from "./assessmentOpenapi.js";
+import { toolControls } from "./toolControlOpenapi.js";
+import { traceControls } from "./traceControlOpenapi.js";
 import { studioEntryOperations } from "./studioEntryOpenapi.js";
 import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
 import { readers } from "./controlOpenapi.js";
@@ -226,8 +228,9 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/toolhub/tools": {
       get: {
         summary: "List signed ToolHub tools grouped by declared provider context",
+        description: "Requires a workspace reader, admin token or an agent with toolhub:intent.",
         tags: ["Studio", "Enforce", "Fleet", "ToolHub"],
-        security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
+        security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }, { leaseToken: [] }],
         responses: {
           "200": jsonResponse("Fail-closed read-only ToolHub context projection", "#/components/schemas/ToolContextProjection"),
           "401": errJson("Unauthorized")
@@ -2084,6 +2087,8 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...localControlOperations(),
     ...accountAndApprovalOperations(),
     ...assessmentControls(),
+    ...toolControls(),
+    ...traceControls(),
     ...studioEntryOperations(),
     ...governanceOperations(),
     ...marketplaceOperations(),
