@@ -50,12 +50,31 @@ describe("actual Studio approval signing requires authenticated browser authorit
     expect(getApprovalInboxItem(selection).contextIntegrity.valid).toBe(true);
     return { approvalRequestId, selection };
   }
+  const emptyBody = Symbol("no request body");
   function post(path: string, session: Session, overrides: Record<string, string | undefined> = {}, body: unknown = { decision: "APPROVE_EXECUTE", reason: "Reviewed exact request." }) {
     const headers: Record<string, string> = { "content-type": "application/json", origin, cookie: `amc_session=${session.token}`,
       [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE, [NATIVE_CSRF_HEADER]: nativeCsrfTokenForSession(session.payload) };
     for (const [key, value] of Object.entries(overrides)) { if (value === undefined) delete headers[key]; else headers[key] = value; }
-    return fetch(origin + path, { method: "POST", headers, body: JSON.stringify(body) });
+    return fetch(origin + path, { method: "POST", headers, body: body === emptyBody ? undefined : JSON.stringify(body) });
   }
+
+  it("does not turn a missing choice on the older approve route into permission to act", async () => {
+    const p = pending();
+    const path = `/approvals/${p.approvalRequestId}/approve`;
+    for (const body of [emptyBody, {}, { reason: "Still reviewing." }]) {
+      const response = await post(path, owner, {}, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringMatching(/decision.*mode/i) });
+      expect(listApprovalDecisions(p.selection)).toEqual([]);
+      expect(getApprovalInboxItem(p.selection).status).toBe("PENDING");
+    }
+    const canonical = await post(`/approvals/requests/${p.approvalRequestId}/decide`, owner, {}, { mode: "EXECUTE" });
+    expect(canonical.status).toBe(400);
+    expect(listApprovalDecisions(p.selection)).toEqual([]);
+    const simulation = await post(path, owner, {}, { mode: "SIMULATE", reason: "Dry run only." });
+    expect(simulation.status).toBe(200);
+    expect(listApprovalDecisions(p.selection).map(row => row.decision)).toEqual(["APPROVE_SIMULATE"]);
+  });
 
   it("returns derived proof and effective VIEWER roles for the actual tracked demo session", async () => {
     const response = await fetch(`${origin}/auth/me`, { headers: { cookie: `amc_session=${demo.token}` } });

@@ -209,13 +209,18 @@ export async function decideApprovalInStudio(params: {
   if (params.requireExplicitDecision && !params.input.decision) {
     throw new ApprovalStudioError(400, "decision is required");
   }
-  const decision = params.input.decision ?? (params.input.mode === "SIMULATE" ? "APPROVE_SIMULATE" : "APPROVE_EXECUTE");
+  // The older approve URL also accepts an explicit mode. A missing choice cannot authorize execution.
+  const decision = params.input.decision ?? (params.input.mode === "SIMULATE" ? "APPROVE_SIMULATE"
+    : params.input.mode === "EXECUTE" ? "APPROVE_EXECUTE" : undefined);
+  if (params.actor.isAdmin && decision !== "DENY") {
+    throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED, undefined, ADMIN_TOKEN_REFUSED_CODE);
+  }
+  if (!decision) {
+    throw new ApprovalStudioError(400, "Choose a decision or mode before approving. No decision was recorded.");
+  }
   const mode = decision === "APPROVE_SIMULATE" ? "SIMULATE" : decision === "APPROVE_EXECUTE" ? "EXECUTE" : "SIMULATE";
   if (params.input.mode && decision !== "DENY" && params.input.mode !== mode) {
     throw new ApprovalStudioError(400, "decision and mode conflict");
-  }
-  if (params.actor.isAdmin && decision !== "DENY") {
-    throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED, undefined, ADMIN_TOKEN_REFUSED_CODE);
   }
 
   const inbox = requireTrustedPendingApproval({

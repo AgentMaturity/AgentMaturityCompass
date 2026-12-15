@@ -63,7 +63,7 @@ describe("the admin token cannot approve in Studio", () => {
   }
 
   it.each([
-    ["approve with no decision (the route's default is approve and run)", (id: string) => `/approvals/${id}/approve`, undefined],
+    ["approve with no decision", (id: string) => `/approvals/${id}/approve`, undefined],
     ["approve and run", (id: string) => `/approvals/${id}/approve`, { decision: "APPROVE_EXECUTE", reason: "Reviewed." }],
     ["approve as a dry run only", (id: string) => `/approvals/${id}/approve`, { decision: "APPROVE_SIMULATE", reason: "Reviewed." }],
     ["decide: approve and run", (id: string) => `/approvals/requests/${id}/decide`, { decision: "APPROVE_EXECUTE", reason: "Reviewed." }],
