@@ -2,7 +2,7 @@
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
-import { bindChoices, choiceTarget, validToolAnswer } from "./a4Choices.js";
+import { bindChoices, choiceTarget, missingToolMessage, validToolAnswer } from "./a4Choices.js";
 import { apiGet, apiNativeRequest, navigationPending, onClaims, onProjectRequestFailure, waitForPage, whoami } from "./api.js";
 import { watchA4Session } from "./a4Session.js";
 import { installClaimStrip } from "./components/claimBadge.js";
@@ -508,9 +508,11 @@ function mountProject(projectId, options, session) {
         const edited = [...scope.querySelectorAll("form[data-a4-answers] textarea[name]")]
           .filter((field) => field.value.trim() !== field.defaultValue.trim());
         if (edited.length === 0) throw new Error("No answer was changed. Nothing was sent.");
-        if (stage === "assemble" && value("path") === "native" && value("autonomy") === "act_with_approval" &&
-            (!value("tools") || !validToolAnswer(state.toolScope, answerValue(scope.querySelector('[name="tools"]'))))) {
-          throw new Error("Choose the tools this task needs or select Give advice only. Nothing was sent.");
+        if (stage === "assemble" && value("path") === "native" && value("autonomy") === "act_with_approval") {
+          const raw = value("tools") ? answerValue(scope.querySelector('[name="tools"]')) : null;
+          if (!validToolAnswer(state.toolScope, raw)) throw new Error("Choose the tools this task needs or select Give advice only. Nothing was sent.");
+          const dependency = missingToolMessage(raw);
+          if (dependency) throw new Error(dependency + " Nothing was sent.");
         }
         return { ...post("Save answers", stagePath("answers"), { expectedHeadSeq: answerBase ?? state.project.headSeq, clientRequestId: uuid(),
           answers: edited.map((field) => ({ questionId: field.name, value: field.value.trim() ? answerValue(field) : null })) }, [], () => dropAnswerDrafts(card)), answers: true };

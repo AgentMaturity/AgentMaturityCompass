@@ -14,7 +14,7 @@ The selected agent remains attached to the task after creation. Its tools and ap
 
 ## Choose what the task may access
 
-**No tools** lets the model use the prompt and its recorded conversation. It cannot inspect your project. **Workspace tools** shows the actual signed tool scope: paths, denied paths, hosts, commands and any native Linux sandbox writable directories. AMC pins the displayed configuration digest when admitting the task. A changed scope requires a new task after review; an existing task cannot silently acquire new grants.
+**No tools** lets the model use the prompt and its recorded conversation. It cannot inspect your project. **Workspace tools** shows the actual signed tool scope: paths, denied paths, hosts, commands and any native Linux sandbox writable directories. For a new task AMC saves the displayed configuration digest and the available tool names. An A4 plan can select fewer tools. Earlier task records keep their original identity. A changed scope requires a new task after review; an existing task cannot silently acquire new grants.
 
 Workspace tools require valid signed configuration and an approval policy with a nonzero quorum for high-impact writes. A task's pending approval links open the existing approval inbox, where authorized reviewers see the real request and its digest. Task output cannot approve itself. Existing roles, distinct-reviewer rules and quorum remain in force. Merely displaying an approval card does not authorize an effect.
 

@@ -633,7 +633,10 @@ framework through a scaffold, connect instructions and a trace import.
   A file digest check needs `fs.read`. A command check needs `bash`. A missing tool never gets added just to run a check.
   Review the names on the native plan before approving it. Each tool call still needs the signed approval quorum.
 - **What stays fixed.** Native Assemble records the chosen names and signed policy digest in the graph, saved preset and
-  task. The task keeps this limit on resume and fork. A changed policy calls for a new review. A plan created before
+  task. The task keeps this limit on resume and fork. To start a background job, explicitly select both
+  `job_start` and `bash`. To review another agent’s requests, select
+  `acp_delegate_permission` with `acp_delegate`. AMC never adds the other permission for you.
+  A changed policy calls for a new review. A plan created before
   individual tool selection that asked for fewer tools must be proposed again. Older API clients that omit `tools`
   with `act_with_approval` request all supported signed tools. New plans list each one. External runtimes must enforce
   their own selection. A text reply by itself cannot establish that the agent used a tool.

@@ -15,7 +15,7 @@ import { checkToolsetReadiness } from "../../agent/agentToolset.js";
 import { loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
 import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus } from "../../enforce/resourceManifest.js";
 import { typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
-import { studioToolAvailable, toolNamesSchema } from "../../agent/nativeToolSelection.js";
+import { eligibleStudioTools, toolNamesSchema } from "../../agent/nativeToolSelection.js";
 import { isActionClass } from "../../governor/actionCatalog.js";
 import { openLedger } from "../../ledger/ledger.js";
 import { listMechanicProfiles } from "../../mechanic/profiles.js";
@@ -304,7 +304,7 @@ async function propose(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   }
   const capabilities = listValue(values.get("capabilities"));
   const shell = facts.shell && "decision" in facts.shell ? facts.shell.decision : "refused";
-  const available = (config?.scope.tools ?? []).filter(tool => !native || studioToolAvailable(tool.name, shell));
+  const available = native ? eligibleStudioTools(config?.scope.tools ?? [], shell) : config?.scope.tools ?? [];
   const chosenTools = listValue(values.get("tools"));
   // Pin names as well as the policy. A later change in runtime support must never expand a reviewed build.
   const restricted = native && tools === "workspace";

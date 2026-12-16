@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { studioToolAvailable } from "../src/agent/nativeToolSelection.js";
+import { eligibleStudioTools, studioToolAvailable } from "../src/agent/nativeToolSelection.js";
 import { answerGaps, parseProvider, workflowPlanOf } from "../src/a4/spec/assemble.js";
 
 /**
@@ -12,10 +12,10 @@ it("keeps an invalid native tool selection from becoming the full workspace scop
   const answer = (questionId: string, value: unknown) =>
     ({ questionId, value, source: "user" as const, answeredAtRevision: 1, dependencyDigest: "0".repeat(64) });
   const common = [answer("path", "native"), answer("autonomy", "act_with_approval")];
-  for (const tools of [null, {}, false, "  ", [], [null], ["fs.read", 2], ["fs.read", ""], ["fs.read", "fs.read"], ["*"], ["fs.read,fs.write"]]) {
+  for (const tools of [null, {}, false, "  ", [], [null], ["fs.read", 2], ["fs.read", ""], ["fs.read", "fs.read"], ["*"], ["fs.read,fs.write"], ["fs.read", "job_start"], ["acp_delegate_permission"]]) {
     expect(answerGaps([...common, answer("tools", tools)], new Map()).invalid, JSON.stringify(tools)).toContain("tools");
   }
-  for (const tools of [["fs.read"], "fs.read\nglob"]) {
+  for (const tools of [["fs.read"], "fs.read\nglob", ["job_start", "bash"], ["acp_delegate"], ["acp_delegate_permission", "acp_delegate"]]) {
     expect(answerGaps([...common, answer("tools", tools)], new Map()).invalid).not.toContain("tools");
   }
   expect(answerGaps(common, new Map()).invalid).not.toContain("tools"); // omitted by legacy callers
@@ -27,6 +27,10 @@ it("does not offer a command or background job without its required shell", () =
   expect(studioToolAvailable("job_start", "unconfined-opt-in")).toBe(false);
   expect(studioToolAvailable("bash", "confined")).toBe(true);
   expect(studioToolAvailable("bash", "unconfined-opt-in")).toBe(true);
+  const jobs = [{ name: "job_start" }, { name: "acp_delegate_permission" }];
+  expect(eligibleStudioTools(jobs, "confined")).toEqual([]);
+  const complete = [...jobs, { name: "bash" }, { name: "acp_delegate" }];
+  expect(eligibleStudioTools(complete, "confined")).toEqual(complete);
 });
 
 describe("parseProvider", () => {

@@ -18,7 +18,7 @@ import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credenti
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { studioToolAvailable } from "../agent/nativeToolSelection.js";
+import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -146,7 +146,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   }
   const shellOptIn = unconfinedShell ? "cli-flag" as const : undefined;
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
-    return selectSupportedNativeTools(snapshot).filter(tool => studioToolAvailable(tool.name, shell.decision));
+    return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision);
   }
   function assertToolPin(d: NativeTaskDescriptor): void {
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
@@ -533,15 +533,21 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         preparedInput = prepareNativeTaskInput(input, input.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
         const needed = assertNativeTaskValidationPin(validationConfig, input.validation);
-        if (input.validation || input.toolNames) {
+        // An exact retry above keeps its original signed descriptor. Only new admissions pin
+        // the names behind an ordinary workspace request, under the digest the caller saw.
+        let admittedNames: string[] | undefined;
+        if (input.tools === "workspace" || input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
-          const available = new Set(offeredTools(tools).map(tool => tool.name));
+          const available = offeredTools(tools).map(tool => tool.name);
           const pinned = tools.signatureValid && !!input.toolsDigest && tools.digestSha256 === input.toolsDigest;
-          if (input.toolNames && (!pinned || input.toolNames.some(name => !available.has(name))))
+          if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name))))
             throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "Choose tools from the current signed workspace policy.");
           if (input.validation && (actor.demo || input.tools !== "workspace" || !pinned
-            || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.has(name))))
+            || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.includes(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
+          if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "Review the current signed workspace policy.");
+          if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No signed tool is available for this Studio task.");
+          admittedNames = input.toolNames ? [...input.toolNames] : available.sort();
         }
         assertNativeStorageAdmission(workspace); capacity();
         const tasks = descriptors.list();
@@ -552,7 +558,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
-          ...(input.toolNames ? { toolNames: [...input.toolNames] } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),

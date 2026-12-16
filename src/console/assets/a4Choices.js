@@ -65,6 +65,8 @@ function toolDetails(ctx, name) {
   const limits = [["Paths", tool.paths], ["Excluded", tool.deniedPaths], ["Hosts", tool.hosts], ["Programs", tool.binaries]]
     .filter(([, items]) => Array.isArray(items) && items.length)
     .map(([label, items]) => label + " " + items.join(", "));
+  if (name === "job_start") limits.push("Also needs Run a command.");
+  if (name === "acp_delegate_permission") limits.push("Also needs Ask another agent.");
   return '<small class="a4-q-help muted">' + [tool.actionClass, ...limits].map(esc).join(" · ") + "</small>";
 }
 
@@ -81,6 +83,13 @@ export function buildAccess(session, scope) {
   const rows = names.map(name => `<li>${esc(toolLabel(name))}${current ? toolDetails({ toolScope: scope }, name) : ""}</li>`);
   return `<p><strong>Selected tools</strong> · Each call needs approval.</p><ul class="a4-rows">${rows.join("")}</ul>
     ${current ? "" : '<p class="status-bad">Check access again before approving. AMC could not confirm the limits for this plan. Run Understand and propose again.</p>'}`;
+}
+
+export function missingToolMessage(raw) {
+  const names = entries(raw);
+  if (names.includes("job_start") && !names.includes("bash")) return "To start a job, also select Run a command or remove Start a job.";
+  if (names.includes("acp_delegate_permission") && !names.includes("acp_delegate")) return "To review another agent’s requests, also select Ask another agent or remove the review tool.";
+  return "";
 }
 
 export function validToolAnswer(scope, raw) {

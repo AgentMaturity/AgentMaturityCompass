@@ -97,6 +97,7 @@ test("a single governed read qualifies a pinned file only after detached verific
     expect(response.status, JSON.stringify(response.body)).toBe(202);
     const start = response.body.data;
     expect(start.completion.status).not.toBe("checks-passed");
+    expect(start.toolNames).toContain("fs.read");
     const inspect = async () => (await f.poll(start.taskId)).task;
     await f.settle(start.taskId);
     await expect.poll(async () => (await inspect()).queue?.state, { timeout: 15_000, interval: 500 }).toBe("VERIFIED");

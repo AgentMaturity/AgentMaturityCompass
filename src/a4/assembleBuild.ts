@@ -155,7 +155,7 @@ async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unkno
   const clientRequestId = randomUUID();
   const start: NativeTaskStartRequest = { clientRequestId, agentId, provider: session.provider, ...(session.model === null ? {} : { model: session.model }),
     tools: session.tools, ...(session.tools === "workspace" ? { toolsDigest: session.toolsDigest! } : {}),
-    ...(session.toolNames ? { toolNames: session.toolNames } : {}),
+    ...(session.tools === "workspace" ? { toolNames: [...allowed].sort() } : {}),
     ...(plan.checkIds.length > 0 ? { validation: { configSha256: plan.configSha256!, checkIds: plan.checkIds } } : {}),
     prompt: task.prompt, maxSteps: Math.min(session.maxSteps, config.limits.maxSteps), maxTokens: Math.min(session.maxTokens, config.limits.maxTokens) };
   // The body Studio's service parses: one it would refuse is never journaled (Review could never pass on it).

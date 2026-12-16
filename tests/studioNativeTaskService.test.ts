@@ -70,6 +70,23 @@ test("Studio offers local and hosted Chat Completions routes without sharing key
   expect((await s.configuration(actor)).providers.map(p => p.id)).toEqual(["stub"]);
 });
 
+async function recordedTools(id: string | null) {
+  const { readEventPayload } = await import("../src/session/eventPayload.js");
+  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
+  const { parseRequestHeaderMeta } = await import("../src/session/requestHeaderMeta.js");
+  const events = rows(id);
+  return events.filter(item => item.event_type === "request/header").map(header => {
+    const item = parseRequestHeaderMeta(header.meta_json);
+    const row = events.find(e => e.event_type === "request/tools" && e.id === item?.toolSchemaEventId);
+    if (!row) throw new Error("Missing requested tool list");
+    expect(row.writer_sig).not.toBe("unsigned");
+    expect(row.payload_sha256).toBe(item?.toolSchemaSha256);
+    const raw = readEventPayload(root, row, { maxBytes: 4_000_000 });
+    if (raw.status !== "ok") throw new Error("Missing request tools");
+    return parseToolSchemas(raw.bytes)?.map(tool => tool.name);
+  });
+}
+
 test("Studio offers a signed read-only subset without advertising unknown or misclassified tools", async () => {
   const config = defaultToolsConfig();
   config.tools.allowedTools = config.tools.allowedTools.filter(tool => ["fs.read", "glob", "grep"].includes(tool.name));
@@ -89,12 +106,28 @@ test("Studio offers a signed read-only subset without advertising unknown or mis
   const demonstration = await s.configuration(actor);
   expect(demonstration.scope.ready).toBe(false);
 
+  // The normal Studio request supplies the signed policy digest without a list of names.
+  const owner = { ...actor, demo: false };
+  const request = { ...input(), tools: "workspace" as const, toolsDigest: setup.scope.digest! };
+  const first = await s.start(owner, request);
+  const displayed = setup.scope.tools.map(tool => tool.name).sort();
+  const current = () => s.poll(owner, first.taskId).task;
+  await expect.poll(() => {
+    const sessionId = current().sessionId;
+    return !!sessionId && rows(sessionId).some(event => event.event_type === "request/header");
+  }, { timeout: 25_000, interval: 250 }).toBe(true);
+  const task = current();
+  expect((await recordedTools(task.sessionId))[0]?.sort()).toEqual(displayed);
+  expect(task.toolNames?.slice().sort()).toEqual(displayed);
+  expect((await s.start(owner, request)).taskId).toBe(first.taskId);
+  if (task.state === "running") s.cancel(owner, task.taskId, task.revision);
+
   config.tools.allowedTools = [{ name: "fs.write", actionClass: "READ_ONLY" }];
   initToolsConfig(root, config);
   const incompatible = await s.configuration({ ...actor, demo: false });
   expect(incompatible.scope.ready).toBe(false);
   expect(incompatible.scope.tools).toEqual([]);
-});
+}, 60_000);
 function rows(sessionId?: string | null) {
   const ledger = openLedger(root, { readonly: true });
   try { return ledger.getAllEvents().filter(row => !sessionId || row.session_id === sessionId); } finally { ledger.close(); }
@@ -131,8 +164,6 @@ test("Studio refuses invalid tool choices before starting or signing a task", as
 }, 30_000);
 
 test("a checked tool selection narrows the actual model request, including restart and fork", async () => {
-  const { readEventPayload } = await import("../src/session/eventPayload.js");
-  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
   const policy = defaultToolsConfig();
   policy.tools.allowedTools = [
     { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
@@ -152,23 +183,9 @@ test("a checked tool selection narrows the actual model request, including resta
   const starting = s.start(owner, request);
   selected.push("fs.write");
   const task = await starting;
-  const { parseRequestHeaderMeta } = await import("../src/session/requestHeaderMeta.js");
-  const recorded = (id: string | null) => {
-    const events = rows(id);
-    return events.filter(item => item.event_type === "request/header").map(header => {
-      const item = parseRequestHeaderMeta(header.meta_json);
-      const row = events.find(e => e.event_type === "request/tools" && e.id === item?.toolSchemaEventId);
-      if (!row) throw new Error("Missing requested tool list");
-      expect(row.writer_sig).not.toBe("unsigned");
-      expect(row.payload_sha256).toBe(item?.toolSchemaSha256);
-      const raw = readEventPayload(root, row, { maxBytes: 4_000_000 });
-      if (raw.status !== "ok") throw new Error("Missing request tools");
-      return parseToolSchemas(raw.bytes)?.map(tool => tool.name);
-    });
-  };
   const first = await idle(s, task.taskId, owner);
   expect(first.toolNames).toEqual(["fs.read"]);
-  expect(recorded(first.sessionId)).toEqual([["fs.read"]]);
+  expect(await recordedTools(first.sessionId)).toEqual([["fs.read"]]);
   await expect(s.start(owner, request)).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
   await s.release(owner, task.taskId, first.revision);
   await s.close();
@@ -177,11 +194,11 @@ test("a checked tool selection narrows the actual model request, including resta
   expect(resumed.toolNames).toEqual(["fs.read"]);
   await next.turn(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: resumed.revision, prompt: "One more fictional request." });
   const after = await idle(next, task.taskId, owner);
-  expect(recorded(after.sessionId)).toEqual([["fs.read"], ["fs.read"]]);
+  expect(await recordedTools(after.sessionId)).toEqual([["fs.read"], ["fs.read"]]);
   const child = await next.fork(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: after.revision });
   expect(child.toolNames).toEqual(["fs.read"]);
   await next.turn(owner, child.taskId, { clientRequestId: randomUUID(), expectedRevision: child.revision, prompt: "A third fictional request." });
-  expect(recorded((await idle(next, child.taskId, owner)).sessionId).flat()).toEqual(["fs.read"]);
+  expect((await recordedTools((await idle(next, child.taskId, owner)).sessionId)).flat()).toEqual(["fs.read"]);
   expect((await next.configuration(owner)).scope.tools).toEqual(scope.tools);
 }, 120_000);
 

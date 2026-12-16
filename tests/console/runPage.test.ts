@@ -1,7 +1,7 @@
 // Run a task (studio-ui "run" slice): the task's route comes from the task's own fields only, and the result's chips
 // open the full notices.
 import { describe, expect, test } from "vitest";
-import { choiceField, answerSummary, buildAccess } from "../../src/console/assets/a4Choices.js";
+import { choiceField, answerSummary, buildAccess, missingToolMessage } from "../../src/console/assets/a4Choices.js";
 import { renderTaskScope, taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
   STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel, renderTaskVerification } from "../../src/console/assets/nativeTasksView.js";
 import { nativeEvidenceVerdict } from "../../src/studio/nativeTaskVerdict.js";
@@ -31,6 +31,10 @@ test("A4 shows only the current signed choices and the exact tools covered by ap
   expect(changed).toContain('value="fs.read"');
   expect(changed).toContain("No longer available");
   expect(changed).toContain("glob");
+  expect(missingToolMessage(["job_start"])).toContain("Run a command");
+  expect(missingToolMessage("acp_delegate_permission")).toContain("Ask another agent");
+  expect(missingToolMessage("acp_delegate_permission\nacp_delegate")).toBe("");
+  expect(missingToolMessage(["bash", "job_start"])).toBe("");
   expect(choiceField({ ...ctx, toolScope: null }, tools, null, "Tools")).toContain("Give advice only");
   expect(choiceField({ ...ctx, toolScope: { ready: false, tools: readTools } }, tools, null, "Tools")).not.toContain('value="fs.write"');
 });

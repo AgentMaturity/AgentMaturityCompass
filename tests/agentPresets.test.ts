@@ -111,6 +111,8 @@ it("runs a signed A4 selection under its reviewed approval policy and refuses a 
   const first = run();
   expect(first.status, first.stderr + first.stdout).toBe(0);
   expect(first.stderr + first.stdout).toContain("tool writes are scoped to: (nothing)");
+  expect(first.stderr + first.stdout).toContain("This selection does not include a shell");
+  expect(first.stderr + first.stdout).not.toMatch(/shell commands run inside|shell runs UNCONFINED/);
   const changedGate = run("--approval-mode", "accept-edits");
   expect(changedGate.status, changedGate.stderr).toBe(1);
   expect(changedGate.stderr).toMatch(/reviewed approval/i);
