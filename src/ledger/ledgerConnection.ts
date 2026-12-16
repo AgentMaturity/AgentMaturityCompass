@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
 import { dirname, join, resolve } from "node:path";
 import { ensureSigningKeys } from "../crypto/keys.js";
-import { assertNoRestore } from "../lifecycle/restoreLock.js";
+import { assertNoRestore, withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { getOrCreateSqlitePool, type SqliteConnectionLease } from "../storage/sqlitePool.js";
 import { containedExists } from "../utils/containedFs.js";
 import { ensureDir } from "../utils/fs.js";
@@ -76,6 +76,10 @@ export function openLedgerConnection(
 
   assertNoRestore(workspace);
   assertStorageAdmission(workspace);
+  return withWriterAdmission(workspace, () => openWriter(workspace, dbPath, options));
+}
+
+function openWriter(workspace: string, dbPath: string, options: LedgerOpenOptions & { unsignedSignatures: boolean }) {
   if (pinProtectedLedger(workspace) && options.unsignedSignatures) throw new Error("protected ledger requires signed evidence");
   // A receipt arriving asynchronously must not initialize a store or reuse a pooled handle to a moved file.
   if (options.existingOnly) {

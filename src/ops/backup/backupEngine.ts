@@ -699,6 +699,7 @@ export async function restoreBackup(params: {
   assertStorageAdmission(target);
   const scratch = makeScratch(operator, "backup.restore-scratch-admit");
   const stage = restoreStage(scratch, checkpointWorkspace);
+  let published = false;
   let failure: { cause: unknown } | undefined;
   try {
     for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);
@@ -729,6 +730,7 @@ export async function restoreBackup(params: {
       if (existed) checkOfflineDestination(target, stage);
       else ensureDir(dirname(target));
       const result = commitRestore(stage, target, existed);
+      published = true;
       if (!inspection && !copy && verify.report.trusted && ledger.ok && warnings.every(isInfo) && !publishHead()) {
         // The rename has committed. Preserve every copy and surface the location even if warning storage also failed.
         const issue = "Keep this copy offline. AMC could not confirm the signed restore position on this machine. Check storage and verify the evidence before use.";
@@ -741,7 +743,11 @@ export async function restoreBackup(params: {
     };
     const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
       const result = existed ? withRestoreLock(target, stage, publish) : publish();
-      if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
+      try {
+        if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
+      } catch {
+        warnAfterCommit("Keep this copy offline. The restore finished but private staging files may remain at " + scratch + ". Protect this folder and keep the report.");
+      }
       return result;
     });
     let disposition: RestoreDisposition = inspection ? "inspection" : !warnings.every(isInfo) ? "unverified" : copy ? "offline-copy" : "recovered";
@@ -761,7 +767,7 @@ export async function restoreBackup(params: {
     failure = { cause };
     throw cause;
   } finally {
-    cleanupScratch(operator, scratch, "backup.restore-scratch", failure);
+    if (!published) cleanupScratch(operator, scratch, "backup.restore-scratch", failure);
   }
 }
 

@@ -94,6 +94,7 @@ export interface AppendOutcomeEventInput {
 
 import { hasTable } from "./ledgerSchema.js";
 import { hasOptionalLegacyTable } from "./legacyOptionalTables.js";
+import { assertNoRestore } from "../lifecycle/restoreLock.js";
 import { openLedgerConnection, type LedgerOpenOptions } from "./ledgerConnection.js";
 import { canonicalMetadataForHash, sanitizeMetaForHash } from "./eventHash.js";
 import { encryptField, inlinePayloadAad, sealMetadata } from "./encryption/ledgerCipher.js";
@@ -204,6 +205,7 @@ export class Ledger {
   constructor(workspace: string, options: LedgerOpenOptions = {}) {
     this.workspace = workspace;
     this.sealOrigins = new SessionSealOrigins(workspace, "sqlite");
+    if (!options.readonly) assertNoRestore(workspace);
     this.receiptWriter = options.readonly ? null : prepareReceiptWriter(workspace);
     this.monitorSigningKey = cachedSigningKey(workspace, "ledger-row");
     this.unsignedSignatures = process.env.AMC_NO_SIGN === "1";

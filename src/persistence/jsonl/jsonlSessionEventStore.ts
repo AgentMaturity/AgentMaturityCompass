@@ -46,7 +46,7 @@ import { nativeStartTarget, reportJsonlNativeStart } from "../../session/session
 import { publishSessionSealBoundary, SessionSealOrigins } from "../../session/sessionSealBoundary.js"; import { recordLedgerHead } from "../../session/ledgerHeadAnchor.js";
 import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { withContainedJsonlReads } from "./containedJsonl.js";
-import { assertNoRestore } from "../../lifecycle/restoreLock.js";
+import { assertNoRestore, withWriterAdmission } from "../../lifecycle/restoreLock.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
 import { withOperationalLedgerRow } from "../../keys/operationalLedgerWriter.js";
@@ -147,12 +147,11 @@ export class JsonlSessionEventStore implements SessionEventStore {
     // to mkdir, ensure keys, or take a lock before inspecting a workspace would
     // be changing the thing it is inspecting.
     if (!this.readOnly) {
-      ensureDir(jsonlRoot(workspace));
-      ensureDir(join(workspace, ".amc", "blobs"));
-      // The lock comes before the descriptors: a refused writer must not have
-      // created or touched the log files on its way to the error.
-      assertNoRestore(workspace);
-      lock = new JsonlWriterLock(jsonlLockPath(workspace));
+      lock = withWriterAdmission(workspace, () => {
+        ensureDir(jsonlRoot(workspace));
+        ensureDir(join(workspace, ".amc", "blobs"));
+        return new JsonlWriterLock(jsonlLockPath(workspace));
+      });
       try {
         assertNoRestore(workspace);
         // Authenticate the STORE contract under its mutex. Generic producers

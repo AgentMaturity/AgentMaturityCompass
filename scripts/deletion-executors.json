@@ -1653,7 +1653,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e1b0b731614d02c3:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 93,
+      "line": 94,
       "call": "unlinkSync",
       "source": "unlinkSync(lockPath);",
       "status": "non-data-exempt",
@@ -1662,7 +1662,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:564d69757ee56347:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 100,
+      "line": 101,
       "call": "unlinkSync",
       "source": "try { unlinkSync(claimPath); } catch { /* The common lock is gone; this is only an orphan. */ }",
       "status": "non-data-exempt",
@@ -1671,7 +1671,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e23db0d94761551e:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 129,
+      "line": 140,
       "call": "unlinkSync",
       "source": "try { unlinkSync(ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1680,7 +1680,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 158,
+      "line": 169,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1689,7 +1689,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:2",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 163,
+      "line": 174,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1698,7 +1698,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:da05d92815260dc0:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 172,
+      "line": 183,
       "call": "unlinkSync",
       "source": "if (lockOwner(attempt.lockPath)?.token === attempt.token) unlinkSync(attempt.lockPath);",
       "status": "non-data-exempt",
@@ -1707,7 +1707,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:3",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 176,
+      "line": 187,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }",
       "status": "non-data-exempt",
@@ -1875,7 +1875,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 744,
+      "line": 747,
       "call": "rmSync",
       "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",

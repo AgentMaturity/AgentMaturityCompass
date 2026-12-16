@@ -12,6 +12,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { withRestoreLock } from "../src/lifecycle/restoreLock.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
@@ -19,9 +20,23 @@ import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 
+const cleanupFault = vi.hoisted(() => ({ operator: "", attempts: 0 }));
+vi.mock("node:fs", async original => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, rmSync(...args: Parameters<typeof fs.rmSync>) {
+    if (cleanupFault.operator && String(args[0]).startsWith(join(cleanupFault.operator, ".amc-backup-scratch-"))) {
+      cleanupFault.attempts++;
+      throw new Error("Injected staging cleanup failure");
+    }
+    return fs.rmSync(...args);
+  } };
+});
+
 const BACKUP_PASS = "restore-refusal-backup-passphrase";
 const roots: string[] = [];
 afterEach(() => {
+  cleanupFault.operator = "";
+  cleanupFault.attempts = 0;
   vi.unstubAllEnvs();
   for (const root of roots.splice(0)) {
     for (const ws of ["a", "b", "c"]) lockVault(join(root, ws));
@@ -87,6 +102,76 @@ it("refuses without --force into an existing directory and leaves it unchanged",
   await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: b, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) }))
     .rejects.toThrow(/already exists/);
   expect(treeBytes(b)).toEqual(before);
+});
+
+function closeWorkspace(path: string) {
+  lockVault(path);
+  for (const alias of new Set([path, realpathSync.native(path)])) closeSqlitePool("ledger:" + alias + ":" + join(alias, ".amc/evidence.sqlite"));
+}
+
+function replacement() {
+  const { root, a, b } = setup();
+  const trust = workspaceKeyTrust(a);
+  const target = join(root, "c");
+  closeWorkspace(a);
+  cpSync(a, target, { recursive: true });
+  const current = createBackup({ workspace: a, outFile: join(root, "more.amcbackup") });
+  return { workspace: b, backupFile: current.outFile, toDir: target, force: true, passphrase: BACKUP_PASS, trust };
+}
+
+it("cannot recreate a missing .amc directory between the two restore renames", () => {
+  const { root, a, b } = setup();
+  closeWorkspace(a);
+  withRestoreLock(a, b, () => {
+    renameSync(join(a, ".amc"), join(root, "paused"));
+    for (const start of [() => openLedger(a), () => new JsonlSessionEventStore(a),
+      () => openSessionEventStore(a, "sqlite"), () => openSessionEventStore(a, "jsonl")]) {
+      expect(start).toThrow(/restore owns/);
+      expect(readdirSync(a)).not.toContain(".amc");
+    }
+    renameSync(join(root, "paused"), join(a, ".amc"));
+  });
+});
+
+it.each(["sqlite", "jsonl"])("a sealed empty %s session on the destination cannot disappear during replacement", async backend => {
+  const params = replacement(), target = params.toDir;
+  const store = backend === "sqlite" ? openLedger(target) : new JsonlSessionEventStore(target);
+  try {
+    store.startSession({ sessionId: "only-here", runtime: "unknown", binaryPath: "backup-test", binarySha256: "fixture" });
+    store.sealSession("only-here");
+  } finally { store.close(); closeWorkspace(target); }
+  const before = readStoreHead(target, "sqlite");
+  await expect(restoreBackup(params)).rejects.toThrow(/newer or different session/i);
+  expect(readStoreHead(target, "sqlite")).toEqual(before);
+  expect(readdirSync(target).some(name => name.startsWith(".amc-pre-restore-"))).toBe(false);
+});
+
+it("does not replace another workspace inside an affected directory", async () => {
+  const params = replacement();
+  const nested = join(params.toDir, ".amc", "archive", "team");
+  mkdirSync(nested, { recursive: true });
+  initWorkspace({ workspacePath: nested, trustBoundaryMode: "isolated" });
+  closeWorkspace(nested);
+  const before = treeBytes(nested);
+  await expect(restoreBackup(params)).rejects.toThrow(/nested workspace/i);
+  expect(treeBytes(nested)).toEqual(before);
+  expect(readdirSync(params.toDir).some(name => name.startsWith(".amc-pre-restore-"))).toBe(false);
+});
+
+it("reports both recovery locations and the final operator record when scratch cleanup fails after a swap", async () => {
+  const params = replacement();
+  cleanupFault.operator = realpathSync(params.workspace);
+  const outcome = await restoreBackup(params);
+  expect(outcome).toMatchObject({ restoredTo: realpathSync(params.toDir), trusted: false, disposition: "unverified" });
+  expect(outcome.outcomeEventHash).toMatch(/^[0-9a-f]{64}$/);
+  expect(readdirSync(outcome.replacedTo!)).toContain(".amc");
+  expect(outcome.warnings.join(" ")).toMatch(/staging.*(preserved|remain)/i);
+  expect(cleanupFault.attempts).toBe(1);
+  const db = new Database(join(params.workspace, ".amc/evidence.sqlite"), { readonly: true });
+  try {
+    const result = db.prepare("SELECT payload_inline FROM evidence_events WHERE event_hash=?").pluck().get(outcome.outcomeEventHash);
+    expect(String(result)).toContain("unverified");
+  } finally { db.close(); }
 });
 
 it("blocks incoming ledger and session writers through publication, then releases the folder", () => {
