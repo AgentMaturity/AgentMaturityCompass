@@ -54,7 +54,7 @@ export function stationResult(data, review) {
   return `<div id="stationResult"><p role="status"><strong>${current.length ? `Only ${list(current)} is on the final review list.` :
     "The final review list is empty."}</strong> ${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
     <p>${esc(data.claimLabel)}</p>
-    ${data.modelCheck === "codex-unreported" ? "<p>Codex did not report the model for either round. AMC cannot confirm the same model answered both.</p>" : ""}
+    ${data.modelCheck === "codex-unreported" ? "<p>Two requests used your ChatGPT plan allowance. AMC could not set a spending limit. Codex did not report the model for either round. AMC cannot confirm the same model answered both.</p>" : ""}
     <p><strong>What changed?</strong> Permission for ${esc(before)} was withdrawn. The corrected source for ${esc(after)} now matches.
     The model must suggest a draft again in round 2. Nothing was sent for review.</p>
     <div class="try-columns">${data.replies.map((reply, i) => round(reply, i, data.reviewRounds[i])).join("")}</div>

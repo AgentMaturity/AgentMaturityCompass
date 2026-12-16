@@ -2,12 +2,13 @@ import { afterEach, expect, test, vi } from "vitest";
 import { userInfo } from "node:os";
 import { existsSync } from "node:fs";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
-import { codexTrialTransport } from "../../src/llm/providers/codexApp.js";
+import { codexStation, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { CODEX_REQUEST, CODEX_MODEL } from "../../src/llm/providers/codexTrialAdapter.js";
 
 const fixture = vi.hoisted(() => ({
   path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
   failAfterText: false,
+  reply: false,
   login: "plan",
   launch: vi.fn()
 }));
@@ -35,7 +36,7 @@ vi.mock("node:child_process", async original => {
       if (fixture.login === "key") return Promise.resolve({ stdout: "Logged in using an API key", stderr: "" });
       return Promise.resolve({ stdout: "", stderr: "Logged in using ChatGPT\n" });
     }
-    const program = fixture.failAfterText ? `
+    const program = fixture.failAfterText || fixture.reply ? `
       process.stdin.resume();
       process.stdin.on('end', () => {
         for (const item of [
@@ -43,8 +44,10 @@ vi.mock("node:child_process", async original => {
           { type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Review A.", phase: "final_answer" } },
           { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 4 } }
         ]) console.log(JSON.stringify(item));
-        console.error("private diagnostic in the child");
-        process.exitCode = 7;
+        if (${fixture.failAfterText}) {
+          console.error("private diagnostic in the child");
+          process.exitCode = 7;
+        }
       });` : "process.stdin.pipe(process.stdout)";
     return run(process.execPath, ["-e", program], options);
   } });
@@ -53,6 +56,7 @@ vi.mock("node:child_process", async original => {
 
 afterEach(async () => {
   fixture.failAfterText = false;
+  fixture.reply = false;
   fixture.login = "plan";
   fixture.launch.mockClear();
   vi.unstubAllEnvs();
@@ -112,4 +116,22 @@ test.each([false, true])("the installed app gets one reviewed input and only a s
   expect(options.env).toEqual({ HOME: userInfo().homedir, PATH: "/usr/bin:/bin", LC_ALL: "C" });
   expect(options.cwd).toContain("amc-codex-");
   expect(existsSync(options.cwd)).toBe(false);
+});
+
+test("a changed review during the second Codex login check stops before a second send", async () => {
+  vi.stubEnv("HOME", userInfo().homedir);
+  fixture.reply = true;
+  const launches = () => fixture.launch.mock.calls.map(call => call[1][0]);
+  const { adapter, transport } = codexStation(audioWorkspace(), "Return only text.", ["Café ☕, line 1\nLine 2", "Next"], () => {
+    if (launches().filter(name => name === "login").length === 2) throw new Error("Review changed.");
+  });
+  const first = reviewedExample();
+  const response = await transport(first);
+  const replies: string[] = [];
+  for await (const chunk of adapter.decode(response)) if (chunk.type === "text-delta") replies.push(chunk.text);
+  expect(replies).toEqual(["Review A."]);
+  const second = JSON.parse(first.body.toString());
+  second.messages.push({ role: "assistant", content: replies[0] }, { role: "user", content: "Next" });
+  await expect(transport({ ...first, body: Buffer.from(JSON.stringify(second)) })).rejects.toThrow("Review changed.");
+  expect(launches()).toEqual(["--verify", "login", "exec", "--verify", "login"]);
 });

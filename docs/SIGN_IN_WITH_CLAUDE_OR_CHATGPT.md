@@ -17,7 +17,7 @@ The record covers the task handed to the installed Codex program and the answer 
 
 With practice, AMC sends the job and all ten tickets together in one request. The ten grades stay in this workspace. The file you save covers the run. Your main score stays the same. Codex chooses the model and you can change accounts. AMC scores each Codex request separately, up to Practice L1. It cannot tell whether a change came from the same model.
 
-An Industry Pack also offers **Check a change in permission**. Review both fictional prompts before choosing **Send both rounds to Codex**. This uses two requests on your ChatGPT plan. The second includes the first question and its reply. If the first fails, AMC stops. The signed record identifies Codex and says that the underlying model was unavailable to AMC. Your own job and example stay out of this exercise.
+An Industry Pack also offers **Check a change in permission**. Review both fictional prompts before choosing **Send both rounds to Codex**. This uses two requests on your ChatGPT plan. The second includes the first question and its reply. If the first request does not return a complete text reply, AMC stops. A complete but wrong answer still starts the second request. AMC scores both answers at the end. The signed record identifies Codex and says that the underlying model was unavailable to AMC. Your own job and example stay out of this exercise.
 
 Only the local owner can send a reviewed request. Background tasks, approved local-only plans and workspaces with managed settings or destination rules cannot use this option. If the option is absent or unavailable, use the built-in model or choose another connection.
 

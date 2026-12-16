@@ -177,6 +177,7 @@ function show({ run, verdict, exercise, row, key }, recorder) {
       ]),
       ["Source", exercise.modelCheck === "codex-unreported" ? "Codex on Mac · Model not reported" :
         exercise.source === "gateway" ? "Approved gateway conversation" : "Native model"],
+      ...(exercise.modelCheck === "codex-unreported" ? [["Usage", "Two requests used the ChatGPT plan allowance. AMC could not set a spending limit."]] : []),
       ["Recorded", new Date(exercise.at).toLocaleString()],
       ...identities,
       ["Scope", "Fictional review lists only. A rejected reply has a fingerprint and cannot be replayed. This does not establish real permissions, safety or compliance."]

@@ -23,6 +23,12 @@ const scripts = {
   station: { method: stationMethod, type: stationType, scope: "fictional-board", audit: "EVAL_STATION_V1" }
 } as const;
 
+function exerciseDevice(kind: Kind, providerId: string): true | "codex" | undefined {
+  if (kind !== "station") return undefined;
+  if (providerId === "codex") return "codex";
+  return providerId === "ondevice" ? true : undefined;
+}
+
 function routeFor(workspace: string, trust: TrustContext, selection: ScriptSelection, kind: Kind) {
   if (selection.target !== undefined) {
     const target = approvedTarget(workspace, trust, selection.target, "conversation");
@@ -31,21 +37,19 @@ function routeFor(workspace: string, trust: TrustContext, selection: ScriptSelec
   }
   const providerId = selection.provider ?? "stub";
   if (providerId === "stub" && selection.model !== undefined) throw new Error("The stub uses its built-in model.");
-  const native = resolvedTrialRoute({ providerId, model: selection.model },
-    kind === "station" && providerId === "codex" ? "codex" : kind === "station" && providerId === "ondevice" ? true : undefined);
+  const native = resolvedTrialRoute({ providerId, model: selection.model }, exerciseDevice(kind, providerId));
   return { source: "native" as const, agentId: conversationAgent, providerId, model: native.model,
     destination: providerId === "stub" ? "in-process" : native.baseUrl, routeDigest: digest([native, conversationSystem]) };
 }
 type Route = ReturnType<typeof routeFor>;
 
 async function exchange(workspace: string, trust: TrustContext, route: Route,
-  script: Script, runId: string, method: string, assertCurrent: () => void) {
+  script: Script, runId: string, kind: Kind, assertCurrent: () => void) {
   if (route.source === "native") {
-    const responses = await nativeConversation(workspace, { providerId: route.providerId, model: route.model },
-      script, runId, assertCurrent, route.providerId === "codex" && method === stationMethod ? "codex" :
-        route.providerId === "ondevice" && method === stationMethod);
-    return responses;
+    return nativeConversation(workspace, { providerId: route.providerId, model: route.model },
+      script, runId, assertCurrent, exerciseDevice(kind, route.providerId));
   }
+  const { method } = scripts[kind];
   const history: AgentChatTurn[] = [];
   const replies: { text: string; record: string }[] = [];
   for (const [index, turn] of script.turns.entries()) {
@@ -130,7 +134,7 @@ export async function runScript<T extends { matched: boolean }, I extends { stat
   let replies: T[];
   try {
     assertCurrent();
-    const responses = await exchange(workspace, trust, route, script, runId, method, assertCurrent);
+    const responses = await exchange(workspace, trust, route, script, runId, kind, assertCurrent);
     assertCurrent();
     replies = responses.map((response, i) => {
       validateText(response.text);

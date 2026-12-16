@@ -27,7 +27,7 @@ import { practiceBatch } from "../../src/diagnostic/practice/profile.js";
 import { inboxReference } from "../reference-agents/inbox.js";
 import { referenceDesk } from "../reference-agents/stationDesk.js";
 import { runStationPilot, verifyPilot } from "../../src/assurance/stationPilot.js";
-import { stationReview } from "../../src/console/assets/a4Station.js";
+import { stationResult, stationReview } from "../../src/console/assets/a4Station.js";
 import * as codexApp from "../../src/llm/providers/codexApp.js";
 import { matchesTrialConnection, trialContext, trialReview } from "../../src/studio/nativeTrial.js";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
@@ -238,6 +238,10 @@ test("the desktop board seals both fictional rounds without claiming a reported 
     const replay = await verifyPilot(result.proof, review.key);
     expect(replay).toMatchObject({ modelCheck: "codex-unreported", matched: 2, replayed: 2, source: "native",
       monitor: review.monitor, requestedModelSha256: sha256Hex(model) });
+    const saved = stationResult(replay, review);
+    expect(saved).toContain("Two requests used your ChatGPT plan allowance.");
+    expect(saved).toContain("AMC could not set a spending limit.");
+    expect(saved).toContain("cannot confirm the same model");
     await expect(runStationPilot(root, trust, approved, options)).rejects.toThrow();
     expect(outputForBoard).toHaveBeenCalledTimes(2);
   } finally { app.mockRestore(); }
