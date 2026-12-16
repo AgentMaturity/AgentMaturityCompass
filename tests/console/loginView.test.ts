@@ -12,6 +12,13 @@ const formOf = (html: string) => html.slice(html.indexOf("<form"), html.indexOf(
 const outsideForm = (html: string) => html.replace(formOf(html), "");
 
 describe("loginCardHtml", () => {
+  test("expired desktop setup offers restart and no command, token or account form", () => {
+    const expired = loginCardHtml({ setup: "desktop-restart" });
+    expect(expired).toMatch(/close.*reopen.*AMC/i);
+    expect(expired).not.toMatch(/<form|adminToken|amc user|amc up/i);
+    expect(loginCardHtml({ setup: "terminal-code" })).not.toMatch(/see the terminal command/i);
+  });
+
   test("local mode names amc user add first and amc user init with its replace warning", () => {
     expect(local).toContain("amc user add --username");
     expect(local).toContain("amc user init --username");

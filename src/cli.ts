@@ -334,7 +334,7 @@ import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWiz
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
 import { assertStandaloneWorkspace } from "./workspaces/standaloneWorkspace.js";
 import { catalogRecoveryHead } from "./studio/catalogRecovery.js";
-import { catalogRecoveryMessage, runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
+import { assertDesktopReentry, catalogRecoveryMessage, runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
 import { standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
 import { readAdminToken, readStudioState, studioLogsDir, studioProbeBase } from "./studio/studioState.js";
@@ -3663,6 +3663,7 @@ program
     // CLI-10: a running AMC needs no passphrase from this command; say so before any vault question.
     const running = studioStatus(workspace);
     if (running.running && running.state) {
+      if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);

@@ -14,11 +14,20 @@ const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const refused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the window that started Studio." } };
 const invalid = { status: 400, body: { error: "Check the setup code, username and password. Use a password of at least 12 characters." } };
 
-/** Scoped to one listening Studio instance. Only the local parent receives the raw code, never an HTTP response. */
-export function firstOwnerSetup(options: {
-  workspace: string; address: string; port: number; terminal?: (code: string, expiresAtMs: number) => void; allowed: () => boolean;
-  consumeFirstOwnerPermit?: () => true;
+export interface FirstOwnerChannel {
+  firstOwnerTerminal?: (code: string, expiresAtMs: number) => void;
   firstOwnerResult?: (created: boolean) => void;
+  consumeFirstOwnerPermit?: () => true;
+}
+
+/** Forward only the first account callbacks across the listener boundary. */
+export function firstOwnerChannel({ firstOwnerTerminal, firstOwnerResult, consumeFirstOwnerPermit }: FirstOwnerChannel): FirstOwnerChannel {
+  return { firstOwnerTerminal, firstOwnerResult, consumeFirstOwnerPermit };
+}
+
+/** Scoped to one listening Studio instance. Only the local parent receives the raw code, never an HTTP response. */
+export function firstOwnerSetup(options: FirstOwnerChannel & {
+  workspace: string; address: string; port: number; allowed: () => boolean;
 }) {
   const { workspace, address, port, allowed } = options;
   let closed = false;
@@ -33,10 +42,10 @@ export function firstOwnerSetup(options: {
   };
   const deadline = Date.now() + 10 * 60_000;
   let digest: Buffer | undefined;
-  if (options.terminal && available()) {
+  if (options.firstOwnerTerminal && available()) {
     const code = randomBytes(24).toString("base64url");
     digest = Buffer.from(sha256Hex(code), "hex");
-    options.terminal(code, deadline);
+    options.firstOwnerTerminal(code, deadline);
   }
   return async (req: IncomingMessage, read: () => Promise<string>) => {
     const host = req.headers.host;
@@ -45,7 +54,13 @@ export function firstOwnerSetup(options: {
       !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
     const open = direct && available();
     if (Date.now() >= deadline) digest = undefined;
-    if (req.method === "GET") return { status: 200, body: { setup: open ? (digest ? "terminal-code" : "command") : "closed" } };
+    if (req.method === "GET") {
+      const fallback = options.consumeFirstOwnerPermit ? "desktop-restart" : "command";
+      return { status: 200, body: { setup: open ? (digest ? "terminal-code" : fallback) : "closed" } };
+    }
+    if (open && req.method === "POST" && options.consumeFirstOwnerPermit && Date.now() >= deadline) {
+      return { status: 403, body: { error: "Your setup code expired. Close and reopen AMC to get a new code." } };
+    }
     if (!open || req.method !== "POST" || !digest || req.headers.origin !== "http://" + host ||
         req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
         (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return refused;

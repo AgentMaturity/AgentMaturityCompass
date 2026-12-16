@@ -39,8 +39,9 @@ import {
   writeStudioState,
   type StudioState
 } from "./studioState.js";
-import { assertDesktopSettings, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
-export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError } from "./studioSettings.js";
+import { firstOwnerChannel, type FirstOwnerChannel } from "./firstOwner.js";
+import { assertDesktopSettings, DESKTOP_SESSION_PROTOCOL, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
+export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError };
 import { catalogRecoveryHead } from "./catalogRecovery.js";
 import { startStudioApiServer } from "./studioServer.js";
 import { startMetricsServer } from "../ops/metrics/metricsServer.js";
@@ -266,6 +267,7 @@ async function startCatalogListener(params: Parameters<typeof runStudioForegroun
   try {
     const state: StudioState = {
       pid: process.pid, startedTs: Date.now(), host: api.host, apiPort: api.port, catalogRecovery: true,
+      ...(params.env?.AMC_STUDIO_DESKTOP === "1" ? { desktopProtocol: DESKTOP_SESSION_PROTOCOL } : {}),
       gatewayPort: 0, dashboardPort: 0, metricsPort: 0, proxyPort: 0, currentAgent: resolveAgentId(workspace),
       vaultUnlocked: vaultStatus(workspace).unlocked, untrustedConfig: true, logFile: join(studioLogsDir(workspace), "studio.log"),
       ...(notes.length ? { portNotes: notes } : {})
@@ -284,10 +286,7 @@ export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPor
 }
 
 
-export async function runStudioForeground(params: {
-  firstOwnerTerminal?: (code: string, expiresAtMs: number) => void;
-  firstOwnerResult?: (created: boolean) => void;
-  consumeFirstOwnerPermit?: () => true;
+export async function runStudioForeground(params: FirstOwnerChannel & {
   workspace: string;
   hostDir?: string;
   defaultWorkspaceId?: string;
@@ -429,6 +428,7 @@ export async function runStudioForeground(params: {
     flags: { bind: params.apiHost, port: params.apiPort, metricsPort: params.metricsPort, allowedCidrs: params.allowedCidrs } });
   const metricsHost = params.metricsHost ?? listen.metricsHost;
   const metricsPublicBind = isPublicBind(metricsHost);
+  if (desktop && (listen.publicBind || metricsPublicBind)) throw new DesktopSettingsError();
   assertPublicBindAcknowledged(listen);
   assertProxyTrustNamed(params.trustedProxyHops, listen);
   if (metricsPublicBind && !(lan.enabled && lanSig.valid)) {
@@ -504,8 +504,7 @@ export async function runStudioForeground(params: {
   const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
-      firstOwnerTerminal: params.firstOwnerTerminal, consumeFirstOwnerPermit: params.consumeFirstOwnerPermit,
-      firstOwnerResult: params.firstOwnerResult,
+      ...firstOwnerChannel(params),
       gatewayListenerUrl: gateway.listenerUrl,
       trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
   started.push(() => api.close());
@@ -527,6 +526,7 @@ export async function runStudioForeground(params: {
     metricsPort: metrics.port,
     metricsHost: metrics.host,
     host: api.host,
+    ...(desktop ? { desktopProtocol: DESKTOP_SESSION_PROTOCOL } : {}),
     lanEnabled: lan.enabled && lanSig.valid,
     pairingRequired: lan.enabled && lanSig.valid && lan.requirePairing,
     currentAgent: agentId,
@@ -565,6 +565,19 @@ export async function runStudioForeground(params: {
 /** How long a live Studio daemon may take to write its state file. */
 const STUDIO_DAEMON_START_MS = 60_000;
 
+/** A matching pid cannot prove a desktop is still allowed to sign in. */
+export async function assertDesktopReentry(workspace: string, state: StudioState): Promise<void> {
+  if (state.desktopProtocol !== DESKTOP_SESSION_PROTOCOL || !["127.0.0.1", "::1", "localhost"].includes(state.host)) {
+    throw new DesktopSettingsError();
+  }
+  if (state.catalogRecovery) {
+    if (!catalogRecoveryHead(workspace, state.host, false)) throw new DesktopSettingsError();
+    return;
+  }
+  if (state.untrustedConfig || catalogRecoveryHead(workspace, state.host, false)) throw new DesktopSettingsError();
+  await assertDesktopSettings(workspace, "existing");
+}
+
 export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState & { firstOwnerOffered?: true }> {
   assertStandaloneWorkspace(workspace);
   if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
@@ -578,6 +591,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   ensureDir(studioLogsDir(workspace));
   const existing = readStudioState(workspace);
   if (existing && processRunning(existing.pid)) {
+    if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, existing);
     return existing;
   }
 

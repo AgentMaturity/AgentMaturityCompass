@@ -39,6 +39,30 @@ func archive(t *testing.T, name string, kind byte, manifest string) []byte {
 	return output.Bytes()
 }
 
+func exercisePackage(t *testing.T, name, version string, data []byte, accepted bool) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "component.tgz")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hash := sha512.Sum512(data)
+	c := component{Name: name, Location: name, Version: version, Integrity: "sha512-" + base64.StdEncoding.EncodeToString(hash[:]), File: path}
+	var buffer bytes.Buffer
+	out := zip.NewWriter(&buffer)
+	t.Cleanup(func() {
+		if err := out.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := writePackage(out, c); (err == nil) != accepted {
+		t.Errorf("accepted %v: %v", err == nil, err)
+	}
+	c.Integrity = "sha512-NO"
+	if err := writePackage(out, c); err == nil {
+		t.Fatal("accepted a component with an incorrect hash")
+	}
+}
+
 func TestProductRequiresDesktopProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -52,20 +76,7 @@ func TestProductRequiresDesktopProtocol(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest := `{"name":"agent-maturity-compass","version":"1.2.0"` + tc.marker + "}"
 			data := archive(t, "package/dist/studio/studioSupervisor.js", 0, manifest)
-			path := filepath.Join(t.TempDir(), "product.tgz")
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				t.Fatal(err)
-			}
-			hash := sha512.Sum512(data)
-			c := component{Name: product, Location: product, Version: "1.2.0", Integrity: "sha512-" + base64.StdEncoding.EncodeToString(hash[:]), File: path}
-			var buffer bytes.Buffer
-			out := zip.NewWriter(&buffer)
-			if err := writePackage(out, c); (err == nil) != tc.ok {
-				t.Fatalf("accepted %v: %v", err == nil, err)
-			}
-			if err := out.Close(); err != nil {
-				t.Fatal(err)
-			}
+			exercisePackage(t, product, "1.2.0", data, tc.ok)
 		})
 	}
 }
@@ -83,21 +94,7 @@ func TestVerifiedPackage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := archive(t, tc.name, tc.code, `{"name":"example","version":"1.0.0"}`)
-			path := filepath.Join(t.TempDir(), "component.tgz")
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				t.Fatal(err)
-			}
-			hash := sha512.Sum512(data)
-			c := component{Name: "example", Location: "example", Version: "1.0.0", Integrity: "sha512-" + base64.StdEncoding.EncodeToString(hash[:]), File: path}
-			var buffer bytes.Buffer
-			out := zip.NewWriter(&buffer)
-			if err := writePackage(out, c); (err == nil) != tc.ok {
-				t.Errorf("%v %v", tc.name, err)
-			}
-			c.Integrity = "sha512-NO"
-			if err := writePackage(out, c); err == nil {
-				t.Fatal("tampered component")
-			}
+			exercisePackage(t, "example", "1.0.0", data, tc.ok)
 		})
 	}
 }

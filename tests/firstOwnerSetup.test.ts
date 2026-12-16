@@ -145,6 +145,19 @@ test("no interactive terminal offers only the copyable local command", async () 
   }, false);
 }, 30000);
 
+test("an expired desktop permit asks for restart without offering a second enrollment path", async () => {
+  const consume = vi.fn(() => true as const);
+  await fresh(async ({ base, code, expiresAt }) => {
+    expect(await status(base)).toEqual({ setup: "terminal-code" });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+    try {
+      expect((await claim(base, code)).status).toBe(403);
+      expect(await status(base)).toEqual({ setup: "desktop-restart" });
+      expect(consume).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
+  }, true, consume);
+}, 30000);
+
 test("an expired setup code cannot create an account", async () => {
   await fresh(async ({ base, code }) => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601_000);

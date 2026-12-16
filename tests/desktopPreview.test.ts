@@ -84,6 +84,33 @@ test.skipIf(process.platform === "win32")("the preview launcher separates its ru
   expect(missing.stdout).not.toContain("AMC_SESSION=");
 });
 
+test("a preview refuses a same-version installed package without the desktop protocol before signing it", () => {
+  const home = testHome();
+  const name = "agent-maturity-compass", version = "1.2.0";
+  const pkg = { name, version, amcDesktopProtocol: "amc-studio-desktop/1" };
+  const modulePath = join(home, "node_modules", name);
+  mkdirSync(modulePath, { recursive: true });
+  const tarball = join(home, "fixture.tgz");
+  writeFileSync(tarball, "local fixture");
+  const integrity = "sha512-" + createHash("sha512").update(readFileSync(tarball)).digest("base64");
+  writeFileSync(join(home, "package-lock.json"), JSON.stringify({ packages: { ["node_modules/" + name]: { version, integrity } } }));
+  const probe = (descriptor: Record<string, unknown>) => {
+    writeFileSync(join(modulePath, "package.json"), JSON.stringify(descriptor));
+    return spawnSync(process.execPath, ["--input-type=module", "--eval", `
+      import { installPreviewRuntime } from "./scripts/desktop/macPreview.mjs";
+      const stop = () => { throw new Error("reached the code signing step") };
+      installPreviewRuntime(process.env.AMC_PREVIEW_CONSUMER, process.argv[1], stop, JSON.parse(process.argv[2]));
+    `, tarball, JSON.stringify(pkg)], { env: { ...process.env, AMC_PREVIEW_CONSUMER: home, AMC_PREVIEW_NODE: home }, encoding: "utf8" });
+  };
+  for (const descriptor of [{ name, version }, { ...pkg, amcDesktopProtocol: "other" }]) {
+    const result = probe(descriptor);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/incompatible desktop protocol/i);
+    expect(result.stderr).not.toContain("reached the code signing step");
+  }
+  expect(probe(pkg).stderr).toContain("reached the code signing step");
+});
+
 const app = process.env.AMC_PREVIEW_TEST_APP;
 if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED) {
   test("the local worker listens only on its private socket and shuts down on loss of the calling process", async () => {
@@ -272,6 +299,18 @@ fi
     const support = join(home, "Library/Application Support/Agent Maturity Compass Preview");
     const state = () => (JSON.parse(readFileSync(join(support, "workspace/.amc/studio/state.json"), "utf8")) as { pid: number }).pid;
     const previous = state();
+    const policy = join(support, "workspace/.amc/approval-policy.yaml");
+    const approved = readFileSync(policy);
+    try {
+      writeFileSync(policy, "# changed outside Studio\n" + approved.toString("utf8"));
+      const changed = run("workspace");
+      expect(changed.status).toBe(1);
+      expect(changed.field("AMC_SESSION")).toBeUndefined();
+      expect(changed.field("AMC_ERROR")).toContain("signed workspace settings");
+      expect(state()).toBe(previous);
+    } finally { writeFileSync(policy, approved); }
+    expect(start().pin).toBe(pin);
+    expect(state()).toBe(previous);
     const identity = createHash("sha256").update(readFileSync(join(app, "Contents/MacOS/AMC Preview"))).digest("hex");
     const marker = join(support, "preview.sha256");
     expect(readFileSync(marker, "utf8").trim()).toBe(identity);

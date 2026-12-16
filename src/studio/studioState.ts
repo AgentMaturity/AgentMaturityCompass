@@ -11,6 +11,8 @@ import type { ActionClass } from "../types.js";
 export interface StudioState {
   /** A local review listener only. Zero service ports are intentional. */
   catalogRecovery?: true;
+  /** Compatibility hint for desktop relaunch. Never a substitute for a fresh settings check. */
+  desktopProtocol?: string;
   pid: number;
   startedTs: number;
   apiPort: number;

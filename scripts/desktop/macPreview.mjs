@@ -58,6 +58,11 @@ export function installPreviewRuntime(resources, tarball, run, pkg) {
   if (app.length !== 1 || app[0][1].version !== pkg.version || app[0][1].integrity !== "sha512-" + hash(tarball, "sha512", "base64")) {
     throw new Error("The installed consumer must match the preview tarball exactly.");
   }
+  const installed = JSON.parse(readFileSync(join(modules, pkg.name, "package.json"), "utf8"));
+  if (pkg.amcDesktopProtocol !== "amc-studio-desktop/1" || installed.amcDesktopProtocol !== pkg.amcDesktopProtocol ||
+      installed.name !== pkg.name || installed.version !== pkg.version) {
+    throw new Error("The installed AMC package has an incompatible desktop protocol.");
+  }
   const executable = join(node, "bin", "node");
   run("codesign", ["--verify", "--strict", executable]);
   if (!run("codesign", ["-dv", "--verbose=4", executable]).stderr.includes("TeamIdentifier=HX7739G8FX\n") ||

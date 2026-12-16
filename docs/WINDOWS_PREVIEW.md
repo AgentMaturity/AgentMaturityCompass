@@ -19,6 +19,7 @@ The launcher also shows a **Recorder fingerprint**. Press **Alt+R**, then **Ctrl
 
 - If AMC says it is already open, use that window. If startup fails, make sure another local service is not using ports 33230–33232, 34193 or 39464.
 - Keep `%LOCALAPPDATA%\AMC Preview` together. It contains the workspace, logs and checkpoints, installed runtime, and `preview.dat`. The latter protects the vault passphrase, recorder identity and setup state with [Windows account encryption](https://learn.microsoft.com/en-us/windows/desktop/api/dpapi/nf-dpapi-cryptprotectdata). Other processes running as you may also access your files. Treat the entire folder and backups as sensitive.
+- If the first setup code expires, stop AMC and open it again. Use the new code from the AMC window.
 - If your account, recorder or protected profile cannot be verified, keep the files intact. Use the original Windows account and ask your administrator to restore a matching backup. Moving the folder to another PC may leave it unreadable. A lost user file does not reopen enrollment. An interrupted first setup can require recovery.
 - If the runtime check fails, check the executable against the original build record. Keep the workspace intact. Ask for help with the failed build before trying a new copy.
 

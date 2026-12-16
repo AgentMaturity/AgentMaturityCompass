@@ -25,6 +25,10 @@ const NO_ACCOUNT = "No console account exists yet in this workspace. In the term
 
 /** The card's markup. demoMode keeps the demo banner and names no command; hostMode is a /w/<id>/ console. */
 export function loginCardHtml({ demoMode = false, hostMode = false, setup = "closed" } = {}) {
+  if (!demoMode && !hostMode && setup === "desktop-restart") {
+    return '<div class="card auth-card" role="status"><h2>Your setup code expired</h2>' +
+      '<p>Close and reopen AMC to get a new code. Your workspace will be here when you return.</p></div>';
+  }
   const first = !demoMode && !hostMode && setup === "terminal-code";
   const command = !demoMode && !hostMode && setup === "command";
   return `
@@ -49,7 +53,7 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
         </details>
         <button id="loginBtn" type="submit">${first ? "Create owner and sign in" : "Sign in"}</button>
       </form>
-      ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh to sign in or see the terminal command.</p>' : `<details class="auth-help">
+      ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh this page for the next step.</p>' : `<details class="auth-help">
         <summary>No account yet? How to get one</summary>
         ${hostMode ? HOST_HINT : LOCAL_HINT}
       </details>`}

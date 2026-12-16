@@ -13,6 +13,8 @@ Have an authenticator app ready. When **Protect your workspace** appears, scan t
 
 The first setup trusts the new workspace recorder. **Studio → Show Recorder Fingerprint** shows its identity. Keep a copy outside this Mac. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
 
+AMC checks your signed settings each time you open the preview, even if Studio is running. If the check fails, quit and reopen the app. If the warning returns, keep the workspace intact and restore its signed settings from a trusted backup. The preview only opens on this Mac.
+
 ### Run one draft on this Mac
 
 Some builds include Qwen3 4B. Choose **Review this run** and then **Run on this Mac**. It can take a moment to load. AMC runs one text example with a reply limit of 1,024 tokens. It gives the model no tools. The engine accepts the request over a private socket, then closes. The run stays in the workspace. A failed local request does not switch to a cloud service. If memory is tight, choose a shorter example or use the sample reply.

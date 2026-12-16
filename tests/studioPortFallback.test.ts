@@ -13,7 +13,7 @@ import * as gateway from "../src/gateway/server.js";
 import * as trust from "../src/trust/trustConfig.js";
 import { initHostDb } from "../src/workspaces/hostDb.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
-import { runStudioForeground } from "../src/studio/studioSupervisor.js";
+import { assertDesktopReentry, runStudioForeground } from "../src/studio/studioSupervisor.js";
 import { initWorkspace } from "../src/workspace.js";
 
 // LIVE-RUNTIME-10 (D-R7): a configured port that is busy is a hard error naming it and its source; a busy default port
@@ -89,6 +89,12 @@ describe("desktop admission before any service starts", () => {
     const reopened = await runStudioForeground(settings);
     try {
       expect(reopened.state.untrustedConfig).toBe(false);
+      expect(reopened.state.desktopProtocol).toBe(DESKTOP_SESSION_PROTOCOL);
+      await expect(assertDesktopReentry(root, reopened.state)).resolves.toBeUndefined();
+      for (const change of [{ desktopProtocol: "older" }, { untrustedConfig: true }, { catalogRecovery: true as const }, { host: "0.0.0.0" }]) {
+        await expect(assertDesktopReentry(root, { ...reopened.state, ...change })).rejects.toThrow(/desktop.*settings/i);
+      }
+      await expect(runStudioForeground({ ...settings, metricsHost: "0.0.0.0" })).rejects.toThrow(/desktop.*settings/i);
       expect(offer).toHaveBeenCalledTimes(1);
     } finally { await reopened.stop(); }
   }, 120_000);

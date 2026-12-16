@@ -23,7 +23,7 @@ describe("amc up when AMC already runs in the folder", () => {
       lockVault(root);
       if (previous === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = previous;
     }
-    writeStudioState(root, { pid: process.pid, startedTs: Date.now(), apiPort: 3481, gatewayPort: 3482, proxyPort: 3483, dashboardPort: 3481,
+    writeStudioState(root, { desktopProtocol: "amc-studio-desktop/1", pid: process.pid, startedTs: Date.now(), apiPort: 3481, gatewayPort: 3482, proxyPort: 3483, dashboardPort: 3481,
       host: "127.0.0.1", currentAgent: "default", vaultUnlocked: true, untrustedConfig: false, logFile: join(root, "studio.log") });
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", HOME: root, AMC_HOME: join(root, "amc-home"), AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: "" };
     delete env.AMC_EXPECTED_MONITOR_FINGERPRINT;
@@ -48,5 +48,13 @@ describe("amc up when AMC already runs in the folder", () => {
     expect(pinned.output).toContain("AMC is already running in this folder");
     expect(pinned.output).not.toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
     expect(pinned.output).not.toContain("monitor key");
+    // This folder has no signed desktop owner. A live pid and matching
+    // recorder cannot turn that into a trusted automatic desktop sign-in.
+    const desktop = up({ AMC_STUDIO_DESKTOP: "1", AMC_EXPECTED_MONITOR_FINGERPRINT: fingerprint,
+      AMC_VAULT_PASSPHRASE: "synthetic-up-running-passphrase" });
+    expect(desktop.status, desktop.output).toBe(1);
+    expect(desktop.output).toMatch(/desktop.*settings/i);
+    expect(desktop.output).not.toContain("AMC is already running");
+    expect(desktop.output).not.toContain("http://127.0.0.1:3481/console");
   }, 240_000);
 });

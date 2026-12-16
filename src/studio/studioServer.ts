@@ -421,7 +421,7 @@ import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } 
 import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
-import { firstOwnerSetup } from "./firstOwner.js";
+import { firstOwnerChannel, firstOwnerSetup, type FirstOwnerChannel } from "./firstOwner.js";
 import {
   standardGenerateForApiAsync as standardGenerateForApi,
   standardSchemaReadForApi,
@@ -430,13 +430,10 @@ import {
   standardVerifyForApiAsync as standardVerifyForApi
 } from "../standard/standardApi.js";
 
-interface StudioApiOptions {
+interface StudioApiOptions extends FirstOwnerChannel {
   gatewayListenerUrl?: string;
   /** Require the same verified head the supervisor selected before starting any service. */
   expectedCatalogRecoveryHead?: string;
-  firstOwnerTerminal?: (code: string, expiresAtMs: number) => void;
-  firstOwnerResult?: (created: boolean) => void;
-  consumeFirstOwnerPermit?: () => true;
   workspace: string;
   host: string;
   port: number;
@@ -8367,8 +8364,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     const address = server.address();
     const host = typeof address === "object" && address ? address.address : options.host;
     const port = typeof address === "object" && address ? address.port : options.port;
-    if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
-      consumeFirstOwnerPermit: options.consumeFirstOwnerPermit, firstOwnerResult: options.firstOwnerResult,
+    if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port,
+      ...firstOwnerChannel(options),
       allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
         !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
     if (!recoveryHead) {

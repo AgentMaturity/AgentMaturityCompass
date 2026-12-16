@@ -305,6 +305,9 @@ start_studio() {
   if [ "$STATUS" = 124 ]; then
     fail "AMC did not finish starting within $(limit_words "$START_LIMIT"), so it was stopped. Details are in $LOG_FILE. Then $AGAIN."
   fi
+  if [ "$PREVIEW" = 1 ] && [ "$STARTED" = 0 ]; then
+    fail "AMC could not verify your running workspace. Quit AMC Preview and reopen it. If this continues, restore the signed workspace settings. Details are in $LOG_FILE."
+  fi
   for PORT in "$AMC_STUDIO_PORT" "$AMC_HOST_PORT" "$AMC_GATEWAY_PORT" "$AMC_PROXY_PORT" "$AMC_DASHBOARD_PORT" "$AMC_METRICS_PORT"; do
     if port_taken "$PORT"; then fail "$(port_problem "$PORT")"; fi
   done
