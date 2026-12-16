@@ -57,10 +57,12 @@ const IN_RECORD = "This is stored as written in the project's record, not in its
  * builds the one other kind of disabled state: a page-side hold whose note says why (for example, the gate changed).
  */
 let notNow = null; // while collectNotNow renders: the actions that cannot be taken now, each with its reason in words
-export function actionButton(label, action, allowed, attributes = "") {
+export function actionButton(label, action, allowed, attributes = "", reviewRequestId = null) {
   const ok = allowed?.allowed === true;
   const why = allowed?.reasonCodes?.length ? reasonsText(allowed.reasonCodes) : allowed?.note ?? "AMC does not offer this now: What to do now, at the top of the page, names the next step.";
-  const button = `<button type="button" data-a4-action="${esc(action)}" ${attributes}${ok ? "" : ` disabled title="${esc(why)}"`}>${esc(label)}</button>`;
+  // The asynchronous reviewer check may lift only its own hold, never a permission or revision hold.
+  const review = ok && reviewRequestId !== null ? waitForPlanReview(reviewRequestId) : "";
+  const button = `<button type="button" data-a4-action="${esc(action)}" ${attributes}${ok ? review : ` disabled title="${esc(why)}"`}>${esc(label)}</button>`;
   if (ok || notNow === null) return button;
   // A button on one row (an answer, an item) keeps its place and says why beside it; any other moves to the card's More list.
   if (/data-(question|item|attempt|row)=/.test(attributes)) return `${button} <small class="muted">${esc(why)}</small>`;
@@ -740,16 +742,24 @@ export function effectHold(met, readiness, ctx) {
     : `Project approvers approve the effect gate's request on the stage's effect card first (now ${status}).`);
 }
 
+export function gateOffer(ctx, gate, offer) {
+  if (ctx.gateChange) return held(GATE_CHANGED);
+  if (!gate) return offer;
+  if (!boundReview(gateReview(gate, ctx.readiness))) return held(UNBOUND);
+  if (gate.revisionNo !== ctx.revision?.revisionNo) return held(OTHER_REVISION);
+  if (ctx.specDraft) return held(specDraftNote(gate.revisionNo));
+  return offer;
+}
+
 const NO_OPEN_REQUEST = held("No approval request is waiting for a decision at this stage.");
 const NOTHING_TO_USE = held("Nothing to use yet: no approval at this stage has all the approvals it needs and is waiting to be used.");
 export function renderApprovalsBar(ctx) {
-  const { readiness, gates, stage, allowed, gateChange, specDraft } = ctx;
+  const { readiness, gates, stage, allowed, gateChange } = ctx;
   const { shown, open, met, earlier, policy } = currentGates(gates, stage, readiness);
   const gate = open ?? met;
   const staleCodes = new Map(readiness.staleApprovals.map((row) => [row.decisionId, Array.isArray(row.reasonCodes) ? row.reasonCodes : []]));
   const shownIds = new Set(shown.flatMap((row) => row.decisions.map((decision) => decision.decisionId)));
-  const pinned = (offer) => (gateChange ? held(GATE_CHANGED) : gate && !boundReview(gateReview(gate, readiness)) ? held(UNBOUND)
-    : gate && gate.revisionNo !== ctx.revision?.revisionNo ? held(OTHER_REVISION) : gate && specDraft ? held(specDraftNote(gate.revisionNo)) : offer);
+  const pinned = (offer) => gateOffer(ctx, gate, offer);
   // Readiness's status verbatim in the record; only the decisions readiness.staleApprovals lists carry codes (decisionRow).
   const gateBlock = (row) => `<p><code>${esc(row.gate)}</code> gate r${esc(row.revisionNo)} · <code>${esc(row.status)}</code> ·
       ${esc(row.approvals)} of ${esc(row.required)} required approvals</p>
@@ -765,7 +775,7 @@ export function renderApprovalsBar(ctx) {
   const otherStale = readiness.staleApprovals.filter((row) => !shownIds.has(row.decisionId))
     .map((row) => `<li>${strikeIfStale(`<code>${esc(row.decisionId)}</code>`, staleCodes.get(row.decisionId))} ${codes(row.reasonCodes)}</li>`);
   const waitForNames = stage === "adapt" && met?.gate === "completion" && planDecision(readiness, ctx)?.mode === "apply"
-    ? waitForPlanReview(ctx.project?.planStorage?.approvalRequestId ?? "") : "";
+    ? ctx.project?.planStorage?.approvalRequestId ?? "" : null;
   // Only what a person can do now is a button; the rest is listed under More with the reason in words (actionButton).
   const { html: buttons, rows: waiting } = collectNotNow(() => [
     actionButton("Approve", "approve", open ? pinned(approveOffer(allowed.decide, open, readiness, ctx.me)) : NO_OPEN_REQUEST),
@@ -774,7 +784,7 @@ export function renderApprovalsBar(ctx) {
     actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
     actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
       : met ? effectHold(met, readiness, ctx) ?? pinned(allowed.progress) : NOTHING_TO_USE,
-    `data-completion-pin="${esc(completionPin(ctx, met))}"` + waitForNames)].join(" "));
+    `data-completion-pin="${esc(completionPin(ctx, met))}"`, waitForNames)].join(" "));
   const { html: more, rows: moreNotNow } = collectNotNow(() => [actionButton("Hold", "hold", allowed.hold),
     actionButton("Deny", "deny", open ? pinned(allowed.decide) : NO_OPEN_REQUEST), allowed.resume ? actionButton("Resume", "resume", allowed.resume) : ""].join(" "));
   return `<section class="card a4-approvals"><h4>Approvals</h4>${gateChange ? gateChangeBanner(gateChange) : ""}

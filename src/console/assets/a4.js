@@ -194,13 +194,13 @@ function mountProject(projectId, options) {
     return loading;
   }
 
-  async function storageAccountCurrent() {
+  async function storageAccountCurrent(alwaysCheck = false) {
     // Keep the render due until a canceled navigation settles. A status response
     // obtained during unloading cannot vouch for the account that resumed.
     while (!holding) {
       if (navigationPending() && !await waitForPage()) return false;
       if (holding) return false;
-      if (!root.querySelector(".a4-storage-review")) return true;
+      if (!alwaysCheck && !root.querySelector(".a4-storage-review")) return true;
       const version = navigationVersion();
       const active = await apiGet("/auth/me").catch(() => null);
       if (version !== navigationVersion() || navigationPending()) continue;
@@ -209,7 +209,7 @@ function mountProject(projectId, options) {
       holding = true;
       clearTimeout(timer);
       clearInterval(heartbeatTimer);
-      root.innerHTML = '<section class="card" role="alert"><h2>Check your account</h2><p>AMC could not confirm the same sign-in. Local storage choices were cleared.</p><a href="">Sign in again or reload this project</a></section>';
+      root.innerHTML = '<section class="card" role="alert"><h2>Check your account</h2><p>AMC could not confirm the same sign-in. Unsaved choices on this page were cleared.</p><a href="">Sign in again or reload this project</a></section>';
     }
     return false;
   }
@@ -243,7 +243,7 @@ function mountProject(projectId, options) {
     const details = await readLater(state.project);
     if (!details) {
       // A browser prompt can cancel the navigation. Re-check the account and reload the current revision.
-      if (await waitForPage() && await storageAccountCurrent()) loadAgain = true;
+      if (await waitForPage() && await storageAccountCurrent(true)) loadAgain = true;
       return;
     }
     Object.assign(state, details);
@@ -298,6 +298,7 @@ function mountProject(projectId, options) {
       return signal.aborted ? null : { comments, members, diff, refs, laterRead: true, laterError: null };
     } catch (error) {
       if (signal.aborted) return null;
+      controller.abort(); // One failed detail can leave its siblings pending after the listeners are removed.
       if (state.laterRead) showError(error);
       return { laterError: plainErrorText(error) };
     } finally {

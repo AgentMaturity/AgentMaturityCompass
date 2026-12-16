@@ -140,7 +140,7 @@ function renderActivation(ctx) {
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
       ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",
-        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}" data-completion-pin="${esc(view.completionPin(ctx, { gateId: step.retry }))}"${view.waitForPlanReview(step.id)}`) : ""}</div>
+        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}" data-completion-pin="${esc(view.completionPin(ctx, { gateId: step.retry }))}"`, step.id) : ""}</div>
     ${currentRequest ? `<details class="a4-record" data-a4-open="activation:request"><summary>Review request ID</summary><code>${esc(request[0])}</code></details><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}

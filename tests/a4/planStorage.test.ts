@@ -740,6 +740,56 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("leaving the project cance
   });
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["change owner", "fail comments"])(
+  "the Aspire detail reads cannot keep the previous session or hang after a failure (%s)", async scenario => {
+    const { studioProject } = await import("./studioProject.js");
+    const { fixtureSessionCookie } = await import("../helpers/ownerFactor.js");
+    const j = await Journey.start();
+    await studioProject(j, "conversation", async (page, check) => {
+      const origin = new URL(page.url()).origin;
+      const other = await fixtureSessionCookie(j.t.workspace, origin, "bob", "p235-bob-password");
+      await page.addInitScript(mode => {
+        const request = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+          if (mode === "fail comments" && path.endsWith("/comments")) {
+            return new Response(JSON.stringify({ error: "Could not load comments" }), { status: 503 });
+          }
+          if (path.endsWith("/evidence")) {
+            const root = document.documentElement;
+            root.setAttribute("data-evidence", "waiting");
+            await new Promise<void>(resolve => {
+              const timer = setTimeout(resolve, 12000);
+              const stop = () => {
+                clearTimeout(timer);
+                root.setAttribute("data-evidence", "stopped");
+                resolve();
+              };
+              if (init?.signal?.aborted) stop();
+              else init?.signal?.addEventListener("abort", stop, { once: true });
+            });
+          }
+          return request(input, init);
+        };
+      }, scenario);
+      await page.reload();
+      const html = page.locator("html");
+      if (scenario === "fail comments") {
+        await check(html).toHaveAttribute("data-evidence", "stopped", { timeout: 12_000 });
+        return;
+      }
+      await check(html).toHaveAttribute("data-evidence", "waiting", { timeout: 12_000 });
+      await check(page.locator(".a4-storage-review")).toHaveCount(0);
+      const draft = page.locator('.a4-approvals [name="reason"]');
+      await draft.evaluate(input => { (input as HTMLTextAreaElement).value = "Draft for the original account"; });
+      await page.context().addCookies([{ name: "amc_session", value: other.slice(other.indexOf("=") + 1), url: origin }]);
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+      await check(html).toHaveAttribute("data-evidence", "stopped");
+      await check(page.getByRole("heading", { name: "Check your account" })).toBeVisible({ timeout: 8_000 });
+      await check(draft).toHaveCount(0);
+    });
+  }, 90_000);
+
 async function movePolicy(workspace: string) {
   const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
   const policy = loadOpsPolicy(workspace);

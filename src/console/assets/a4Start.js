@@ -10,7 +10,7 @@ import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, st
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { practiceBanner, stageBanner } from "./a4View.js";
-import { actionButton, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
+import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -53,6 +53,10 @@ export function projectCardsToKeep(card, stage, step) {
 
 export function nextMove(ctx) {
   const move = rawMove(ctx);
+  if (move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.mode === "apply") {
+    const offer = gateOffer(ctx, liveGate(ctx, "completion"), ctx.allowed?.progress);
+    if (offer?.allowed !== true) return { now: offer?.note ?? "A project owner can check the approvals before applying this plan.", waits: true };
+  }
   // A step this person's roles cannot take (an approver at Build, say) is not offered as their next action.
   const key = PRESS_ALLOWED[move.act?.press];
   const codes = key ? list(ctx.allowed?.[key]?.reasonCodes) : [];

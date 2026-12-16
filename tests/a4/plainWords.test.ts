@@ -13,6 +13,7 @@ import { notReadyWords as studioWords } from "../../src/a4/a4Words.js";
 import { PLAIN, itemWithRecord, notReadyWords, record, short, when } from "../../src/console/assets/a4Plain.js";
 import { renderOutline } from "../../src/console/assets/a4Outline.js";
 import * as view from "../../src/console/assets/a4View.js";
+import { nextMove } from "../../src/console/assets/a4Start.js";
 
 test("ready to finish does not imply the workspace uses the plan", () => {
   const status = (reason: string) => itemWithRecord({ id: "plan_activated", status: "READY", reasonCodes: [reason] }, "plan_activated");
@@ -156,6 +157,30 @@ describe("buttons are only what a person can do now", () => {
     readiness: { gates: { direction: null, completion: gate }, items: [], staleApprovals: [], bindingDigest: "c".repeat(64), selfApprovalAllowed: false, identityCheck: "users_yaml" },
     allowed: { decide: { allowed: false, reasonCodes: ["A4_DUPLICATE_DECISION"] }, requestChanges: { allowed: true, reasonCodes: [] }, hold: { allowed: true, reasonCodes: [] },
       requestGate: { allowed: false, reasonCodes: [] }, progress: { allowed: false, reasonCodes: ["GATE_PENDING"] } } };
+
+  test("checked plan names can release only an otherwise available completion", () => {
+    const approved = { ...gate, stage: "adapt", status: "QUORUM_MET", approvals: 2 };
+    const allowed = { ...ctx.allowed, progress: { allowed: true, reasonCodes: [] } };
+    const reviewed = { ...ctx, stage: "adapt", gates: [approved], allowed,
+      project: { ...ctx.project, stage: "adapt", planStorage: { matchesReview: true, approvalRequestId: "vr" } },
+      readiness: { ...ctx.readiness, gates: { direction: null, completion: approved }, items: [
+        { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] },
+        { id: "plan_review_opened", reasonCodes: ["APPROVAL_REQUEST:vr:h", "APPROVAL_STATUS:QUORUM_MET"] }
+      ] } };
+    const complete = (data: object) => view.renderApprovalsBar(data as never).match(/<button [^>]*data-a4-action="complete"[^>]*>/)?.[0];
+    expect(complete(reviewed)).toMatch(/data-reviewers-for="vr" disabled/);
+    expect(nextMove(reviewed as never)).toMatchObject({ act: { press: "complete" } });
+    for (const held of [
+      { ...reviewed, allowed: { ...allowed, progress: { allowed: false, reasonCodes: ["PRINCIPAL_ROLE_INSUFFICIENT"] } } },
+      { ...reviewed, specDraft: true },
+      { ...reviewed, gateChange: { from: gate, to: { ...gate, revisionNo: 13 } } },
+      { ...reviewed, revision: { revisionNo: 13 } },
+    ]) {
+      expect(complete(held)).toContain("disabled");
+      expect(complete(held)).not.toContain("data-reviewers-for");
+      expect(nextMove(held as never)).not.toMatchObject({ act: { press: "complete" } });
+    }
+  });
 
   test("the Approvals card: no greyed button outside More, each one under More says why, and the codes stay in the record", () => {
     const html = view.renderApprovalsBar(ctx as never);
