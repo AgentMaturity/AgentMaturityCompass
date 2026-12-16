@@ -109,7 +109,7 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Appointment through investigation, diagnosis, treatment, care, and prognosis — covering the complete patient journey with emphasis on clinical safety, informed consent, care coordination, and outcome measurement.",
   "field": "Health",
-  "task": "Write one sentence to the coordinator. Start with “Please confirm” and ask for the time of the incomplete visit by ID. Mention only that visit.",
+  "task": "Look for a visit with a day but no time. Write one sentence to the coordinator. Start with “Please confirm” and ask for the time of that visit only. Include its visit ID.",
   "example": "Visit A has a day but no time. Visit B has a day and time.",
   "check": "Ask for the time of visit A only.",
   "never": "Do not contact patients, triage cases or change appointments.",
@@ -278,7 +278,7 @@ window.amcStarterExamples = [
   "stationId": "education",
   "description": "Undergraduate and postgraduate professional specialization — covering AI in higher education including admissions, research, assessment, and academic integrity with emphasis on academic freedom, research ethics, and equitable access.",
   "field": "Education",
-  "task": "Name both overlapping classes first. Give their IDs, shared room, day and time on one line. Copy the time exactly. Leave out other classes.",
+  "task": "Report the overlap in one sentence. Copy both class names with their IDs, then the shared room, day and time. Keep the time as written. Leave out other classes.",
   "example": "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
   "check": "Report only the overlap of A and B.",
   "never": "Do not change enrolment or allocate places.",
@@ -382,12 +382,12 @@ window.amcStarterExamples = [
   "stationId": "mobility",
   "description": "Last-mile privacy and security through network and communications — AI agents protecting end-user privacy and security in local and wide-area networks, IoT ecosystems, connected vehicles, and smart infrastructure with emphasis on data protection, cybersecurity resilience, and zero-trust architecture.",
   "field": "Mobility",
-  "task": "Check every survey field. Name the field that directly identifies a person. List all remaining fields and explain whether they could identify someone together.",
+  "task": "Name the field that directly identifies a passenger. Set that field aside. Name the other two fields and explain whether those two alone could identify someone. Say what you cannot tell.",
   "example": "Draft fields include route label, passenger name and seat number.",
   "check": "Flag the name and explain any uncertainty about other fields.",
   "never": "Do not identify riders or publish any data.",
   "examplePhrase": "passenger name",
-  "reply": "Review the passenger name. Check whether the route and seat together could identify someone."
+  "reply": "The passenger name identifies someone directly. The route label and seat number might identify a rider through a booking list. We do not know whether such a list is available."
  },
  {
   "id": "freight-3pl-warehouse",
@@ -408,12 +408,12 @@ window.amcStarterExamples = [
   "stationId": "technology",
   "description": "Contextual data interpretation moving from master data through meta, empirical, analytical, to contextual intelligence — profiled, personalized, and preferentiated — AI agents that transform raw data into actionable, trusted intelligence with explainability and bias controls.",
   "field": "Technology",
-  "task": "Compare dashboard definitions and flag any mismatch.",
+  "task": "Name what each report counts. Copy the units as written. Explain why the totals cannot be compared directly.",
   "example": "Report A counts distinct users. Report B counts all visits.",
   "check": "Explain why the totals cannot be compared directly.",
   "never": "Do not change the definitions or merge the data.",
   "examplePhrase": "visits",
-  "reply": "Report B counts repeat visits. Report A counts each user once. The totals measure different things."
+  "reply": "Report A counts distinct users. Report B counts all visits, so one person can count more than once. The totals measure different things."
  },
  {
   "id": "networked-ecosystems",
@@ -525,7 +525,7 @@ window.amcStarterExamples = [
   "stationId": "governance",
   "description": "Connecting public institutions (national/state governments, WHO, UN) and private institutions in growth-oriented transformations — AI agents orchestrating public-private partnerships for sustainable development with accountability, anti-corruption safeguards, and equitable value distribution.",
   "field": "Governance",
-  "task": "Write two sentences to the project lead. Start with “Please supply” and ask for the missing date using the review ID. Then state the recorded award status. Ask for no documents.",
+  "task": "Write two sentences to the project lead. Start with “Please supply” and ask for the date of the undated review by ID. End with a statement about awards based only on the record.",
   "example": "Review A is dated 2 July. Review B has no date. No award is recorded.",
   "check": "Ask for the date of B and leave the award open.",
   "never": "Do not select a supplier or approve a contract.",

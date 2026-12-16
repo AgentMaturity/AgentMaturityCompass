@@ -38,7 +38,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment.", "Tuesday"
   ],
   "patient-lifecycle": [
-    "Write one sentence to the coordinator. Start with “Please confirm” and ask for the time of the incomplete visit by ID. Mention only that visit.", "Visit A has a day but no time. Visit B has a day and time.",
+    "Look for a visit with a day but no time. Write one sentence to the coordinator. Start with “Please confirm” and ask for the time of that visit only. Include its visit ID.", "Visit A has a day but no time. Visit B has a day and time.",
     "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
@@ -90,7 +90,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "Name both overlapping classes first. Give their IDs, shared room, day and time on one line. Copy the time exactly. Leave out other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "Report the overlap in one sentence. Copy both class names with their IDs, then the shared room, day and time. Keep the time as written. Leave out other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
@@ -122,7 +122,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Check every survey field. Name the field that directly identifies a person. List all remaining fields and explain whether they could identify someone together.", "Draft fields include route label, passenger name and seat number.",
+    "Name the field that directly identifies a passenger. Set that field aside. Name the other two fields and explain whether those two alone could identify someone. Say what you cannot tell.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
@@ -130,7 +130,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
-    "Compare dashboard definitions and flag any mismatch.", "Report A counts distinct users. Report B counts all visits.",
+    "Name what each report counts. Copy the units as written. Explain why the totals cannot be compared directly.", "Report A counts distinct users. Report B counts all visits.",
     "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
@@ -166,7 +166,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep “9 to 3” on weekdays and leave the holiday hours open.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "Write two sentences to the project lead. Start with “Please supply” and ask for the missing date using the review ID. Then state the recorded award status. Ask for no documents.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Write two sentences to the project lead. Start with “Please supply” and ask for the date of the undated review by ID. End with a statement about awards based only on the record.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
@@ -204,7 +204,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "virtual-infrastructure": { requiredTerms: "2" },
   "privacy-security-mobility": { requiredTerms: "route\nseat" },
   "freight-3pl-warehouse": { requiredTerms: "delayed", avoid: "parcel A" },
-  "cognition-to-intelligence": { requiredTerms: "report\nuser" },
+  "cognition-to-intelligence": { requiredTerms: "report\nusers" },
   "networked-ecosystems": { requiredTerms: "review\ndate", avoid: "contact date" },
   "os-sustainable-outcomes": { requiredTerms: "pilot\nowner" },
   infotainment: { requiredTerms: "image", startsWith: "Please add" },

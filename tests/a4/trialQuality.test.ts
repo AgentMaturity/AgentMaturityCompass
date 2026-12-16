@@ -480,6 +480,7 @@ test.each([
   ["networked-ecosystems", "Contact date and review date are missing."],
   ["public-private-collaboration", "Please supply the date for Review B. Include the review letter. The log states that no award is recorded."],
   ["drug-discovery", "R1 has a reviewer. R2 has no reviewer listed."],
+  ["patient-lifecycle", "Please confirm the time of the incomplete visit by ID: Visit B."],
   ["higher-education", "A seminar and a lab share Room 3 at 10 on Monday."]
 ])("the suggested %s rules flag known omissions or changes of meaning", (id, answer) => {
   const pack = industryStarters().find(row => row.id === id)!;
@@ -495,6 +496,14 @@ test.each(["public-private-collaboration", "digital-citizens-rights", "patient-l
     expect(job).not.toMatch(/\bletter\b/i);
   }
 );
+
+test("the dashboard check accepts the units exactly as they appear in each report", () => {
+  const pack = industryStarters().find(row => row.id === "cognition-to-intelligence")!;
+  const rules = { include: pack.examplePhrase, ...pack.exampleChecks };
+  const correct = "Report A counts distinct users. Report B counts all visits. A returning visitor may count more than once in B.";
+  expect(matchReplyRules(correct, rules).every(item => item.passed)).toBe(true);
+  expect(matchReplyRules("Report A and report B both count visits.", rules).every(item => item.passed)).toBe(false);
+});
 
 test("the website gives a direct request using only supplied facts in the linen example", () => {
   expect(sampleReplies["weave-to-wear"]).not.toMatch(/recycl|sustainable/i);
