@@ -162,7 +162,7 @@ function bindFullScore(id, rerender, agentId = currentAgent()) {
     button.disabled = true;
     try {
       await apiPost(`/agents/${encodeURIComponent(agentId)}/full-score`, {});
-      setStatus("Full score generated.");
+      setStatus("Assessment finished.");
       await rerender();
     } catch (error) {
       setStatus(`Full score failed: ${cliFailureText(error)}`, true);
@@ -1623,7 +1623,7 @@ async function renderAgent() {
         ${layerBarsHtml(layers)}</div></div>
       <h3 class="section-title">What to improve next</h3>${gapListHtml(report)}` : "";
   const details = `<p>${runStateSummary(agentId, row.latestRun)}</p>` + (report ? `
-      <p>Overall: <strong>${sealFails ? "N/A" : overall.toFixed(3)}</strong></p>
+      <p>Overall: <strong>${sealFails || awaiting ? "N/A" : overall.toFixed(3)}</strong></p>
       <p>IntegrityIndex: <strong>${sealFails ? "N/A" : Number(report.integrityIndex || 0).toFixed(3)}</strong> (${htmlEscape(trust)})</p>
       <p>Evidence Coverage: ${sealFails ? "N/A" : `${(Number(report.evidenceCoverage || 0) * 100).toFixed(1)}%`}</p>
       <p>Artifact status: <strong>${plainCodeHtml(sealFails ? "INVALID" : String(report.status || "UNKNOWN"))}</strong></p>

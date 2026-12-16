@@ -20,7 +20,7 @@ interface Recipe { path: string; args: string[]; json?: boolean; expectedStatus?
 const recipes: Recipe[] = [
   {"path": "fix", "args": ["--dry-run", "--yes", "--json"], "json": true},
   {"path": "improve", "args": ["--json"], "json": true, "refusal": {"reason": "The isolated process has no TTY or survey answers.", "pattern": "terminal|interactive|No diagnostic|No evidence|not found|requires"}},
-  {"path": "quickscore", "args": ["--auto", "--json"], "json": true},
+  {"path": "quickscore", "args": ["--auto", "--json"], "json": true, "fixture": "native-results"},
   {"path": "run", "args": ["--score-only", "--json"], "json": true},
   {"path": "report", "args": ["@RUN@"], "output": "markdown"},
   {"path": "verify all", "args": ["--json"], "json": true, "refusal": {"reason": "The private monitor trust root is not independently pinned; optional policies do not grant anchoring.", "pattern": "Ledger verification NOT ANCHORED \\(UNANCHORED\\)"}},
@@ -400,6 +400,7 @@ async function seedNativeResults(): Promise<void> {
     return result;
   };
   await seed("seed-native-init", ["init", "--trust-boundary", "isolated", "--profile", "ci"]);
+  await seed("seed-quickscore-turn", ["agent-loop", "run", "Echo sample A", "--provider", "stub", "--tools", "none", "--json"]);
   const run = await seed("seed-eval-suite-run", ["eval", "suite", "run", evalSuite, "--provider", "stub", "--tasks", "echo-exact", "--attempts", "4", "--out", evalResults, "--json"]);
   const { tasks } = jsonDocument(run.stdout) as { tasks: Array<{ attempts: Array<{ sessionId: string }> }> };
   const sessionId = tasks[0]?.attempts[0]?.sessionId;
@@ -505,10 +506,12 @@ describe.concurrent("actual strict CLI result labels in a signed, keyless privat
   }), 600_000);
 
   test("quickscore --auto labels actual stdout without inventing independent review", async () => withWorkspacePermit(async () => {
-    const result = await invoke("exact-quickscore-auto", ["quickscore", "--auto", "--json"]);
+    await (nativeFixture ??= seedNativeResults());
+    const result = await invoke("exact-quickscore-auto", ["quickscore", "--auto", "--json"], nativeWorkspace);
     completed(result); expect(result.status, result.stderr).toBe(0);
     const document = jsonDocument(result.stdout) as Record<string, unknown>;
     assertClaimFields(document, "quickscore --auto"); expect(document.claimKind).not.toBe("independently_reviewed");
+    expect((document.recordedActivity as { events: number }).events).toBeGreaterThan(0);
   }), 600_000);
 
   test("a real stored 1.1.1 run fixture prints the legacy self-reported boundary", async () => withWorkspacePermit(async () => {

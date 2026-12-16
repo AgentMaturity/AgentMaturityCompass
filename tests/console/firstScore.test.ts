@@ -105,6 +105,7 @@ describe("first score state", () => {
     expect(fresher).toContain("<p>Not yet scored.</p>");
     expect(fresher).toContain('<p class="muted" id="agentNotScoredReason">No evidence accepted yet: AMC has 0 of the 4 observed runs it needs before it can forecast this agent.</p>');
     expect(fresher).toContain('<button id="agentRunScore"');
+    expect(fresher).toContain("Overall: <strong>N/A</strong>");
     expect(fresher).not.toContain("agent-score");
     expect(fresher).not.toContain("Do not rely on this run");
     expect(fresher).toContain("About this score"); // the run's detail stays one click away
@@ -118,6 +119,7 @@ describe("first score state", () => {
       evidenceTrustCoverage: { observed: 0.9, attested: 0.1, selfReported: 0 }, layerScores: [{ layerName: "Skills", avgFinalLevel: 3 }] });
     const dial = await renderAgentPage(scored, { runId: "run-2", status: "VALID", trustLabel: "HIGH TRUST", sealVerified: true }, forecast);
     expect(dial).toContain("agent-score");
+    expect(dial).toContain("Overall: <strong>3.000</strong>");
     expect(dial).not.toContain("Not yet scored.");
     expect(dial).not.toContain("Do not rely on this run");
   }, 120_000);

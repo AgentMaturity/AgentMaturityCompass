@@ -3138,8 +3138,29 @@ program
         ensureWorkspaceReadyForAgent(process.cwd(), agentId);
         const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
         const claim = runClaimEnvelope(report), context = gradeContext(report);
-        if (opts.json) { console.log(JSON.stringify(withClaimFields({ ...report, ...context }, claim), null, 2)); return; }
         const statusExplanation = explainDiagnosticReportStatus(report);
+        // Setup writes audit rows. A recorded turn without accepted evidence still deserves its diagnostic.
+        const empty = report.recordedActivity?.events === 0 && report.evidenceCoverage === 0;
+        const noEvidence = statusExplanation.evidenceStatus === "INSUFFICIENT_EVIDENCE" &&
+          statusExplanation.reasonCodes.includes("NO_ACCEPTED_EVIDENCE");
+        // Unsigned previews never set verificationPassed. Keep their diagnostic if any records were unreadable.
+        const emptyPreview = report.status === "UNSIGNED" && !report.questionScores.some(({ flags }) =>
+          flags.includes("FLAG_LEDGER_INVALID") || flags.includes("FLAG_PREVIEW_METADATA_LOCKED") || flags.includes("FLAG_PREVIEW_PAYLOAD_LOCKED"));
+        if (empty && !context.incomplete && !report.trustBoundaryViolated && report.invalidReceiptsCount === 0 && (noEvidence || emptyPreview)) {
+          const notice = withAutoQuickscoreNoEvidenceNotice({ agentId: report.agentId, evidenceReadiness: report.evidenceReadiness });
+          if (opts.json) console.log(JSON.stringify(withClaimFields(notice, claim), null, 2));
+          else {
+            printClaimResult(claim, opts);
+            console.log(statusExplanation.readinessLabel);
+            console.log(chalk.yellow(notice.warning));
+            console.log(notice.firstRunHint);
+            console.log(publicAnchorLine(publicAnchorStatus(process.cwd())));
+            if (opts.euAiAct) printEuAiActNotEvaluated();
+          }
+          process.exitCode = 1;
+          return;
+        }
+        if (opts.json) { console.log(JSON.stringify(withClaimFields({ ...report, ...context }, claim), null, 2)); return; }
         const avgLevel = report.layerScores.length > 0
           ? report.layerScores.reduce((s, l) => s + l.avgFinalLevel, 0) / report.layerScores.length
           : 0;

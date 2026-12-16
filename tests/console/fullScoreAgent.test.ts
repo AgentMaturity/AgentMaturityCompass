@@ -120,7 +120,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
     ]);
     const result = await response.json();
     expect({ status: response.status(), ok: result.ok }).toEqual({ status: 200, ok: true });
-    await check(page.locator("#status")).toContainText("Full score generated", { timeout: 5000 });
+    await check(page.locator("#status")).toContainText("Assessment finished.", { timeout: 5000 });
     const drift = async () => {
       await page.goto(f.base + "/console/drift?agent=default");
       const [checked] = await Promise.all([
@@ -146,7 +146,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
       page.locator("#agentRunScore").click()
     ]);
     expect(another.status()).toBe(200);
-    await check(page.locator("#status")).toContainText("Full score generated");
+    await check(page.locator("#status")).toContainText("Assessment finished.");
     const next = await drift();
     expect(next).toMatchObject({ previousRunId: first.currentRunId, currentRunId: expect.any(String) });
     expect(next.currentRunId).not.toBe(first.currentRunId);

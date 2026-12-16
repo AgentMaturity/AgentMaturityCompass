@@ -310,7 +310,7 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       const before=await ui.task(); const verified=await ui.control("verify");
       assert.equal(verified.sessionId,before.sessionId);
       assert.ok(["workspace-key-consistency","externally-anchored","failed"].includes(verified.verification));
-      const text={"workspace-key-consistency":"Verified against workspace keys","externally-anchored":"Verified against an independent trust anchor",failed:"Evidence verification failed"}[verified.verification];
+      const text={"workspace-key-consistency":"Verified against workspace keys","externally-anchored":"Verified against the configured monitor fingerprint",failed:"Evidence verification failed"}[verified.verification];
       await expect(page.locator("#nativeTaskVerification")).toContainText(text);
       return {sessionId:before.sessionId,verification:verified.verification,note:"Checks faithful presentation of the actual verifier result; cold cryptographic acceptance is independently required after shutdown."};
     });

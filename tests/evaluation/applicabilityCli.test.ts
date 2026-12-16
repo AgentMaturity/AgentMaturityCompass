@@ -34,5 +34,7 @@ test("a partial assessment cannot pass even the lowest grade or issue a survey s
     expect(execute(["quickscore", "--rapid", "--answers", '{"AMC-1.1":5}'], 0).preliminaryLevel).toBeUndefined();
     expect(execute(["quickscore", "--auto"], 0).statusDimensions.result).toBe("not_evaluated");
     expect(execute([], 0)).toMatchObject({ level: null, score: null, overallLevel: null, claimEligible: false });
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    expect(execute(["quickscore", "--auto"], 0).statusDimensions.result).toBe("not_evaluated");
   } finally { vi.unstubAllEnvs(); }
 }, 240_000);
