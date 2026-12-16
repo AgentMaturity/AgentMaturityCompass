@@ -17,6 +17,7 @@ import { readEventPayload } from "../src/session/eventPayload.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createBackup, createBackupAsync, printBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import * as archives from "../src/security/safeTarArchive.js";
 import { withBackupDeletion } from "../src/ops/backup/backupDeletion.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
@@ -602,6 +603,15 @@ it("refuses replacement when the prior archive contains an embedded backup witho
   const { outFile } = createBackup(params);
   const original = readFileSync(outFile);
   expect(printBackup(outFile).files.map(file => file.path)).toContain("extra/retained.data");
+  const read = archives.readTarGzipFiles, innerBytes = readFileSync(inner.outFile);
+  const blocked = vi.spyOn(archives, "readTarGzipFiles").mockImplementation((bytes, ...args) => {
+    if (bytes.equals(innerBytes)) throw new Error("archive tool timed out", { cause: Object.assign(new Error(), { code: "ETIMEDOUT" }) });
+    return read(bytes, ...args);
+  });
+  try {
+    expect(() => createBackup(params)).toThrow(/timed out/i);
+    expect(readFileSync(outFile)).toEqual(original);
+  } finally { blocked.mockRestore(); }
   expect(() => createBackup(params)).toThrow(/unknown source/);
   expect(readFileSync(outFile)).toEqual(original);
 });

@@ -17,7 +17,8 @@ import { writeContained } from "../../utils/containedFs.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
-import { commitRestore, restoreStage } from "./restoreCommit.js";
+import { checkOfflineDestination, commitRestore, restoreStage } from "./restoreCommit.js";
+import { withRestoreLock } from "../../lifecycle/restoreLock.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
 import { backupManifestSchema, backupManifestSigSchema, type BackupManifest, type BackupManifestSig } from "./backupSchema.js";
 import { decryptBackupPayload, encryptBackupPayload, type BackupEncryptionEnvelope } from "./backupCrypto.js";
@@ -646,6 +647,8 @@ export function printBackup(bundleFile: string): BackupManifest {
   return backupManifestSchema.parse(JSON.parse(manifest.toString("utf8")) as unknown);
 }
 
+export type RestoreDisposition = "recovered" | "offline-copy" | "inspection" | "unverified";
+
 export async function restoreBackup(params: {
   workspace: string;
   inspectionSource?: string;
@@ -660,7 +663,11 @@ export async function restoreBackup(params: {
   restoredTo: string;
   /** Over an existing workspace (--force): where the entries the restore replaced were kept; null for a new target. */
   replacedTo: string | null;
+  /** Trust describes the archive and ledger as of the backup. A verified copy still stays offline. */
   trusted: boolean;
+  disposition: RestoreDisposition;
+  /** Signed outcome in the operator workspace, separate from the provisional assessment in the restored folder. */
+  outcomeEventHash: string | null;
   warnings: string[];
   /** The restored copy's ledger as ledgerIssuanceVerdict reads it (as of the backup's time, operator's monitor pin); not ok makes `backup restore` exit 1. */
   ledger: { ok: boolean; status: string; errors: string[] };
@@ -703,33 +710,53 @@ export async function restoreBackup(params: {
       if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
       assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
     }
-    const { warnings, ledger, publishHead } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
+    const { warnings, ledger, publishHead, copy, stagedEventHash } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
     if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
       throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
     }
     if (existed && !ledger.ok) {
       throw new Error(`Restore stopped before replacing the destination. Its evidence history could not be verified. ${ledger.errors.join(" ")}`);
     }
-    const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
+    const warnAfterCommit = (issue: string) => {
+      warnings.push(issue);
+      try { writeContained(target, ".amc/RESTORE_WARNING.txt", issue + "\n", 0o600, "create"); }
+      catch { warnings.push("AMC could not save the warning file. Keep this report with the backup."); }
+    };
+    const publish = () => {
       assertStorageAdmission(target);
       if (physicalPathWithMissingSuffix(params.toDir) !== target || pathExists(target) !== existed) throw new Error("restore target changed while staging");
       assertKeysetRestorable(target, stage);
-      if (!existed) ensureDir(dirname(target));
+      if (existed) checkOfflineDestination(target, stage);
+      else ensureDir(dirname(target));
       const result = commitRestore(stage, target, existed);
-      if (!inspection && verify.report.trusted && ledger.ok && warnings.every(isInfo) && publishHead && !publishHead()) {
+      if (!inspection && !copy && verify.report.trusted && ledger.ok && warnings.every(isInfo) && !publishHead()) {
         // The rename has committed. Preserve every copy and surface the location even if warning storage also failed.
         const issue = "Keep this copy offline. AMC could not confirm the signed restore position on this machine. Check storage and verify the evidence before use.";
-        warnings.push(issue);
+        warnAfterCommit(issue);
         ledger.ok = false;
         ledger.status = HEAD_ANCHOR_UNAVAILABLE;
         ledger.errors.push(issue);
-        try { writeContained(target, ".amc/RESTORE_WARNING.txt", issue + "\n", 0o600, "create"); }
-        catch { warnings.push("AMC could not save the warning file. Keep this report with the backup."); }
       }
+      return result;
+    };
+    const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
+      const result = existed ? withRestoreLock(target, stage, publish) : publish();
       if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
       return result;
     });
-    return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), warnings, ledger, report: verify.report };
+    let disposition: RestoreDisposition = inspection ? "inspection" : !warnings.every(isInfo) ? "unverified" : copy ? "offline-copy" : "recovered";
+    let outcomeEventHash: string | null = null;
+    try {
+      outcomeEventHash = appendOpsAuditEvent({
+        workspace: operator, auditType: "BACKUP_RESTORE_RESULT",
+        payload: { backupId: verify.manifest.backupId, target, stagedEventHash, disposition, ledger: ledger.status },
+        severity: disposition === "unverified" ? "HIGH" : "LOW"
+      }).eventHash;
+    } catch {
+      disposition = "unverified";
+      warnAfterCommit("Keep this copy offline. AMC could not record the final restore result in the operator workspace.");
+    }
+    return { restoredTo: target, replacedTo, trusted: warnings.every(isInfo), disposition, outcomeEventHash, warnings, ledger, report: verify.report };
   } catch (cause) {
     failure = { cause };
     throw cause;
@@ -743,7 +770,7 @@ const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
 /** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
 function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext, inspection: boolean): { publishHead: (() => boolean) | null; warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } } {
+  trust: TrustContext, inspection: boolean) {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
@@ -774,20 +801,24 @@ function sealRestore(stage: string, target: string, report: VerifierReportV1, ma
       0o644
     );
   }
-  const publishHead = stageRestoreAuditHead(stage, target, () => appendOpsAuditEvent({
-    workspace: stage,
-    auditType: "BACKUP_RESTORED",
-    // M2-5: the record says what was and was not verified, so a restore over a failed ledger never reads as a clean one.
-    payload: { backupId: manifest.backupId, source, target, inspection, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
-    severity: problems.length > 0 ? "HIGH" : "LOW"
-  }));
+  let stagedEventHash = "";
+  const publishHead = stageRestoreAuditHead(stage, target, () => {
+    const event = appendOpsAuditEvent({
+      workspace: stage, auditType: "BACKUP_RESTORED",
+      payload: { phase: "staged", backupId: manifest.backupId, source, target, inspection, warnings: problems.length,
+        verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
+      severity: problems.length > 0 ? "HIGH" : "LOW"
+    });
+    stagedEventHash = event.eventHash;
+    return event;
+  });
   appendTransparencyEntry({
     workspace: stage,
     type: "BACKUP_RESTORED",
     agentId: "system",
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
-  return { publishHead: checked.headAnchor?.status === "copy" ? null : publishHead, warnings,
+  return { publishHead, copy: checked.headAnchor?.status === "copy", stagedEventHash, warnings,
     ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
 }
 
@@ -805,5 +836,9 @@ function isEmbeddedBackup(path: string, bytes: Buffer): boolean {
   try {
     const read = loadBundle(bytes);
     return read("payload/workspace.tar.gz.enc") !== undefined;
-  } catch { return false; }
+  } catch (error) {
+    // Gzipped retention records can be ordinary data. A failed tool did not decide that question.
+    if (error instanceof Error && error.cause !== undefined) throw error;
+    return false;
+  }
 }

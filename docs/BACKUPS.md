@@ -29,7 +29,11 @@ After recovery, use the monitor fingerprint you saved separately to run `amc ver
 
 AMC reads that position back. If the machine cannot retain it, the command reports that the files were extracted and exits 1 by default. Keep the folder offline. Save the report even if AMC could not write the warning file. If an archive step takes longer than 60 seconds, AMC stops that step and reports a timeout. Check the archive tool and disk before trying again. The time limit applies separately to each call to the archive tool.
 
-An offline inspection or an untrusted restore creates no local evidence head for the recovered folder. A machine that has already seen the original can report a copy, a move, or missing records. Keep the source, both copies and the verification report. Have the owner investigate before accepting any change of history.
+If this machine still has a verified original elsewhere, the command labels the result **Verified offline copy** and exits 2. The copy gets no local position of its own. Keep it offline. An inspection also exits 2. Keep the source, both copies and the verification report. Have the owner investigate before accepting any change of history.
+
+Before using `--force`, stop Studio and every program with this workspace open. [SQLite warns against moving an open database](https://www.sqlite.org/howtocorrupt.html#_unlinking_or_renaming_a_database_file_while_in_use). AMC checks for open writers, blocks new AMC ledger writers during replacement and compares the existing history even on a machine with no prior observations. Use a local disk. The AMC lock cannot stop another program that ignores it.
+
+In the recovered folder, the signed `BACKUP_RESTORED` record describes the checks on the staged files. The operator workspace records the final result in `BACKUP_RESTORE_RESULT` and links it to the staged event. Save the printed event hash. If that last record fails, keep the folder offline.
 
 The local engineering targets for a team workspace are at most one hour of data loss and one hour to restore. Use a private encrypted off-host volume with immutable snapshots, separate credentials and a dedicated checkpoint store. Create the empty marker `.amc-backup-volume` on the mounted volume. Supply the paths named in `scripts/scheduled-backup.sh` in the source repository through the scheduler's protected environment. Keep the vault secret, backup password and original public-key pin separate from the volume.
 

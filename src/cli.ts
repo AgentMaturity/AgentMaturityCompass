@@ -9385,8 +9385,11 @@ withTrustFlags(backup
       pubkeyPath: opts.pubkey,
       trust: trustFromFlags(opts, ["artifact-seal"])
     });
-    const summary = restored.trusted ? chalk.green(`Backup restored to ${restored.restoredTo}`) : chalk.yellow(`Backup files extracted to ${restored.restoredTo}. Keep this copy offline.`);
+    const summary = restored.disposition === "recovered" ? chalk.green(`Backup restored to ${restored.restoredTo}`)
+      : restored.disposition === "offline-copy" ? chalk.yellow(`Verified offline copy at ${restored.restoredTo}. Do not start this copy.`)
+      : chalk.yellow(`Backup files extracted to ${restored.restoredTo}. Keep this copy offline.`);
     console.log(summary + (restored.replacedTo ? `\nThe replaced workspace files are kept in ${restored.replacedTo}` : ""));
+    if (restored.outcomeEventHash) console.log(`Restore outcome in the operator ledger: ${restored.outcomeEventHash}`);
     if (restored.warnings.length > 0) {
       console.log(chalk.yellow(restored.trusted ? "Restore notes:" : "Restore completed with warnings:"));
       for (const warning of restored.warnings) {
@@ -9403,7 +9406,8 @@ withTrustFlags(backup
       process.exit(1);
     }
     exitIfUntrusted(restored.report);
-    if (opts.inspectionSource) process.exitCode = 2;
+    if (restored.disposition === "inspection" || restored.disposition === "offline-copy") process.exitCode = 2;
+    if (restored.disposition === "unverified" && (restored.ledger.ok || !opts.acceptLedgerFailure || !restored.outcomeEventHash)) process.exitCode = 1;
   });
 
 backup

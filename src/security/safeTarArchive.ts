@@ -31,7 +31,7 @@ function runTar(args: string[], label: string, input?: Buffer, maxBuffer = 16 * 
     const detail = code === "ETIMEDOUT" ? "archive tool timed out after 60 seconds" :
       output.stderr?.toString("utf8").trim() || code || output.signal || `exit ${output.status}`;
     // Standard output can contain the private contents of the archive.
-    throw new Error(`${label}: ${detail}`, { cause: output.error });
+    throw new Error(`${label}: ${detail}`, { cause: output.error ?? output.signal ?? undefined });
   }
   return output.stdout;
 }

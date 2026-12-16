@@ -894,7 +894,9 @@ describe("verifyBackup (amc backup verify)", () => {
     const to = join(dir("amc-forgery-restore-"), "restored");
     const result = amc(evidence.workspace, [...restoreArgs, "--to", to, "--allow-unpinned"]);
     expect(result.status, result.output).toBe(2);
-    expect(result.stdout).toContain("Backup restored to");
+    expect(result.stdout).toContain("Backup files extracted to");
+    expect(result.stdout).toContain("Keep this copy offline");
+    expect(result.stdout).not.toContain("Backup restored to");
     expect(result.stderr.trimStart().startsWith("UNTRUSTED:"), result.stderr).toBe(true);
     // With the auditor key pinned but not the monitor key, the restored ledger is not verified: exit 1 (M2-5).
     const auditorOnly = amc(evidence.workspace, [...restoreArgs, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub]);
@@ -903,7 +905,9 @@ describe("verifyBackup (amc backup verify)", () => {
     const monitor = sha(readFileSync(join(evidence.workspace, ".amc", "keys", "monitor_ed25519.pub"), "utf8"));
     const pinned = amc(evidence.workspace, [...restoreArgs, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub],
       { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
-    expect(pinned.status, pinned.output).toBe(0);
+    expect(pinned.status, pinned.output).toBe(2);
+    expect(pinned.stdout).toContain("Verified offline copy");
+    expect(pinned.stdout).not.toContain("Backup restored to");
     // A backup has no ledger to anchor, so restore offers no --allow-unanchored.
     expect(amc(evidence.workspace, ["backup", "restore", "--help"]).stdout).not.toContain("--allow-unanchored");
   });

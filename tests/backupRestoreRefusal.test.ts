@@ -2,12 +2,17 @@
  * P2-06-D4: `amc backup restore` decides every refusal before it writes. A restore with --force into another
  * workspace's initialised directory is refused and leaves that workspace's bytes unchanged.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import Database from "better-sqlite3";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createBackup, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
+import { closeSqlitePool } from "../src/storage/sqlitePool.js";
+import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
+import { withRestoreLock } from "../src/lifecycle/restoreLock.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -84,15 +89,55 @@ it("refuses without --force into an existing directory and leaves it unchanged",
   expect(treeBytes(b)).toEqual(before);
 });
 
-it("restores into a new directory and, with --force, back over the same workspace", async () => {
+it("blocks incoming ledger and session writers through publication, then releases the folder", () => {
+  const { a, b } = setup();
+  withRestoreLock(a, b, () => {
+    expect(() => openLedger(a)).toThrow(/restore owns/);
+    expect(() => new JsonlSessionEventStore(a)).toThrow(/restore owns/);
+  });
+  const ledger = openLedger(a);
+  ledger.close();
+});
+
+it("refuses to replace a newer destination even if the operator never saw the destination on this machine", async () => {
+  const { root, a, b, backup } = setup();
+  const trust = workspaceKeyTrust(a);
+  lockVault(a);
+  for (const path of new Set([a, realpathSync.native(a)])) closeSqlitePool("ledger:" + path + ":" + join(path, ".amc/evidence.sqlite"));
+  const before = readStoreHead(a, "sqlite");
+  vi.stubEnv("AMC_HOME", join(root, "separate-operator"));
+  await expect(restoreBackup({ workspace: b, backupFile: backup.outFile, toDir: a,
+    force: true, passphrase: BACKUP_PASS, trust })).rejects.toThrow(/newer or different evidence/i);
+  expect(readStoreHead(a, "sqlite")).toEqual(before);
+  expect(readdirSync(a).some(file => file.startsWith(".amc-pre-restore-"))).toBe(false);
+});
+
+it("distinguishes an offline copy and refuses even an idle open ledger before replacing an older closed workspace", async () => {
   const { root, a, backup } = setup();
-  const c = join(root, "c");
-  const fresh = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
-  expect(fresh.restoredTo).toBe(realpathSync(c));
-  const again = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
+  const c = join(root, "c"), first = join(root, "first");
+  const fresh = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: first, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
+  expect(fresh.restoredTo).toBe(realpathSync(first));
+  expect(fresh.disposition).toBe("offline-copy");
+  const operator = join(root, "b");
+  const trust = workspaceKeyTrust(a);
+  lockVault(a);
+  for (const path of new Set([a, realpathSync.native(a)])) closeSqlitePool("ledger:" + path + ":" + join(path, ".amc/evidence.sqlite"));
+  cpSync(a, c, { recursive: true });
+  const current = createBackup({ workspace: a, outFile: join(root, "next.amcbackup") });
+  const params = { workspace: operator, backupFile: current.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust };
+  const db = new Database(join(c, ".amc/evidence.sqlite"), { fileMustExist: true });
+  try {
+    db.pragma("journal_mode = WAL");
+    const rows = db.prepare("SELECT count(*) FROM evidence_events").pluck();
+    const count = rows.get();
+    await expect(restoreBackup(params)).rejects.toThrow(/still open|stop.*writer/i);
+    expect(rows.get()).toBe(count);
+    expect(readdirSync(c).some(file => file.startsWith(".amc-pre-restore-"))).toBe(false);
+  } finally { db.close(); }
+  const again = await restoreBackup(params);
   expect(again.restoredTo).toBe(realpathSync(c));
   expect(again.replacedTo).toMatch(/\.amc-pre-restore-/);
-  expect(readdirSync(again.replacedTo!)).toEqual([".amc"]);
+  expect(readdirSync(again.replacedTo!)).toContain(".amc");
   expect(readdirSync(a).some(name => name.startsWith(".amc-backup-scratch-"))).toBe(false);
   const ledger = openLedger(a, { readonly: true });
   try {

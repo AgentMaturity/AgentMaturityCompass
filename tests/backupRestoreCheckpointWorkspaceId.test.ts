@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import * as contained from "../src/utils/containedFs.js";
+import * as audit from "../src/ops/audit.js";
 import { verifyControlCheckpoints } from "../src/ops/backup/verifyBackupPayload.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { keyRevocationLocation } from "../src/keys/keyRevocations.js";
@@ -83,17 +86,24 @@ test("a single workspace with checkpoints restores into another plain folder fro
   const restored = await backUpAndRestore(source, operator, target);
   expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
   expect(restored.trusted, restored.warnings.join(", ")).toBe(true);
+  expect(restored.disposition).toBe("recovered");
+  expect(restored.outcomeEventHash).toMatch(/^[a-f0-9]{64}$/);
   const checked = verifyLedgerIntegrity(target, { trust: workspaceKeyTrust(source), headAnchor: true });
   expect(otherAnchoredPaths(target)).toEqual([]);
   expect(checked.headAnchor).toMatchObject({ checked: true, status: "matched", position: readStoreHead(target, "sqlite").count });
 });
 
-test("the restore warns if this machine cannot retain the signed restore position", async () => {
+test.each([true, false])("the restore warns if this machine cannot retain the signed restore position (warning storage %s)", async available => {
   const source = await checkpointedWorkspace(roots, folder("source"));
   const operator = operatorAt(folder("operator"));
   const target = join(realpathSync.native(folder("restored")), "fresh");
   const record = highWater.recordHighWater;
   const prefix = `ledger-head:sqlite:${headScope(target)}:`;
+  const save = contained.writeContained;
+  const warning = vi.spyOn(contained, "writeContained").mockImplementation((root, rel, ...args) => {
+    if (!available && rel === ".amc/RESTORE_WARNING.txt") throw new Error("No warning storage");
+    return save(root, rel, ...args);
+  });
   const write = vi.spyOn(highWater, "recordHighWater").mockImplementation((key, ...args) => {
     if (key.startsWith(prefix)) return false;
     return record(key, ...args);
@@ -105,9 +115,39 @@ test("the restore warns if this machine cannot retain the signed restore positio
     expect(restored.trusted).toBe(false);
     expect(restored.ledger).toMatchObject({ ok: false, status: "head-anchor-unavailable" });
     expect(restored.warnings.join(" ")).toMatch(/offline/i);
-    expect(readFileSync(join(target, ".amc/RESTORE_WARNING.txt"), "utf8")).toContain("signed restore position");
+    expect(restored.disposition).toBe("unverified");
+    expect(restored.restoredTo).toBe(realpathSync.native(target));
+    if (available) expect(readFileSync(join(target, ".amc/RESTORE_WARNING.txt"), "utf8")).toContain("signed restore position");
+    else expect(restored.warnings.join(" ")).toContain("could not save the warning file");
+    const ledger = openLedger(operator, { readonly: true });
+    try {
+      const outcome = ledger.getAllEvents().find(row => row.event_hash === restored.outcomeEventHash);
+      const result = JSON.parse(outcome!.payload_inline!);
+      expect(result).toMatchObject({ auditType: "BACKUP_RESTORE_RESULT", disposition: "unverified", ledger: "head-anchor-unavailable" });
+      const copy = openLedger(target, { readonly: true });
+      try {
+        const staged = copy.getAllEvents().find(row => row.event_hash === result.stagedEventHash);
+        expect(JSON.parse(staged!.payload_inline!)).toMatchObject({ auditType: "BACKUP_RESTORED", phase: "staged" });
+      } finally { copy.close(); }
+    } finally { ledger.close(); }
     expect(verifyLedgerIntegrity(target, { headAnchor: true }).headAnchor?.checked).toBe(false);
-  } finally { write.mockRestore(); }
+  } finally { write.mockRestore(); warning.mockRestore(); }
+});
+
+test("an unavailable signed outcome leaves the recovery location available but never reports service readiness", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  const operator = operatorAt(folder("operator"));
+  const target = join(folder("restored"), "audit");
+  const append = audit.appendOpsAuditEvent;
+  const failed = vi.spyOn(audit, "appendOpsAuditEvent").mockImplementation(event => {
+    if (event.auditType === "BACKUP_RESTORE_RESULT") throw new Error("No space for outcome");
+    return append(event);
+  });
+  try {
+    const restored = await backUpAndRestore(source, operator, target);
+    expect(restored).toMatchObject({ trusted: false, disposition: "unverified", outcomeEventHash: null, restoredTo: realpathSync.native(target) });
+    expect(restored.warnings.join(" ")).toContain("could not record the final restore result");
+  } finally { failed.mockRestore(); }
 });
 
 test("a workspace with no checkpoint restores from its own folder as before", async () => {

@@ -46,6 +46,7 @@ import { nativeStartTarget, reportJsonlNativeStart } from "../../session/session
 import { publishSessionSealBoundary, SessionSealOrigins } from "../../session/sessionSealBoundary.js"; import { recordLedgerHead } from "../../session/ledgerHeadAnchor.js";
 import { SESSION_SEAL_V2_PREFIX, sessionSealDigest } from "../../trust/sessionSealFormat.js";
 import { withContainedJsonlReads } from "./containedJsonl.js";
+import { assertNoRestore } from "../../lifecycle/restoreLock.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
 import { withOperationalLedgerRow } from "../../keys/operationalLedgerWriter.js";
@@ -150,8 +151,10 @@ export class JsonlSessionEventStore implements SessionEventStore {
       ensureDir(join(workspace, ".amc", "blobs"));
       // The lock comes before the descriptors: a refused writer must not have
       // created or touched the log files on its way to the error.
+      assertNoRestore(workspace);
       lock = new JsonlWriterLock(jsonlLockPath(workspace));
       try {
+        assertNoRestore(workspace);
         // Authenticate the STORE contract under its mutex. Generic producers
         // have a lower-level schema than native SessionService, so the native
         // continuation callback separately checks original native identity,
