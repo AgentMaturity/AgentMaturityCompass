@@ -510,7 +510,7 @@ export async function mountTrial(session) {
       }
       const [currentProject, assessment, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
-        task.trial?.practice ? null : readOwnerAssessment(project, id, () => apiNativeRequest(path() + "/comments?card=trial-" + id)),
+        task.trial?.practice || task.provider === "stub" ? null : readOwnerAssessment(project, id, () => apiNativeRequest(path() + "/comments?card=trial-" + id)),
         (task.trial?.practice || task.trial?.checksDigest || task.trial?.repeatOf) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);

@@ -3,7 +3,7 @@ import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Dr
 import { matchIndustryPacks } from "./industrySearch.js";
 import { checkerGuide, desktopCheckLink, desktopPreview, esc, referenceLink, windowsPreview } from "./a4Html.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
-import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
+import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields, sampleNotice } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
 import { providerLabel, waitingForPin } from "./nativeTasksView.js";
@@ -362,13 +362,14 @@ export function result(project, task, events, details) {
       !sample && output && answered && !incomplete ? modelReply(output) :
       `<div class="try-text">${reviewText(output || "No reply was recorded.")}</div>`}
     ${!sample && output ? compareInput(events, output) : ""}
-    ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
+    ${task.trial?.checksDigest ? replyResults(checked, wording, "", task.provider) : ""}
     ${comparisonPanel(project, comparison)}
     ${matched ? `<div class="try-assess"><h4>${guide?.title ?? (task.trial?.repeatOf ? "Your original success check" : "Your success check")}</h4><p>${esc(guidance)}</p>
-      ${assessment === "met" || assessment === "revise" ? `<p>Saved as a personal assessment (self-reported)</p><strong>${assessment === "met" ? "Meets my check" : "Needs changes"}</strong>` :
+      ${sample ? "<p>Connect a model to see how it handles the same example.</p>" :
+      assessment === "met" || assessment === "revise" ? `<p>Saved as a personal assessment (self-reported)</p><strong>${assessment === "met" ? "Meets my check" : "Needs changes"}</strong>` :
       assessment === "unavailable" ? `<p>Assessment unavailable. Check your saved note before adding one.</p>${btn("Check my note again", "retry-assessment", true)}` :
       needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
-      !guide?.unavailable && !sample && verified && answered && tools && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
+      !guide?.unavailable && verified && answered && tools && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
     ${!approval && !sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
@@ -376,7 +377,7 @@ export function result(project, task, events, details) {
     ${matched && task.trial?.repeatOf ? btn("Use saved task", "repeat", true) : ""}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
     <p><a href="${linked(project, task)}">Open full task record</a></p></div>
-    <div class="try-note${needsReview ? " try-unmet" : ""}" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>
+    <div class="try-note${needsReview ? " try-unmet" : ""}" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>${sampleNotice(task.provider)}
       <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
       <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
       ${verified && answered && tools ? `<div class="try-export">

@@ -58,6 +58,7 @@ export async function previewJourney(digits, code) {
   if (!await wait(() => button("Run sample")) || reviews !== 1 || runs) return { error: "reviewing the sample" };
   button("Run sample").click();
   if (!await wait(() => button("Save evidence")) || runs !== 1) return { error: "recorded sample" };
+  if (!find("#trialReceipt")?.innerText.includes("Free sample · No AI model ran.")) return { error: "identifying the sample" };
   button("Save evidence").click();
   if (!await wait(() => find("#trialCode")?.value)) return { error: "saving the record" };
   const link = find('#trialEvidence a[href="./assets/desktop-check.html"]');

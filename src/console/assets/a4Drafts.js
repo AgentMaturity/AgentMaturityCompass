@@ -180,7 +180,7 @@ export function pairResult(result, request, receipt, pack, draft) {
   const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
     ${missed ? '<p role="status" class="try-warn">A text rule failed. AMC kept the drafts separate. See the highlighted rules below.</p>' : ""}
-    ${guide}${columns(result.children, row => row.text, (row, i) => request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1) : "")}
+    ${guide}${columns(result.children, row => row.text, (row, i) => request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : "")}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>

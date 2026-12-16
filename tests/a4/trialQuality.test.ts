@@ -556,6 +556,38 @@ test("an unidentified note cannot silently restore an older owner assessment", (
   expect(read(note, { ...note, via: "mcp" })).toBe("met");
 });
 
+test("sample checks label copied words beside each passing result, including a pair", async () => {
+  const { result } = await import("../../src/console/assets/a4TrialView.js");
+  const pack = industryStarters().find(item => item.id === "wellness-management")!;
+  const draft = draftFor(pack);
+  const project = { projectId: "draft", agentId: "demo", stage: "aspire", name: "Workshop",
+    industryPack: { digest: pack.digest }, aspireAnswersDigest: "123" };
+  const check = { status: "passed", rules: [{ kind: "include", passed: true }] };
+  const wording = { include: "Friday" };
+  const example = pack.alternative.example;
+  const show = (provider: string, assessment = "none") => result(project, {
+    provider, model: "demo", taskId: "one", sessionId: "two", tools: "none", maxSteps: 1,
+    agentId: project.agentId, revision: 1, history: { status: "authenticated" }, state: "closed", turnEndReason: "complete",
+    verification: "externally-anchored", trial: { projectId: project.projectId, packDigest: pack.digest,
+      answersDigest: project.aspireAnswersDigest, checksDigest: "signed" }
+  }, [{ kind: "user", text: "Job\nFictional input: " + JSON.stringify(example) },
+    { kind: "assistant", text: example }], { latest: project, assessment, report: { replyCheck: check }, wording, draft, pack });
+  const sample = show("stub");
+  const label = "Free sample · No AI model ran.";
+  expect.soft(sample.split('id="replyChecks"')[1]?.split("</div>")[0]).toContain(label);
+  expect.soft(sample.split('id="trialReceipt"')[1]?.split("</ul>")[0]).toContain(label);
+  expect(sample).toContain("1 of 1 text rules passed");
+  expect(sample).not.toContain("Meets my check");
+  expect(show("stub", "met")).not.toContain("Meets my check");
+  expect(show("llamacpp")).not.toContain(label);
+  const pair = (provider: string) => pairResult({
+    children: [1, 2].map(i => ({ text: example, file: i + ".txt", replySha256: "a".repeat(64), check })),
+    state: "separate", parentTaskId: "b".repeat(64)
+  }, { provider, drafts: [pack.example, example].map(text => ({ example: text, checks: wording })) }, null, pack, draft);
+  expect.soft(pair("stub").split(label)).toHaveLength(3);
+  expect(pair("llamacpp")).not.toContain(label);
+});
+
 test("a reopened draft uses the verified example and never offers to overwrite an unreadable assessment", async () => {
   const { result } = await import("../../src/console/assets/a4TrialView.js");
   const pack = industryStarters().find(item => item.id === "digital-health-record")!;
