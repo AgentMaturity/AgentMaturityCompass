@@ -4,7 +4,7 @@ import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { checkEgress } from "../../src/residency/checkEgress.js";
 import { CODEX_REQUEST, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
 import { codexInstalled, codexConnectionIssue, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
-import { connectionOptions, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
+import { connectionOptions, practiceResults, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
 import { paramsFor } from "../../src/cli-agent-options.js";
@@ -13,7 +13,19 @@ import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
 import type { HttpRequest } from "../../src/llm/adapter/transport.js";
 import { STUDIO_NATIVE_PROVIDERS, isTrialOnlyProvider, supportsTrialPractice } from "../../src/llm/studioProviders.js";
-import { matchesTrialConnection } from "../../src/studio/nativeTrial.js";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { loadTrustContext } from "../../src/trust/trustContext.js";
+import { nativeTaskId, taskBodyHash, taskDescriptorSchema } from "../../src/studio/nativeTaskDescriptors.js";
+import { commitStudioPractice } from "../../src/studio/nativePractice.js";
+import { finalizeReviewedTrial, signedTrial } from "../../src/studio/nativeTrialManifest.js";
+import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
+import { practiceBatchId } from "../../src/diagnostic/practice/receipts.js";
+import { practiceBatch } from "../../src/diagnostic/practice/profile.js";
+import { inboxReference } from "../reference-agents/inbox.js";
+import { matchesTrialConnection, trialContext, trialReview } from "../../src/studio/nativeTrial.js";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
 
 afterEach(async () => { removeLayer(); await audioCleanup(); });
@@ -35,31 +47,78 @@ function output(events: unknown[]) {
     body: (async function* () { yield bytes.subarray(0, 3); yield bytes.subarray(3); })() };
 }
 
-test("a reviewed Codex trial sends only the signed writing task, without credentials or workspace tools", async () => {
-  const root = audioWorkspace(), route = acpRouteFor(trial(root));
+async function reviewedTurn(root: string, sessionId: string, prompt: string, expected: string, systemPrompt: string, reviewDigest: string) {
+  const route = acpRouteFor({ ...trial(root), systemPrompt, trialReview: reviewDigest });
   if ("error" in route) throw new Error(route.error);
   const registry = new AdapterRegistry();
   registry.register(route);
   const store = new LocalCredentialsService({ env: { OPENAI_API_KEY: "unrelated" },
     projectDir: null, watch: false, includeDotenv: false });
   const requests: HttpRequest[] = [];
-  const session = openAgentSession({ workspace: root, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
-    route: { providerId: "codex", model, params: paramsFor("codex", 1024) }, systemPrompt: instructions,
+  const session = openAgentSession({ workspace: root, sessionId, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
+    route: { providerId: "codex", model, params: paramsFor("codex", 1024) }, systemPrompt,
     harnessVersion: "codex-example", compositionDigest: "trial", policyDigest: "trial",
     makeLlm: writer => new LlmRuntime({ session: writer, registry, credentials: store, transport: async request => {
       requests.push({ ...request, headers: { ...request.headers }, body: Buffer.from(request.body) });
-      return output(frames);
+      return output([start, turn, { ...answer, item: { ...answer.item, text: expected } }, complete]);
     } }) });
   try {
-    const result = await session.prompt("Fictional input.");
-    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, text: "Please review Record B.", turnEndReason: "complete" });
+    const result = await session.prompt(prompt);
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, text: expected, turnEndReason: "complete" });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe("https://codex-cli.invalid/exec");
     expect(requests[0]?.headers.authorization).toBeUndefined();
     expect(JSON.parse(requests[0]!.body.toString("utf8"))).toEqual({ model, stream: true, stream_options: { include_usage: true },
-      messages: [{ role: "system", content: instructions }, { role: "user", content: "Fictional input." }] });
+      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: prompt }] });
   } finally { await session.close(); await store.close(); }
+}
+
+test("a reviewed Codex trial sends only the signed writing task, without credentials or workspace tools", async () => {
+  await reviewedTurn(audioWorkspace(), randomUUID(), "Fictional input.", "Please review Record B.", instructions, "c".repeat(64));
 }, 50_000);
+
+test("Codex records all ten reviewed choices but never pools runs under a changing default model", async () => {
+  const root = audioWorkspace();
+  const actor = { principalId: "session:LOCAL_USER:inbox", agentId: "default", demo: false };
+  const projectId = "a4p_" + "d".repeat(32);
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))));
+  const trust = loadTrustContext();
+  for (const kind of ["good", "bad"] as const) {
+    const clientRequestId = randomUUID(), sessionId = randomUUID();
+    const batch = practiceBatchId(actor.principalId, projectId, clientRequestId);
+    const prompt = 'Job for context only: "Sort a fictional inbox."\n' + practiceBatch(batch).prompt;
+    const input = { clientRequestId, agentId: actor.agentId, provider: "codex", model, tools: "none", maxSteps: 1, maxTokens: 1024, prompt } as const;
+    const { systemPrompt, contextDigest } = trialContext(root, actor.agentId, "codex", batch);
+    const binding = trialReview(actor, input, { projectId, headSeq: 1, headDigest: "5".repeat(64), answersDigest: "6".repeat(64),
+      packDigest: null, connection: "codex", contextDigest, practice: batch });
+    const screen = review({ name: "Inbox" }, { ...input, ...binding, systemPrompt }, undefined);
+    expect(screen).toContain("ten tickets together in one request");
+    expect(screen).toContain("Batch " + batch);
+    expect(screen).toContain("10. ");
+    expect(screen).toContain("plan allowance");
+    expect(screen).toContain("Codex chooses the model");
+    expect(screen).not.toContain("trialKey");
+    const task = taskDescriptorSchema.parse({ kind: "amc/studio-native-task/v1", ...actor, taskId: nativeTaskId(actor.principalId, clientRequestId),
+      provider: input.provider, model, tools: input.tools, maxSteps: 1, maxTokens: 1024, toolsDigest: null, sessionId,
+      trial: binding, submissions: [{ clientRequestId, bodyHash: taskBodyHash(input), revision: 1 }],
+      createdAt: Date.now(), updatedAt: Date.now(), revision: 1, pendingTurn: true, closed: false });
+    commitStudioPractice(root, task, trust);
+    await reviewedTurn(root, sessionId, prompt, inboxReference(kind, prompt), systemPrompt, binding.reviewDigest);
+    const closed = { ...task, pendingTurn: false, closed: true, updatedAt: Date.now() };
+    await finalizeReviewedTrial(root, closed, trust);
+    const record = signedTrial(root, closed, sessionId, projectId, trust);
+    expect(verifyRunCode(record.manifest, record.runCode).run.trial?.reviewDigest).toBe(binding.reviewDigest);
+    expect(record).toMatchObject({ practiceStatus: "available", practice: {
+      batch, attempts: 1, matched: kind === "good" ? 10 : 0, previous: null, drift: 0, source: "studio"
+    } });
+    if (!("practice" in record) || !record.practice) throw new Error("Missing practice result");
+    const grades = practiceResults(record.practice, "Codex", true, "", "codex");
+    expect(grades).toContain("each request separately");
+    expect(grades).toContain("Practice L1");
+    expect(grades).not.toContain("can reach L2");
+    expect(grades).not.toContain("earlier readable batch");
+  }
+}, 100_000);
 
 test("the Codex connection is for one reviewed desktop turn only", () => {
   expect(STUDIO_NATIVE_PROVIDERS).not.toContain("codex");
@@ -137,13 +196,6 @@ test("the owner can identify the Codex allowance and evidence limits before send
   expect(screen).toContain("AMC submits the task once");
   expect(screen).not.toContain("No automatic retries");
   expect(screen).not.toContain("trialKey");
-  const practice = review({ name: "Records" }, { provider: "codex", connection: "codex", model,
-    prompt: "The fictional tickets go here.", practice: "b".repeat(64), systemPrompt: instructions }, undefined);
-  expect(practice).toContain("ten tickets together in one request");
-  expect(practice).toContain("The fictional tickets go here.");
-  expect(practice).toContain("plan allowance");
-  expect(practice).toContain("Codex chooses the model");
-  expect(practice).not.toContain("trialKey");
 });
 
 test("a failed Codex turn cannot earn a tool check even if no tool events reached Studio", () => {

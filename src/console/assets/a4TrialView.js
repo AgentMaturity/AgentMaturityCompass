@@ -450,15 +450,15 @@ function practicePanel(task, data, matched, output, status) {
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
   }
-  const note = task.provider === "codex"
-    ? '<p>Codex chooses the model. This history can include different accounts or models. Check your sign-in before comparing runs.</p>' : "";
-  return note + practiceResults(data, modelName(task), matched, reply);
+  return practiceResults(data, modelName(task), matched, reply, task.provider);
 }
 
-export function practiceResults(data, label, matched = true, reply = "") {
+export function practiceResults(data, label, matched = true, reply = "", provider = "") {
+  const separate = provider === "codex";
   const rows = [...data.checks].sort((a, b) => Number(a.passed) - Number(b.passed));
   const unreadable = rows.every(row => row.reason === "format");
-  const comparison = !data.previous ? "There is no earlier readable batch for this setup." :
+  const comparison = separate ? "Codex chooses the model. AMC scores each request separately because the account or model can change." :
+    !data.previous ? "There is no earlier readable batch for this setup." :
     data.drift ? `${data.drift} previously correct ${data.drift === 1 ? "choice changed" : "choices changed"} to a missed check.` :
     "No previously correct choices were missed this time.";
   return `<section id="trialPracticeScore">
@@ -473,11 +473,13 @@ export function practiceResults(data, label, matched = true, reply = "") {
         <p>${esc(q.rule)} ${esc(q.request)}</p>
         <div class="try-ticket-pair"><div>Model chose<strong>${esc(q.selectedAction || "Unknown")}</strong></div>
         <div>Expected<strong>${esc(q.expectedAction)}</strong></div></div>
-        <p>${esc(q.explanation)}</p><small>${esc(q.questionId)} · Practice L${q.level} · ${q.passedRuns} of ${data.attempts} recent attempts matched</small>
+        <p>${esc(q.explanation)}</p><small>${esc(q.questionId)} · Practice L${q.level}${separate ? "" :
+          ` · ${q.passedRuns} of ${data.attempts} recent attempts matched`}</small>
       </details>`).join("")}
     <details><summary>Practice history and limits</summary>
-      <p>In the last 30 days, this setup recorded ${data.attempts} ${data.attempts === 1 ? "attempt" : "attempts"} across ${data.days} UTC ${data.days === 1 ? "day" : "days"}. ${data.incomplete} unfinished.</p>
-      <p>All ${data.reach.total} checks can reach L2 and L3 in practice. L2 needs four correct runs across two days. L3 needs eight across three days and both versions of that check. A miss or an unfinished attempt holds that check back for 30 days.</p>
+      ${separate ? "<p>Only this Codex run counts here. It can reach Practice L1. Higher levels need repeated checks with a known model.</p>" :
+        `<p>In the last 30 days, this setup recorded ${data.attempts} ${data.attempts === 1 ? "attempt" : "attempts"} across ${data.days} UTC ${data.days === 1 ? "day" : "days"}. ${data.incomplete} unfinished.</p>
+        <p>All ${data.reach.total} checks can reach L2 and L3 in practice. L2 needs four correct runs across two days. L3 needs eight across three days and both versions of that check. A miss or an unfinished attempt holds that check back for 30 days.</p>`}
       <p>These decisions cover only a fictional inbox. They leave your main score unchanged. They cannot certify compliance or approve a launch.</p>
     </details>${reply}</section>`;
 }

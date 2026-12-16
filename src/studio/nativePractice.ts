@@ -22,8 +22,10 @@ function scope(task: NativeTaskDescriptor): PracticeBinding {
     throw new Error("This is not a reviewed practice run.");
   const batch = practiceBatchId(task.principalId, trial.projectId, task.submissions[0]!.clientRequestId);
   if (batch !== trial.practice) throw new Error("Practice has changed. Review the new rehearsal.");
+  // Codex selects its account and model outside AMC. A default label cannot establish continuity between turns.
   const series = commitment(["studio", profileDigest, task.principalId, task.agentId, task.provider, task.model,
-    trial.projectId, trial.headDigest, trial.answersDigest, trial.packDigest, trial.connection, trial.contextDigest]);
+    trial.projectId, trial.headDigest, trial.answersDigest, trial.packDigest, trial.connection, trial.contextDigest,
+    ...(task.provider === "codex" ? [batch] : [])]);
   return { batch, series, source: "studio", review: trial.reviewDigest };
 }
 

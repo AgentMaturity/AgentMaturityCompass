@@ -3,7 +3,8 @@ export async function previewJourney(digits, code, pin) {
   const find = selector => document.querySelector(selector);
   const button = name => Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === name);
   const wait = async match => {
-    for (let i = 0; i < 145; i++) {
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
       if (match()) return true;
       await new Promise(resolve => setTimeout(resolve, 140));
     }
@@ -51,7 +52,8 @@ export async function previewJourney(digits, code, pin) {
     if (!await wait(() => find("#replyResult").className === "ok")) return { error: "sample text" };
     find("#textChecks").click();
     if (!await wait(() => find("#rulesResult").className === "ok")) return { error: "sample rules" };
-    if (!find("#rulesResult").innerText.includes("Free sample · No AI model ran.")) return { error: "sample rules notice" };
+    const result = find("#rulesResult").innerText;
+    if (!result.includes("Free sample · No AI model ran.") || !result.includes("1 of 1 passed")) return { error: "sample rules notice" };
     return { verified: !find("#report").hidden && find("#status").className === "ok" };
   }
   if (!await wait(() => find('[data-trial-station="health"]'))) return { error: "opening the task builder" };
@@ -74,12 +76,30 @@ export async function previewJourney(digits, code, pin) {
   find(shortcut).click();
   if (picker.value !== "handoff" || find(shortcut).getAttribute("aria-pressed") !== "true" ||
       submit.textContent !== "Prepare a prompt") return { error: "manual handoff selection" };
+  const codex = find('[data-quick-model="codex"]');
+  if (codex) {
+    codex.click();
+    const modes = find("#trialMode");
+    if (picker.value !== "codex" || modes.disabled || modes.querySelector('[value="practice"]').disabled ||
+        !modes.querySelector('[value="pair"]').disabled || !modes.querySelector('[value="station"]').disabled)
+      return { error: "Codex choices" };
+    modes.value = "practice";
+    modes.dispatchEvent(new Event("change", { bubbles: true }));
+    if (find("#trialPracticeNote").hidden || !find("#trialExample").disabled || reviews || runs)
+      return { error: "practice selection" };
+  }
   picker.value = "stub";
   picker.dispatchEvent(new Event("change", { bubbles: true }));
   if (find(shortcut).getAttribute("aria-pressed") !== "false" || reviews || runs || submit.textContent !== "Review this run" ||
       submit.getBoundingClientRect().bottom > innerHeight + 1) return { error: "separate review step" };
+  if (find("#trialMode").value !== "example") return { error: "restoring the sample" };
+  const rule = "No AI model ran.";
+  find("#replyRules").open = true;
+  find("#trialInclude").value = rule;
+  find("#trialInclude").dispatchEvent(new Event("input", { bubbles: true }));
   submit.click();
   if (!await wait(() => button("Run sample")) || reviews !== 1 || runs) return { error: "reviewing the sample" };
+  if (!find("#checkPreview")?.textContent.includes(rule)) return { error: "reviewing the sample rule" };
   button("Run sample").click();
   if (!await wait(() => button("Save evidence")) || runs !== 1) return { error: "recorded sample" };
   if (!find("#trialReceipt")?.innerText.includes("Free sample · No AI model ran.")) return { error: "identifying the sample" };

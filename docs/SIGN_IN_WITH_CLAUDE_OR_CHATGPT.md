@@ -9,13 +9,13 @@ The Apple Silicon preview can use Codex from the ChatGPT app in Applications. Op
 1. In AMC Preview, choose **Build an agent**. Pick an example. Save the job and limits.
 2. Choose **Use my Codex sign-in · ChatGPT plan**. Keep the details fictional.
 3. Keep one example or choose **Practice 10 decisions in a fictional inbox**. Choose **Review this run**. Read the job, input and rules. You can still go back.
-4. Choose **Send and run once**. This uses your ChatGPT plan allowance. Read the reply before using it. Save the evidence and text checks if you need to show someone what happened.
+4. Choose **Send and run once**. This uses your ChatGPT plan allowance. Read the reply before using it. Choose **Save evidence** to keep the signed run record. For one example, you can also save the reply and any text checks you chose.
 
 AMC asks the signed app to confirm the sign-in method. It does not ask for your password, read your login file or select an account for you. Codex handles its own sign-in and chooses its default model. The record uses `codex-default` for this selection. Check your current account before every run.
 
 The record covers the task handed to the installed Codex program and the answer AMC accepted. Codex can add its own instructions and context, including local skills. It controls the network request. AMC cannot confirm its internal model, data location or provider-side activity. AMC starts one read-only turn, offers no tools and rejects reported tool use. If the result is incomplete, check your usage before sending it again.
 
-With practice, AMC sends the job and all ten tickets together in one request. The result covers those decisions only. Your main score stays the same. Codex can change the model and you can change accounts. Check which sign-in you used before comparing results.
+With practice, AMC sends the job and all ten tickets together in one request. The ten grades stay in this workspace. The file you save covers the run. Your main score stays the same. Codex chooses the model and you can change accounts. AMC scores each Codex request separately, up to Practice L1. It cannot tell whether a change came from the same model.
 
 Only the local owner can send a reviewed request. Background tasks, approved local-only plans and workspaces with managed settings or destination rules cannot use this option. If the option is absent or unavailable, use the built-in model or choose another connection.
 
