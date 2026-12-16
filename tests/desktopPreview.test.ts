@@ -324,7 +324,7 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
         input: JSON.stringify({ base: base + "/console/", script, session, digits }) });
       const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));
       expect(check.status, why ?? check.error?.message).toBe(0);
-      expect(existsSync(join(home, "check-this-run.json"))).toBe(true);
+      for (const name of ["check-this-run.json", "reply.txt", "checks.json"]) expect(existsSync(join(home, name))).toBe(true);
     } finally {
       run("stop");
     }

@@ -45,6 +45,13 @@ export async function previewJourney(digits, code, pin) {
         !find("#status").textContent.includes("recorder fingerprint matches")) return { error: "recorder comparison" };
     if (saved["Sample requests"] !== "1" || saved["Model requests"] !== "0" || saved["Requested model"] ||
         !saved.Record?.includes("No AI model ran.")) return { error: "identifying a saved sample" };
+    if (find("#replyFile").hidden) return { error: "checking the sample reply" };
+    find("#replyFile").open = true;
+    find("#replyText").click();
+    if (!await wait(() => find("#replyResult").className === "ok")) return { error: "sample text" };
+    find("#textChecks").click();
+    if (!await wait(() => find("#rulesResult").className === "ok")) return { error: "sample rules" };
+    if (!find("#rulesResult").innerText.includes("Free sample · No AI model ran.")) return { error: "sample rules notice" };
     return { verified: !find("#report").hidden && find("#status").className === "ok" };
   }
   if (!await wait(() => find('[data-trial-station="health"]'))) return { error: "opening the task builder" };
@@ -77,7 +84,13 @@ export async function previewJourney(digits, code, pin) {
   if (!await wait(() => button("Save evidence")) || runs !== 1) return { error: "recorded sample" };
   if (!find("#trialReceipt")?.innerText.includes("Free sample · No AI model ran.")) return { error: "identifying the sample" };
   button("Save evidence").click();
-  if (!await wait(() => find("#trialCode")?.value)) return { error: "saving the record" };
+  const saved = count => document.documentElement.dataset.saved === String(count);
+  if (!await wait(() => saved(1) && find("#trialCode")?.value && button("Save reply as text")?.offsetWidth &&
+      button("Save text checks")?.offsetWidth && !button("Save reply as text").disabled)) return { error: "saving the record" };
+  button("Save reply as text").click();
+  if (!await wait(() => saved(2))) return { error: "saving the reply" };
+  button("Save text checks").click();
+  if (!await wait(() => saved(3))) return { error: "saving the rules" };
   const link = find('#trialEvidence a[href="./assets/desktop-check.html"]');
   if (!link) return { error: "opening the checker" };
   return go(link, find("#trialCode").value);

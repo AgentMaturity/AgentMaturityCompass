@@ -1,5 +1,5 @@
 // A private WKWebView runs the installed app's local pages. Replace the two
-// modal panels with one temporary file. There is no account or user data here.
+// modal panels with files in the test profile. There is no user data here.
 #define main AMCDesktopEntry
 #import "../../../scripts/desktop/StudioApp.m"
 #undef main
@@ -11,8 +11,8 @@ static void fail(NSString *step) {
 
 @interface Journey : AMCStudioDelegate
 @property (copy) NSString *script, *digits, *code;
-@property (strong) NSURL *evidence;
-@property BOOL picked, saved;
+@property (strong) NSURL *evidence, *reply, *checks;
+@property NSUInteger picked, saved;
 @end
 
 @implementation Journey
@@ -21,22 +21,34 @@ static void fail(NSString *step) {
 - (void)tell:(NSString *)title detail:(NSString *)detail { fail(@"app notice"); }
 - (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response
   suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))finish {
-  if (![self isEvidenceURL:response.URL] || ![AMCBlobFilename(name) hasSuffix:@".json"] || self.evidence) fail(@"download");
+  if (![self isEvidenceURL:response.URL] || !AMCBlobFilename(name)) fail(@"download");
   NSURL *dir = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
-  self.evidence = [dir URLByAppendingPathComponent:@"check-this-run.json"];
-  finish(self.evidence);
+  if ([name hasPrefix:@"AMC-run-"] && [name hasSuffix:@".json"] && !self.evidence) {
+    self.evidence = [dir URLByAppendingPathComponent:@"check-this-run.json"];
+    finish(self.evidence);
+  } else if ([name hasPrefix:@"AMC-reply-"] && [name hasSuffix:@".txt"] && !self.reply) {
+    self.reply = [dir URLByAppendingPathComponent:@"reply.txt"];
+    finish(self.reply);
+  } else if ([name hasPrefix:@"AMC-checks-"] && [name hasSuffix:@".json"] && !self.checks) {
+    self.checks = [dir URLByAppendingPathComponent:@"checks.json"];
+    finish(self.checks);
+  } else {
+    fail(@"unexpected file");
+  }
 }
 - (void)goToNextPage {
   [self.webView evaluateJavaScript:@"document.querySelector('[data-next-page]').click()" completionHandler:nil];
 }
 - (void)downloadDidFinish:(WKDownload *)download {
-  self.saved = YES;
-  if (self.code.length) [self goToNextPage];
+  self.saved++;
+  NSString *mark = [NSString stringWithFormat:@"document.documentElement.dataset.saved = '%lu'", (unsigned long)self.saved];
+  [self.webView evaluateJavaScript:mark completionHandler:nil];
 }
 - (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
-  if (!check || multiple || !self.evidence) fail(@"file picker");
-  self.picked = YES;
-  finish(@[self.evidence]);
+  if (!check || multiple || self.saved != 3 || self.picked >= 3) fail(@"file picker");
+  NSArray *files = @[self.evidence, self.reply, self.checks];
+  finish(@[files[self.picked]]);
+  self.picked++;
 }
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
   if (![self isConsoleURL:view.URL]) fail(@"local address");
@@ -48,9 +60,9 @@ static void fail(NSString *step) {
       if (result[@"error"]) fail(result[@"error"]);
       if (result[@"code"]) self.code = result[@"code"];
       if ([result[@"next"] boolValue]) {
-        // Login navigates immediately. The result waits for both the code and the completed file.
-        if (!self.code.length || self.saved) [self goToNextPage];
-      } else if (self.picked && [result[@"verified"] boolValue]) {
+        if (self.code.length && self.saved != 3) fail(@"files incomplete");
+        [self goToNextPage];
+      } else if (self.picked == 3 && [result[@"verified"] boolValue]) {
         [self forgetSessionCookieThen:^{ exit(0); }];
       } else {
         fail(@"record verification");
