@@ -37,7 +37,7 @@
 .try-replies label {border:1px solid #748b83;border-radius:4px;min-height:44px;display:flex;justify-content:center;align-items:center;gap:.44rem;font:600 .9rem/1.1 var(--sans);cursor:pointer}
 .try-replies label:has(:checked) {background:var(--pale);border-color:var(--pine);box-shadow:inset 0 0 0 1px var(--pine);color:#014d3e}
 .try-replies input {accent-color:var(--pine);width:1em;height:1em}
-#try-answer {margin:1rem 0;min-height:2.96em;border-left:3px solid #6b9887;padding-left:.8rem}
+#try-answer {white-space:pre-line;margin:1rem 0;min-height:2.96em;border-left:3px solid #6b9887;padding-left:.8rem}
 #try-run {color:white;background:var(--pine);border-radius:4px;width:100%;min-height:46px;font:700 1rem/1.3 var(--sans);cursor:pointer;padding:.65rem}
 #try-run:hover {background:#07483e}
 #try-result:not(:empty) {margin-top:.8rem;background:var(--pale);padding:.88rem;border-radius:4px;font-size:.95rem}

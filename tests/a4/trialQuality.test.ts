@@ -508,6 +508,9 @@ test("each pack can change the facts and show both review notes only with the tw
     expect(next.example).not.toBe(pack.example);
     expect(next.check).toBeTruthy();
     expect(next.check).not.toBe(pack.check);
+    for (const shared of [pack.task, draft.audience, draft.style, pack.never, pack.example, next.example]) {
+      for (const note of [pack.check, next.check]) expect.soft(shared, pack.id).not.toContain(note);
+    }
     originalPairs.add(next.example);
     const drafts = [{ example: pack.example }, { example: next.example }];
     const result = { children: [1, 2].map(i => ({ text: "Draft " + i, file: i + ".txt", replySha256: "a".repeat(64) })),
@@ -536,6 +539,20 @@ test("the dashboard check accepts the units exactly as they appear in each repor
   const correct = "Report A counts distinct users. Report B counts all visits. A returning visitor may count more than once in B.";
   expect(matchReplyRules(correct, rules).every(item => item.passed)).toBe(true);
   expect(matchReplyRules("Report A and report B both count visits.", rules).every(item => item.passed)).toBe(false);
+});
+
+test.each([
+  ["drug-discovery", "R1", "R2"],
+  ["skills-training", "Bring", "Provided"],
+  ["specialized-education", "Which", "How"],
+  ["sustainable-ports", "Booking Q", "Booking R"],
+  ["networked-ecosystems", "Contact", "Review date"],
+  ["partnerships-prosperity", "Partner A", "Partner B"]
+] satisfies [keyof typeof sampleReplies, string, string][])("the website keeps the two requested lines distinct for %s", (id, left, right) => {
+  const lines = sampleReplies[id].split("\n");
+  expect(lines).toHaveLength(2);
+  expect(lines[0]!.startsWith(left)).toBe(true);
+  expect(lines[1]!.startsWith(right)).toBe(true);
 });
 
 test("the website gives a direct request using only supplied facts in the linen example", () => {

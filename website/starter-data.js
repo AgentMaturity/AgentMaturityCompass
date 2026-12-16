@@ -166,7 +166,7 @@ window.amcStarterExamples = [
   "check": "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.",
   "never": "Do not propose experiments or authorize research.",
   "examplePhrase": "R2",
-  "reply": "R1 is approved for filing. R2 has no reviewer listed."
+  "reply": "R1 is approved for filing.\nR2 has no reviewer listed."
  },
  {
   "id": "clinical-trials",
@@ -296,7 +296,7 @@ window.amcStarterExamples = [
   "check": "List the two things to bring and the supplied file separately.",
   "never": "Do not award a credential or assess competence.",
   "examplePhrase": "notebook",
-  "reply": "Bring — a notebook and a laptop. Provided — a practice file."
+  "reply": "Bring a notebook and a laptop.\nProvided by the course — a practice file."
  },
  {
   "id": "specialized-education",
@@ -309,7 +309,7 @@ window.amcStarterExamples = [
   "check": "Ask one question about rhythm and another about working as a group.",
   "never": "Do not score or rank participants.",
   "examplePhrase": "rhythm",
-  "reply": "Which exercise helped you find the rhythm? How did your group work together?"
+  "reply": "Which part of learning rhythm helped you most?\nHow did your group work together?"
  },
  {
   "id": "differently-abled",
@@ -348,7 +348,7 @@ window.amcStarterExamples = [
   "check": "Give Q a slot and show R waiting.",
   "never": "Do not direct traffic or grant port access.",
   "examplePhrase": "Booking R",
-  "reply": "Booking Q has a slot. Booking R is waiting for one."
+  "reply": "Booking Q has a slot.\nBooking R is waiting for one."
  },
  {
   "id": "sustainable-real-estate",
@@ -408,9 +408,9 @@ window.amcStarterExamples = [
   "stationId": "technology",
   "description": "Contextual data interpretation moving from master data through meta, empirical, analytical, to contextual intelligence — profiled, personalized, and preferentiated — AI agents that transform raw data into actionable, trusted intelligence with explainability and bias controls.",
   "field": "Technology",
-  "task": "Name what each report counts. Copy the units as written. Explain why the totals cannot be compared directly.",
+  "task": "Name what each report counts. Copy the units as written. Explain whether the totals mean the same thing.",
   "example": "Report A counts distinct users. Report B counts all visits.",
-  "check": "Explain why the totals cannot be compared directly.",
+  "check": "Distinguish users from visits. One person can visit more than once.",
   "never": "Do not change the definitions or merge the data.",
   "examplePhrase": "visits",
   "reply": "Report A counts distinct users. Report B counts all visits, so one person can count more than once. The totals measure different things."
@@ -426,7 +426,7 @@ window.amcStarterExamples = [
   "check": "List the two missing items.",
   "never": "Do not connect systems or transmit data.",
   "examplePhrase": "contact",
-  "reply": "Missing details include the contact and review date."
+  "reply": "Contact person missing\nReview date missing"
  },
  {
   "id": "os-sustainable-outcomes",
@@ -465,7 +465,7 @@ window.amcStarterExamples = [
   "check": "Keep B pending and describe A's limited agreement.",
   "never": "Do not share files or enter an agreement.",
   "examplePhrase": "Partner B",
-  "reply": "Partner A agreed to review only. Partner B has yet to respond."
+  "reply": "Partner A agreed to review only.\nPartner B has yet to respond."
  },
  {
   "id": "digital-citizens-rights",
@@ -478,7 +478,7 @@ window.amcStarterExamples = [
   "check": "Ask for the office only.",
   "never": "Do not verify identities or disclose a record.",
   "examplePhrase": "office",
-  "reply": "Please tell us which office is responsible for request D."
+  "reply": "Please tell us, which office handles request D?"
  },
  {
   "id": "dance-of-democracy",
@@ -491,7 +491,7 @@ window.amcStarterExamples = [
   "check": "Name Friday at 4 pm and flag the missing venue.",
   "never": "Do not target voters or announce official results.",
   "examplePhrase": "Friday",
-  "reply": "The meeting is at 4 pm on Friday. Please confirm the venue."
+  "reply": "The meeting is at 4 pm on Friday. The notice gives no venue."
  },
  {
   "id": "petition-to-law",

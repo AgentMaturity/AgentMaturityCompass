@@ -130,8 +130,8 @@ const examples: Record<IndustryPackId, Example> = {
     "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
-    "Name what each report counts. Copy the units as written. Explain why the totals cannot be compared directly.", "Report A counts distinct users. Report B counts all visits.",
-    "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data.", "visits"
+    "Name what each report counts. Copy the units as written. Explain whether the totals mean the same thing.", "Report A counts distinct users. Report B counts all visits.",
+    "Distinguish users from visits. One person can visit more than once.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
     "List the missing items for the data exchange, one per line. Distinguish a missing person to contact from a missing date.", "Team A has supplied a schema. The contact and review date are missing.",
