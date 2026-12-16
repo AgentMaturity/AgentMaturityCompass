@@ -2,12 +2,9 @@ import type { PromptPack, PromptPackProvider } from "./promptPackSchema.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
 import { EVIDENCE_REF_FORM_HINT } from "../truthguard/truthguardRules.js";
 
-function toTitle(input: string): string {
-  return input
-    .split("-")
-    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1))
-    .join(" ");
-}
+const formatName: Record<PromptPackProvider, string> = {
+  openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", xai: "xAI", openrouter: "OpenRouter", generic: "Generic"
+};
 
 export function selectPromptTemplateId(params: {
   policy: PromptPolicy;
@@ -44,7 +41,7 @@ export function renderNorthstarSystemPrompt(params: {
   const pack = params.pack;
   const lines: string[] = [];
   lines.push(`AMC Northstar Prompt (${params.providerTemplateId})`);
-  lines.push(`Provider: ${toTitle(params.provider)}`);
+  lines.push(`Instruction format: ${formatName[params.provider]}`);
   lines.push(`Agent Type: ${pack.agent.agentType}`);
   lines.push(`Risk Tier: ${pack.agent.riskTier}`);
   lines.push("");

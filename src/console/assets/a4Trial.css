@@ -65,6 +65,12 @@
 }
 #trialMatches span { font-weight: 430; line-height: 1.4; }
 .try-forge details li { margin-bottom: 8px; }
+.try-destination { border-inline-start: 3px solid var(--accent); padding: 8px 12px; background: var(--accent-soft); }
+.try-forge .try-messages, .try-model-fields { margin-bottom: 22px; }
+.try-forge .try-model-fields p { margin-bottom: 8px; }
+.try-hidden-note { display: block; margin-bottom: .6rem; font-weight: 600; }
+.try-reply-notes, .try-text { unicode-bidi: plaintext; overflow-wrap: anywhere; }
+.try-reply-notes { white-space: pre-wrap; }
 .try-forge dd { margin: 0 0 10px; color: var(--muted); font-family: var(--mono); font-size: .83rem; }
 .try-note { background: var(--accent-soft); border-top: 3px solid var(--accent); padding: clamp(16px, 2.2vw, 28px); border-radius: 0 0 var(--radius) var(--radius); }
 .try-note .try-kicker { color: var(--accent); font-weight: 650; margin-bottom: 8px; }

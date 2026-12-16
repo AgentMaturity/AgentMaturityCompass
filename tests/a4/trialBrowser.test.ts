@@ -68,9 +68,9 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
   } finally { await context.close(); }
 }
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Health example, reviews, runs, verifies and reopens the saved trial", async () => {
-  const { chromium, expect: check } = await import("@playwright/test");
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
-  const browser = await chromium.launch({ headless: true,
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
   const reply = repeatSuggestion ? "Please review the missing reference for Record B." : "Please check the missing code with a person.";
   const server = scripted && model ? localTaskModel(model, prompt =>
@@ -148,7 +148,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await search.fill("digital-health-record");
     await check(packResults.getByRole("button")).toHaveCount(1);
     await see("find-by-name");
-    await page.keyboard.press("Tab");
+    // Default macOS Tab skips buttons. Test the arrow key path named in the search help there.
+    await search.press(process.env.AMC_SOURCE_WEBKIT === "1" ? "ArrowDown" : "Tab");
+    await check(packResults.getByRole("button")).toBeFocused();
     await page.keyboard.press("Enter");
     await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
     await check(page.locator("#trialPack")).toBeFocused();
@@ -203,7 +205,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(copy).not.toContain("Health records desk");
     expect(copy).not.toContain("Flag anything unclear");
     expect(copy).toContain("Digital Personal Data Protection");
-    const offline = await browser.newContext({ viewport: { width: 320, height: 700 }, offline: true, javaScriptEnabled: false });
+    // WebKit's network emulation also refuses file URLs. Block every network request in
+    // both engines and keep Chromium's additional offline flag for the local-file test.
+    const offlineFiles = { offline: browser.browserType().name() !== "webkit", serviceWorkers: "block" as const };
+    const offline = await browser.newContext({ viewport: { width: 320, height: 700 }, ...offlineFiles, javaScriptEnabled: false });
+    await offline.route(/^https?:/, route => route.abort("blockedbyclient"));
     try {
       const review = await offline.newPage();
       const external: string[] = [];
@@ -280,6 +286,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialKey")).toHaveCount(0);
     await click("Review this run");
     await check(page.locator(".try-note")).toContainText("claude-haiku-5-5");
+    await check(page.locator("#trialPrompt .try-destination")).toHaveText("Run with Anthropic");
+    await check(page.locator("#trialPrompt [data-preview-example]")).toHaveText(originalInput);
+    await check(page.locator("#trialPrompt [data-exact-instructions]")).toBeVisible();
+    await check(page.locator("#trialPrompt [data-exact-message]")).toContainText("Fictional input");
     await check(page.locator("#trialPricing")).toContainText("$0.000225");
     await check(page.locator("#trialPricing")).toContainText("100,000");
     await check(page.locator("#trialPricing a")).toHaveAttribute("href", "https://platform.claude.com/docs/en/about-claude/pricing");
@@ -353,7 +363,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     ]);
     const checkerPath = f.root + "/offline-evidence-check.html";
     await checker.saveAs(checkerPath);
-    const independent = await browser.newContext({ offline: true });
+    const independent = await browser.newContext(offlineFiles);
+    await independent.route(/^https?:/, route => route.abort("blockedbyclient"));
     try {
       const offline = await independent.newPage();
       const traffic: string[] = [];

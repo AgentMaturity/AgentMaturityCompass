@@ -1,3 +1,4 @@
+import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
 import { projectControls, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
 import { esc } from "./a4View.js";
@@ -251,8 +252,7 @@ function apiPricing(pricing) {
 export function review(project, data, checks) {
   const sample = data.connection === "sample", cloud = !sample && data.connection !== "local";
   return frame(3, "Review exactly what will be sent", `<form id="trialRun" autocomplete="off">
-    <div class="try-columns"><div><h3>Instructions and fictional input</h3>
-    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks, !!data.repeatOf)}</div>
+    <div class="try-columns"><div>${reviewMessages(data)}${previewReplyRules(checks, !!data.repeatOf)}</div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
     ${projectControls(data)}
     ${data.approvedPlan ? reviewedPlan(data.approvedPlan) : ""}
@@ -328,8 +328,9 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This copy shows what AMC recorded. Connect a model to try the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
-    ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
-      `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
+    ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${reviewText(output)}</div></details>` :
+      !sample && output && answered && !incomplete ? modelReply(output) :
+      `<div class="try-text">${reviewText(output || "No reply was recorded.")}</div>`}
     ${!sample && output ? compareInput(events, output) : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
     ${comparisonPanel(project, comparison)}
@@ -407,7 +408,7 @@ function compareFacts(source, answer) {
 }
 
 function practicePanel(task, data, matched, output, status) {
-  const reply = `<details><summary>See the model’s original reply</summary><div class="try-text">${esc(output || "No reply was recorded.")}</div></details>`;
+  const reply = `<details><summary>See the model’s original reply</summary><div class="try-text">${reviewText(output || "No reply was recorded.")}</div></details>`;
   if (status === "expired") return `<h3>Outside the 30-day practice window</h3><p>You can still check and save the signed record. Run a new practice batch to see current results.</p>${reply}`;
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;

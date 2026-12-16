@@ -41,6 +41,67 @@ test("an approved local example is optional, fixed to the reviewed model and vis
   expect(form).not.toMatch(/<select|Edit the job|API key|ChatGPT|Claude|ten made-up tickets/i);
 });
 
+test("the run review separates the actual destination, example and full original instructions", async () => {
+  const { review } = await import("../../src/console/assets/a4TrialView.js");
+  const prompt = 'Agent and job: List missing fields\nFictional input: "D42 <invoice>"';
+  const systemPrompt = "AMC Northstar Prompt (openai_northstar_v1)\nProvider: Openai\n<display only>";
+  const render = (provider: string, connection: string, body = prompt) => review({ projectId: "fixture" },
+    { provider, connection, prompt: body, systemPrompt, model: "test-model" }, undefined);
+  const local = render("ondevice", "local");
+  expect(local).toContain("Qwen3 on this Mac");
+  expect(local.indexOf("Qwen3 on this Mac")).toBeLessThan(local.indexOf("D42"));
+  expect(local).toContain("D42 &lt;invoice&gt;");
+  expect(local.indexOf("D42")).toBeLessThan(local.indexOf("Provider: Openai"));
+  expect(local).toContain("instruction format");
+  expect(local).toContain("Provider: Openai\n&lt;display only&gt;");
+  expect(local).toContain("Agent and job: List missing fields");
+  expect(local).not.toContain("<invoice>");
+  expect(local).not.toContain("One-time API key");
+  expect(render("chatgpt", "chatgpt")).toContain("OpenAI through your ChatGPT plan");
+  expect(render("anthropic", "key")).toContain("Anthropic");
+  expect(render("anthropic", "key")).toContain("One-time API key");
+  expect(render("stub", "sample")).not.toContain("Qwen3 on this Mac");
+  const unusual = render("openai", "key", prompt.replace("D42", "D\u202e42"));
+  expect(unusual).toContain("D[U+202E]42");
+  expect(unusual).not.toContain("\u202e");
+  expect(unusual).toContain("Hidden characters");
+  expect(render("ollama", "local", "A custom exercise without a marker")).toContain("A custom exercise without a marker");
+});
+
+test("simple structured replies keep every field and the exact original, with no interpretation of ambiguous content", async () => {
+  const { result } = await import("../../src/console/assets/a4TrialView.js");
+  const project = { projectId: "demo", agentId: "agent", name: "Check duplicate" };
+  const show = (text: string, incomplete = false) => result(project, { provider: "ondevice", model: "test", taskId: "aa", agentId: "agent",
+    turnEndReason: "complete", state: "closed", revision: 1, trial: { projectId: project.projectId } },
+    [{ kind: "assistant", text }], incomplete, project, "", undefined, undefined, undefined, undefined, undefined, undefined);
+  const raw = '{\n  "request": "Check <invoice> 42",\n  "status": "draft",\n  "action": "none",\n  "evidenceRefs": [],\n  "notes": "Two lines match."\n}';
+  const clear = show(raw);
+  expect(clear).toContain("Check &lt;invoice&gt; 42");
+  expect(clear).not.toContain("<invoice>");
+  expect(clear.indexOf("Check &lt;invoice&gt; 42")).toBeLessThan(clear.indexOf("See the exact model reply"));
+  expect(clear.indexOf("Two lines match.")).toBeLessThan(clear.indexOf("See the exact model reply"));
+  expect(clear).toContain("Evidence references");
+  expect(clear).toContain("No references supplied");
+  expect(clear).toContain(raw.replaceAll('"', "&quot;").replace("<invoice>", "&lt;invoice&gt;"));
+  const compact = show('{"action":"draft","content":"Hello\\nteam","evidenceRefs":[]}');
+  expect(compact).toContain("Hello\nteam");
+  expect(compact).toContain("See the exact model reply");
+  for (const value of ['{"request":"first","request":"second"}', '{"draft":"ok","charge":true}', '{"request":"ok","status":"approved"}',
+    '{"draft":"ok","action":"pay"}', '{"draft":"ok","notes":{"x":1}}', 'plain text', '{"draft":"ok"} trailing']) {
+    expect(show(value)).not.toContain("See the exact model reply");
+  }
+  expect(show(raw, true)).not.toContain("See the exact model reply");
+  for (const control of ["\u0000", "\u202e"]) {
+    const wrapped = show(JSON.stringify({ request: "Draft" + control, notes: "Note" + control }));
+    expect(wrapped).not.toContain(control);
+    expect(wrapped).toContain("Hidden characters");
+    expect(wrapped).toMatch(/Draft\[U\+/);
+    expect(wrapped).toMatch(/Note\[U\+/);
+    expect(show("Hello" + control + "world")).toContain("Hidden characters");
+    expect(show("Hello" + control + "world", true)).not.toContain(control);
+  }
+});
+
 test("a short description can suggest every field and every pack without an account or model", () => {
   const starters = industryStarters();
   const tasks = `farm-to-fork|Track food deliveries from farms
