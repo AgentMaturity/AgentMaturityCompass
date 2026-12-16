@@ -28,26 +28,25 @@ function environment() {
 export async function codexConnectionIssue(signal?: AbortSignal): Promise<string | null> {
   if (!codexInstalled()) return "Open AMC Preview on the Mac with your Codex sign-in.";
   const opts = { cwd: "/", env: environment(), timeout: 12_000, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
+  const signIn = "Open Codex and sign in with ChatGPT. Return to AMC and review again.";
+  const uncertain = "AMC couldn’t confirm your ChatGPT plan. Check your sign-in in Codex and review again.";
   let signatureChecked = false;
   try {
     await exec("/usr/bin/codesign", ["--verify", "--strict",
       '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"', installed], opts);
     signatureChecked = true;
     const { stdout, stderr } = await exec(installed, ["login", "status"], opts);
-    if ((stdout + stderr).trim() === "Logged in using ChatGPT") return null;
-    return "Open Codex and sign in with ChatGPT. Return to AMC and review again.";
+    const status = (stdout + "\n" + stderr).trim();
+    if (status === "Logged in using ChatGPT") return null;
+    return status === "Not logged in" || /^Logged in using an API key\b/.test(status) ? signIn : uncertain;
   } catch (error) {
     signal?.throwIfAborted();
-    if ((error as { killed?: boolean })?.killed)
-      return "It took too long to check Codex. Wait a moment and review again.";
-    return signatureChecked
-      ? "AMC couldn’t confirm your ChatGPT plan. Check your sign-in in Codex and review again."
-      : "AMC couldn’t verify the installed Codex app. Update the app or choose another connection.";
+    const failure = error as { killed?: boolean, code?: number, stdout?: string, stderr?: string };
+    if (failure?.killed) return "It took too long to check Codex. Wait a moment and review again.";
+    if (!signatureChecked) return "AMC couldn’t verify the installed Codex app. Update the app or choose another connection.";
+    if (failure?.code === 1 && ((failure.stdout ?? "") + "\n" + (failure.stderr ?? "")).trim() === "Not logged in") return signIn;
+    return uncertain;
   }
-}
-
-export async function codexReady(signal?: AbortSignal): Promise<boolean> {
-  return await codexConnectionIssue(signal) === null;
 }
 
 const options = [

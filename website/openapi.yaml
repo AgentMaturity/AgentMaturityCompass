@@ -4695,6 +4695,7 @@ components:
           minimum: 0
         model:
           type: string
+          minLength: 1
           maxLength: 200
         provider:
           type: string
@@ -4728,6 +4729,7 @@ components:
           minimum: 0
         model:
           type: string
+          minLength: 1
           maxLength: 200
         provider:
           type: string
@@ -4767,6 +4769,7 @@ components:
           minimum: 0
         model:
           type: string
+          minLength: 1
           maxLength: 200
         connection:
           type: string
@@ -4864,6 +4867,7 @@ components:
           minimum: 0
         model:
           type: string
+          minLength: 1
           maxLength: 200
         connection:
           type: string
@@ -4969,6 +4973,7 @@ components:
           minimum: 0
         model:
           type: string
+          minLength: 1
           maxLength: 200
         connection:
           type: string
@@ -5123,6 +5128,7 @@ components:
           maxLength: 6000
         model:
           type: string
+          minLength: 1
           maxLength: 200
         connection:
           type: string
@@ -5156,6 +5162,83 @@ components:
             - chatgpt
             - ondevice
             - codex
+      allOf:
+        - oneOf:
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - sample
+                provider:
+                  type: string
+                  enum:
+                    - stub
+              not:
+                anyOf:
+                  - required:
+                      - model
+                  - required:
+                      - repeatOf
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - codex
+                provider:
+                  type: string
+                  enum:
+                    - codex
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - chatgpt
+                provider:
+                  type: string
+                  enum:
+                    - chatgpt
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - local
+                provider:
+                  type: string
+                  enum:
+                    - ondevice
+                    - ollama
+                    - lmstudio
+                    - vllm
+                    - llamacpp
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - key
+                    - configured
+                provider:
+                  type: string
+                  enum:
+                    - openai
+                    - openai-responses
+                    - anthropic
+                    - deepseek
+                    - gemini
+                    - gemini-audio
+                    - groq
+                    - mistral
+                    - xai
+                    - openrouter
+                    - together
+                    - fireworks
+              required:
+                - model
       oneOf:
         - required:
             - example
@@ -5621,6 +5704,7 @@ components:
           maxLength: 6000
         model:
           type: string
+          minLength: 1
           maxLength: 200
         connection:
           type: string
@@ -5665,6 +5749,83 @@ components:
           type: string
           writeOnly: true
           description: One-time key, required only for the key connection. Never part of the signed task.
+      allOf:
+        - oneOf:
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - sample
+                provider:
+                  type: string
+                  enum:
+                    - stub
+              not:
+                anyOf:
+                  - required:
+                      - model
+                  - required:
+                      - repeatOf
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - codex
+                provider:
+                  type: string
+                  enum:
+                    - codex
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - chatgpt
+                provider:
+                  type: string
+                  enum:
+                    - chatgpt
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - local
+                provider:
+                  type: string
+                  enum:
+                    - ondevice
+                    - ollama
+                    - lmstudio
+                    - vllm
+                    - llamacpp
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - key
+                    - configured
+                provider:
+                  type: string
+                  enum:
+                    - openai
+                    - openai-responses
+                    - anthropic
+                    - deepseek
+                    - gemini
+                    - gemini-audio
+                    - groq
+                    - mistral
+                    - xai
+                    - openrouter
+                    - together
+                    - fireworks
+              required:
+                - model
       oneOf:
         - required:
             - example

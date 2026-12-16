@@ -3,11 +3,11 @@ import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
-import { STUDIO_TRIAL_CONNECTIONS, supportsTrialPractice } from "../llm/studioProviders.js";
+import { matchesTrialConnection, STUDIO_TRIAL_CONNECTIONS, supportsTrialPractice } from "../llm/studioProviders.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
-import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError,
+import { NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -36,14 +36,7 @@ export function trialChecksDigest(checks: ReplyRules | undefined) {
   return checks ? sha256Hex(jcs(replyRules.parse(checks))!) : undefined;
 }
 
-export function matchesTrialConnection(provider: NativeTaskProvider, connection: TrialBinding["connection"]): boolean {
-  if (provider === "ondevice") return connection === "local";
-  if (provider === "codex") return connection === "codex";
-  if (provider === "chatgpt") return connection === "chatgpt";
-  if (provider === "stub") return connection === "sample";
-  if ((STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider)) return connection === "local";
-  return (STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider) && (connection === "key" || connection === "configured");
-}
+export { matchesTrialConnection };
 
 export function trialContext(workspace: string, agentId: string, provider: NativeTaskProvider, practice?: string) {
   const context = loadNativeTaskContext({ workspace, agentId, provider, regulated: true });

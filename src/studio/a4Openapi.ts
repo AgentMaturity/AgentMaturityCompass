@@ -3,7 +3,7 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
-import { STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
+import { STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
 import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { ruleKinds } from "../attest/replyCheckSchema.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
@@ -236,14 +236,17 @@ export function a4Schemas(): Record<string, unknown> {
     startsWith: { ...phrase, description: "Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must end on a word boundary." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
-  const exampleOrPractice = { oneOf: [{ required: ["example"], not: { required: ["practice"] } },
+  const exampleOrPractice = { allOf: [{ oneOf: STUDIO_TRIAL_ROUTES.map(({ providers, connections }) => ({
+    properties: { connection: { type: "string", enum: connections }, provider: { type: "string", enum: providers } },
+    ...(providers.includes("stub") ? { not: { anyOf: [{ required: ["model"] }, { required: ["repeatOf"] }] } } : { required: ["model"] })
+  })) }], oneOf: [{ required: ["example"], not: { required: ["practice"] } },
     { required: ["practice"], properties: { connection: { type: "string", enum: STUDIO_PRACTICE_CONNECTIONS },
         provider: { type: "string", enum: STUDIO_PRACTICE_PROVIDERS } },
       not: { anyOf: [{ required: ["example"] }, { required: ["checks"] }, { required: ["repeatOf"] }] } }] };
   const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
     repeatOf: { ...digest, description: "A prior verified model task on this project. Keep its job, connection, requested model and checks. Supply a new example and review again." },
     checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a compatible model. The sample and Codex accept individual examples only." },
-    example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
+    example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", minLength: 1, maxLength: 200 },
     connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
   const station = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
     provider: { type: "string", enum: ["ondevice", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };

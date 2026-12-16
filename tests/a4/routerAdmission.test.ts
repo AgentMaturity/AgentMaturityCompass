@@ -26,9 +26,16 @@ test.each(["A4TrialReview", "A4TrialRun"])("%s reserves practice for a compatibl
     expect.soft(validate({ ...base, ...route, practice: true })).toBe(false);
   }
   const practice = { ...base, provider: "llamacpp", connection: "local", model: "example", practice: true };
-  expect(validate(practice)).toBe(true);
-  for (const extra of [{ connection: "codex" }, { provider: "codex" }, { example: "Note" },
+  for (const pair of [{}, { provider: "chatgpt", connection: "chatgpt" }, { provider: "openai", connection: "key" },
+    { provider: "anthropic", connection: "configured" }, { provider: "ondevice", connection: "local" }])
+    expect.soft(validate({ ...practice, ...pair })).toBe(true);
+  for (const extra of [{ connection: "codex" }, { provider: "codex" }, { example: "Note" }, { connection: "chatgpt" },
+    { connection: "key" }, { provider: "anthropic" }, { provider: "chatgpt" }, { model: undefined }, { model: "" },
     { checks: { avoid: "Sent" } }, { repeatOf: "a".repeat(64) }]) expect.soft(validate({ ...practice, ...extra })).toBe(false);
+  const single = { ...base, provider: "llamacpp", connection: "local", model: "example", example: "A fictional note." };
+  expect(validate(single)).toBe(true);
+  for (const extra of [{ connection: "chatgpt" }, { provider: "anthropic" }, { provider: "codex" }, { model: undefined },
+    { provider: "stub", connection: "sample" }]) expect.soft(validate({ ...single, ...extra })).toBe(false);
 });
 
 const SAMPLE: Record<string, string> = {

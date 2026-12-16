@@ -3,7 +3,7 @@ vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpe
 import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { checkEgress } from "../../src/residency/checkEgress.js";
 import { CODEX_REQUEST, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
-import { codexInstalled, codexReady, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
+import { codexInstalled, codexConnectionIssue, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { connectionOptions, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
@@ -112,7 +112,7 @@ test("a managed machine cannot approve an unknown external destination by allowl
 
 test("outside the desktop package no local account can be used, even on a machine with Codex installed", async () => {
   expect(codexInstalled()).toBe(false);
-  expect(await codexReady()).toBe(false);
+  expect(await codexConnectionIssue()).toMatch(/Open AMC Preview on the Mac/);
   const messages = [{ role: "system", content: instructions }, { role: "user", content: "A fictional note." }];
   const body = (extra: object) => Buffer.from(JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, ...extra }));
   expect(validCodexInput(body({}))).toBe(true);

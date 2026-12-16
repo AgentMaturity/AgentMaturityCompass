@@ -23,9 +23,14 @@ vi.mock("node:child_process", async original => {
   // Never start Codex in the unit suite. Exercise a real child's stdin, stdout, exit and working directory.
   const execFile = Object.assign(vi.fn(), { [promisify.custom]: (file: string, args: string[], options: import("node:child_process").ExecFileOptions) => {
     fixture.launch(file, args, options);
-    if (file === "/usr/bin/codesign" && args.includes(fixture.path)) return Promise.resolve({ stdout: "", stderr: "" });
+    if (file === "/usr/bin/codesign" && args.includes(fixture.path))
+      return fixture.login === "code" ? Promise.reject(new Error("local diagnostic")) : Promise.resolve({ stdout: "", stderr: "" });
     if (file !== fixture.path) throw new Error("Unexpected program");
     if (args.join(" ") === "login status") {
+      if (fixture.login === "signed-out" || fixture.login === "failed") return Promise.reject(Object.assign(new Error("local diagnostic"),
+        { code: 1, stdout: "", stderr: fixture.login === "failed" ? "Logged in using ChatGPT" : "Not logged in\n" }));
+      if (fixture.login === "empty") return Promise.resolve({ stdout: "", stderr: "" });
+      if (fixture.login === "unknown") return Promise.resolve({ stdout: "local diagnostic", stderr: "" });
       if (fixture.login === "slow") return Promise.reject(Object.assign(new Error("local diagnostic"), { killed: true }));
       if (fixture.login === "key") return Promise.resolve({ stdout: "Logged in using an API key", stderr: "" });
       return Promise.resolve({ stdout: "", stderr: "Logged in using ChatGPT\n" });
@@ -54,24 +59,34 @@ afterEach(async () => {
   await audioCleanup();
 });
 
-test.each(["slow", "key"])("an unconfirmed Codex plan stops before sending and explains why (%s)", async login => {
+function reviewedExample() {
+  return { url: CODEX_REQUEST, headers: {}, method: "POST" as const,
+    body: Buffer.from(JSON.stringify({ model: CODEX_MODEL, stream: true, stream_options: { include_usage: true },
+      messages: [{ role: "system", content: "Return only text." }, { role: "user", content: "Café ☕, line 1\nLine 2" }] })) };
+}
+
+test.each([
+  ["slow", /too long to check Codex/],
+  ["key", /sign in with ChatGPT/],
+  ["signed-out", /sign in with ChatGPT/],
+  ["unknown", /couldn’t confirm your ChatGPT plan/],
+  ["empty", /couldn’t confirm your ChatGPT plan/],
+  ["code", /couldn’t verify the installed Codex app/],
+  ["failed", /couldn’t confirm your ChatGPT plan/]
+] as const)("an unconfirmed Codex plan stops before sending and explains why (%s)", async (login, explanation) => {
   vi.stubEnv("HOME", userInfo().homedir);
   fixture.login = login;
-  const request = { url: CODEX_REQUEST, headers: {}, method: "POST" as const,
-    body: Buffer.from(JSON.stringify({ model: CODEX_MODEL, stream: true, stream_options: { include_usage: true },
-      messages: [{ role: "system", content: "Return only text." }, { role: "user", content: "Example." }] })) };
+  const request = reviewedExample();
   const send = codexTrialTransport(audioWorkspace());
-  await expect(send(request)).rejects.toThrow(login === "slow" ? /too long to check Codex/ : /sign in with ChatGPT/);
+  await expect(send(request)).rejects.toThrow(explanation);
   await expect(send(request)).rejects.toThrow(/new reviewed/);
-  expect(fixture.launch.mock.calls.map(call => call[1][0])).toEqual(["--verify", "login"]);
+  expect(fixture.launch.mock.calls.map(call => call[1][0])).toEqual(login === "code" ? ["--verify"] : ["--verify", "login"]);
 });
 
 test.each([false, true])("the installed app gets one reviewed input and only a successful exit counts (failure %s)", async fail => {
   vi.stubEnv("HOME", userInfo().homedir);
   fixture.failAfterText = fail;
-  const request = { url: CODEX_REQUEST, headers: {}, method: "POST" as const,
-    body: Buffer.from(JSON.stringify({ model: CODEX_MODEL, stream: true, stream_options: { include_usage: true },
-      messages: [{ role: "system", content: "Return only text." }, { role: "user", content: "Café ☕, line 1\nLine 2" }] })) };
+  const request = reviewedExample();
   const send = codexTrialTransport(audioWorkspace());
   if (fail) {
     const result = send(request);

@@ -6,7 +6,7 @@ import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, rece
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, replySuggestion, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, exampleChoice, inputGuide, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
+import { changedExample, startingInput, exampleChoice, inputGuide, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -209,7 +209,7 @@ export async function mountTrial(session) {
         suggestedFor = undefined;
       }
       delete selection.repeatOf;
-      selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
+      selection.example = el("repeatTask") ? el("trialExample").value : startingInput(pack, draft);
     }
     draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection,
       choice: exampleChoice(pack, draft, selection.example) }, pairInput));
@@ -225,7 +225,6 @@ export async function mountTrial(session) {
     practiceFields();
     if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
-  const startingInput = () => draft.job === pack.task ? pack.example : "";
   async function loadDraft(id) {
     project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
     if ((project.stage !== "aspire" && !project.approvedExample) || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
@@ -753,7 +752,7 @@ export async function mountTrial(session) {
   await perform(async () => {
     if (!/^a4p_[0-9a-f]{32}$/.test(id)) throw new Error("This project link is incomplete. Open it from Agent projects.");
     await loadDraft(id);
-    selection.example = startingInput();
+    selection.example = startingInput(pack, draft);
     const existing = params.get("task");
     if (existing && /^[0-9a-f]{64}$/.test(existing)) void follow(existing, true);
     else if (project.revisionNo) await connect("saved");

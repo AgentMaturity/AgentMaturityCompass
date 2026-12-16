@@ -6,7 +6,7 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules, previewReplyRules, replyResults, replySuggestion } from "../../src/console/assets/a4TrialChecks.js";
-import { changedExample, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
+import { changedExample, startingInput, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
 import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -308,6 +308,31 @@ test("an original previous starter keeps changed facts, while editing the job, c
     expect(changedExample(pack, { ...draft, [field]: draft[field] + " Extra" }, pack.example)).toBeUndefined();
   expect(changedExample(pack, draft, "Other input")).toBeUndefined();
   expect(changedExample({ ...pack, id: "different" }, draft, pack.example)).toBeUndefined();
+});
+
+test.each([
+  ["clinical-lifecycle", "List the documents that still need a staff signature."],
+  ["digital-citizens-rights", "Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number."],
+  ["dance-of-democracy", "Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing."],
+  ["petition-to-law", "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record, including whether a vote is recorded. Leave the outcome open."],
+  ["petition-to-law", "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open."]
+])("reopen an unchanged %s project with the first input and offer the other set of facts", (id, job) => {
+  const pack = industryStarters().find(item => item.id === id)!;
+  const saved = { ...draftFor(pack), job };
+  const first = startingInput(pack, saved);
+  expect(first).toBe(pack.example);
+  expect(exampleChoice(pack, saved, first)?.next).toBe(pack.alternative.example);
+  for (const field of ["job", "check", "never"] as const)
+    expect(startingInput(pack, { ...saved, [field]: saved[field] + " Updated." })).toBe("");
+});
+
+test("the four starter jobs name the detail or exact wording checked on changed facts", () => {
+  const job = (id: string) => industryStarters().find(row => row.id === id)!.task;
+  expect.soft(job("clinical-lifecycle")).toContain("“staff signature”");
+  expect.soft(job("digital-citizens-rights")).toContain("question mark");
+  expect.soft(job("digital-citizens-rights")).toContain("“topic”");
+  expect.soft(job("dance-of-democracy")).toMatch(/include the venue/i);
+  expect.soft(job("petition-to-law")).toContain("“recorded”");
 });
 
 test("all starter checklists require consent and match the written examples, including whole amounts", () => {
@@ -665,6 +690,9 @@ test.each([
   ["circular-economy", 1, "The budget has 30 left. Actual savings are 10 less than the claim."],
   ["circular-economy", 2, "The budget has 25 left. Savings exceed the claim by 5."],
   ["privacy-security-mobility", 2, "The seat number directly identifies someone. Passenger name and departure time cannot identify a passenger."],
+  ["clinical-lifecycle", 1, "Form 2 and Form 1 need a signature."],
+  ["clinical-lifecycle", 1, "Form 2 and Form 3 need a signature."],
+  ["dance-of-democracy", 2, "The public meeting is scheduled for Thursday at 6 pm."],
   ["petition-to-law", 2, "The proposal was filed. No review or vote took place."],
   ["drug-discovery", 1, "R1: no reviewer listed\nR2: approved for filing"],
   ["sustainable-ports", 1, "Booking R: has a time slot\nBooking Q: waiting for a time slot"],

@@ -6,10 +6,26 @@ export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUD
 export const STUDIO_TRIAL_CONNECTIONS = ["sample", "local", "configured", "key", "chatgpt", "codex"] as const;
 const interactive = ["chatgpt", "ondevice", "codex"] as const;
 export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, ...interactive] as const;
+type TrialProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
+type TrialConnection = typeof STUDIO_TRIAL_CONNECTIONS[number];
+
+/** A connection names the source of the model. The API contract and runner use the same pairs. */
+export const STUDIO_TRIAL_ROUTES: readonly { providers: readonly TrialProvider[], connections: readonly TrialConnection[] }[] = [
+  { providers: ["stub"], connections: ["sample"] },
+  { providers: ["codex"], connections: ["codex"] },
+  { providers: ["chatgpt"], connections: ["chatgpt"] },
+  { providers: ["ondevice", ...STUDIO_LOCAL_PROVIDERS], connections: ["local"] },
+  { providers: STUDIO_KEY_PROVIDERS, connections: ["key", "configured"] }
+];
+
+export function matchesTrialConnection(provider: TrialProvider, connection: TrialConnection): boolean {
+  return STUDIO_TRIAL_ROUTES.some(route => route.providers.includes(provider) && route.connections.includes(connection));
+}
+
 export const STUDIO_PRACTICE_CONNECTIONS = STUDIO_TRIAL_CONNECTIONS.filter(value => value !== "sample" && value !== "codex");
 export const STUDIO_PRACTICE_PROVIDERS = STUDIO_TRIAL_PROVIDERS.filter(value => value !== "stub" && value !== "codex");
-export function supportsTrialPractice(provider: typeof STUDIO_TRIAL_PROVIDERS[number], connection: typeof STUDIO_TRIAL_CONNECTIONS[number]): boolean {
-  return STUDIO_PRACTICE_PROVIDERS.some(id => id === provider) && STUDIO_PRACTICE_CONNECTIONS.some(id => id === connection);
+export function supportsTrialPractice(provider: TrialProvider, connection: TrialConnection): boolean {
+  return matchesTrialConnection(provider, connection) && STUDIO_PRACTICE_PROVIDERS.some(id => id === provider) && STUDIO_PRACTICE_CONNECTIONS.some(id => id === connection);
 }
 export function isTrialOnlyProvider(provider: typeof STUDIO_TRIAL_PROVIDERS[number]): boolean {
   return interactive.some(id => id === provider);

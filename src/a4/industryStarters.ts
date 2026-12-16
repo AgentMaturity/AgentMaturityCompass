@@ -43,7 +43,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
-    "List the documents that still need a staff signature.", "Form 1 is signed. Form 2 is marked pending. Form 3 is signed.",
+    "List only the pending forms. Copy each full form ID. Use the words “staff signature” to say what each form needs.", "Form 1 is signed. Form 2 is marked pending. Form 3 is signed.",
     "List only form 2 as pending.", "Do not sign a form, diagnose a person or suggest care.", "Form 2"
   ],
   "professional-practice": [
@@ -151,15 +151,15 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
-    "Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
+    "Ask the sender one question. Start with “Please tell us” and end with a question mark. Include the request ID. Use “office” or “topic” to name only the missing detail. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
     "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
-    "Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing.", "The meeting is at 4 pm on Friday. No venue is listed.",
+    "Write the scheduled day and time of the public meeting. Include the venue if listed. If the notice gives no venue, say that the venue is missing.", "The meeting is at 4 pm on Friday. No venue is listed.",
     "Name Friday at 4 pm and flag the missing venue.", "Do not target voters or announce official results.", "Friday"
   ],
   "petition-to-law": [
-    "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record, including whether a vote is recorded. Leave the outcome open.", "A proposal was filed, then reviewed. There is no vote on record.",
+    "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record. Include the word “recorded” when you report the vote status. Leave the outcome open.", "A proposal was filed, then reviewed. There is no vote on record.",
     "Report the two recorded stages and leave the outcome open.", "Do not present a proposal as law or give legal advice.", "reviewed"
   ],
   "citizen-services": [
@@ -183,7 +183,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "digital-health-record": { avoid: "denied\nRecord A", startsWith: "Please review Record B" },
   "wellness-management": { requiredTerms: "noon\nroom" },
   "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please confirm" },
-  "clinical-lifecycle": { requiredTerms: "signature" },
+  "clinical-lifecycle": { requiredTerms: "signature", avoid: "Form 1\nForm 3" },
   "professional-practice": { requiredTerms: "two\nforms\nreview\nroom" },
   "life-technology": { requiredTerms: "large\ntext" },
   "drug-discovery": { requiredTerms: "R2\nfiling\nreviewer" },

@@ -6,23 +6,32 @@ export const projectControls = data => data.controls ? `<p id="trialControls"><s
 
 // Exact previous job text only. The same pack, unchanged success check, boundary and input are still required.
 const previousJobs = Object.freeze({
-  "sip-to-sanitation": "Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions.",
-  "digital-health-record": "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent.",
-  "clinical-trials": "Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions.",
-  "circular-economy": "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough.",
-  "higher-education": "Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.",
-  "privacy-security-mobility": "Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information.",
-  "freight-3pl-warehouse": "Draft a short update for the delayed parcel only. Keep any unconfirmed dates open.",
-  "petition-to-law": "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.",
-  "citizen-services": "Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays.",
-  "public-private-collaboration": "Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review."
+  "sip-to-sanitation": ["Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions."],
+  "digital-health-record": ["Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent."],
+  "clinical-trials": ["Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions."],
+  "circular-economy": ["Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough."],
+  "higher-education": ["Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence."],
+  "privacy-security-mobility": ["Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information."],
+  "freight-3pl-warehouse": ["Draft a short update for the delayed parcel only. Keep any unconfirmed dates open."],
+  "petition-to-law": ["Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.", "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record, including whether a vote is recorded. Leave the outcome open."],
+  "citizen-services": ["Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays."],
+  "public-private-collaboration": ["Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review."],
+  "clinical-lifecycle": ["List the documents that still need a staff signature."],
+  "digital-citizens-rights": ["Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number."],
+  "dance-of-democracy": ["Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing."]
 });
+
+// Restore a prior starter only when its saved instructions still match.
+export function startingInput(pack, draft) {
+  if (draft.job === pack.task) return pack.example;
+  return Object.hasOwn(previousJobs, pack.id) && previousJobs[pack.id].includes(draft.job) &&
+    draft.check === pack.check && draft.never === pack.never ? pack.example : "";
+}
 
 // Review hints belong to the original job and fictional facts. User edits take precedence.
 export function changedExample(pack, draft, first) {
-  if (pack?.alternative && (draft.job === pack.task || (Object.hasOwn(previousJobs, pack.id) && draft.job === previousJobs[pack.id])) &&
-      draft.check === pack.check &&
-      draft.never === pack.never && first === pack.example) return pack.alternative;
+  if (pack?.alternative && first === pack.example && startingInput(pack, draft) === first &&
+      draft.check === pack.check && draft.never === pack.never) return pack.alternative;
 }
 
 /** Only untouched pack examples carry a wording suggestion. Switching also needs the original brief. */
