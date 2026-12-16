@@ -119,7 +119,11 @@ describe("regulatory calendar renderer", () => {
   });
 
   test("no marketing or superiority language in the rendered calendar", () => {
-    expect(readFileSync(committed, "utf8")).not.toMatch(/10x|industry[- ]standard|superior|better than|best[- ]in[- ]class|world[- ]class|unmatched|leading /i);
+    const promotional = /10x|industry[- ]standard|superior|better than|best[- ]in[- ]class|world[- ]class|unmatched|\bleading\b/i;
+    expect("leading product").toMatch(promotional);
+    expect("market-leading product").toMatch(promotional);
+    expect("misleading health care titles").not.toMatch(promotional);
+    expect(readFileSync(committed, "utf8")).not.toMatch(promotional);
   });
 });
 

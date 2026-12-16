@@ -136,6 +136,44 @@ describe("round-2 refuter fixes are applied", () => {
     expect(education.agentObligations[2]?.summary).toMatch(/competition/i);
   });
 
+  it("checks who must act and when for employment, therapy, school records and AI disclosures", () => {
+    const get = (id: string) => getRegisterEntry(id)!;
+    const il = get("us-il-hb3773");
+    expect(il.keyDates[0]).toMatchObject({ verified: true, date: "2026-01-01" });
+    expect(il.agentObligations[1]?.summary).toMatch(/notify employees/i);
+    const therapy = get("us-il-pa-104-0054");
+    expect(therapy.keyDates[0]).toMatchObject({ verified: true, date: "2025-08-01" });
+    expect(therapy.agentObligations[1]?.summary).toMatch(/recorded or transcribed.+written notice.+consent/);
+    const school = get("us-ny-edlaw-2d");
+    expect(school.keyDates.map(d => d.date)).toEqual(["2020-01-13", "2020-01-29"]);
+    expect(school.agentObligations[0]?.summary).toContain("subcontractors");
+    expect(school.agentObligations[1]?.summary).toMatch(/encrypt/i);
+    const utah = get("us-ut-ai-policy-act");
+    expect(utah.keyDates.map(d => d.date)).toEqual(["2024-05-01", "2025-05-07", "2027-07-01"]);
+    expect(utah.keyDates[2]?.event).toMatch(/Chapter 72.*Chapter 77/);
+    expect(utah.agentObligations[0]?.summary).toMatch(/clearly asks/);
+    expect(utah.agentObligations[1]?.summary).toMatch(/high-risk AI interaction/);
+  });
+
+  it("keeps California operative dates, reporting deadlines and developer scopes distinct", () => {
+    for (const [id, date] of [
+      ["us-ca-ab3030", "2025-01-01"], ["us-ca-sb1120", "2025-01-01"], ["us-ca-ab489", "2026-01-01"],
+      ["us-ca-sb243", "2026-01-01"], ["us-ca-sb53", "2026-01-01"]
+    ] as const) {
+      const entry = getRegisterEntry(id)!;
+      expect(entry.keyDates).toEqual(expect.arrayContaining([expect.objectContaining({ date, verified: true })]));
+    }
+    expect(getRegisterEntry("us-ca-ab489")!.agentObligations[0]?.ref).toContain("4999.9");
+    expect(getRegisterEntry("us-ca-sb1120")!.agentObligations[1]?.summary).toMatch(/medical necessity/);
+    const companion = getRegisterEntry("us-ca-sb243")!;
+    expect(companion.keyDates.find(d => d.date === "2027-07-01")?.event).toMatch(/annual reporting/);
+    expect(companion.agentObligations[2]?.summary).toMatch(/Exclude user identifiers/);
+    const frontier = getRegisterEntry("us-ca-sb53")!;
+    expect(frontier.agentObligations[0]?.summary).toMatch(/frontier developers.*before or at deployment/);
+    expect(frontier.agentObligations[1]?.summary).toMatch(/affiliates.*500 million/);
+    expect(frontier.agentObligations[2]?.summary).toMatch(/15 days.*24-hour.*appropriate authority/);
+  });
+
   it("rejects aiverifyfoundation.sg as a source host", () => {
     expect(REGULATORY_REGISTER.policy.officialHosts).not.toContain("aiverifyfoundation.sg");
   });

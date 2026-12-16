@@ -4,7 +4,7 @@
     "reviewWindowDays": 90,
     "note": "An entry whose lastReviewed is older than reviewWindowDays fails scripts/check-regulatory-currency.mjs. verified=true means every keyDate and obligation encoded in the entry was read from an official source in the review that set lastReviewed and the entry has no open questions; it is not legal advice. The round-2 batches applied on 2026-10-04 read their sources that day (retrievedAt 2026-10-04) and keep lastReviewed 2026-10-03, the earlier and so stricter date for the review window; the register therefore validated from 2026-10-04 until P1-18 added US entries recorded 2026-10-07 to 2026-10-12, and validates from 2026-10-12. A keyDate whose basis names a dated program receipt (research/<station>/digest.json, read 2026-10-03) counts as read in the 2026-10-03 review; its url and retrievedAt are the receipt's. Program receipts are cited as program-records/2026-10-03/<path>: a name for the 2026-10-03 program records, which are held outside the repository, not a path in it. status \"superseded\" also covers revoked and withdrawn instruments; taskStatus says which. A keyDate with observation=true records a retrieval observation, not a legal date, and is not a calendar event. supersedes/supersededBy hold register entry ids only; supersedesInstruments names predecessors that have no entry.",
     "officialHostsNote": "Every source URL's hostname must equal an officialHosts entry or be a subdomain of one: regulators, legislatures, official journals and standards bodies. Secondary or commentary sites are not sources. finra.org is a self-regulatory organisation, cited only for its own rules; oecd.org, oecd.ai and coe.int are the intergovernmental publishers of their own instruments; etsi.org is a European standards organisation. Singapore’s Prime Minister’s Office publishes the original government announcement of its generative AI framework. aiverifyfoundation.sg was proposed and rejected (a foundation, not a regulator). consumerfinance.gov (Consumer Financial Protection Bureau), dfs.ny.gov (New York State Department of Financial Services) and cms.gov (Centers for Medicare & Medicaid Services) are regulators, added by P1-18 for Sid's approval.",
-    "officialHosts": ["europa.eu", "nist.gov", "iso.org", "federalregister.gov", "hhs.gov", "healthit.gov", "fda.gov", "nerc.com", "ferc.gov", "sec.gov", "ed.gov", "nhtsa.gov", "transportation.gov", "leg.colorado.gov", "capitol.texas.gov", "leginfo.legislature.ca.gov", "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "pcisecuritystandards.org", "cac.gov.cn", "planalto.gov.br", "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk", "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "www.pmo.gov.sg", "coe.int", "oecd.org", "oecd.ai", "etsi.org", "whitehouse.gov", "ecfr.gov", "govinfo.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov", "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov", "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov", "consumerfinance.gov", "dfs.ny.gov", "cms.gov"]
+    "officialHosts": ["europa.eu", "nist.gov", "iso.org", "federalregister.gov", "hhs.gov", "healthit.gov", "fda.gov", "nerc.com", "ferc.gov", "sec.gov", "ed.gov", "nhtsa.gov", "transportation.gov", "leg.colorado.gov", "capitol.texas.gov", "leginfo.legislature.ca.gov", "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "pcisecuritystandards.org", "cac.gov.cn", "planalto.gov.br", "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk", "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "www.pmo.gov.sg", "coe.int", "oecd.org", "oecd.ai", "etsi.org", "whitehouse.gov", "ecfr.gov", "govinfo.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov", "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov", "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov", "consumerfinance.gov", "dfs.ny.gov", "cms.gov", "courts.ca.gov", "psychology.ca.gov", "sd38.senate.ca.gov", "www.caloes.ca.gov", "www.dmhc.ca.gov", "www.mbc.ca.gov", "www.nysenate.gov"]
   },
   "entries": [
     {
@@ -3730,17 +3730,19 @@
       "status": "in-force",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "H&S Code §1339.75(a)", "summary": "Generative-AI patient clinical communications carry a disclaimer placed by medium and instructions for reaching a human; exempt if a licensed provider read and reviewed the communication.", "verified": true }
+        { "ref": "H&S Code §1339.75(a)–(c)", "summary": "For covered communications about a patient’s clinical information, disclose the use of generative AI in the location or at the time required for that medium. Explain how to reach a person. Check the exemption for text read and reviewed by a licensed or certified human health care provider.", "verified": true, "basis": "AB 3030, Health and Safety Code §1339.75(a)–(c), and Medical Board notice on formats and exemptions (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2024-09-28-approved-by-governor-and", "date": "2024-09-28", "event": "Approved by Governor and filed with Secretary of State (Ch. 848, Stats. 2024)", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030", "retrievedAt": "2026-10-04T05:12:00Z" }
+        { "id": "2024-09-28-approved-by-governor-and", "date": "2024-09-28", "event": "The governor approved AB 3030 and the state filed it as Chapter 848.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030", "retrievedAt": "2026-12-16", "basis": "AB 3030 chapter heading and approval record (read 2026-12-16)" },
+        { "id": "communicationsEffective", "date": "2025-01-01", "event": "California’s notification requirements for covered patient communications took effect.", "verified": true, "url": "https://www.mbc.ca.gov/Resources/Medical-Resources/GenAI-Notification.aspx", "retrievedAt": "2026-12-16", "basis": "Medical Board introduction and Health and Safety Code §1339.75 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "California Legislature: AB 3030 (Ch. 848, Stats. 2024) bill text", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030", "publisher": "California Legislature", "retrievedAt": "2026-10-04T05:12:00Z", "fetched": true }
+        { "title": "Chaptered AB 3030, clinical communications", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030", "publisher": "California Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "GenAI notification requirements for patients", "url": "https://www.mbc.ca.gov/Resources/Medical-Resources/GenAI-Notification.aspx", "publisher": "Medical Board of California", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Operative date is not stated in the bill text (leginfo, read 2026-10-04); not inferred."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["professional-practice", "patient-lifecycle"],
       "provenance": ["research/health/digest.json:1155"]
@@ -3754,17 +3756,20 @@
       "status": "in-force",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "H&S §1367.01(k); Ins. §10123.135(j)", "summary": "AI, algorithms or software used in utilization review base determinations on the enrollee's own clinical history and circumstances, are applied without discrimination, do not supplant provider decision-making, and are periodically reviewed; medical-necessity denials, delays or modifications are made only by a licensed physician or qualified professional.", "verified": true }
+        { "ref": "H&S §1367.01(k)(1) and Ins. §10123.135(j)(1)", "summary": "For covered plans and disability insurers, account for the person’s own history, circumstances and clinical record. Check for discrimination, limit data use, allow regulatory inspection and review tool performance periodically.", "verified": true, "basis": "SB 1120, Health and Safety Code §1367.01(k)(1) and Insurance Code §10123.135(j)(1) (read 2026-12-16)" },
+        { "ref": "H&S §1367.01(k)(2) and Ins. §10123.135(j)(2)", "summary": "Do not let software deny, delay or change care based on medical necessity. Reserve medical necessity determinations for a licensed professional competent to assess the specific clinical issues.", "verified": true, "basis": "SB 1120, Health and Safety Code §1367.01(k)(2) and Insurance Code §10123.135(j)(2) (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2024-09-28-approved-by-governor-and", "date": "2024-09-28", "event": "Approved by Governor and filed with Secretary of State (Ch. 879, Stats. 2024)", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120", "retrievedAt": "2026-10-04T05:12:00Z" }
+        { "id": "2024-09-28-approved-by-governor-and", "date": "2024-09-28", "event": "The governor approved SB 1120 and the state filed it as Chapter 879.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120", "retrievedAt": "2026-12-16", "basis": "SB 1120 chapter heading and approval record (read 2026-12-16)" },
+        { "id": "utilizationEffective", "date": "2025-01-01", "event": "The California utilization review amendments took effect.", "verified": true, "url": "https://www.dmhc.ca.gov/Resources/Newsroom/Newsletters/Winter2025Newsletter.aspx", "retrievedAt": "2026-12-16", "basis": "DMHC Winter 2025 newsletter, Utilization Review Requirements, SB 1120 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "California Legislature: SB 1120 (Ch. 879, Stats. 2024) bill text", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120", "publisher": "California Legislature", "retrievedAt": "2026-10-04T05:12:00Z", "fetched": true }
+        { "title": "Chaptered SB 1120, utilization review", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120", "publisher": "California Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Winter 2025 update, utilization review requirements", "url": "https://www.dmhc.ca.gov/Resources/Newsroom/Newsletters/Winter2025Newsletter.aspx", "publisher": "California Department of Managed Health Care", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Operative date is not stated in the bill text (leginfo, read 2026-10-04); not inferred."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["specialized-medicine", "professional-practice"],
       "provenance": ["research/health/digest.json:1155"]
@@ -3778,17 +3783,21 @@
       "status": "in-force",
       "stations": ["health", "technology"],
       "agentObligations": [
-        { "ref": "B&P §22602", "summary": "Companion chatbots notify users they are AI where a reasonable person could be misled, and keep and publish a protocol preventing suicidal-ideation and self-harm content.", "verified": true }
+        { "ref": "B&P Code §22602(a)–(b)", "summary": "If a reasonable user could mistake a covered companion chatbot for a person, clearly identify it as AI. Before allowing conversations, maintain a protocol to prevent harmful suicide and self-harm content and direct users to crisis services when required. Publish details of the protocol.", "verified": true, "basis": "SB 243, Business and Professions Code §§22601 and 22602(a)–(b) (read 2026-12-16)" },
+        { "ref": "B&P Code §22602(c)", "summary": "For known minors, disclose the AI, provide a default break and AI reminder at least every three hours during continued use, and take reasonable steps to prevent prohibited sexual content.", "verified": true, "basis": "SB 243, Business and Professions Code §22602(c)(1)–(3) (read 2026-12-16)" },
+        { "ref": "B&P Code §22603", "summary": "Send only the required referral counts and protocol information in annual reports. Exclude user identifiers and personal information.", "verified": true, "basis": "SB 243, Business and Professions Code §22603(a)–(b) (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2027-07-01-annual-reporting-to-the", "date": "2027-07-01", "event": "Annual reporting to the Office of Suicide Prevention begins", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243", "retrievedAt": "2026-10-03" }
+        { "id": "2027-07-01-annual-reporting-to-the", "date": "2027-07-01", "event": "Operators must begin annual reporting to the Office of Suicide Prevention.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243", "retrievedAt": "2026-12-16", "basis": "SB 243, Business and Professions Code §22603(a) (read 2026-12-16)" },
+        { "id": "companionEffective", "date": "2026-01-01", "event": "California’s companion chatbot law took effect.", "verified": true, "url": "https://courts.ca.gov/system/files/file/2025-summary-final.pdf", "retrievedAt": "2026-12-16", "basis": "Judicial Council, 2025 summary, Companion chatbots, chapter 677 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "California Legislature: SB 243 (Ch. 677, Stats. 2025)", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243", "publisher": "California Legislature", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Chaptered SB 243, companion chatbots", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243", "publisher": "California Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "2025 legislative summary, chapter 677", "url": "https://courts.ca.gov/system/files/file/2025-summary-final.pdf", "publisher": "Judicial Council of California", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Operative date of the B&P §22602 duties not read (health digest records only the 2027-07-01 reporting date)."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["wellness-management"],
       "provenance": ["research/health/digest.json:1155"]
@@ -3797,22 +3806,24 @@
       "id": "us-ca-ab489",
       "jurisdiction": "US-CA",
       "instrument": "California AB 489: AI implying a health-care licence",
-      "citation": "California AB 489 (Ch. 615, Stats. 2025); B&P §4999.8 et seq.",
+      "citation": "California AB 489 (Ch. 615, Stats. 2025), B&P §§4999.8–4999.9",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "B&P §4999.8", "summary": "AI or GenAI must not use terms implying a health-care licence.", "verified": true }
+        { "ref": "B&P Code §4999.9(b)–(d)", "summary": "Check marketing and the AI’s own language. Avoid titles, initials or phrases suggesting that a licensed or certified human professional is providing care, advice, reports or assessments through the AI. Each prohibited use counts separately.", "verified": true, "basis": "AB 489, Business and Professions Code §4999.9(b)–(d). Section 4999.8 defines AI and GenAI. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-chaptered-ch-615-stats-2", "date": "2025", "event": "Chaptered (Ch. 615, Stats. 2025); approval and operative dates not read", "verified": false, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489", "retrievedAt": "2026-10-03" }
+        { "id": "2025-chaptered-ch-615-stats-2", "date": "2025-10-11", "event": "The governor approved AB 489 and the state filed it as Chapter 615.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489", "retrievedAt": "2026-12-16", "basis": "Chapter heading and approval record, confirmed by the Board of Psychology advisory (read 2026-12-16)" },
+        { "id": "titlesEffective", "date": "2026-01-01", "event": "California’s restrictions on misleading health care titles in AI took effect.", "verified": true, "url": "https://psychology.ca.gov/laws_regs/ab489_advisory.pdf", "retrievedAt": "2026-12-16", "basis": "Board of Psychology advisory, operative date of AB 489 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "California Legislature: AB 489 (Ch. 615, Stats. 2025)", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489", "publisher": "California Legislature", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Chaptered AB 489, professional titles", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489", "publisher": "California Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "AB 489 advisory on misleading terms and letters", "url": "https://psychology.ca.gov/laws_regs/ab489_advisory.pdf", "publisher": "California Board of Psychology", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Approval and operative dates not recorded by the health digest; leginfo fetch timed out 2026-10-04T05:13Z."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["professional-practice"],
       "provenance": ["research/health/digest.json:1155"]
@@ -3845,23 +3856,25 @@
     {
       "id": "us-il-pa-104-0054",
       "jurisdiction": "US-IL",
-      "instrument": "Illinois HB 1806: AI use by licensed professionals in therapy",
+      "instrument": "Illinois limits on the use of AI by licensed therapy professionals",
       "citation": "Illinois HB 1806, Public Act 104-0054",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "PA 104-0054", "summary": "Licensed professionals may not use AI to make independent therapeutic decisions or communicate therapeutically with clients; administrative and supplementary support is allowed.", "verified": false }
+        { "ref": "PA 104-0054 §§20, 35", "summary": "Check that a licensed professional conducts any covered therapy offered to the public. AI cannot decide treatment independently, communicate therapeutically with clients or detect their emotions or mental states. A licensed professional must review and approve AI recommendations and treatment plans.", "verified": true, "basis": "Public Act 104-0054, sections 20 and 35. Section 35 lists exclusions including peer support and some public educational materials. (read 2026-12-16)" },
+        { "ref": "PA 104-0054 §15", "summary": "The professional remains responsible for AI used in administrative or supplementary support. For supplementary support with a recorded or transcribed session, give the patient or authorized representative written notice of the AI and its specific purpose and obtain consent.", "verified": true, "basis": "Public Act 104-0054, sections 15(a) and 15(b)(1)–(2) (read 2026-12-16)" },
+        { "ref": "PA 104-0054 §25", "summary": "Keep professional records and client communications confidential. Check the state confidentiality law before any disclosure.", "verified": true, "basis": "Public Act 104-0054, section 25, referring to the Mental Health and Developmental Disabilities Confidentiality Act (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-08-01-hb-1806-signed-idfpr-pre", "date": "2025-08-01", "event": "HB 1806 signed (IDFPR press release 2025-08-04)", "verified": false, "url": "https://idfpr.illinois.gov/news/2025/gov-pritzker-signs-state-leg-prohibiting-ai-therapy-in-il.html", "retrievedAt": "2026-10-03" }
+        { "id": "2025-08-01-hb-1806-signed-idfpr-pre", "date": "2025-08-01", "event": "Illinois restrictions on AI in therapy and psychotherapy took effect.", "verified": true, "url": "https://www.ilga.gov/Legislation/publicacts/view/104-0054", "retrievedAt": "2026-12-16", "basis": "Public Act 104-0054, section 99 and effective date at end of Act (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Illinois DFPR press release on HB 1806", "url": "https://idfpr.illinois.gov/news/2025/gov-pritzker-signs-state-leg-prohibiting-ai-therapy-in-il.html", "publisher": "Illinois IDFPR", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Wellness and Oversight for Psychological Resources Act", "url": "https://www.ilga.gov/Legislation/publicacts/view/104-0054", "publisher": "Illinois General Assembly", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Statute text and effective date: primary text unreachable 2026-10-03 (ilga.gov ECONNREFUSED; retried 2026-10-04T05:06Z; connection to 12.43.67.2:443 and :80 timed out 2026-11-01T01:13Z-01:16Z). Obligation summary from the health digest (IDFPR release), not from the Act."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["wellness-management", "professional-practice"],
       "provenance": ["research/health/digest.json:1155"]
@@ -4070,17 +4083,22 @@
       "status": "in-force",
       "stations": ["education"],
       "agentObligations": [
-        { "ref": "8 NYCRR 121 #1", "summary": "Data handling: contractors receiving student data follow the agency's data security and privacy policy, limit internal access, and align safeguards with the NIST CSF (8 NYCRR 121, unverified).", "verified": false }
+        { "ref": "8 NYCRR §121.9(a)", "summary": "When a school contract gives a vendor student, teacher or principal data, align safeguards with the NIST Cybersecurity Framework and follow the school agency’s data policy. Limit personal information to staff and subcontractors who need it to deliver the agreed service and use it only for purposes authorized by the contract.", "verified": true, "basis": "January 2020 Regents item, §121.9(a)(1)–(4), and Education Law §2-d(5)(f)(1)–(2) (read 2026-12-16)" },
+        { "ref": "Education Law §2-d(5)(f)", "summary": "Protect covered student information and encrypt data in transit and in the contractor’s custody using the methods specified by the statute. Check the rules on consent and legal exceptions before disclosing personal information.", "verified": true, "basis": "Education Law §2-d(5)(f)(3)–(5) and §121.9(a)(5) of the regulation (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2020-01-13-part-121-adopted-by-boar", "date": "2020-01-13", "event": "Part 121 adopted by Board of Regents (search snippet only)", "verified": false, "url": "https://www.nysed.gov/data-privacy-security/regulations-strengthen-data-privacy-and-security", "retrievedAt": "2026-10-03" }
+        { "id": "2020-01-13-part-121-adopted-by-boar", "date": "2020-01-13", "event": "Education committees recommended adding Part 121 at their joint meeting.", "verified": true, "url": "https://www.regents.nysed.gov/report/jan-2020/higher-education-p-12-education", "retrievedAt": "2026-12-16", "basis": "Joint meeting date and motion on item P-12/HE (A) 1 (read 2026-12-16)" },
+        { "id": "part121Effective", "date": "2020-01-29", "event": "Part 121 took effect.", "verified": true, "url": "https://www.nysed.gov/data-privacy-security/frequently-asked-questions-dpos", "retrievedAt": "2026-12-16", "basis": "NYSED data protection officer FAQ, compliance deadline question 1 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "NYSED Education Law 2-d regulations page", "url": "https://www.nysed.gov/data-privacy-security/regulations-strengthen-data-privacy-and-security", "publisher": "New York State Education Department", "retrievedAt": "2026-10-03", "fetched": false, "note": "Access denied" }
+        { "title": "January 2020 education committees report", "url": "https://www.regents.nysed.gov/report/jan-2020/higher-education-p-12-education", "publisher": "New York State Board of Regents", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Compliance deadlines for Part 121", "url": "https://www.nysed.gov/data-privacy-security/frequently-asked-questions-dpos", "publisher": "New York State Education Department", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "January 2020 Regents item, Part 121", "url": "https://www.regents.nysed.gov/sites/regents/files/120p12hea1.pdf", "publisher": "New York State Board of Regents", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Education Law §2-d", "url": "https://www.nysenate.gov/legislation/laws/EDN/2-D", "publisher": "New York State Senate", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["primary text unreachable 2026-10-03: nysed.gov returned 'Access denied' to automated fetch; dates and obligations from official-domain search snippets only."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["k12-pm3"],
       "provenance": ["research/education/digest.json:438"]
@@ -4853,20 +4871,24 @@
       "status": "in-force",
       "stations": ["technology"],
       "agentObligations": [
-        { "ref": "SB 53 #1", "summary": "Large frontier developers (>10^26 operations, >$500M revenue): publish frontier AI framework, transparency reports before deploying new/modified frontier models, report critical safety incidents to OES within 15 days (24 hours if imminent risk of death/serious injury), whistleblower channels; civil penalties up to $1M per violation.", "verified": true }
+        { "ref": "B&P Code §§22757.11–12", "summary": "Check scope first. The frontier model threshold is more than 10^26 training operations, including specified later modifications. For covered frontier developers, publish a transparency report before or at deployment of a new or substantially modified frontier model.", "verified": true, "basis": "SB 53, Business and Professions Code §§22757.11(e), (h)–(i) and 22757.12(c). Check exclusions for developing or evaluating a model. (read 2026-12-16)" },
+        { "ref": "Large frontier developers, B&P Code §22757.12", "summary": "If the frontier developer and its affiliates together had over $500 million in gross revenue in the preceding calendar year, publish and follow a frontier AI framework. Review it annually. Send summaries of internal catastrophic risk assessments to Cal OES on the required schedule.", "verified": true, "basis": "SB 53, Business and Professions Code §§22757.11(j) and 22757.12(a), (b) and (d). Check the quarterly or documented alternative schedule. (read 2026-12-16)" },
+        { "ref": "B&P Code §22757.13(c)", "summary": "Frontier developers should flag a critical safety incident immediately for required reporting. The general Cal OES deadline is 15 days from discovery. Imminent risk of death or serious physical injury triggers a 24-hour disclosure duty to an appropriate authority.", "verified": true, "basis": "SB 53, Business and Professions Code §22757.13(c)(1)–(2), and Cal OES reporting page (read 2026-12-16)" },
+        { "ref": "Labor Code §1107.1", "summary": "Protect covered employee disclosures and notify employees of their rights. Large frontier developers also need a process for anonymous internal reports.", "verified": true, "basis": "SB 53, Labor Code §1107.1(a), (b), (d) and (e) (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-09-29-approved-by-governor-cha", "date": "2025-09-29", "event": "Approved by Governor; chaptered", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53", "retrievedAt": "2026-10-03T17:02:19Z" },
-        { "id": "2026-01-01-operative-date-inferred", "date": "2026-01-01", "event": "Operative date (Inferred from the California default effective date for non-urgency statutes; not stated on the status page)", "verified": false, "url": "https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53", "retrievedAt": "2026-10-03T17:02:19Z", "note": "The status page read does not state an operative date." },
-        { "id": "2027-01-01-office-of-emergency-serv", "date": "2027-01-01", "event": "Office of Emergency Services aggregate incident reporting and CalCompute report milestones (per bill text)", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53", "retrievedAt": "2026-10-03T17:04:00Z" }
+        { "id": "2025-09-29-approved-by-governor-cha", "date": "2025-09-29", "event": "The governor approved SB 53 and the state filed it as Chapter 138.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53", "retrievedAt": "2026-12-16", "basis": "SB 53 chapter heading and approval record (read 2026-12-16)" },
+        { "id": "2026-01-01-operative-date-inferred", "date": "2026-01-01", "event": "The Transparency in Frontier Artificial Intelligence Act took effect.", "verified": true, "url": "https://sd38.senate.ca.gov/news/summer-recess-activities-and-more-news-senator-blakespear", "retrievedAt": "2026-12-16", "basis": "California Senate District 38, discussion of SB 53 in the summer recess update (read 2026-12-16)" },
+        { "id": "2027-01-01-office-of-emergency-serv", "date": "2027-01-01", "event": "State incident summaries begin and the CalCompute framework report is due. These dates are separate from developer incident deadlines.", "verified": true, "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53", "retrievedAt": "2026-12-16", "basis": "SB 53, Business and Professions Code §22757.13(g) and Government Code §11546.8(f)(1) (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "California Legislative Information - SB-53 status", "url": "https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53", "publisher": "California Legislature", "retrievedAt": "2026-10-03T17:02:19Z", "fetched": true },
-        { "title": "California Legislative Information - SB-53 text", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53", "publisher": "California Legislature", "retrievedAt": "2026-10-03T17:04:00Z", "fetched": true }
+        { "title": "Chaptered SB 53, Transparency in Frontier Artificial Intelligence Act", "url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53", "publisher": "California Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Legislative update on the effective date of SB 53", "url": "https://sd38.senate.ca.gov/news/summer-recess-activities-and-more-news-senator-blakespear", "publisher": "California Senate District 38", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Transparency in Frontier AI Act reporting", "url": "https://www.caloes.ca.gov/office-of-the-director/operations/homeland-security/california-cybersecurity-integration-center/transparency-in-frontier-ai-act-reporting/", "publisher": "California Governor’s Office of Emergency Services", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Unverified items: Operative date (Inferred from the California default effective date for non-urgency statut"],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["compliance:globalRegulatory", "cognition-to-intelligence"],
       "provenance": ["research/cross-framework/digest.json:1138"]
@@ -4959,23 +4981,31 @@
     {
       "id": "us-ut-ai-policy-act",
       "jurisdiction": "US-UT",
-      "instrument": "Artificial Intelligence Policy Act (as amended 2025)",
-      "citation": "Utah SB 149 (2024) as amended by 2025 SB 226 / SB 332",
+      "instrument": "Utah AI policy and generative AI disclosures",
+      "citation": "Utah S.B. 149 (2024), Utah Code §§13-77-101 to 104 and 63I-2-213",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["governance", "technology"],
       "agentObligations": [
-        { "ref": "SB 149 (unverified)", "summary": "Generative-AI disclosure on request, and proactively in regulated occupations and high-risk interactions.", "verified": false }
+        { "ref": "Utah Code §13-77-103(1)", "summary": "In a consumer transaction, a supplier must disclose that the person is interacting with generative AI when the person clearly asks whether a human or AI is responding.", "verified": true, "basis": "Utah Code §13-77-103(1)(a)–(b) (read 2026-12-16)" },
+        { "ref": "Utah Code §13-77-103(2)–(3)", "summary": "In a covered regulated occupation, clearly announce a high-risk AI interaction at the start of a verbal exchange or in writing before a written exchange. Examples include collecting sensitive personal data and giving personalized guidance someone could reasonably rely on for an important decision. Occupational requirements still apply.", "verified": true, "basis": "Utah Code §§13-77-101(5), (8) and 13-77-103(2)–(3). Check the licensing and Commerce definitions before applying the rule. (read 2026-12-16)" },
+        { "ref": "Utah Code §13-77-104", "summary": "To assess a disclosure safe harbor, check whether people can clearly tell they are using AI both at the outset and throughout the interaction. Check applicable division rules on acceptable formats.", "verified": true, "basis": "Utah Code §13-77-104(1)–(2), limited to enforcement of the disclosure section (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2024-sb-149-enacted-year-as-g", "date": "2024", "event": "SB 149 enacted (year as given in the cross-framework digest's instrument name; not read from statute)", "verified": false, "url": "https://le.utah.gov/xcode/Title13/Chapter72/13-72-S1.html", "retrievedAt": "2026-10-04T05:12:00Z", "note": "Page unreachable (ECONNREFUSED 2026-10-04T05:06Z); the year comes from the cross-framework digest's instrument name." }
+        { "id": "2024-sb-149-enacted-year-as-g", "date": "2024-05-01", "event": "The original Artificial Intelligence Policy Act took effect.", "verified": true, "url": "https://le.utah.gov/~2024/bills/sbillenr/SB0149.pdf", "retrievedAt": "2026-12-16", "basis": "Enrolled S.B. 149, section 13, line 593 (read 2026-12-16)" },
+        { "id": "disclosureEffective", "date": "2025-05-07", "event": "Chapter 77 disclosure rules took effect.", "verified": true, "url": "https://le.utah.gov/xcode/title13/chapter77/C13-77-S103_2025050720250507.pdf", "retrievedAt": "2026-12-16", "basis": "Code date above §13-77-103, enacted by chapter 465 of the 2025 session (read 2026-12-16)" },
+        { "id": "policyActSunset", "date": "2027-07-01", "event": "Scheduled repeal of Chapter 72. Check for amendments. This date does not refer to the disclosure rules in Chapter 77.", "verified": true, "url": "https://le.utah.gov/xcode/Title63I/C63I_1800010118000101.pdf", "retrievedAt": "2026-12-16", "basis": "Utah Code §63I-2-213(2), expressly naming Title 13, Chapter 72 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Utah Code page (attempted; URL not confirmed to be the Act)", "url": "https://le.utah.gov/xcode/Title13/Chapter72/13-72-S1.html", "publisher": "Utah Legislature", "retrievedAt": "2026-10-04T05:12:00Z", "fetched": false, "note": "ECONNREFUSED 2026-10-04T05:06Z; also unreachable 2026-10-03" }
+        { "title": "S.B. 149, Artificial Intelligence Policy Act", "url": "https://le.utah.gov/~2024/bills/sbillenr/SB0149.pdf", "publisher": "Utah State Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Utah Code §13-77-103, disclosures", "url": "https://le.utah.gov/xcode/title13/chapter77/C13-77-S103_2025050720250507.pdf", "publisher": "Utah State Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Utah Code Title 13, Chapter 77, Part 1", "url": "https://le.utah.gov/xcode/Title13/Chapter77/C13-77-P1_2025050820250508.pdf", "publisher": "Utah State Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Utah Code Title 63I, sunset dates", "url": "https://le.utah.gov/xcode/Title63I/C63I_1800010118000101.pdf", "publisher": "Utah State Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Utah Code §13-77-104, safe harbor", "url": "https://le.utah.gov/xcode/Title13/Chapter77/C13-77-S104_2025050720250507.pdf", "publisher": "Utah State Legislature", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["primary text unreachable 2026-10-03 (le.utah.gov ECONNREFUSED/timeouts 2026-10-03T17:02-17:13Z per cross-framework digest; ECONNREFUSED again 2026-10-04T05:06Z). Status, amendment effective dates and any repeal/sunset date are unknown."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["compliance:globalRegulatory"],
       "provenance": ["research/cross-framework/digest.json:1272"]
@@ -4989,17 +5019,19 @@
       "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "PA 103-0804 (unverified)", "summary": "Employers must not use AI with discriminatory effect in employment decisions, nor zip codes as a proxy; notice of AI use.", "verified": false }
+        { "ref": "775 ILCS 5/2-102(L)(1)", "summary": "For covered decisions such as hiring, training and dismissal, check whether AI discriminates against employees based on a protected class. Prohibit that use and the use of ZIP codes as a substitute for protected classes.", "verified": true, "basis": "Public Act 103-0804, item (L)(1) of the amendment to section 2-102 (read 2026-12-16)" },
+        { "ref": "775 ILCS 5/2-102(L)(2)", "summary": "Notify employees when using AI for the listed employment purposes. Check the department’s implementation rules for the circumstances, timing and delivery method.", "verified": true, "basis": "Public Act 103-0804, item (L)(2) and rulemaking clause. This summary does not assume a particular notice period. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2026-01-01-effective-date-as-stated", "date": "2026-01-01", "event": "Effective date (as stated in the program task brief; not read from statute)", "verified": false, "url": "https://www.ilga.gov/legislation/publicacts/fulltext.asp?Name=103-0804", "retrievedAt": "2026-10-04T05:12:00Z" }
+        { "id": "2026-01-01-effective-date-as-stated", "date": "2026-01-01", "event": "The Illinois Human Rights Act amendment on employment AI took effect.", "verified": true, "url": "https://www.ilga.gov/Legislation/publicacts/view/103-0804", "retrievedAt": "2026-12-16", "basis": "Public Act 103-0804, section 99. Source note to 775 ILCS 5/2-102 identifies the same effective date (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Public Act 103-0804 full text (attempted)", "url": "https://www.ilga.gov/legislation/publicacts/fulltext.asp?Name=103-0804", "publisher": "Illinois General Assembly", "retrievedAt": "2026-10-04T05:12:00Z", "fetched": false, "note": "ECONNREFUSED 12.43.67.2:443 on 2026-10-04T05:06Z; also unreachable 2026-10-03; anonymous retry 2026-11-01T01:13Z-01:16Z timed out on :443 and :80, nothing retrieved, so no sha256" }
+        { "title": "Public Act 103-0804", "url": "https://www.ilga.gov/Legislation/publicacts/view/103-0804", "publisher": "Illinois General Assembly", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Illinois Human Rights Act, employment decisions", "url": "https://www.ilga.gov/documents/legislation/ilcs/documents/077500050K2-102.htm", "publisher": "Illinois General Assembly", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["primary text unreachable 2026-10-03 (ilga.gov ECONNREFUSED 2026-10-03 and 2026-10-04T05:06Z; timed out 2026-11-01T01:13Z-01:16Z). Status 'in-force' is unconfirmed."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["compliance:globalRegulatory", "future-of-work"],
       "provenance": ["research/cross-framework/digest.json:1295"]

@@ -7,7 +7,7 @@
 
 **Claim:** Self-reported · **Result:** not evaluated (no applicability decision is recorded) · **Evidence:** incomplete · **Enforcement:** none · **Review:** pending · **Applicability:** unresolved
 
-Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 452 (407 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
+Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 459 (420 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
 
 ## How to read this calendar
 
@@ -53,7 +53,8 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2019 | `oecd-ai-principles` | Recommendation adopted | yes | <https://oecd.ai/en/ai-principles>, retrieved 2026-10-04 |
 | 2019-06-06 | `eu-cdsm` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32019L0790>, retrieved 2026-10-04T05:07:03Z |
 | 2019-09-14 | `eu-psd2` | SCA RTS applies | yes | <https://publications.europa.eu/resource/celex/32018R0389>, retrieved 2026-10-04T05:07:33Z |
-| 2020-01-13 | `us-ny-edlaw-2d` | Part 121 adopted by Board of Regents (search snippet only) | no | <https://www.nysed.gov/data-privacy-security/regulations-strengthen-data-privacy-and-security>, retrieved 2026-10-03 |
+| 2020-01-13 | `us-ny-edlaw-2d` | Education committees recommended adding Part 121 at their joint meeting. | yes | <https://www.regents.nysed.gov/report/jan-2020/higher-education-p-12-education>, retrieved 2026-12-16 |
+| 2020-01-29 | `us-ny-edlaw-2d` | Part 121 took effect. | yes | <https://www.nysed.gov/data-privacy-security/frequently-asked-questions-dpos>, retrieved 2026-12-16 |
 | 2020-07-12 | `eu-taxonomy` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32020R0852>, retrieved 2026-10-04T05:07:15Z |
 | 2020-09-18 | `br-lgpd` | Remaining articles in force | no | <https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm>, retrieved 2026-10-03T16:25:04Z |
 | 2020-12-12 | `eu-sdg-regulation` | Arts 2, 4, 7-12 etc. apply | yes | <https://publications.europa.eu/resource/celex/32018R1724>, retrieved 2026-10-04T05:07:25Z |
@@ -99,7 +100,6 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2023-12-12 | `eu-sdg-regulation` | Art. 6 and Art. 14 apply | yes | <https://publications.europa.eu/resource/celex/32018R1724>, retrieved 2026-10-04T05:07:25Z |
 | 2023-12-18 | `intl-iso-iec-42001` | Publication date (ISO Open Data id 81230, per cross-framework digest) | no | <https://www.iso.org/standard/42001>, retrieved 2026-10-04 |
 | 2024 | `intl-iso-22301` | Amd 1:2024 published | no | <https://www.iso.org/standard/75106.html>, retrieved 2026-10-03 |
-| 2024 | `us-ut-ai-policy-act` | SB 149 enacted (year as given in the cross-framework digest's instrument name; not read from statute) | no | <https://le.utah.gov/xcode/Title13/Chapter72/13-72-S1.html>, retrieved 2026-10-04T05:12:00Z |
 | 2024-01-09 | `eu-iuu` | Regulation (EU) 2023/2842 in force | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-10-04T05:07:13Z |
 | 2024-01-09 | `us-onc-hti1-dsi` | HTI-1 published | yes | <https://www.federalregister.gov/documents/2024/01/09/2023-28857/health-data-technology-and-interoperability-certification-program-updates-algorithm-transparency-and>, retrieved 2026-10-03 |
 | 2024-01-11 | `eu-data-act` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:58Z |
@@ -120,6 +120,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-04-16 | `us-42cfr2-2024` | Effective date | yes | <https://www.federalregister.gov/documents/2024/02/16/2024-02544/confidentiality-of-substance-use-disorder-sud-patient-records>, retrieved 2026-10-03 |
 | 2024-04-24 | `us-ada-title-ii-web` | Final rule published (AG Order 5919-2024, 89 FR 31337 per eCFR note) | yes | <https://www.ecfr.gov/current/title-28/chapter-I/part-35/subpart-H/section-35.200>, retrieved 2026-10-03 |
 | 2024-05 | `oecd-ai-principles` | AI Principles updated | yes | <https://oecd.ai/en/ai-principles>, retrieved 2026-10-04 |
+| 2024-05-01 | `us-ut-ai-policy-act` | The original Artificial Intelligence Policy Act took effect. | yes | <https://le.utah.gov/~2024/bills/sbillenr/SB0149.pdf>, retrieved 2026-12-16 |
 | 2024-05-06 | `us-aca-1557-92-210` | Final rule published | yes | <https://www.federalregister.gov/documents/2024/05/06/2024-08711/nondiscrimination-in-health-programs-and-activities>, retrieved 2026-10-03 |
 | 2024-05-15 | `eu-eed` | First data-centre report due | yes | <https://publications.europa.eu/resource/celex/32023L1791>, retrieved 2026-10-04T05:07:17Z |
 | 2024-05-17 | `us-co-sb24-205` | Signed | yes | <https://leg.colorado.gov/bills/sb24-205>, retrieved 2026-10-03 |
@@ -149,8 +150,8 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-09-05 | `coe-ai-convention` | Signed on behalf of the EU (Council Decision (EU) 2026/1080, recital 1) | yes | <https://publications.europa.eu/resource/celex/32026D1080>, retrieved 2026-10-04T05:07:41Z |
 | 2024-09-26 | `us-fec-ai` | FEC interpretive rule 89 FR 78785 and AI petition disposition 89 FR 78826 | yes | <https://www.federalregister.gov/api/v1/documents/2024-21983.json>, retrieved 2026-10-03 |
 | 2024-09-28 | `us-ca-ab2013` | Chaptered | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB2013>, retrieved 2026-10-03T17:04:00Z |
-| 2024-09-28 | `us-ca-ab3030` | Approved by Governor and filed with Secretary of State (Ch. 848, Stats. 2024) | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030>, retrieved 2026-10-04T05:12:00Z |
-| 2024-09-28 | `us-ca-sb1120` | Approved by Governor and filed with Secretary of State (Ch. 879, Stats. 2024) | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120>, retrieved 2026-10-04T05:12:00Z |
+| 2024-09-28 | `us-ca-ab3030` | The governor approved AB 3030 and the state filed it as Chapter 848. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB3030>, retrieved 2026-12-16 |
+| 2024-09-28 | `us-ca-sb1120` | The governor approved SB 1120 and the state filed it as Chapter 879. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240SB1120>, retrieved 2026-12-16 |
 | 2024-10-08 | `us-epa-lcri` | LCRI finalised | yes | <https://www.epa.gov/ground-water-and-drinking-water/revised-lead-and-copper-rule>, retrieved 2026-10-03 |
 | 2024-10-16 | `us-nydfs-ai-letter` | NYDFS issues AI risk guidance without adding new requirements | yes | <https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks>, retrieved 2026-12-15 |
 | 2024-10-17 | `eu-nis2` | Member State transposition deadline | yes | <https://publications.europa.eu/resource/celex/32022L2555>, retrieved 2026-10-04T05:06:55Z |
@@ -172,10 +173,11 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025 | `intl-iso-27799` | Third edition published | no | <https://www.iso.org/standard/84647.html>, retrieved 2026-10-03 |
 | 2025 | `intl-iso-iec-27701` | Standalone PIMS edition published (replaces 2019) | no | <https://www.iso.org/standard/27701>, retrieved 2026-10-03 |
 | 2025 | `intl-iso-iec-40500` | ISO/IEC 40500:2025 (WCAG 2.2) published | no | <https://www.iso.org/standard/91029.html>, retrieved 2026-10-03 |
-| 2025 | `us-ca-ab489` | Chaptered (Ch. 615, Stats. 2025); approval and operative dates not read | no | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489>, retrieved 2026-10-03 |
 | 2025 | `us-fmcsa-ads` | Unified Agenda lists ADS CMV rulemaking | no | <https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202504&RIN=2126-AC17>, retrieved 2026-10-03 |
 | 2025-01-01 | `eu-mrv-fueleu` | FuelEU Maritime applies | yes | <https://publications.europa.eu/resource/celex/32023R1805>, retrieved 2026-10-04T05:07:20Z |
 | 2025-01-01 | `eu-uwwtd-2024` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024L3019>, retrieved 2026-10-04T05:07:12Z |
+| 2025-01-01 | `us-ca-ab3030` | California’s notification requirements for covered patient communications took effect. | yes | <https://www.mbc.ca.gov/Resources/Medical-Resources/GenAI-Notification.aspx>, retrieved 2026-12-16 |
+| 2025-01-01 | `us-ca-sb1120` | The California utilization review amendments took effect. | yes | <https://www.dmhc.ca.gov/Resources/Newsroom/Newsletters/Winter2025Newsletter.aspx>, retrieved 2026-12-16 |
 | 2025-01-01 | `us-ca-sopipa` | AB 801 amendments effective | yes | <https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=BPC&sectionNum=22584>, retrieved 2026-10-03 |
 | 2025-01-06 | `us-hipaa-security-nprm-2025` | NPRM published (90 FR 898) | yes | <https://www.federalregister.gov/documents/2025/01/06/2024-30983/hipaa-security-rule-to-strengthen-the-cybersecurity-of-electronic-protected-health-information>, retrieved 2026-10-03 |
 | 2025-01-07 | `eu-cpr` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R3110>, retrieved 2026-10-04T05:07:22Z |
@@ -210,6 +212,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-04-23 | `us-ed-ai-guidance-2025` | Executive Order 14277 directs the department to explain how AI projects can use grant funds. | yes | <https://www.govinfo.gov/content/pkg/DCPD-202500511/html/DCPD-202500511.htm>, retrieved 2026-12-16 |
 | 2025-04-24 | `us-nhtsa-sgo-av-framework` | AV Framework announced; Third Amended SGO issued | yes | <https://www.federalregister.gov/documents/2026/07/31/2026-15483/av-framework-updates-and-request-for-comments-on-interim-guidance>, retrieved 2026-10-03 |
 | 2025-05-01 | `us-aca-1557-92-210` | 92.210(b)-(c) compliance date, computed as effective date plus 300 days per the preamble ('within 300 days following the effective date') | yes | <https://www.federalregister.gov/documents/2024/05/06/2024-08711/nondiscrimination-in-health-programs-and-activities>, retrieved 2026-10-03 |
+| 2025-05-07 | `us-ut-ai-policy-act` | Chapter 77 disclosure rules took effect. | yes | <https://le.utah.gov/xcode/title13/chapter77/C13-77-S103_2025050720250507.pdf>, retrieved 2026-12-16 |
 | 2025-05-28 | `intl-iso-iec-42005` | Publication date (ISO Open Data id 44545, per cross-framework digest) | no | <https://www.iso.org/standard/42005>, retrieved 2026-10-04 |
 | 2025-06-02 | `us-omb-m-25-21` | Chief AI Officer designation due (60 days; computed) | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/02/M-25-21-Accelerating-Federal-Use-of-AI-through-Innovation-Governance-and-Public-Trust.pdf>, retrieved 2026-10-03 |
 | 2025-06-04 | `jp-ai-promotion-act` | Promulgated; partial entry into force | yes | <https://www8.cao.go.jp/cstp/ai/ai_act/ai_act.html>, retrieved 2026-10-04 |
@@ -238,7 +241,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-07-29 | `us-ferc-order-901` | Final rule on PRC-029-1 IBR ride-through published | yes | <https://www.federalregister.gov/documents/2025/07/29/2025-14304/reliability-standards-for-frequency-and-voltage-protection-settings-and-ride-through-for>, retrieved 2026-10-03 |
 | 2025-07-31 | `us-nist-sp-800-63-4` | SP 800-63-4 final; supersedes 800-63-3 | yes | <https://csrc.nist.gov/pubs/sp/800/63/4/final>, retrieved 2026-10-03 |
 | 2025-08 | `us-fda-pccp-ai` | Issue date shown on the FDA guidance page (retrieved 2026-10-03) | yes | <https://www.fda.gov/regulatory-information/search-fda-guidance-documents/marketing-submission-recommendations-predetermined-change-control-plan-artificial-intelligence>, retrieved 2026-10-03 |
-| 2025-08-01 | `us-il-pa-104-0054` | HB 1806 signed (IDFPR press release 2025-08-04) | no | <https://idfpr.illinois.gov/news/2025/gov-pritzker-signs-state-leg-prohibiting-ai-therapy-in-il.html>, retrieved 2026-10-03 |
+| 2025-08-01 | `us-il-pa-104-0054` | Illinois restrictions on AI in therapy and psychotherapy took effect. | yes | <https://www.ilga.gov/Legislation/publicacts/view/104-0054>, retrieved 2026-12-16 |
 | 2025-08-02 | `eu-ai-act` | Chapter III Section 4, Chapters V, VII, XII and Art. 78 apply, except Art. 101 (Art. 113(b)) | yes | <https://publications.europa.eu/resource/celex/32024R1689>, retrieved 2026-10-04T05:06:57Z |
 | 2025-08-02 | `eu-gpai-code-of-practice` | GPAI obligations apply | yes | <https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-113>, retrieved 2026-10-03T16:59:27Z |
 | 2025-08-08 | `eu-emfa` | General application | yes | <https://publications.europa.eu/resource/celex/32024R1083>, retrieved 2026-10-04T05:07:28Z |
@@ -253,7 +256,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-09-12 | `eu-data-act` | Applies (Art. 50) | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:22Z |
 | 2025-09-22 | `us-ca-cppa-admt` | Approved by Office of Administrative Law | yes | <https://cppa.ca.gov/regulations/ccpa_updates.html>, retrieved 2026-10-03T17:02:19Z |
 | 2025-09-23 | `us-nerc-cip` | Order 912 (SCRM revisions) published in Federal Register | yes | <https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or>, retrieved 2026-10-03 |
-| 2025-09-29 | `us-ca-sb53` | Approved by Governor; chaptered | yes | <https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53>, retrieved 2026-10-03T17:02:19Z |
+| 2025-09-29 | `us-ca-sb53` | The governor approved SB 53 and the state filed it as Chapter 138. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53>, retrieved 2026-12-16 |
 | 2025-09-30 | `us-omb-m-25-21` | AI strategies due for CFO Act agencies (180 days; computed) | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/02/M-25-21-Accelerating-Federal-Use-of-AI-through-Innovation-Governance-and-Public-Trust.pdf>, retrieved 2026-10-03 |
 | 2025-09-30 | `us-omb-m-25-22` | Applies to solicitations issued on/after this date (180 days; computed) | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/02/M-25-22-Driving-Efficient-Acquisition-of-Artificial-Intelligence-in-Government.pdf>, retrieved 2026-10-03 |
 | 2025-10-01 | `us-ca-crd-ads` | Effective date | yes | <https://calcivilrights.ca.gov/2025/06/30/civil-rights-council-secures-approval-for-regulations-to-protect-against-employment-discrimination-related-to-artificial-intelligence/>, retrieved 2026-10-03 |
@@ -261,6 +264,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-10-07 | `eu-eudralex-gmp-annex11-22` | Consultation closed | yes | <https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en>, retrieved 2026-10-03 |
 | 2025-10-09 | `eu-sepa-instant` | Euro-area PSPs comply with verification of payee | yes | <https://publications.europa.eu/resource/celex/32024R0886>, retrieved 2026-10-04T05:07:35Z |
 | 2025-10-10 | `eu-political-ads` | General application (Art. 30(2)) | yes | <https://publications.europa.eu/resource/celex/32024R0900>, retrieved 2026-10-04T05:07:23Z |
+| 2025-10-11 | `us-ca-ab489` | The governor approved AB 489 and the state filed it as Chapter 615. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489>, retrieved 2026-12-16 |
 | 2025-10-16 | `eu-waste-framework` | Amendment in force | yes | <https://publications.europa.eu/resource/celex/32025L1892>, retrieved 2026-10-04T05:07:09Z |
 | 2025-10-22 | `us-aca-1557-92-210` | S.D. Miss. vacated the gender-identity provisions (Tennessee v. Kennedy); notice published 2026-06-02 | yes | <https://www.federalregister.gov/documents/2026/06/02/2026-11015/notice-of-vacatur-regarding-certain-provisions-of-the-2024-nondiscrimination-in-health-programs-and>, retrieved 2026-10-03 |
 | 2025-11 | `intl-iso-37120` | Edition 3 registered as approved work item (per mobility digest) | no | <https://www.iso.org/standard/37120>, retrieved 2026-10-04 |
@@ -289,10 +293,12 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026 | `uk-duaa-2025` | Commencement of s.80 (Arts. 22A-22D) | no | <https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement>, retrieved 2026-10-03T17:05:10Z |
 | 2026-01-01 | `eu-taxonomy` | Simplified disclosures apply (FY2025 reports) | yes | <https://publications.europa.eu/resource/celex/32026R0073>, retrieved 2026-10-04T05:07:17Z |
 | 2026-01-01 | `us-ca-ab2013` | Training-data documentation posted (systems released on or after 2022-01-01) | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202320240AB2013>, retrieved 2026-10-03T17:04:00Z |
+| 2026-01-01 | `us-ca-ab489` | California’s restrictions on misleading health care titles in AI took effect. | yes | <https://psychology.ca.gov/laws_regs/ab489_advisory.pdf>, retrieved 2026-12-16 |
 | 2026-01-01 | `us-ca-cppa-admt` | Regulations effective | yes | <https://cppa.ca.gov/regulations/ccpa_updates.html>, retrieved 2026-10-03T17:02:19Z |
-| 2026-01-01 | `us-ca-sb53` | Operative date (Inferred from the California default effective date for non-urgency statutes; not stated on the status page) | no | <https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260SB53>, retrieved 2026-10-03T17:02:19Z |
+| 2026-01-01 | `us-ca-sb243` | California’s companion chatbot law took effect. | yes | <https://courts.ca.gov/system/files/file/2025-summary-final.pdf>, retrieved 2026-12-16 |
+| 2026-01-01 | `us-ca-sb53` | The Transparency in Frontier Artificial Intelligence Act took effect. | yes | <https://sd38.senate.ca.gov/news/summer-recess-activities-and-more-news-senator-blakespear>, retrieved 2026-12-16 |
 | 2026-01-01 | `us-cms-0057-f` | MA organizations and state Medicaid and CHIP FFS programs must give a specific reason for denials and decide within 72 hours (expedited) or 7 calendar days (standard) | yes | <https://www.federalregister.gov/documents/full_text/text/2024/02/08/2024-00895.txt>, retrieved 2026-10-04 |
-| 2026-01-01 | `us-il-hb3773` | Effective date (as stated in the program task brief; not read from statute) | no | <https://www.ilga.gov/legislation/publicacts/fulltext.asp?Name=103-0804>, retrieved 2026-10-04T05:12:00Z |
+| 2026-01-01 | `us-il-hb3773` | The Illinois Human Rights Act amendment on employment AI took effect. | yes | <https://www.ilga.gov/Legislation/publicacts/view/103-0804>, retrieved 2026-12-16 |
 | 2026-01-01 | `us-tx-traiga` | Effective | yes | <https://capitol.texas.gov/BillLookup/History.aspx?LegSess=89R&Bill=HB149>, retrieved 2026-10-03T17:02:19Z |
 | 2026-01-06 | `us-fda-cds-guidance-2026` | Revised CDS guidance issued | yes | <https://www.fda.gov/media/109618/download>, retrieved 2026-10-03 |
 | 2026-01-06 | `us-fda-general-wellness-2026` | Revised General Wellness guidance issued | yes | <https://www.fda.gov/media/90652/download>, retrieved 2026-10-03 |
@@ -425,7 +431,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2027-01-01 | `eu-csrd` | Revised ESRS apply to financial years starting on/after this date | no | <https://publications.europa.eu/resource/celex/32025L0794>, retrieved 2026-10-04T05:07:07Z |
 | 2027-01-01 | `eu-methane` | Importers demonstrate equivalent MRV measures (Art. 28(1)) | yes | <https://publications.europa.eu/resource/celex/32024R1787>, retrieved 2026-10-04T05:07:17Z |
 | 2027-01-01 | `us-ca-cppa-admt` | ADMT Article compliance for businesses using ADMT for significant decisions before that date (Sec. 7200(b)) | yes | <https://cppa.ca.gov/regulations/pdf/ccpa_updates_cyber_risk_admt_appr_text.pdf>, retrieved 2026-10-03T17:12:29Z |
-| 2027-01-01 | `us-ca-sb53` | Office of Emergency Services aggregate incident reporting and CalCompute report milestones (per bill text) | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53>, retrieved 2026-10-03T17:04:00Z |
+| 2027-01-01 | `us-ca-sb53` | State incident summaries begin and the CalCompute framework report is due. These dates are separate from developer incident deadlines. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB53>, retrieved 2026-12-16 |
 | 2027-01-01 | `us-cms-0057-f` | Prior Authorization / Patient Access API changes compliance (MA, Medicaid/CHIP FFS) | yes | <https://www.federalregister.gov/documents/2024/02/08/2024-00895/medicare-and-medicaid-programs-patient-protection-and-affordable-care-act-advancing-interoperability>, retrieved 2026-10-03 |
 | 2027-01-01 | `us-co-hb26-1263` | Operator requirements effective | yes | <https://leg.colorado.gov/bills/hb26-1263>, retrieved 2026-10-04T05:12:00Z |
 | 2027-01-01 | `us-co-sb26-189` | Effective | yes | <https://leg.colorado.gov/bills/sb26-189>, retrieved 2026-10-03 |
@@ -443,7 +449,8 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2027-06-28 | `eu-eaa` | Latest application of Art. 4(8) obligations where Member States derogate | yes | <https://publications.europa.eu/resource/celex/32019L0882>, retrieved 2026-10-04T05:07:31Z |
 | 2027-06-30 | `eu-eudr` | Application for micro/small undertakings | yes | <https://publications.europa.eu/resource/celex/32023R1115>, retrieved 2026-10-04T05:07:06Z |
 | 2027-07 | `us-hipaa-security-nprm-2025` | Final action target in the Fall 2025 Unified Agenda. The Spring 2025 agenda had targeted 05/2026. | yes | <https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202510&RIN=0945-AA22>, retrieved 2026-10-03 |
-| 2027-07-01 | `us-ca-sb243` | Annual reporting to the Office of Suicide Prevention begins | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243>, retrieved 2026-10-03 |
+| 2027-07-01 | `us-ca-sb243` | Operators must begin annual reporting to the Office of Suicide Prevention. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260SB243>, retrieved 2026-12-16 |
+| 2027-07-01 | `us-ut-ai-policy-act` | Scheduled repeal of Chapter 72. Check for amendments. This date does not refer to the disclosure rules in Chapter 77. | yes | <https://le.utah.gov/xcode/Title63I/C63I_1800010118000101.pdf>, retrieved 2026-12-16 |
 | 2027-07-09 | `eu-efti` | Authorities must accept eFTI data from certified platforms | yes | <https://transport.ec.europa.eu/transport-themes/logistics-and-multimodal-transport/efti-regulation_en>, retrieved 2026-10-03 |
 | 2027-07-09 | `eu-sepa-instant` | Non-euro Member State PSPs comply with verification of payee | yes | <https://publications.europa.eu/resource/celex/32024R0886>, retrieved 2026-10-04T05:07:35Z |
 | 2027-07-10 | `eu-aml-package` | AMLR applies | yes | <https://publications.europa.eu/resource/celex/32024R1624>, retrieved 2026-10-04T05:07:35Z |
