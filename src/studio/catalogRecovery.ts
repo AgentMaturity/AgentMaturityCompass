@@ -13,7 +13,7 @@ import { buildCatalogLock } from "../catalog/lockfile.js";
 import { signingRoute } from "../crypto/signing/signer.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
-import type { writeStudioAuditEventAsync } from "./studioAudit.js";
+import type { PublishLogin, writeStudioAuditEventAsync } from "./studioAudit.js";
 
 export function catalogRecoveryHead(workspace: string, host: string, hosted: boolean): string | null {
   if (hosted || !["127.0.0.1", "::1", "localhost"].includes(host)) return null;
@@ -43,7 +43,7 @@ export function recoveryRoute(pathname: string, method: string): boolean {
 /** Normal sessions record login in the primary ledger. This listener cannot open a writable ledger.
  * Its login must be published to a verified signed human log before a session cookie is returned. */
 export async function recordRecoveryLogin(head: string, input: Parameters<typeof writeStudioAuditEventAsync>[0], current?: () => void,
-  beforePublication?: () => void): Promise<void> {
+  withLogin?: PublishLogin): Promise<void> {
   const assertCurrent = () => {
     current?.();
     if (activeControlSnapshot(input.workspace)?.entrySha256 !== head) throw new Error("Catalog recovery ended. Restart Studio to sign in.");
@@ -53,8 +53,10 @@ export async function recordRecoveryLogin(head: string, input: Parameters<typeof
     username: typeof input.payload.username === "string" ? input.payload.username : null,
     payload: { ...input.payload, catalogRecoveryHead: head } }, assertCurrent);
   assertCurrent();
-  beforePublication?.();
-  appender.publish(assertCurrent);
-  if (!verifyHumanActionLog(input.workspace).ok) throw new Error("The signed recovery log could not be verified.");
-  assertCurrent();
+  const publish = () => {
+    appender.publish(assertCurrent);
+    if (!verifyHumanActionLog(input.workspace).ok) throw new Error("The signed recovery log could not be verified.");
+    assertCurrent();
+  };
+  return withLogin ? withLogin(publish) : publish();
 }

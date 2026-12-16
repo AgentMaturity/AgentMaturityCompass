@@ -4,6 +4,9 @@ import { publishStudioPassportFailure } from "../integrations/connectorPublicati
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
 import { sha256Hex } from "../utils/hash.js";
 
+/** Complete the mandatory synchronous audit while the browser sign-in is replaced. */
+export type PublishLogin = <T>(publish: () => T) => T;
+
 interface StudioAuditInput {
   workspace: string;
   auditType: string;
@@ -103,7 +106,7 @@ export function writeStudioAuditEvent(params: StudioAuditInput): { eventId: stri
 }
 /** Internal actual Studio caller only: fixed inputs, no root SDK/auth forwarding channel. */
 export async function writeStudioAuditEventAsync(params: StudioAuditInput, assertActorCurrent?: () => void,
-  beforePublication?: () => void): Promise<{ eventId: string; receiptId: string }> {
+  withLogin?: PublishLogin): Promise<{ eventId: string; receiptId: string }> {
   const input: StudioAuditInput = { ...params, payload: JSON.parse(JSON.stringify(params.payload)) as Record<string, unknown> };
   const type = humanTypeFor(input.auditType);
   let plan: Awaited<ReturnType<typeof prepareHumanActionEvent>> | undefined;
@@ -113,9 +116,15 @@ export async function writeStudioAuditEventAsync(params: StudioAuditInput, asser
       plan = await prepareHumanActionEvent(humanInput(input, type), assertActorCurrent);
     } catch { /* The human record is secondary. Its signer cannot veto an action. */ }
   }
-  // The caller can still refuse its own action after an asynchronous signature.
-  beforePublication?.();
-  try { plan?.publish(assertActorCurrent); }
-  catch { /* Secondary publication never replaces the primary audit. */ }
+  const secondary = () => {
+    try { plan?.publish(assertActorCurrent); }
+    catch { /* Secondary publication never replaces the primary audit. */ }
+  };
+  if (withLogin) return withLogin(() => {
+    const recorded = primaryAudit(input);
+    secondary();
+    return recorded;
+  });
+  secondary();
   return primaryAudit(input);
 }

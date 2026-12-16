@@ -399,3 +399,42 @@ test("a revoked pending vote or a demoted requester lets another owner restart i
   expect((await request(owner)).approvalRequestId).not.toBe(next.approvalRequestId);
   expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
 });
+
+test("a failed required recovery login signature leaves the previous session active", async () => {
+  const { t: { workspace } } = await activatedFinanceProject();
+  const crypto = await import("node:crypto");
+  const { startStudioApiServer } = await import("../../src/studio/studioServer.js");
+  const { fixtureLogin } = await import("../helpers/ownerFactor.js");
+  const auth = await import("../../src/auth/authApi.js");
+  const { verifyHumanActionLog } = await import("../../src/auth/humanLog.js");
+  const files = await import("../../src/utils/fs.js");
+  const write = files.writeFileAtomic;
+  const owner = auth.listVerifiedUsers(workspace).users.find(row => row.username === "alice")!;
+  const cookie = auth.createSession({ workspace, user: owner });
+  const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: crypto.randomUUID() });
+  try {
+    expect(auth.verifyTrackedSessionToken({ workspace, token: cookie.token }).ok).toBe(true);
+    const before = verifyHumanActionLog(workspace).entryCount;
+    const issued = vi.spyOn(auth, "createPasswordSession");
+    let refused = false;
+    const writes = vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+      if (args[0] === join(workspace, ".amc", "studio", "audit", "human.log")) {
+        refused = true;
+        throw new Error("fixture recovery audit unavailable");
+      }
+      return write(...args);
+    });
+    const response = await fetch(api.url + "/auth/login", { method: "POST",
+      headers: { "content-type": "application/json", cookie: "amc_session=" + cookie.token },
+      body: JSON.stringify({ username: "alice", password: "p235-alice-password", ...fixtureLogin(workspace, "alice") }) });
+    writes.mockRestore();
+    expect(refused).toBe(true);
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    const { token } = await issued.mock.results[0]!.value;
+    expect(response.headers.get("set-cookie") ?? "").not.toContain(token);
+    expect(auth.verifyTrackedSessionToken({ workspace, token }).ok).toBe(false);
+    expect(auth.verifyTrackedSessionToken({ workspace, token: cookie.token }).ok).toBe(true);
+    expect(verifyHumanActionLog(workspace)).toMatchObject({ ok: true, entryCount: before });
+    issued.mockRestore();
+  } finally { vi.restoreAllMocks(); await api.close(); }
+}, 120_000);

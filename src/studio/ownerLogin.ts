@@ -11,8 +11,19 @@ import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
 import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
+import { publishWithRetirement, SignInChanged } from "../auth/sessionRecords.js";
 
-class SignInChanged extends Error {}
+function previousBrowserSignIn(workspace: string, cookies?: string): string | null {
+  if (!cookies) return null;
+  const entries = cookies.split(";").filter(row => row.split("=", 1)[0]?.trim() === "amc_session");
+  if (!entries.length) return null;
+  const token = parseCookieHeader(cookies, "amc_session");
+  if (entries.length !== 1 || !token) throw new SignInChanged();
+  const current = verifyTrackedSessionToken({ workspace, token });
+  if (current.error === "session expired" || current.error === "session revoked") return null;
+  if (!current.ok) throw new SignInChanged();
+  return token;
+}
 
 type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome };
 type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?: unknown };
@@ -25,10 +36,10 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
   const handle = async (req: IncomingMessage, res: ServerResponse, check: boolean, data: Input, secure: boolean,
     clientIp: string, addressTrusted: boolean, bootstrap: string, send: (status: number, body: unknown) => void) => {
     let previous: string | null;
-    try { previous = parseCookieHeader(req.headers.cookie, "amc_session"); }
+    try { previous = previousBrowserSignIn(workspace, req.headers.cookie); }
     catch {
       clearSessionCookie(res, "/", secure);
-      return send(400, { error: "The sign-in cookie was unreadable. Sign in again." });
+      return send(400, { error: "The previous sign-in could not be verified. Sign in again." });
     }
     const prior = check ? pending.identity(req) : undefined;
     const username = check ? prior?.username ?? "" : typeof data.username === "string" ? data.username : "";
@@ -93,13 +104,16 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     try {
       await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
         userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
-      } }, assertCurrent, () => {
-        // After signing, before either success record. Never retire the browser's cookie for a revoked replacement.
+      } }, assertCurrent, publish => {
         assertCurrent();
-        if (!previous || previous === session.token) return;
-        try { revokeSessionByToken({ workspace, token: previous }); }
-        catch { throw new SignInChanged(); }
-        if (verifyTrackedSessionToken({ workspace, token: previous }).ok) throw new SignInChanged();
+        if (!previous || previous === session.token) return publish();
+        const retiring = { workspace, token: previous };
+        return publishWithRetirement(retiring, () => {
+          const after = verifyTrackedSessionToken(retiring);
+          if (after.error !== "session revoked" && after.error !== "session expired") throw new SignInChanged();
+          assertCurrent();
+          return publish();
+        });
       });
     } catch (error) {
       revokeSessionByToken({ workspace, token: session.token });

@@ -25,6 +25,8 @@ import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
 import { pruneSessions } from "./sessionPrune.js";
+import { revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
+export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 export { sessionActor } from "./userAudit.js";
 
@@ -35,29 +37,12 @@ interface UsersSignature {
   signer: "auditor";
 }
 
-export interface SessionStoreRecord {
-  sessionId: string;
-  userId: string;
-  username: string;
-  roles: UserRole[];
-  issuedTs: number;
-  expiresTs: number;
-  revoked: boolean;
-  revokedTs?: number;
-  tokenSha256?: string;
-  authSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
-}
-
 function usersPath(workspace: string): string {
   return join(workspace, ".amc", "users.yaml");
 }
 
 function usersSigPath(workspace: string): string {
   return `${usersPath(workspace)}.sig`;
-}
-
-function sessionsDir(workspace: string): string {
-  return join(workspace, ".amc", "studio", "sessions");
 }
 
 function sessionStorePath(workspace: string, sessionId: string): string {
@@ -446,7 +431,7 @@ export async function setUserPasswordAsync(input: { workspace: string; username:
   const params = { ...input };
   const updated = await mutateUsersConfigAsync(params.workspace, current => withChangedUser(current!, params.username, (user) => ({ ...user,
     passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1) }), false), opts);
-  forEachSessionRecord(params.workspace, (path, parsed) => { if (parsed.userId === updated.userId && !parsed.revoked) markSessionRevoked(path, parsed); });
+  revokeUserSessions(params.workspace, updated.userId);
   return recorded(params.workspace, "password", opts, updated);
 }
 
@@ -616,43 +601,6 @@ export function localSessionAssurance(workspace: string, payload: Pick<SessionPa
     return matchesSignedEnrollment({ kind: "workspace", root: workspace, username: payload.username,
       userId: payload.userId }, payload.ownerGeneration, !vaultStatus(workspace).unlocked);
   } catch { return false; }
-}
-
-export function revokeSessionByToken(params: {
-  workspace: string;
-  token: string;
-}): void {
-  const verified = verifySessionToken({
-    workspace: params.workspace,
-    token: params.token
-  });
-  if (!verified.ok || !verified.payload) {
-    return;
-  }
-  const tokenSha256 = sha256Hex(params.token), payload = verified.payload;
-  forEachSessionRecord(params.workspace, (path, parsed) => {
-    const matchesToken = parsed.tokenSha256
-      ? parsed.tokenSha256 === tokenSha256
-      : parsed.userId === payload.userId && parsed.expiresTs === payload.expiresTs && parsed.issuedTs === payload.issuedTs;
-    if (!matchesToken) return;
-    try { markSessionRevoked(path, parsed); } catch { /* as before: an unwritable record does not stop the others */ }
-  });
-}
-
-/** Every parseable session record of the workspace; an unreadable one is skipped. */
-export function forEachSessionRecord(workspace: string, visit: (path: string, parsed: SessionStoreRecord) => void): void {
-  const dir = sessionsDir(workspace);
-  if (!pathExists(dir)) return;
-  for (const file of readdirSync(dir).filter((name) => name.endsWith(".json"))) {
-    const path = join(dir, file);
-    let parsed: SessionStoreRecord;
-    try { parsed = JSON.parse(readUtf8(path)) as SessionStoreRecord; } catch { continue; }
-    visit(path, parsed);
-  }
-}
-
-function markSessionRevoked(path: string, parsed: SessionStoreRecord): void {
-  writeFileAtomic(path, JSON.stringify({ ...parsed, revoked: true, revokedTs: Date.now() }, null, 2), 0o600);
 }
 
 export function verifyTrackedSessionToken(params: {

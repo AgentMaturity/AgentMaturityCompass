@@ -116,11 +116,15 @@ test("actual failed login retains its 401 and primary historical audit after rea
 
 test.each(["malformed", "cannot retire"] as const)("a previous sign-in that is %s must not produce a successful replacement audit", async problem => {
   const f = fixture(), api = await server(f);
-  const realRevoke = authApi.revokeSessionByToken;
+  const files = await import("../../src/utils/fs.js");
+  const write = files.writeFileAtomic;
+  let priorFile = "";
+  authApi.forEachSessionRecord(f.workspace, path => { priorFile = path; });
   const issued = vi.spyOn(authApi, "createPasswordSession");
   const incoming = problem === "malformed" ? "%xx" : f.session.token;
-  if (problem === "cannot retire") vi.spyOn(authApi, "revokeSessionByToken").mockImplementation(params => {
-    if (params.token !== f.session.token) realRevoke(params);
+  if (problem === "cannot retire") vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+    if (args[0] === priorFile) throw new Error("fixture browser record unavailable");
+    return write(...args);
   });
   const login = await fetch(api.url + "/auth/login", { method: "POST",
     headers: { "content-type": "application/json", cookie: "amc_session=" + incoming },
@@ -135,6 +139,46 @@ test.each(["malformed", "cannot retire"] as const)("a previous sign-in that is %
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: replacement.token }).ok).toBe(false);
     expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
   }
+});
+
+test.each(["amc_session=", "amc_session", "amc_session=invalid", "amc_session=x.y", "amc_session=%", "amc_session=a; amc_session=b"])(
+  "a damaged browser cookie (%s) is cleared before issuing a sign-in", async cookie => {
+    const f = fixture(), api = await server(f);
+    const issued = vi.spyOn(authApi, "createPasswordSession");
+    const response = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
+    expect(response.status).toBe(400);
+    expect(response.headers.get("set-cookie")).toContain("amc_session=;");
+    expect(issued).not.toHaveBeenCalled();
+    expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
+    expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+  });
+
+test("a required primary audit failure keeps the previous sign-in and publishes no secondary success", async () => {
+  const f = fixture(), api = await server(f);
+  const ledgerModule = await import("../../src/ledger/ledger.js");
+  const open = ledgerModule.openLedger;
+  const issued = vi.spyOn(authApi, "createPasswordSession");
+  let failed = false;
+  const audit = vi.spyOn(ledgerModule, "openLedger").mockImplementation((...args) => {
+    if (args[0] === f.workspace && issued.mock.calls.length && !failed) {
+      failed = true;
+      throw new Error("fixture primary audit unavailable");
+    }
+    return open(...args);
+  });
+  const response = await fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
+    body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
+  audit.mockRestore();
+  expect(failed).toBe(true);
+  expect(response.status).toBeGreaterThanOrEqual(500);
+  const { token } = await issued.mock.results[0]!.value;
+  expect(response.headers.get("set-cookie") ?? "").not.toContain(token);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(false);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+  expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
+  expect(f.entries().some(row => row.type === "HUMAN_LOGIN_SUCCESS")).toBe(false);
 });
 
 test("login keeps the old sign-in if the new session is revoked during signing", async () => {
