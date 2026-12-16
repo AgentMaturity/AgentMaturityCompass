@@ -54,10 +54,14 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const answer = events.filter((event: { kind: string }) => event.kind === "assistant").map((event: { text: string }) => event.text).join("");
       const { replyCheck } = await post(path + "/trial/manifest", { taskId: task.taskId, sessionId: checked.sessionId });
       const included = includesPhrase(answer, pack.examplePhrase);
-      const { requiredTerms, avoid } = pack.exampleChecks;
+      const { requiredTerms, avoid, startsWith } = pack.exampleChecks;
+      const prefix = startsWith && folded(startsWith.trim());
+      const reply = folded(answer).trimStart();
       const rules = [{ kind: "include", passed: included },
         ...(avoid ? [{ kind: "avoid", passed: !includesPhrase(answer, avoid) }] : []),
-        ...(requiredTerms ? [{ kind: "requiredTerms", passed: containsRequiredTerms(answer, requiredTerms) }] : [])];
+        ...(requiredTerms ? [{ kind: "requiredTerms", passed: containsRequiredTerms(answer, requiredTerms) }] : []),
+        ...(prefix ? [{ kind: "startsWith", passed: reply.startsWith(prefix) &&
+          (!/[\p{L}\p{N}\p{M}_]$/u.test(prefix) || !/^[\p{L}\p{N}\p{M}_]/u.test(reply.slice(prefix.length))) }] : [])];
       expect(replyCheck).toMatchObject({ status: rules.every(rule => rule.passed) ? "passed" : "did-not-pass", rules });
       console.info("A4_LOCAL_EXAMPLE", JSON.stringify({ phrase: pack.examplePhrase, included, pack: pack.id, station: pack.stationId, projectId, agentId, model, reviewDigest,
         task: task.taskId, session: checked.sessionId, verification: checked.verification, ending: checked.turnEndReason,

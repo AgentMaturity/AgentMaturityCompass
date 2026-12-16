@@ -348,6 +348,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     const pasted = "MANUAL-ONLY-7820";
     page.on("request", req => {
       if (req.url().endsWith("/trial/run")) dispatches.push(req.method());
+      if (req.url().includes("local-only-check") || req.postData()?.includes("local-only-check")) errors.push("transmitted a manual check");
       if (req.url().includes(pasted) || req.postData()?.includes(pasted)) errors.push("transmitted a pasted reply");
     });
     await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
@@ -579,18 +580,39 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialKey")).toHaveValue("");
     await click("Back");
     await page.locator("#trialProvider").selectOption("handoff", { timeout: 4000 });
+    await check(page.locator("#replyRules")).toBeVisible({ timeout: 2000 });
+    await page.locator("#replyRules").evaluate(element => { (element as HTMLDetailsElement).open = true; });
+    await page.getByLabel("First words").fill("MANUAL");
+    await page.getByLabel("Must include").fill("local-only-check");
+    // The 7820 in MANUAL-ONLY-7820 is attached to a hyphen, not a standalone amount.
+    await page.getByLabel("Required words or numbers").fill("tomorrow\n7820");
+    await page.getByLabel("Character limit").fill("200");
     await click("Prepare a prompt");
+    await check(page.locator("#trialCopy")).not.toHaveValue(/local-only-check/);
+    await check(page.locator("#checkPreview")).toContainText("local-only-check");
+    await check(page.locator("#checkPreview")).not.toContainText("signed result");
     await check(page.locator("#trialCopy")).toHaveValue(/List missing permission fields/);
     const claude = page.getByRole("link", { name: "Open Claude" });
     await check(claude).toHaveAttribute("href", "https://claude.ai/new");
     await check(claude).toHaveAttribute("rel", "noopener noreferrer");
+    const chat = page.getByRole("link", { name: "Open ChatGPT", exact: true });
+    await check(chat).toHaveAttribute("href", "https://chatgpt.com/", { timeout: 2000 });
+    await check(chat).toHaveAttribute("rel", "noopener noreferrer");
     await click("Copy prompt");
     await check(page.locator("#trialStatus")).toContainText(/copied|selected/i);
     await page.locator("#trialPaste").fill(pasted + " — send tomorrow. <b>Keep me as text</b>");
     await click("Compare here");
     await check(page.locator("#trialManual")).toContainText("Self-reported");
     await check(page.locator("#trialManual")).toContainText("<b>Keep me as text</b>");
-    await check(page.locator("#trialManual .try-warn")).toContainText("Check these additions");
+    await check(page.locator("#trialManual .try-compare .try-warn")).toContainText("Check these additions");
+    const localChecks = page.locator("#trialManual #replyChecks");
+    await check(localChecks).toContainText("2 of 4 text rules passed");
+    await check(localChecks).toContainText("Required words or numbers · Failed");
+    await check(localChecks).toContainText("Character limit · Passed");
+    await check(localChecks).toContainText("Must include · Failed");
+    await check(localChecks).toContainText("First words · Passed");
+    await check(localChecks).toContainText("local-only-check");
+    await check(localChecks).not.toContainText("signed these results");
     await check(page.locator("#trialReceipt, #trialRun, [data-trial=accept]")).toHaveCount(0);
     await see("manual");
     await click("Choose another connection");

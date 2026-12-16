@@ -38,6 +38,15 @@ for (const file of pythonSdk.files) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, file.content);
 }
+// The paste screen loads this matcher before showing a place to enter a reply.
+// It shares the rule schema with the signer and has no signer or transport.
+await build({
+  stdin: { resolveDir: root, contents: `export { replyRules } from "./src/attest/replyCheckSchema.ts";
+    export { matchReplyRules } from "./src/attest/replyTerms.ts";` },
+  outfile: join(root, "dist/console/assets/a4LocalChecks.js"),
+  bundle: true, platform: "browser", format: "esm", target: "es2021", minify: true, legalComments: "inline"
+});
+
 // A single downloadable file. Embed the CLI's strict run schema and pin the exact script in the offline page.
 const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({

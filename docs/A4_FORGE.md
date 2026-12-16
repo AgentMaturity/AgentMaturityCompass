@@ -109,7 +109,7 @@ The review screen lists the active text checks. For a run without these checks, 
 
 If you save suggested checks with a task, AMC asks you to confirm them again for each new example. Select **Change setup** if the old wording no longer applies. A saved custom rule stays in force until you change the setup.
 
-For a message you can send, write the instruction in the job. For example, “Ask the reviewer to check a repeated item. Start with Please check. Name the invoice and the item.” Use only facts in the example, such as “Invoice D42 lists a binder twice.” Set **First words** to `Please check` and enter `D42` and `binder` on separate lines under **Required words or numbers**. A reply that only says “Request drafted” will fail. Check that the full message still makes sense before you use it.
+For a message you can send, write the instruction in the job. For example, “Ask the reviewer to check a repeated item. Start with Please check. Name the invoice and repeated item in the same sentence.” Use only facts in the example, such as “Invoice D42 lists a binder twice.” Set **First words** to `Please check` and enter `D42` and `binder` on separate lines under **Required words or numbers**. A reply that only says “Request drafted” will fail. A reply can match every word and still ask the wrong question. Read the full draft before using it.
 
 | Choose | What AMC compares |
 |---|---|

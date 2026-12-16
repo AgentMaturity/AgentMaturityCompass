@@ -100,9 +100,9 @@ const packagedApp = process.platform === "darwin" && process.env.AMC_PREVIEW_TRY
 if (packagedApp) test("the installed Mac app completes a reviewed local example with a signed run summary", async () => {
   const { installedExample } = await import("./approvedDevice.js");
   const j = await financeProject({
-    agent: "Invoice helper. Write one short message asking the reviewer to check a repeated item. Begin with Please check. Give the invoice ID and the item.",
+    agent: "Invoice helper. Write one sentence asking the reviewer to check a repeated item. Begin with Please check. Give the invoice ID and the item.",
     audience: ["The accounts reviewer"], problem: "A line item may be listed twice.",
-    goals: ["A single request the reviewer can read directly. Leave out headings and commentary."],
+    goals: ["Ask for the check and name the repeated item in the same sentence. Leave out headings and commentary."],
     successMetrics: ["The message identifies the repeated item and asks for human review."]
   });
   await j.approve("adapt", "completion");

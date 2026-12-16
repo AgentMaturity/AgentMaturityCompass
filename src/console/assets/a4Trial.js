@@ -49,7 +49,7 @@ export async function mountTrial(session) {
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
-  let suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
+  let pastedChecks, suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pollGeneration = 0;
   session.onDiscard = () => { ++pollGeneration; };
@@ -119,6 +119,7 @@ export async function mountTrial(session) {
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function connect(mode = "edit") {
+    pastedChecks = undefined;
     requireConfirmedDraft();
     ++pollGeneration;
     updateAddress();
@@ -232,7 +233,7 @@ export async function mountTrial(session) {
     el("trialExampleField").hidden = practice || station;
     el("trialExample").disabled = practice || station;
     el("trialPracticeNote").hidden = !practice;
-    el("replyRules").hidden = practice || pair || station || el("trialProvider").value === "handoff";
+    el("replyRules").hidden = practice || pair || station;
     el("checkFields").disabled = el("replyRules").hidden;
     updateSuggestion();
   }
@@ -264,11 +265,19 @@ export async function mountTrial(session) {
     if (!practice && !example) throw new Error("Write a fictional example first.");
     // Reuse Studio's validation without an executable request. Only copy the user's brief, never a workspace system prompt.
     if (provider.id === "handoff") {
+      const rules = readReplyRules(fields, pack.exampleChecks);
       selection = { provider: provider.id, example };
+      pastedChecks = undefined;
+      if (rules) {
+        const { replyRules, matchReplyRules } = await import("./a4LocalChecks.js");
+        const parsed = replyRules.safeParse(rules);
+        if (!parsed.success) throw new Error("Check the wording and length of your text rules.");
+        pastedChecks = { rules: parsed.data, match: matchReplyRules };
+      }
       const data = await post(path() + "/trial/review", { provider: "stub", connection: "sample", example,
         clientRequestId: uuid(), expectedHeadSeq: project.headSeq });
       review = null;
-      draw(3, view.handoff(project, data.prompt));
+      draw(3, view.handoff(project, data.prompt, pastedChecks?.rules));
       return;
     }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
@@ -484,9 +493,12 @@ export async function mountTrial(session) {
     event.preventDefault();
     const form = event.target;
     if (form.id === "trialManualReview") {
-      const reply = el("trialPaste").value.trim();
-      if (!reply) return fail(new Error("Paste the reply first."));
-      draw(4, view.manualResult(project, selection.example, reply, draft.check));
+      const reply = el("trialPaste").value;
+      if (!reply.trim()) return fail(new Error("Paste the reply first."));
+      const result = pastedChecks && { rules: pastedChecks.match(reply, pastedChecks.rules), wording: pastedChecks.rules };
+      el("trialPaste").value = "";
+      pastedChecks = undefined;
+      draw(4, view.manualResult(project, selection.example, reply, draft.check, result));
     } else if (form.id === "trialRun" && review) void perform(launch);
     else if (step === 1 || step === 2) void perform(() => step === 1 ? save(form) : preview(form));
   });

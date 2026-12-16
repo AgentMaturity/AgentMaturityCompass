@@ -22,9 +22,9 @@ After a verified reply meets your checks, [save the task in Studio](A4_FORGE.md#
 
 ## Use a Claude subscription in Claude
 
-In **Build an agent**, save your draft, then choose **Claude or another chat app · copy by hand**. Select **Prepare a prompt**. Check that it contains only made-up details you may share. Choose **Copy prompt** and **Open Claude**. Sign in there, turn off tools and connectors, and paste the prompt into a new chat.
+In **Build an agent**, save your draft, then choose **Claude or another chat app · copy by hand**. Select **Prepare a prompt**. Check that it contains only made-up details you may share. Choose **Copy prompt** and **Open Claude**. For a manual comparison in ChatGPT, choose **Open ChatGPT**. Neither link sends the prompt. Sign in there, turn off tools and connectors, and paste the prompt into a new chat.
 
-For a private comparison, return to Studio, paste just the fictional reply and choose **Compare here**. Studio compares a few details such as dates and amounts in the browser. It does not save this reply in the project. The text you copied can remain in your device’s clipboard and the provider may keep its own chat history.
+You can select **Check the reply automatically** before you prepare the prompt. Studio shows the rules separately and leaves them out of the copied text. Return to Studio, paste just the fictional reply and choose **Compare here**. Your browser checks the wording you chose and highlights possible additions such as dates or amounts. It does not save this reply in the project. The text you copied can remain in your device’s clipboard and the provider may keep its own chat history.
 
 You control this exchange. AMC cannot enforce the rules in a separate chat or verify what happened there. A pasted reply is self-reported and earns no score, receipt or approval.
 

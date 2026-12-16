@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
-import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
+import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
-import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
+import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
 import { invoiceRequest } from "./invoiceRequest.js";
@@ -21,6 +21,7 @@ test.each([
   ["Please check the double binder charge on invoice D42.", true],
   ["Please check your inbox. I drafted a request about the duplicate binder on invoice D42.", false],
   ["Please check invoice D42. It lists one binder twice.", false],
+  ["Please check invoice D42. A binder is listed twice.", false],
   ["Please check your inbox for my draft about the duplicate binder on invoice D42.", false],
   ["Please check whether two people can review a binder on invoice D42.", false],
   ["Please check the duplicate binder on invoice D42. I already paid it.", false],
@@ -406,4 +407,31 @@ test("results label API estimates and withhold dollar figures on unverified or s
   expect(view({ basis: "unknown", reason: "pricing" })).toContain("no price");
   expect(view({ basis: "catalog-range", low: 0.06, high: 0.03 })).toContain("Cost unknown");
   expect(view({ basis: "provider-reported", usd: "<img>" })).not.toContain("<img>");
+});
+
+test("the direct request starters teach the opening, show it before consent and flag a description instead", () => {
+  const starters = industryStarters();
+  const requests = ["weave-to-wear","patient-lifecycle","future-of-work","digital-payments","sustainable-communities","infotainment","digital-citizens-rights","public-private-collaboration"];
+  for (const id of requests) {
+    const pack = starters.find(row => row.id === id)!;
+    const fields = new FormData();
+    expect(readReplyRules(fields, pack.exampleChecks)).toBeUndefined();
+    const option = replyRuleFields({}, { pack });
+    expect.soft(option, id).toContain("Start with “Please”");
+    expect.soft(pack.task, id).toContain("Please");
+    fields.set("suggestedPhrase", pack.examplePhrase);
+    const checks = replyRules.parse(readReplyRules(fields, pack.exampleChecks));
+    expect.soft(checks.startsWith, id).toBe("Please");
+    const sample = sampleReplies[pack.id];
+    expect.soft(matchReplyRules(sample, checks).every(item => item.passed), id).toBe(true);
+    const description = "I drafted the request. " + sample;
+    expect.soft(matchReplyRules(description, checks), id).toContainEqual({ kind: "startsWith", passed: false });
+    fields.set("startsWith", "Would you");
+    expect(readReplyRules(fields, pack.exampleChecks)).toEqual({ startsWith: "Would you" });
+  }
+});
+
+test("the website gives a direct request using only supplied facts in the linen example", () => {
+  expect(sampleReplies["weave-to-wear"]).not.toMatch(/recycl|sustainable/i);
+  expect(sampleReplies["weave-to-wear"]).toMatch(/please.*source.*linen roll L/i);
 });

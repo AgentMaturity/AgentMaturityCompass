@@ -14,7 +14,7 @@ export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {
   const suggestion = phrase ? `<div id="trialSuggestion" hidden>
     <label class="try-phrase"><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
-    <p id="trialSuggestedDetail">${extra.requiredTerms ? `Also require these whole words or numbers — <b>${esc(readable("requiredTerms", extra.requiredTerms))}</b>. ` : ""}
+    <p id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — <b>${esc(readable("requiredTerms", extra.requiredTerms))}</b>. ` : ""}
       ${extra.avoid ? `Flag any mention of “${esc(extra.avoid)}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>
   </div>` : "";
   return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>
@@ -58,6 +58,7 @@ export function readReplyRules(fields, extra = {}) {
     checks.include = phrase;
     if (extra.requiredTerms) checks.requiredTerms = extra.requiredTerms;
     if (extra.avoid) checks.avoid = extra.avoid;
+    if (extra.startsWith) checks.startsWith = extra.startsWith;
   }
   return Object.keys(checks).length ? checks : undefined;
 }
@@ -71,10 +72,18 @@ export function previewReplyRules(checks, saved = false) {
 
 export function replyResults(data, wording) {
   if (!data) return '<div id="replyChecks" class="try-warn"><h4>No signed text result</h4><p>Review the reply yourself. AMC could not confirm the text checks for this run.</p></div>';
+  return renderRuleResults(data, wording, "A separate checker signed these results.");
+}
+
+export function pastedRuleResults(data) {
+  return renderRuleResults(data, data.wording, "This page checked your pasted text. No signature was created.");
+}
+
+function renderRuleResults(data, wording, source) {
   return `<div id="replyChecks" class="try-assess"><h4>${numberOf(data.rules)} of ${data.rules.length} text rules passed</h4>
     <ul class="try-checks">${data.rules.map(item =>
       `<li class="${item.passed ? "" : "try-warn"}"><span aria-hidden="true">${item.passed ? "✓" : "×"}</span> ${esc(replyRuleLabels[item.kind])} · ${item.passed ? "Passed" : "Failed"}
       ${wording?.[item.kind] !== undefined ? `<small>${esc(readable(item.kind, wording[item.kind]))}</small>` : ""}</li>`).join("")}</ul>
     ${data.claimed ? `<p${data.status !== "passed" ? ' class="try-warn"' : ""}>The reply contains words that may claim success. Check what it actually says.</p>` : ""}
-    <p>A separate checker signed these results. A person still needs to check the facts.</p></div>`;
+    <p>${esc(source)} A person still needs to check the facts.</p></div>`;
 }
