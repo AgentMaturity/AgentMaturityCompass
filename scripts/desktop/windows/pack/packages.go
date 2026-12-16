@@ -68,17 +68,19 @@ func readComponents(consumer, tarball string) ([]component, error) {
 	if err = json.Unmarshal(raw, &lock); err != nil {
 		return nil, err
 	}
-	paths := map[string]bool{}
+	paths := map[string]string{}
 	var inventory []component
 	for key, row := range lock.Packages {
 		if key == "" {
 			continue
 		}
 		location := componentPath(key)
-		if location == "" || paths[location] || row.Version == "" || len(row.OS)+len(row.CPU) > 0 {
+		// Windows resolves case variants to the same file. Preserve the exact spelling for required modules.
+		canonical := strings.ToLower(location)
+		if location == "" || paths[canonical] != "" || row.Version == "" || len(row.OS)+len(row.CPU) > 0 {
 			return nil, errors.New("unexpected locked runtime dependency")
 		}
-		paths[location] = true
+		paths[canonical] = location
 		name := strings.Split(location, "/node_modules/")
 		c := row.component
 		c.Name, c.Location = name[len(name)-1], location
@@ -88,22 +90,23 @@ func readComponents(consumer, tarball string) ([]component, error) {
 		if location == "better-sqlite3" && c.Version != sqliteVersion {
 			return nil, errors.New("wrong SQLite version")
 		}
+		sumText, sha := strings.CutPrefix(c.Integrity, "sha512-")
+		hash, err := base64.StdEncoding.DecodeString(sumText)
+		if !sha || err != nil || len(hash) != sha512.Size || base64.StdEncoding.EncodeToString(hash) != sumText {
+			return nil, errors.New("expected locked SHA-512")
+		}
 		if location == product {
 			c.File = tarball
 		} else {
 			if !strings.HasPrefix(row.Resolved, "https://registry.npmjs.org/") {
 				return nil, fmt.Errorf("unexpected package registry for %s", location)
 			}
-			hash, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(c.Integrity, "sha512-"))
-			if err != nil || len(hash) != sha512.Size {
-				return nil, errors.New("expected locked SHA-512")
-			}
 			sum := hex.EncodeToString(hash)
 			c.File = filepath.Join(consumer, "..", "home", ".npm", "_cacache", "content-v2", "sha512", sum[:2], sum[2:4], sum[4:])
 		}
 		inventory = append(inventory, c)
 	}
-	if !paths[product] || !paths["better-sqlite3"] {
+	if paths[product] != product || paths["better-sqlite3"] != "better-sqlite3" {
 		return nil, errors.New("missing installed AMC or SQLite")
 	}
 	sort.Slice(inventory, func(i, j int) bool { return inventory[i].Location < inventory[j].Location })
