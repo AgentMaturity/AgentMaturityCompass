@@ -154,12 +154,96 @@ test.each(["amc_session=", "amc_session", "amc_session=invalid", "amc_session=x.
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
   });
 
+test("two sign-ins replacing the same cookie cannot both deliver a session", async () => {
+  const f = fixture(), api = await server(f);
+  const username = "parallel-owner-view", password = "owned-operator-pass-123";
+  authApi.addUser({ workspace: f.workspace, username, password, roles: ["VIEWER"] });
+  const signIn = () => fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
+    body: JSON.stringify({ username, password }), signal: AbortSignal.timeout(25_000) });
+  const issued = vi.spyOn(authApi, "createPasswordSession");
+  const wait = pauseHuman(f), pending = signIn();
+  try {
+    await reached(wait, pending);
+    const proposed = await issued.mock.results[0]!.value;
+    expect.soft(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: proposed.token }).ok).toBe(false);
+    const latest = await signIn();
+    expect(latest.status).toBe(200);
+    const current = latest.headers.get("set-cookie")!.split(";", 1)[0]!.slice("amc_session=".length);
+    await latest.json();
+    wait.gate.resolve();
+    const losing = await pending;
+    expect.soft(losing.status).toBe(409);
+    expect.soft(losing.headers.has("set-cookie")).toBe(false);
+    expect.soft(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: current }).ok).toBe(true);
+    expect.soft(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: proposed.token }).ok).toBe(false);
+    expect.soft(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(false);
+    expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(1);
+  } finally { wait.gate.resolve(); await Promise.allSettled([pending]); }
+}, 60_000);
+
+
+test("a password reset during the login audit leaves a pending browser grant disabled", async () => {
+  const f = fixture(), api = await server(f);
+  const username = "reset-during-sign", password = "owned-viewer-pass-726";
+  authApi.addUser({ workspace: f.workspace, username, password, roles: ["VIEWER"] });
+  const issued = vi.spyOn(authApi, "createPasswordSession"), wait = pauseHuman(f);
+  const pending = fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
+    body: JSON.stringify({ username, password }) });
+  try {
+    await reached(wait, pending);
+    const next = await issued.mock.results[0]!.value;
+    await authApi.setUserPasswordAsync({ workspace: f.workspace, username, password: "replacement-account-secret-709" });
+    wait.gate.resolve();
+    const response = await pending;
+    expect(response.status).toBe(409);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: next.token }).ok).toBe(false);
+    expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+    expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
+  } finally { wait.gate.resolve(); await Promise.allSettled([pending]); }
+}, 60_000);
+
+test("a failed activation after authentication restores the old session and records the failed delivery", async () => {
+  const f = fixture(), api = await server(f);
+  const files = await import("../../src/utils/fs.js"), write = files.writeFileAtomic;
+  const issued = vi.spyOn(authApi, "createPasswordSession");
+  let staged = "", blocked = false;
+  vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+    if (args[0].includes("/studio/sessions/")) {
+      const entry = JSON.parse(String(args[1]));
+      if (entry.pendingLogin) staged = args[0];
+      if (args[0] === staged && !entry.revoked) { blocked = true; throw new Error("fixture activation unavailable"); }
+    }
+    return write(...args);
+  });
+  const response = await fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
+    body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
+  expect(blocked).toBe(true);
+  expect(response.status).toBe(503);
+  expect(response.headers.get("set-cookie")).toBeNull();
+  const { token } = await issued.mock.results[0]!.value;
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(false);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+  expect(f.entries().at(-1)).toMatchObject({ type: "HUMAN_LOGIN_FAILED" });
+  expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
+});
+
+
 test("a required primary audit failure keeps the previous sign-in and publishes no secondary success", async () => {
   const f = fixture(), api = await server(f);
   const ledgerModule = await import("../../src/ledger/ledger.js");
   const open = ledgerModule.openLedger;
   const issued = vi.spyOn(authApi, "createPasswordSession");
   let failed = false;
+  const files = await import("../../src/utils/fs.js"), write = files.writeFileAtomic;
+  const storage = vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+    if (failed && args[0].includes("/studio/sessions/") && String(args[1]).includes('"revoked": true'))
+      throw new Error("fixture revocation unavailable after the audit failure");
+    return write(...args);
+  });
   const audit = vi.spyOn(ledgerModule, "openLedger").mockImplementation((...args) => {
     if (args[0] === f.workspace && issued.mock.calls.length && !failed) {
       failed = true;
@@ -170,7 +254,7 @@ test("a required primary audit failure keeps the previous sign-in and publishes 
   const response = await fetch(api.url + "/auth/login", { method: "POST",
     headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
     body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
-  audit.mockRestore();
+  audit.mockRestore(); storage.mockRestore();
   expect(failed).toBe(true);
   expect(response.status).toBeGreaterThanOrEqual(500);
   const { token } = await issued.mock.results[0]!.value;

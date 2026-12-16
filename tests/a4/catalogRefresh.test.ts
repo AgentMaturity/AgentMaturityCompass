@@ -426,6 +426,8 @@ test("a failed required recovery login signature leaves the previous session act
     const issued = vi.spyOn(auth, "createPasswordSession");
     let refused = false;
     const writes = vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+      if (refused && args[0].includes("/studio/sessions/") && String(args[1]).includes('"revoked": true'))
+        throw new Error("fixture revocation unavailable after the audit failure");
       if (args[0] === join(workspace, ".amc", "studio", "audit", "human.log")) {
         refused = true;
         throw new Error("fixture recovery audit unavailable");
@@ -444,5 +446,21 @@ test("a failed required recovery login signature leaves the previous session act
     expect(auth.verifyTrackedSessionToken({ workspace, token: cookie.token }).ok).toBe(true);
     expect(verifyHumanActionLog(workspace)).toMatchObject({ ok: true, entryCount: before });
     issued.mockRestore();
+    // An explicit logout during the next signature must not turn into a new sign-in.
+    const create = auth.createPasswordSession;
+    const replacing = vi.spyOn(auth, "createPasswordSession").mockImplementation(async params => {
+      const proposed = await create(params);
+      auth.revokeSessionByToken({ workspace, token: cookie.token });
+      return proposed;
+    });
+    const late = await fetch(api.url + "/auth/login", { method: "POST",
+      headers: { "content-type": "application/json", cookie: "amc_session=" + cookie.token },
+      body: JSON.stringify({ username: "bob", password: "p235-bob-password", ...fixtureLogin(workspace, "bob") }) });
+    expect(late.status).toBe(409);
+    expect(late.headers.has("set-cookie")).toBe(false);
+    const refusedToken = await replacing.mock.results[0]!.value;
+    expect(auth.verifyTrackedSessionToken({ workspace, token: refusedToken.token }).ok).toBe(false);
+    expect(auth.verifyTrackedSessionToken({ workspace, token: cookie.token }).ok).toBe(false);
+    expect(verifyHumanActionLog(workspace)).toMatchObject({ ok: true, entryCount: before + 1 });
   } finally { vi.restoreAllMocks(); await api.close(); }
 }, 120_000);

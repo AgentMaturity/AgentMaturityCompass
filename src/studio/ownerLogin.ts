@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
-import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, revokeSessionByToken, setSessionCookie,
+import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, pendingBrowserLoginIsCurrent, setSessionCookie,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
 import type { UserRecord } from "../auth/userSchema.js";
 import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
@@ -11,7 +11,7 @@ import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
 import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
-import { publishWithRetirement, SignInChanged } from "../auth/sessionRecords.js";
+import { publishWithRetirement, SignInActivationFailed, SignInChanged } from "../auth/sessionRecords.js";
 
 function previousBrowserSignIn(workspace: string, cookies?: string): string | null {
   if (!cookies) return null;
@@ -96,31 +96,24 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
         }
       }
     }
-    const session = await createPasswordSession({ workspace, user, ownerGeneration });
+    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
-    const assertCurrent = () => {
-      if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new SignInChanged();
+    const assertCurrent = (priorToken?: string | null) => {
+      if (priorToken && !verifyTrackedSessionToken({ workspace, token: priorToken }).ok) throw new SignInChanged();
+      if (!pendingBrowserLoginIsCurrent({ workspace, token: session.token })) throw new SignInChanged();
     };
     try {
       await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
-        userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
-      } }, assertCurrent, publish => {
-        assertCurrent();
-        if (!previous || previous === session.token) return publish();
-        const retiring = { workspace, token: previous };
-        return publishWithRetirement(retiring, () => {
-          const after = verifyTrackedSessionToken(retiring);
-          if (after.error !== "session revoked" && after.error !== "session expired") throw new SignInChanged();
-          assertCurrent();
-          return publish();
-        });
-      });
+        userId: user.userId, username: user.username, roles: user.roles, method, stage: "credentials-verified", ...(rehash ? { reason: rehash } : {})
+      } }, assertCurrent, publish =>
+        publishWithRetirement({ workspace, token: session.token }, previous, assertCurrent, publish));
     } catch (error) {
-      revokeSessionByToken({ workspace, token: session.token });
       if (!(error instanceof SignInChanged)) throw error;
+      const interrupted = error instanceof SignInActivationFailed;
       await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: {
-        username, reason: "sign-in changed before delivery"
+        username, reason: interrupted ? "session activation failed after verification" : "sign-in changed before delivery"
       } });
+      if (interrupted) return send(503, { error: "Studio could not save the sign-in. Check the workspace and try again." });
       return send(409, { error: "The sign-in changed before it could finish. Sign in again." });
     }
     throttle.succeed(username, clientIp);

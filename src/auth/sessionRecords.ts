@@ -14,6 +14,7 @@ export interface SessionStoreRecord {
   issuedTs: number;
   expiresTs: number;
   revoked: boolean;
+  pendingLogin?: true;
   revokedTs?: number;
   tokenSha256?: string;
   authSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
@@ -31,13 +32,13 @@ export function forEachSessionRecord(workspace: string, visit: (path: string, pa
     const path = join(dir, file);
     let parsed: SessionStoreRecord;
     try { parsed = JSON.parse(readUtf8(path)) as SessionStoreRecord; } catch { continue; }
-    visit(path, parsed);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) visit(path, parsed);
   }
 }
 
 type Credential = { workspace: string; token: string };
 
-function matchingSessions(params: Credential, payload: SessionPayload) {
+export function matchingSessions(params: Credential, payload: SessionPayload) {
   const digest = sha256Hex(params.token);
   const matches: { path: string; record: SessionStoreRecord }[] = [];
   forEachSessionRecord(params.workspace, (path, record) => {
@@ -55,14 +56,14 @@ function retiring<T>(workspace: string, operation: () => T): T {
 }
 
 function markRevoked(path: string, record: SessionStoreRecord): string {
-  const updated = JSON.stringify({ ...record, revoked: true, revokedTs: Date.now() }, null, 2);
+  const updated = JSON.stringify({ ...record, revoked: true, pendingLogin: undefined, revokedTs: Date.now() }, null, 2);
   writeFileAtomic(path, updated, 0o600);
   return updated;
 }
 
 export function revokeUserSessions(workspace: string, userId: string): void {
   retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
-    if (record.userId === userId && !record.revoked) markRevoked(path, record);
+    if (record.userId === userId && (!record.revoked || record.pendingLogin)) markRevoked(path, record);
   }));
 }
 
@@ -77,26 +78,56 @@ export function revokeSessionByToken(params: Credential): void {
 }
 
 export class SignInChanged extends Error {}
+export class SignInActivationFailed extends SignInChanged {}
 
-/** The previous browser sign-in must be retired before publication. If publication
- * fails, restore only this write while the lock still excludes a concurrent logout.
- * An unreadable or independently changed record always fails closed. */
-export function publishWithRetirement<T>(params: Credential, publish: () => T): T {
-  return retiring(params.workspace, () => {
-    const checked = verifySessionToken(params);
-    if (checked.error === "session expired") return publish();
-    if (!checked.ok || !checked.payload || checked.payload.scope) throw new SignInChanged();
-    const found = matchingSessions(params, checked.payload);
-    if (found.length !== 1) throw new SignInChanged();
-    const { path, record } = found[0]!;
-    if (record.revoked) return publish();
-    const before = readUtf8(path);
-    let ownWrite: string;
-    try { ownWrite = markRevoked(path, record); }
-    catch { throw new SignInChanged(); }
-    try { return publish(); }
-    catch (error) {
-      if (readUtf8(path) === ownWrite) writeFileAtomic(path, before, 0o600);
+/** A sign-in awaiting its mandatory receipt is stored as revoked so even an
+ * older reader cannot use it. Explicit revocation removes its activation flag. */
+export function pendingLogin(record: SessionStoreRecord): boolean {
+  return record.pendingLogin === true && record.revoked === true && record.revokedTs === undefined;
+}
+
+function uniqueRecord(params: Credential) {
+  const checked = verifySessionToken(params);
+  if (!checked.ok || !checked.payload || checked.payload.scope) throw new SignInChanged();
+  const found = matchingSessions(params, checked.payload);
+  if (found.length !== 1) throw new SignInChanged();
+  return found[0]!;
+}
+
+/** An active cookie at the beginning of this request must *still* be active.
+ * A concurrent replacement, expiry, logout or password change wins the race. */
+function retirePrevious(params: Credential): () => void {
+  const { path, record } = uniqueRecord(params);
+  if (record.revoked || record.pendingLogin) throw new SignInChanged();
+  const before = readUtf8(path);
+  let ownWrite: string;
+  try {
+    ownWrite = markRevoked(path, record);
+    if (readUtf8(path) !== ownWrite) throw new SignInChanged();
+  }
+  catch { throw new SignInChanged(); }
+  return () => {
+    if (readUtf8(path) === ownWrite) writeFileAtomic(path, before, 0o600);
+  };
+}
+
+/** Only the replacement whose required audit succeeded can become active.
+ * A failed audit leaves an unusable record even if all later writes fail. */
+export function publishWithRetirement<T>(next: Credential, previous: string | null, checkPending: (prior?: string | null) => void, publish: () => T): T {
+  return retiring(next.workspace, () => {
+    checkPending(previous);
+    const { path, record } = uniqueRecord(next);
+    if (!pendingLogin(record) || record.authSource !== "LOCAL_USER" || !record.tokenSha256) throw new SignInChanged();
+    const undo = previous ? retirePrevious({ workspace: next.workspace, token: previous }) : undefined;
+    try {
+      const result = publish();
+      checkPending();
+      const enabled = { ...record, revoked: false, pendingLogin: undefined };
+      try { writeFileAtomic(path, JSON.stringify(enabled, null, 2), 0o600); }
+      catch (cause) { throw new SignInActivationFailed("Sign-in could not be activated.", { cause }); }
+      return result;
+    } catch (error) {
+      undo?.();
       throw error;
     }
   });

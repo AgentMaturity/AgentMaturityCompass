@@ -1,6 +1,6 @@
 import { matchesSignedEnrollment } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import YAML from "yaml";
@@ -25,7 +25,7 @@ import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
 import { pruneSessions } from "./sessionPrune.js";
-import { revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
+import { matchingSessions, pendingLogin, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
 export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 export { sessionActor } from "./userAudit.js";
@@ -527,7 +527,7 @@ export function createTrackedSession(params: {
   return storeTrackedSession(params, issueSessionToken(params));
 }
 
-function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0], issued: ReturnType<typeof issueSessionToken>): ReturnType<typeof issueSessionToken> {
+function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0], issued: ReturnType<typeof issueSessionToken>, waitForAudit = false): ReturnType<typeof issueSessionToken> {
   const sessionId = `sess_${sha256Hex(issued.token).slice(0, 24)}_${randomUUID().replace(/-/g, "").slice(0, 8)}`;
   const store: SessionStoreRecord = {
     sessionId,
@@ -536,7 +536,8 @@ function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0],
     roles: issued.payload.roles,
     issuedTs: issued.payload.issuedTs,
     expiresTs: issued.payload.expiresTs,
-    revoked: false,
+    revoked: waitForAudit,
+    ...(waitForAudit ? { pendingLogin: true } : {}),
     tokenSha256: sha256Hex(issued.token),
     authSource: params.authSource
   };
@@ -547,7 +548,7 @@ function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0],
 }
 
 /** Persist no tracked session until the committed purpose signer has successfully returned a verified signature. */
-export async function createTrackedSessionAsync(params: Parameters<typeof createTrackedSession>[0]): Promise<ReturnType<typeof createTrackedSession>> {
+export async function createTrackedSessionAsync(params: Parameters<typeof createTrackedSession>[0] & { waitForAudit?: boolean }): Promise<ReturnType<typeof createTrackedSession>> {
   const requested = { ...params, roles: [...params.roles] };
   const issued = await issueSessionTokenAsync(requested);
   // A provider await must not publish the authority of a user revoked or changed while signing was pending.
@@ -559,7 +560,7 @@ export async function createTrackedSessionAsync(params: Parameters<typeof create
       throw new Error("local session authority changed while signing");
     }
   }
-  return storeTrackedSession(requested, issued);
+  return storeTrackedSession(requested, issued, requested.waitForAudit);
 }
 
 export function createSession(params: {
@@ -585,12 +586,12 @@ export async function createSessionAsync(params: Parameters<typeof createSession
 }
 
 /** Password entry points must prove an enrolled owner factor. Direct signed operator sessions use no password. */
-export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & { ownerGeneration?: string }) {
+export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & { ownerGeneration?: string; waitForAudit?: boolean }) {
   const { workspace, user, ttlMs, scope, ownerGeneration } = params;
   if (user.roles.includes("OWNER") && !ownerGeneration) throw new Error("A current authenticator code is required.");
   return createTrackedSessionAsync({ workspace, userId: user.userId, username: user.username, roles: user.roles,
     ttlMs, scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
-    authentication: ownerGeneration ? "totp" : "password" });
+    waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
 }
 
 export function localSessionAssurance(workspace: string, payload: Pick<SessionPayload,
@@ -603,12 +604,21 @@ export function localSessionAssurance(workspace: string, payload: Pick<SessionPa
   } catch { return false; }
 }
 
-export function verifyTrackedSessionToken(params: {
+export function verifyTrackedSessionToken(params: Parameters<typeof verifyStoredSession>[0]) {
+  return verifyStoredSession(params, false);
+}
+
+/** A pending token cannot authenticate any route. Only the login publisher can finish it. */
+export function pendingBrowserLoginIsCurrent(params: { workspace: string; token: string }): boolean {
+  return verifyStoredSession(params, true).ok;
+}
+
+function verifyStoredSession(params: {
   workspace: string;
   token: string;
   /** The one narrowed scope this caller admits; a scoped token is refused everywhere else (fail closed). */
   acceptScope?: SessionPayload["scope"];
-}): {
+}, requirePending: boolean): {
   ok: boolean;
   payload: SessionPayload | null;
   error?: string;
@@ -626,33 +636,13 @@ export function verifyTrackedSessionToken(params: {
     return { ok: false, payload: null, error: "session scope not accepted here" };
   }
 
-  const dir = sessionsDir(params.workspace);
-  if (!pathExists(dir)) {
-    return { ok: false, payload: null, error: "session not found" };
+  const found = matchingSessions(params, verified.payload);
+  if (found.length !== 1) {
+    return { ok: false, payload: null, error: found.length === 0 ? "session not found" : "session record mismatch" };
   }
-  const tokenSha256 = sha256Hex(token);
-  let session: SessionStoreRecord | null = null;
-  for (const file of readdirSync(dir).filter((name) => name.endsWith(".json"))) {
-    try {
-      const parsed = JSON.parse(readUtf8(join(dir, file))) as SessionStoreRecord;
-      const matchesToken = parsed.tokenSha256
-        ? parsed.tokenSha256 === tokenSha256
-        : parsed.userId === verified.payload.userId &&
-          parsed.username === verified.payload.username &&
-          parsed.issuedTs === verified.payload.issuedTs &&
-          parsed.expiresTs === verified.payload.expiresTs;
-      if (matchesToken) {
-        session = parsed;
-        break;
-      }
-    } catch {
-      continue;
-    }
-  }
-  if (!session) {
-    return { ok: false, payload: null, error: "session not found" };
-  }
-  if (session.revoked) {
+  const { record: session } = found[0]!;
+  if (!Array.isArray(session.roles)) return { ok: false, payload: null, error: "session record mismatch" };
+  if (requirePending ? !pendingLogin(session) : session.revoked !== false || !!session.pendingLogin) {
     return { ok: false, payload: null, error: "session revoked" };
   }
   const sameRoles = (left: readonly UserRole[], right: readonly UserRole[]): boolean =>
