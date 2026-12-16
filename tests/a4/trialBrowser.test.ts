@@ -650,9 +650,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPrompt")).toContainText("List missing permission fields.");
     await see("review");
     expect(dispatches).toEqual([]);
+    if (scripted) await page.route("**/trial/manifest", route => route.fulfill({
+      status: 409, json: { error: "The first read is unavailable.", code: "A4_EVIDENCE_UNAVAILABLE" }
+    }), { times: 1 });
     await click("Run sample");
     await check(page.locator("#trialResult")).toContainText("Sample reply", { timeout: 40_000 });
     await check(page.locator("#trialReceipt")).toContainText("Signature checked");
+    if (scripted) {
+      await check(page.getByRole("heading", { name: "The text checks are unconfirmed" })).toBeVisible();
+      await check(page.locator("#replyChecks")).toContainText("No signed text result");
+      expect(dispatches).toEqual(["POST"]);
+      await Promise.all([page.waitForEvent("download"), click("Save evidence")]);
+      await check(page.getByRole("button", { name: "Save text checks" })).toBeVisible();
+      await check(page.getByRole("heading", { name: "The text checks are unconfirmed" })).toHaveCount(0);
+      expect(dispatches).toEqual(["POST"]);
+    }
     await check(page.locator("#replyChecks")).toContainText("2 of 4 text rules passed");
     await check(page.locator("#replyChecks")).toContainText("purple lantern");
     await check(page.locator("#replyChecks")).toContainText("Please review this record");
@@ -668,11 +680,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     const data = await record.json();
     await check(page.locator("#trialReplyFile")).toBeVisible();
     await page.route("**/trial/manifest", route => route.fulfill({
-      json: { ...data, data: { ...data.data, replyTextSha256: "1".repeat(64) } }
+      json: { ...data, data: { ...data.data, replyTextSha256: "1".repeat(64), replyRulesSha256: "b".repeat(64) } }
     }), { times: 1 });
     await downloadEvidence();
     await check(page.locator("#trialReplyHint")).toContainText("could not match the displayed reply");
     await check(page.locator("#trialReplyFile")).toBeHidden();
+    await check(page.locator("[data-rule-export]")).toContainText("could not match");
+    await check(page.getByRole("button", { name: "Save text checks" })).toHaveCount(0);
     await check(page.getByLabel("Run check code")).toHaveValue(data.data.runCode);
     const file = await downloadEvidence();
     const [downloadedChecks] = await Promise.all([page.waitForEvent("download"), click("Save text checks")]);

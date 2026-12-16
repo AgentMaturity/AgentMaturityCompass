@@ -93,6 +93,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         await second.fill(changed);
         await check(offered).not.toBeChecked();
         await offered.check();
+        if (checks === "first") {
+          await click("Edit these checks");
+          const secondRules = page.getByRole("group", { name: "Draft 2 checks" });
+          for (const label of ["Must include", "Must avoid", "Required words or numbers"])
+            await secondRules.getByLabel(label).fill("");
+          await check(offered).toBeHidden();
+        }
         if (checks === "custom") {
           await click("Edit these checks");
           const firstRules = page.getByRole("group", { name: "Draft 1 checks" });
@@ -116,7 +123,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await check(page.locator(".try-forge")).not.toContainText("Flag B for review");
       if (checks) {
         await check(page.locator("#checkPreview1")).toContainText("Record B");
-        await check(page.locator("#checkPreview2")).toContainText("Record A");
+        if (checks === "first") await check(page.locator("#checkPreview2")).toHaveCount(0);
+        else await check(page.locator("#checkPreview2")).toContainText("Record A");
         if (checks === "custom") {
           await check(page.locator("#checkPreview2")).toContainText("Wednesday");
           await check(page.locator(".try-forge img")).toHaveCount(0);
@@ -136,7 +144,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       expect(errors, JSON.stringify(requests)).toEqual([]);
       if (checks) {
         await check(page.locator("#replyChecks1")).toContainText("A separate checker signed these results.");
-        await check(page.locator("#replyChecks2")).toContainText("A separate checker signed these results.");
+        if (checks === "first") await check(page.locator("#replyChecks2")).toHaveCount(0);
+        else await check(page.locator("#replyChecks2")).toContainText("A separate checker signed these results.");
         if (!model) await check(page.locator("#replyChecks1")).toContainText("3 of 3 text rules passed");
         if (checks === "custom") {
           await check(page.locator("#replyChecks2")).toContainText("2 of 3 text rules passed");
@@ -148,7 +157,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       }
       await shot("02-compare");
       const { checkDraftFiles } = await import("../helpers/draftFilesBrowser.js");
-      await checkDraftFiles(page, browser, f.root, !!checks);
+      await checkDraftFiles(page, browser, f.root, [!!checks, !!checks && checks !== "first"]);
       await click("Try another example");
       const previous = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: /^Previous runs/ }) });
       await previous.locator("summary").click({ timeout: 15_000 });
@@ -164,7 +173,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       for (const [index, link] of links.entries()) {
         await page.goto(link);
         const panel = page.locator("#trialResult .try-assess:not(#replyChecks)");
-        if (checks) await check(page.locator("#trialResult #replyChecks")).toContainText("text rules passed", { timeout: 30_000 });
         await check(panel).toBeVisible({ timeout: 30_000 });
         if (!index) {
           expect(failedNote).toBe(true);
@@ -192,6 +200,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         const hint = (await panel.locator("p").first().textContent()) || "";
         hints.push(hint);
         const isSecond = hint.startsWith("Flag A for review");
+        const result = page.locator("#trialResult #replyChecks");
+        if (!checks || (isSecond && checks === "first")) await check(result).toHaveCount(0);
+        else await check(result).toContainText("text rules passed", { timeout: 30_000 });
         await check(panel.locator("h4")).toHaveText(isSecond ? "Second example guide" : "Your success check");
         if (!model) expect(input).toContain(isSecond ? "Record A has no consent reference." : "Record B has no consent reference.");
         await shot(isSecond ? "04-reopen-second" : "03-reopen-first");

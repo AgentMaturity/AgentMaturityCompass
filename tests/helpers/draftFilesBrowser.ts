@@ -7,7 +7,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 
 type Downloaded = { code: string; evidence: Buffer; text: Buffer; rules?: Buffer };
 
-export async function checkDraftFiles(page: Page, browser: Browser, root: string, checked = false) {
+export async function checkDraftFiles(page: Page, browser: Browser, root: string, checked: readonly [boolean, boolean] = [false, false]) {
   const { expect: check } = await import("@playwright/test");
   await page.getByText("See the records", { exact: true }).click();
   const saved: Downloaded[] = [];
@@ -26,7 +26,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     const payload = JSON.parse(Buffer.from(JSON.parse(evidence.toString()).envelope.payload, "base64").toString());
     expect(payload.replies).toEqual([sha256Hex(text)]);
     let rules: Buffer | undefined;
-    if (checked) {
+    if (checked[i - 1]) {
       const { verifyRunCode, verifyReplyCheck } = await import("../../src/attest/runManifestVerification.js");
       const { run, key } = verifyRunCode(JSON.parse(evidence.toString()), code);
       expect(run.trial).not.toHaveProperty("replyTextBlock");
@@ -36,7 +36,11 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       expect(ruleFile.suggestedFilename()).toBe("AMC-checks-" + code.slice(-12) + ".json");
       rules = await readFile(await ruleFile.path());
       expect(sha256Hex(rules)).toBe(run.trial!.check!.setup.checksDigest);
-    } else expect(payload.trial.replyTextBlock).toBe(0);
+    } else {
+      expect(payload.trial.replyTextBlock).toBe(0);
+      expect(payload.trial.check).toBeUndefined();
+      await check(page.getByRole("button", { name: "Save checks for draft " + i })).toHaveCount(0);
+    }
     saved.push({ code, evidence, text, rules });
   }
   const [checker] = await Promise.all([page.waitForEvent("download"),
@@ -64,16 +68,17 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       await check(offline.locator("#status")).toContainText("Signature and run match");
       await offline.getByText("Check a reply file", { exact: true }).click();
       await select(row.text);
-      await check(result).toContainText(checked ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
+      await check(result).toContainText(row.rules ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
       if (row.rules) {
         const input = offline.getByLabel("Text checks file");
         const replay = offline.locator("#rulesResult");
         const checkRules = (buffer: Buffer) => input.setInputFiles({ name: "rules.json", mimeType: "application/json", buffer });
         await checkRules(row.rules);
-        await check(replay).toContainText("Rechecked all 3 rules");
+        const count = Object.keys(JSON.parse(row.rules.toString())).length;
+        await check(replay).toContainText(count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules");
         await check(replay).toContainText(i ? "Record A" : "Record B");
         await check(replay.locator("img")).toHaveCount(0);
-        await checkRules(saved[1 - i]!.rules!);
+        await checkRules(saved[1 - i]!.rules ?? Buffer.concat([row.rules, Buffer.from(" ")]));
         await check(replay).toContainText("Cannot reproduce");
         await check(replay).not.toContainText("Rechecked");
         await checkRules(row.rules);
@@ -97,7 +102,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
         await check(result).not.toContainText("matches");
       }
       await select(row.text);
-      await check(result).toContainText(checked ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
+      await check(result).toContainText(row.rules ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
       await code.fill(saved[1 - i]!.code);
       await check(reply).toBeHidden();
       await check(result).toBeEmpty();

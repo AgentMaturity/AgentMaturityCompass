@@ -73,21 +73,32 @@ export async function mountTrial(session) {
   async function prepareRuleFile(panel, checks, expected, runCode) {
     const section = panel.querySelector("[data-rule-export]");
     if (!section) return;
-    section.hidden = true;
-    const button = section.querySelector("button");
+    section.hidden = !checks;
+    const button = section.querySelector("button"), hint = section.querySelector("small");
     button.onclick = null;
-    if (!checks || !expected) return;
+    button.hidden = true;
+    if (!checks) return;
+    hint.textContent = "No signed text checks are available to save. Try saving the evidence again.";
+    if (!expected) return;
     const current = () => editorActive() && panel.isConnected && !panel.hidden && panel.querySelector("textarea")?.value === runCode;
     try {
       const { replyRuleFile, exactReplyBytes } = await import("./a4LocalChecks.js");
       const bytes = await exactReplyBytes(new TextDecoder().decode(replyRuleFile(checks)), expected);
-      if (!bytes || !current()) return;
+      if (!current()) return;
+      if (!bytes) {
+        hint.textContent = "Studio could not match these rules to the signed record. Keep the record and check the reply yourself.";
+        return;
+      }
       button.onclick = () => {
         if (!busy && current()) saveFile(bytes, "AMC-checks-" + runCode.slice(-12) + ".json", "application/json");
       };
-      section.hidden = false;
-    } catch { /* Never offer wording that cannot be matched to the signed rules. */ }
+      hint.textContent = "This file includes your rules and any exact answer. Read it before sharing.";
+      button.hidden = false;
+    } catch {
+      if (current()) hint.textContent = "Studio could not save these rules. Hidden control characters, including text direction marks, cannot go in the checks file.";
+    }
   }
+  const retryReport = new WeakMap();
   const displayedReplies = new WeakMap();
   // Only the reply displayed for this result can become a separate download.
   async function prepareReplyFile(button, expected, runCode) {
@@ -483,13 +494,22 @@ export async function mountTrial(session) {
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
-      draw(4, view.result(project, task, poll.events, {
-        incomplete: poll.truncated || task.droppedEvents > 0, latest: currentProject, pack, draft, assessment, report,
+      const details = {
+        incomplete: poll.truncated || task.droppedEvents > 0, latest: currentProject, pack, draft, assessment,
         wording: task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined
-      }));
-      const button = el("trialReplyFile");
-      if (button) displayedReplies.set(button, view.replyText(poll.events));
-      mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
+      };
+      const showResult = (signed, focus) => {
+        if (!current()) return;
+        draw(4, view.result(project, task, poll.events, { ...details, report: signed }), focus);
+        const button = el("trialReplyFile");
+        if (button) displayedReplies.set(button, view.replyText(poll.events));
+        mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
+      };
+      showResult(report, true);
+      // A transient read may fail even though the independent checker already signed its result.
+      const panel = el("trialEvidence");
+      if (panel && task.trial?.checksDigest && !report?.replyCheck)
+        retryReport.set(panel, signed => showResult(signed, false));
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",
@@ -641,8 +661,12 @@ export async function mountTrial(session) {
     else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);
     else if (action === "evidence") void perform(async () => {
       const { taskId, sessionId } = task;
-      const { manifest, runCode, replyTextSha256, replyRulesSha256 } = await post(path() + "/trial/manifest", { taskId, sessionId });
-      if (task.taskId !== taskId || task.sessionId !== sessionId || !el("trialEvidence")) return;
+      const panel = el("trialEvidence");
+      const record = await post(path() + "/trial/manifest", { taskId, sessionId });
+      if (!editorActive() || task.taskId !== taskId || task.sessionId !== sessionId || !panel || panel !== el("trialEvidence")) return;
+      if (record.replyCheck) retryReport.get(panel)?.(record);
+      if (!el("trialEvidence")) return;
+      const { manifest, runCode, replyTextSha256, replyRulesSha256 } = record;
       el("trialCode").value = runCode;
       el("trialEvidence").hidden = false;
       saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");

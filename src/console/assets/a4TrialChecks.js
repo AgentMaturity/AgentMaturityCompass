@@ -39,7 +39,7 @@ export function replyRuleInputs(custom = {}, prefix = "", label = "Optional rule
     <input id="${prefix}trialLength" name="${prefix}maxCharacters" type="number" min="1" max="8192" step="1" inputmode="numeric" value="${esc(custom.maxCharacters || "")}" placeholder="For example, 600">
     <label for="${prefix}trialExact">Exact reply</label>
     <textarea id="${prefix}trialExact" name="${prefix}exact" rows="2" maxlength="2000" autocapitalize="off" spellcheck="false" autocomplete="off">${esc(custom.exact || "")}</textarea>
-    <p>Exact means every character, including spaces and capitals. Leave blank to allow different wording.</p>
+    <p>Exact means every character, including spaces and capitals. Leave blank to allow different wording. For an offline copy, leave out hidden control characters such as text direction marks.</p>
     </fieldset>`;
 }
 
@@ -71,6 +71,7 @@ export function previewReplyRules(checks, saved = false, draft = "") {
   if (!checks) return "";
   return `<section id="checkPreview${draft}"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
     `<li><strong>${esc(replyRuleLabels[name])}</strong> <span>${esc(readable(name, value))}</span></li>`).join("")}</ul>
+    ${checks.exact ? "<p>Before you run, check your exact wording. Hidden control characters prevent a checks file from being saved.</p>" : ""}
     ${draft ? "" : `<p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p>`}</section>`;
 }
 

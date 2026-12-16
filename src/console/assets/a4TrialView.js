@@ -359,10 +359,12 @@ export function result(project, task, events, details) {
       <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
       <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
       ${verified && answered && tools ? `<div class="try-export">
+        ${task.trial?.checksDigest && !checked ? "<p>Choose Save evidence to look for the signed checks again. The agent will not run again.</p>" : ""}
         ${btn("Save evidence", "evidence", true)}
         <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
         <div id="trialEvidence" hidden>
-          ${checked && wording ? ruleDownload() : ""}
+          ${task.trial?.checksDigest && wording ? ruleDownload() :
+            task.trial?.checksDigest ? "<small>Only the signed record is available for these checks. The original rule wording is unavailable here.</small>" : ""}
           ${!task.trial?.practice && output ? '<button class="secondary" type="button" id="trialReplyFile" hidden>Save reply as text</button><small id="trialReplyHint" role="status"></small>' : ""}
           <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
           <label for="trialCode">Run check code</label>
