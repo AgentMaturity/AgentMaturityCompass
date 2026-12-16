@@ -14,7 +14,9 @@ import { aspireAnswers } from "./a4Harness.js";
 import { checkReport } from "../helpers/checkedWork.js";
 
 test.each([true, false])("real Studio verifies a tool-free A4 sample without a second dispatch (reply rules %s)", async checked => {
-  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  // Keep the operator's signed workspace consent in AMC_HOME even if the
+  // credentials file has a different private directory.
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, splitCredentials: !checked });
   try {
     const create = await f.request("/api/v1/a4/projects", { body: { clientRequestId: randomUUID(), name: "Invoice desk", expertise: "novice" } });
     expect(create.status, JSON.stringify(create.body)).toBe(201);

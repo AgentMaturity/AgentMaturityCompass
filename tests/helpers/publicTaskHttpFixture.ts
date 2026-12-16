@@ -21,14 +21,17 @@ type Identity = { ownerCode?: () => string | undefined; username: string; passwo
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean } = {}) {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
   const workspace = join(root, "workspace"), home = join(root, "operator-home");
   mkdirSync(home, { mode: 0o700 });
+  const secrets = options.splitCredentials ? join(root, "operator-keys") : home;
+  if (options.splitCredentials) mkdirSync(secrets, { mode: 0o700 });
   const chosen: Record<string, string | undefined> = {
-    AMC_HOME: home, AMC_CREDENTIALS_FILE: join(home, "credentials.yaml"),
+    AMC_HOME: home, AMC_CREDENTIALS_FILE: join(secrets, "credentials.yaml"),
+    ...(options.splitCredentials ? { AMC_TRUST_WORKSPACE: undefined } : {}),
     AMC_VAULT_PASSPHRASE: "disposable-public-task-transport-fixture", AMC_VAULT_PASSPHRASE_FILE: undefined,
     AMC_VAULT_REMEMBER: "0", AMC_SESSION_STORE: undefined, AMC_EXPECTED_MONITOR_FINGERPRINT: undefined,
     AMC_NO_SIGN: undefined, AMC_NATIVE_VALIDATION_CONFIG: join(workspace, "operator-checks.json"),

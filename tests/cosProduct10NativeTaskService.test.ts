@@ -50,8 +50,8 @@ function client() {
   return value;
 }
 const clients: ReturnType<typeof client>[] = [];
-function service(overrides: NodeJS.ProcessEnv = {}): NativeTaskService {
-  const result = createNativeTaskService({ workspace: root, credentialsHome: home, credentialsFile: join(home, "credentials.yaml"),
+function service(overrides: NodeJS.ProcessEnv = {}, credentialsFile = join(home, "credentials.yaml")): NativeTaskService {
+  const result = createNativeTaskService({ workspace: root, credentialsHome: home, credentialsFile,
     environment: { HOME: home, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: "p10-synthetic-only",
       GEMINI_API_KEY: "p10-fake-never-sent", OPENAI_API_KEY: "p10-unrelated-never-sent", ...overrides } });
   services.push(result); return result;
@@ -275,6 +275,19 @@ describe("P10 native task media lifecycle", () => {
     const consented = await service({ AMC_TRUST_WORKSPACE: "1" }).start(actor, input());
     expect(consented.state).toBe("running");
     expect(vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env?.AMC_TRUST_WORKSPACE).toBe("1");
+  });
+
+  test("moving the keys leaves the operator's trust home and provider allowlist unchanged", async () => {
+    const keys = join(root, "private-keys");
+    mkdirSync(keys, { mode: 0o700 });
+    const file = join(keys, "credentials.yaml");
+    await service({ AMC_TRUST_WORKSPACE: "1", AMC_HOME: join(root, "lower-priority") }, file).start(actor, input());
+    const launch = vi.mocked(AMCNativeClient.start).mock.calls[0]![0];
+    expect(launch.credentialsHome).toBe(home);
+    expect(launch.credentialsFile).toBe(file);
+    expect(launch.env?.AMC_HOME).toBe(home);
+    expect(launch.env?.AMC_CREDENTIALS_FILE).toBe(file);
+    expect(launch.env?.OPENAI_API_KEY).toBeUndefined();
   });
 
   test.each(["legacy", "parent AMC_HOME", "service AMC_HOME", "same authority", "explicit checkpoint"])(

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
 import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
-import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
+import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
@@ -60,7 +60,10 @@ export interface NativeTaskServiceOptions {
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
   const environment = { ...(options.environment ?? process.env) };
-  const operatorTrust = () => loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) });
+  // The credentials directory controls key-file permissions and locks. Moving
+  // that file must not change the operator's trust roots or workspace consent.
+  const amcHome = resolveAmcHome({ env: environment, ...(options.credentialsHome ? { homeDir: options.credentialsHome } : {}) });
+  const operatorTrust = () => loadTrustContext({ env: environment, amcHome });
   const validationConfig = options.validationConfig ?? environment.AMC_NATIVE_VALIDATION_CONFIG;
   // Studio's only shell opt-in (P0-06): the operator's environment at Studio start, read once, exactly "1".
   // Never forwarded to the child; the explicit option becomes its --unsafe-unconfined-shell, recorded as "cli-flag".
@@ -70,9 +73,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   // workspace's signed blob cap. Advertise the effective bound so the browser refuses early, and refuse here
   // before a signed admission for anything larger.
   const queuedInputCap = () => Math.min(NATIVE_TASK_MAX_PARTS_BYTES, sessionSpillCap(workspace));
-  const paths = resolveCredentialsPaths({ env: environment, ...(options.credentialsHome ? { homeDir: options.credentialsHome } : {}),
+  const { file } = resolveCredentialsPaths({ env: environment, homeDir: amcHome,
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
-  const { describeProviders, childEnvironment } = taskConnections(workspace, environment, paths, queuedInputCap);
+  const { describeProviders, childEnvironment } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
@@ -335,7 +338,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(trial || d.detached ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
-      credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
+      credentialsMode: "operator-only", credentialsHome: amcHome, credentialsFile: file,
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId), () => ({ workspace, ...entry.descriptor })));
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
