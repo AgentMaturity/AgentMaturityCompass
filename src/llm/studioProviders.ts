@@ -6,6 +6,11 @@ export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUD
 export const STUDIO_TRIAL_CONNECTIONS = ["sample", "local", "configured", "key", "chatgpt", "codex"] as const;
 const interactive = ["chatgpt", "ondevice", "codex"] as const;
 export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, ...interactive] as const;
+export const STUDIO_PRACTICE_CONNECTIONS = STUDIO_TRIAL_CONNECTIONS.filter(value => value !== "sample" && value !== "codex");
+export const STUDIO_PRACTICE_PROVIDERS = STUDIO_TRIAL_PROVIDERS.filter(value => value !== "stub" && value !== "codex");
+export function supportsTrialPractice(provider: typeof STUDIO_TRIAL_PROVIDERS[number], connection: typeof STUDIO_TRIAL_CONNECTIONS[number]): boolean {
+  return STUDIO_PRACTICE_PROVIDERS.some(id => id === provider) && STUDIO_PRACTICE_CONNECTIONS.some(id => id === connection);
+}
 export function isTrialOnlyProvider(provider: typeof STUDIO_TRIAL_PROVIDERS[number]): boolean {
   return interactive.some(id => id === provider);
 }

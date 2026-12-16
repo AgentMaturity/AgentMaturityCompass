@@ -172,6 +172,10 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     expect(verify(alice.userId, original, randomUUID())).toBe(false);
     expect((await review(alice, current, "")).status).toBe(403);
     expect((await review(bob, current)).status).toBe(403);
+    // The local plan is binding even on a Mac that has a separate Codex account.
+    const changedProvider = await review(alice, { ...current, provider: "codex", model: "codex-default", connection: "codex" });
+    expect(changedProvider.status).toBe(409);
+    expect(changedProvider.body.code).toBe("A4_APPROVED_EXAMPLE_HELD");
     for (const override of [{ model: "different" }, { provider: "llamacpp" }, { provider: "openai-responses", connection: "key" },
       { provider: "chatgpt", connection: "chatgpt" }, { practice: true, example: undefined }]) {
       expect((await review(alice, { ...current, ...override })).status).toBeGreaterThanOrEqual(400);

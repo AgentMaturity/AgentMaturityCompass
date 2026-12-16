@@ -4,6 +4,7 @@
  * names: A4_AUTH_REQUIRED, DEMO_REFUSED, A4_PREVIEW_DISABLED, ADMIN_TOKEN_REFUSED, NATIVE_READ_ONLY, QUERY_INVALID.
  */
 import { existsSync } from "node:fs";
+import { Ajv } from "ajv";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openA4Store } from "../../src/a4/a4Store.js";
@@ -13,6 +14,22 @@ import { a4, a4Workspace, requestId } from "./a4Harness.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 afterEach(() => cleanupGovernanceFixtures());
+
+test.each(["A4TrialReview", "A4TrialRun"])("%s reserves practice for a compatible connection", name => {
+  const schema = a4Schemas()[name] as object;
+  const validate = new Ajv({ strict: false, validateFormats: false }).compile(schema);
+  const base = { clientRequestId: "11111111-1111-4111-8111-111111111111", expectedHeadSeq: 1,
+    ...(name === "A4TrialRun" ? { confirmed: true, reviewDigest: "1".repeat(64) } : {}) };
+  for (const route of [{ provider: "codex", connection: "codex", model: "codex-default" },
+    { provider: "stub", connection: "sample" }]) {
+    expect(validate({ ...base, ...route, example: "Fictional note" })).toBe(true);
+    expect.soft(validate({ ...base, ...route, practice: true })).toBe(false);
+  }
+  const practice = { ...base, provider: "llamacpp", connection: "local", model: "example", practice: true };
+  expect(validate(practice)).toBe(true);
+  for (const extra of [{ connection: "codex" }, { provider: "codex" }, { example: "Note" },
+    { checks: { avoid: "Sent" } }, { repeatOf: "a".repeat(64) }]) expect.soft(validate({ ...practice, ...extra })).toBe(false);
+});
 
 const SAMPLE: Record<string, string> = {
   projectId: `a4p_${"0".repeat(32)}`, releaseId: `a4r_${"0".repeat(32)}`, gateId: `a4gate_${"0".repeat(32)}`, revisionNo: "1",

@@ -7,6 +7,7 @@ import { CODEX_REQUEST, CODEX_MODEL } from "../../src/llm/providers/codexTrialAd
 
 const fixture = vi.hoisted(() => ({
   path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+  failAfterText: false,
   launch: vi.fn()
 }));
 vi.mock("../../src/llm/providers/desktopRuntime.js", () => ({ bundledMacResources: () => "/test/Contents/Resources" }));
@@ -24,23 +25,45 @@ vi.mock("node:child_process", async original => {
     if (file === "/usr/bin/codesign" && args.includes(fixture.path)) return Promise.resolve({ stdout: "", stderr: "" });
     if (file !== fixture.path) throw new Error("Unexpected program");
     if (args.join(" ") === "login status") return Promise.resolve({ stdout: "", stderr: "Logged in using ChatGPT\n" });
-    return run(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], options);
+    const program = fixture.failAfterText ? `
+      process.stdin.resume();
+      process.stdin.on('end', () => {
+        for (const item of [
+          { type: "thread.started", thread_id: "mock" }, { type: "turn.started" },
+          { type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Review A.", phase: "final_answer" } },
+          { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 4 } }
+        ]) console.log(JSON.stringify(item));
+        console.error("private diagnostic in the child");
+        process.exitCode = 7;
+      });` : "process.stdin.pipe(process.stdout)";
+    return run(process.execPath, ["-e", program], options);
   } });
   return { ...child, execFile };
 });
 
-afterEach(async () => { vi.unstubAllEnvs(); await audioCleanup(); });
+afterEach(async () => {
+  fixture.failAfterText = false;
+  fixture.launch.mockClear();
+  vi.unstubAllEnvs();
+  await audioCleanup();
+});
 
-test("the installed app receives the reviewed bytes once on stdin with supported non-interactive flags", async () => {
+test.each([false, true])("the installed app gets one reviewed input and only a successful exit counts (failure %s)", async fail => {
   vi.stubEnv("HOME", userInfo().homedir);
+  fixture.failAfterText = fail;
   const request = { url: CODEX_REQUEST, headers: {}, method: "POST" as const,
     body: Buffer.from(JSON.stringify({ model: CODEX_MODEL, stream: true, stream_options: { include_usage: true },
       messages: [{ role: "system", content: "Return only text." }, { role: "user", content: "Café ☕, line 1\nLine 2" }] })) };
   const send = codexTrialTransport(audioWorkspace());
-  const res = await send(request);
-  const read = [];
-  for await (const chunk of res.body) read.push(chunk);
-  expect(Buffer.concat(read)).toEqual(request.body);
+  if (fail) {
+    const result = send(request);
+    await expect(result).rejects.toThrow(/^Codex could not finish\. Check your sign-in and plan usage\. Review before sending again\.$/);
+  } else {
+    const res = await send(request);
+    const read = [];
+    for await (const chunk of res.body) read.push(chunk);
+    expect(Buffer.concat(read)).toEqual(request.body);
+  }
   await expect(send(request)).rejects.toThrow(/new reviewed/);
   const launches = fixture.launch.mock.calls;
   expect(launches).toHaveLength(3);

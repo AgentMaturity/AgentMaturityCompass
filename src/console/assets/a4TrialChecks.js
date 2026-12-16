@@ -6,7 +6,12 @@ export const replyRuleLabels = {
 };
 export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(name => name !== "maxCharacters"));
 const numberOf = rules => rules.filter(item => item.passed).length;
-const readable = (name, value) => name === "requiredTerms" || name === "avoid" ? value.split("\n").join(" · ") : String(value);
+// A literal separator can itself be part of a forbidden phrase. Keep each entry distinct in all three views.
+function ruleText(name, value, tag) {
+  if (name === "avoid") return `<ol class="try-phrases">${value.split("\n").map(item => `<li><bdi>${esc(item)}</bdi></li>`).join("")}</ol>`;
+  const text = name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
+  return `<${tag}>${esc(text)}</${tag}>`;
+}
 
 export const originalReplyRules = pack => ({ include: pack.examplePhrase, ...pack.exampleChecks });
 
@@ -14,8 +19,9 @@ export function replySuggestion({ checks: extra, changed }, selected = false) {
   const phrase = extra.include;
   return `<label class="try-phrase"><input type="checkbox" id="trialSuggested" data-changed="${changed}" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
-    <p id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — <b>${esc(readable("requiredTerms", extra.requiredTerms))}</b>. ` : ""}
-      ${extra.avoid ? `Flag any mention of “${extra.avoid.split("\n").map(esc).join("” or “")}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>`;
+    <div id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — ${ruleText("requiredTerms", extra.requiredTerms, "b")}. ` : ""}
+      ${extra.avoid ? `Flag the reply if it contains any phrase in this list.${ruleText("avoid", extra.avoid)}` : ""}
+      Optional. A correct answer in different words can miss a check. Review the facts yourself.</div>`;
 }
 
 export function replyRuleFields(checks = {}, { pack = {}, selected = false, choice } = {}) {
@@ -85,7 +91,7 @@ export function readReplyRules(fields, extra = {}, prefix = "") {
 export function previewReplyRules(checks, saved = false, draft = "") {
   if (!checks) return "";
   return `<section id="checkPreview${draft}"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
-    `<li><strong>${esc(replyRuleLabels[name])}</strong> <span>${esc(readable(name, value))}</span></li>`).join("")}</ul>
+    `<li><strong>${esc(replyRuleLabels[name])}</strong> ${ruleText(name, value, "span")}</li>`).join("")}</ul>
     ${checks.exact ? "<p>Before you run, check your exact wording. Hidden control characters prevent a checks file from being saved.</p>" : ""}
     ${draft ? "" : `<p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p>`}</section>`;
 }
@@ -103,7 +109,7 @@ function renderRuleResults(data, wording, source, draft = "") {
   return `<div id="replyChecks${draft}" class="try-assess"><h4>${numberOf(data.rules)} of ${data.rules.length} text rules passed</h4>
     <ul class="try-checks">${data.rules.map(item =>
       `<li class="${item.passed ? "" : "try-warn"}"><span aria-hidden="true">${item.passed ? "✓" : "×"}</span> ${esc(replyRuleLabels[item.kind])} · ${item.passed ? "Passed" : "Failed"}
-      ${wording?.[item.kind] !== undefined ? `<small>${esc(readable(item.kind, wording[item.kind]))}</small>` : ""}</li>`).join("")}</ul>
+      ${wording?.[item.kind] !== undefined ? ruleText(item.kind, wording[item.kind], "small") : ""}</li>`).join("")}</ul>
     ${data.claimed ? `<p${data.status !== "passed" ? ' class="try-warn"' : ""}>The reply contains words that may claim success. Check what it actually says.</p>` : ""}
     <p>${esc(source)} A person still needs to check the facts.</p></div>`;
 }

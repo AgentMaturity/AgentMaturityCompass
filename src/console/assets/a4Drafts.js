@@ -4,9 +4,24 @@ import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
 
+// Exact previous job text only. The same pack, unchanged success check, boundary and input are still required.
+const previousJobs = Object.freeze({
+  "sip-to-sanitation": "Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions.",
+  "digital-health-record": "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent.",
+  "clinical-trials": "Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions.",
+  "circular-economy": "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough.",
+  "higher-education": "Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.",
+  "privacy-security-mobility": "Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information.",
+  "freight-3pl-warehouse": "Draft a short update for the delayed parcel only. Keep any unconfirmed dates open.",
+  "petition-to-law": "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.",
+  "citizen-services": "Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays.",
+  "public-private-collaboration": "Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review."
+});
+
 // Review hints belong to the original job and fictional facts. User edits take precedence.
 export function changedExample(pack, draft, first) {
-  if (pack?.alternative && draft.job === pack.task && draft.check === pack.check &&
+  if (pack?.alternative && (draft.job === pack.task || (Object.hasOwn(previousJobs, pack.id) && draft.job === previousJobs[pack.id])) &&
+      draft.check === pack.check &&
       draft.never === pack.never && first === pack.example) return pack.alternative;
 }
 

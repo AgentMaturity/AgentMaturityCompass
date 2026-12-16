@@ -3,7 +3,7 @@ import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
-import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
+import { STUDIO_TRIAL_CONNECTIONS, supportsTrialPractice } from "../llm/studioProviders.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
@@ -82,7 +82,7 @@ export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequ
     input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
     !!binding.approvedPlan !== !!trial.dispatchSession ||
     (binding.approvedPlan && !approvedTrialMatches(binding, input.provider, input.model)) ||
-    (binding.practice && (binding.connection === "sample" || trial.checks || binding.repeatOf)) ||
+    (binding.practice && (!supportsTrialPractice(input.provider, binding.connection) || trial.checks || binding.repeatOf)) ||
     (binding.repeatOf && binding.connection === "sample") || !matchesTrialConnection(input.provider, binding.connection) ||
     (binding.connection === "codex" && input.model !== CODEX_MODEL) ||
     trialChecksDigest(trial.checks) !== binding.checksDigest ||

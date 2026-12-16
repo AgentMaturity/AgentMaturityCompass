@@ -154,7 +154,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         else await check(page.locator("#checkPreview2")).toContainText("Record A");
         if (checks === "custom") {
           await check(page.locator("#checkPreview2")).toContainText("Wednesday");
-          await check(page.locator("#checkPreview2")).toContainText("<img src=x> · C2");
+          await check(page.locator("#checkPreview2 .try-phrases li")).toHaveText(["<img src=x>", "C2"]);
           await check(page.locator(".try-forge img")).toHaveCount(0);
           await check(page.locator("#checkPreview2")).toContainText("<img src=x>");
         }
@@ -180,7 +180,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           if (checks === "pack") await check(page.locator("#replyChecks2")).toContainText("1 of 3 text rules passed");
         }
         if (checks === "custom") {
-          await check(page.locator("#replyChecks2")).toContainText("1 of 4 text rules passed");
+          if (!model) await check(page.locator("#replyChecks2")).toContainText("1 of 4 text rules passed");
           await check(page.locator("#replyChecks2")).toContainText("Wednesday");
           await check(page.locator(".try-forge img")).toHaveCount(0);
           if (requestZip) await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");

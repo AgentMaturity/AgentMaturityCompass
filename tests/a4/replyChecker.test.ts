@@ -1,4 +1,5 @@
 import jcs from "canonicalize";
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { signDsse } from "../../src/attest/dsse.js";
@@ -8,6 +9,19 @@ import { wilsonInterval } from "../../src/experiments/stats.js";
 import { getPrivateKeyPem, getPublicKeyPem } from "../../src/crypto/keys.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { artifact, hash, manifest, reserve, roles, sample, seed } from "../helpers/replyCheckFixture.js";
+
+test("a signed single phrase containing a separator from the earlier desktop checker still verifies", async () => {
+  // Synthetic run, signed by the private packaged checker at 8a9014a54. No production keys or customer content.
+  const { replayReplyRules, replyRuleFile } = await import("../../src/attest/replyRuleFile.js");
+  const file = JSON.parse(readFileSync(new URL("../fixtures/legacy-reply-single-phrase.json", import.meta.url), "utf8"));
+  expect(file.key).toBe("c5cd39eb5f4b92ff9c3ed5927d60a45e2e0291f305d5fdd19a3d6d54c3825ca1");
+  const run = verifyRunManifest(file.record, file.key);
+  const verdict = verifyReplyCheck(run, file.key)!;
+  const digest = run.trial!.check!.setup.checksDigest;
+  expect(await replayReplyRules(Buffer.from(file.words), file.reply, digest, verdict))
+    .toMatchObject({ status: "passed", checks: { avoid: "paid · sent" } });
+  expect(await replayReplyRules(replyRuleFile({ avoid: "paid\nsent" }), file.reply, digest, verdict)).toBeUndefined();
+});
 
 test("a word ending in a digit stays a word before a three-digit count", () => {
   expect(containsRequiredTerms("INR1 200", "200")).toBe(false);

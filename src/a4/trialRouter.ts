@@ -14,6 +14,7 @@ import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../iden
 import { apiSuccess } from "../api/apiHelpers.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
 import { matchesTrialConnection, trialChecksDigest, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { supportsTrialPractice } from "../llm/studioProviders.js";
 import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { checkIndustryBinding } from "./industryBinding.js";
 import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
@@ -154,10 +155,10 @@ export async function handleTrialManifest(route: A4Route, projectId: string): Pr
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
   localOwner(route);
   const { body } = run ? await readJson(route, runBody) : await readJson(route, reviewBody);
-  if (body.practice && body.connection === "codex")
-    throw a4Fail(400, "INPUT_INVALID", "Use one fictional example with Codex. For practice, choose another connection.");
-  if (body.practice ? body.example !== undefined || body.checks !== undefined || body.connection === "sample" : !body.example)
-    throw a4Fail(400, "INPUT_INVALID", "Use either one example or the practice checks. Practice needs a connected model.");
+  if (body.practice && !supportsTrialPractice(body.provider, body.connection))
+    throw a4Fail(400, "INPUT_INVALID", "Use one fictional example with this connection. For practice, choose another model.");
+  if (body.practice ? body.example !== undefined || body.checks !== undefined || body.repeatOf !== undefined : !body.example)
+    throw a4Fail(400, "INPUT_INVALID", "Practice uses its own examples and checks. Start a new practice run or choose one example.");
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {

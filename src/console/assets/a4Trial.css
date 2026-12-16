@@ -85,6 +85,8 @@
 .try-export .try-actions { margin-top: 12px; }
 .try-checks { list-style: none; padding: 0; }
 .try-checks li { margin: 8px 0; }
+.try-phrases { list-style: decimal; margin: .4rem 0; padding-inline-start: 1.7rem; }
+.try-phrases li { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-checks span { font-weight: 750; color: var(--accent); padding-right: 4px; }
 .try-warn, .try-warn span { color: var(--wait); }
 .try-tip { color: var(--muted); font-size: .95rem; }

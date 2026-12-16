@@ -5,7 +5,7 @@ import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTe
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
-import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
+import { replyRuleFields, readReplyRules, previewReplyRules, replyResults, replySuggestion } from "../../src/console/assets/a4TrialChecks.js";
 import { changedExample, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
 import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
@@ -282,6 +282,32 @@ test("a list of unwanted phrases is one optional check and has the same limits i
     expect(() => readReplyRules(fields), avoid).toThrow(/one distinct phrase/i);
     expect(replyRules.safeParse({ avoid }).success, avoid).toBe(false);
   }
+});
+
+test("each unwanted phrase has its own place in suggestions, confirmation and recorded results", () => {
+  const displays = (avoid: string) => [
+    replySuggestion({ checks: { include: "note", avoid }, changed: false }),
+    previewReplyRules({ avoid }),
+    replyResults({ rules: [{ kind: "avoid", passed: false }] }, { avoid })
+  ];
+  for (const view of displays("paid · sent")) {
+    expect(view).toContain('<ol class="try-phrases"><li><bdi>paid · sent</bdi></li></ol>');
+  }
+  for (const view of displays("paid\nsent\n<x>")) {
+    expect(view).toContain("<li><bdi>paid</bdi></li><li><bdi>sent</bdi></li><li><bdi>&lt;x&gt;</bdi></li>");
+    expect(view).not.toContain("<x>");
+  }
+});
+
+test("an original previous starter keeps changed facts, while editing the job, check, boundary or input removes them", () => {
+  const pack = industryStarters().find(item => item.id === "digital-health-record")!;
+  const draft = { ...draftFor(pack), job: "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent." };
+  expect(changedExample(pack, draft, pack.example)).toEqual(pack.alternative);
+  expect(exampleChoice(pack, draft, pack.alternative.example)?.next).toBe(pack.example);
+  for (const field of ["job", "check", "never"] as const)
+    expect(changedExample(pack, { ...draft, [field]: draft[field] + " Extra" }, pack.example)).toBeUndefined();
+  expect(changedExample(pack, draft, "Other input")).toBeUndefined();
+  expect(changedExample({ ...pack, id: "different" }, draft, pack.example)).toBeUndefined();
 });
 
 test("all starter checklists require consent and match the written examples, including whole amounts", () => {
