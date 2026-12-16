@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ISSUE_KEY } from "../../scripts/snapshot-plan-edit.mjs";
 
 /**
  * Decision D-15 (snapshot on edit). When a plan issue edits a file that a restoration parity test
@@ -12,7 +13,6 @@ import { fileURLToPath } from "node:url";
 export type PlanEdit = { path: string; issue: string; baseCommit: string; archivePath: string; sha256: string };
 
 const PLAN_EDITS_MANIFEST = "unused-code/plan-edits/manifest.json";
-const ISSUE_KEY = /^(?:P[0-3]-[0-9]{2}|T-[0-9]{3}|AXE-23|AXE-27|OBSERVABILITY-22|FU1109-01|GAP-WP[0-9]{2}|HP-[0-9]{2}|L-(?:CLI2|CONSOLE-PAGES|IMPORTERS)-1115|L-(?:RECORD-IDS|RUN-IDS)-1213|LIVE-(?:DEPLOY|INTEGRITY|RUNTIME|UX|VAULT)-[0-9]{2})$/;
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 // package.json was refused here while only P0-01's package-entries pin froze it. P0-09 must change its
 // exports and files, so it is snapshotted like any other frozen file and the entries pin reads landed bytes.
