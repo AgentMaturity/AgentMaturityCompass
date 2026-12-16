@@ -178,7 +178,7 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     const signed = practice ? ["signed run summary", "signed inbox request", "signed inbox result"] : ["signed run summary"];
     const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,
       warnings: [practice
-        ? "AMC recalculated this batch from the signed choices. The file omits the original reply and earlier attempts. This check cannot establish completeness, correctness, safety or compliance."
+        ? (await import("./diagnostic/practice/evidence.js")).describeInboxReplay(practice.matched)
         : "This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
       signatures: signed.map(signature => admitKey({ publicKeyPem, purpose: "artifact-seal", signature, context })) });
     const incomplete = opts.requireSealCheck && report.trusted ? "A summary contains no local seal checkpoint." : undefined;

@@ -47,6 +47,14 @@ export function unpackPracticeFile(input: unknown): { manifest: unknown; proof?:
   return savedPractice.parse(input);
 }
 
+/** Describe what the verified receipts support, including an unreadable response. */
+export function describeInboxReplay(matched: number | null): string {
+  const grade = matched === null
+    ? "The result contains no readable choices. AMC left this reply ungraded."
+    : "AMC recalculated the result from the signed choices on this device.";
+  return "One fictional batch. " + grade + " The file omits the original reply and earlier attempts. This check cannot establish completeness, correctness, safety or compliance.";
+}
+
 /** After verifying all three signatures against the run code, replay one batch. The private
  * history, level and drift cannot be inferred from a single file. No saved score is accepted. */
 export function prepareInboxReplay(run: RunManifest, begin: unknown, end: unknown) {

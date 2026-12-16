@@ -125,8 +125,8 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
     const checked = verifyRunCode(file, record.runCode);
     expect(checked.practice).toMatchObject({ batch, matched: kind === "good" ? 10 : kind === "bad" ? 0 : null });
     expect(checked.practice?.checks).toHaveLength(10);
-    if (kind === "good") {
-      const folder = join(root, "offline");
+    if (kind !== "bad") {
+      const folder = join(root, "offline-" + kind);
       mkdirSync(folder);
       writeFileSync(join(folder, "inbox.json"), JSON.stringify(file));
       const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "session", "verify-export",
@@ -135,10 +135,11 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
       });
       expect(cli.status, cli.stderr).toBe(0);
       const response = JSON.parse(cli.stdout);
-      expect(response).toMatchObject({ ok: true, practice: { matched: 10 }, report: { trusted: true } });
+      expect(response).toMatchObject({ ok: true, practice: { matched: kind === "lying" ? null : 10 }, report: { trusted: true } });
       expect(response.report.issuerAdmission.signatures.map((item: { signature: string }) => item.signature))
         .toEqual(["signed run summary", "signed inbox request", "signed inbox result"]);
       expect(response.report.warnings[0]).toContain("original reply");
+      expect(response.report.warnings[0]).toContain(kind === "lying" ? "ungraded" : "recalculated");
     }
     expect(checked.practice?.checks.map(row => row.questionId).sort()).toEqual(record.practice.checks.map(row => row.questionId).sort());
     expect(checked.practice).not.toHaveProperty("drift");

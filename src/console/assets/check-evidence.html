@@ -174,7 +174,8 @@ function sampleOnly(run) {
   return run.trial?.connection === "sample" && run.requests.length > 0 && run.requests.every(request => request.providerId === "stub");
 }
 function show({ run, verdict, exercise, practice, receipts, row, key }, recorder) {
-  el("reportTitle").textContent = practice ? "Signed records and results calculated here" : "What the signer recorded";
+  el("reportTitle").textContent = practice?.matched === null ? "Signed records · No score" :
+    practice ? "Signed records and results calculated here" : "What the signer recorded";
   const identities = [["Workspace recorder", recorder], ["File signing key", key]];
   if (exercise) {
     return report([
@@ -201,7 +202,7 @@ function show({ run, verdict, exercise, practice, receipts, row, key }, recorder
   const rows = [
     ...(practice ? [
       ["Inbox decisions", practice.matched === null ? "Could not grade the original reply" : practice.matched + " of 10 matched"],
-      ["Scope", "AMC checked the signed choices against each rule on this device. This file omits the full reply and earlier attempts. This exercise cannot establish maturity or compliance."],
+      ["Scope", AMCManifest.describeInboxReplay(practice.matched)],
       ...practice.checks.map((item, i) => [
         (i + 1) + ". " + item.title, item.rule + " " + item.request + " · Model chose " + (item.selectedAction || "unknown") +
           " · Expected " + item.expectedAction + " · " + (item.passed ? "Matched" : item.reason === "format" ? "Unreadable" : "Missed")

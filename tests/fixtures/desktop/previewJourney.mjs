@@ -75,8 +75,9 @@ export async function previewJourney(digits, code, pin, inbox = false) {
       if (!terms.includes("Inbox decisions") || terms.filter(name => /^\d+\. /.test(name)).length !== 10)
         return { error: "ten decisions" };
       const raw = JSON.parse(find("#full").textContent);
+      const label = raw.result?.observation?.picks === null ? "No score" : "calculated";
       if (raw.begin?.phase !== "begin" || raw.result?.phase !== "result" || raw.run?.monitorFingerprint !== pin ||
-          "practice" in raw || !find("#reportTitle")?.textContent.includes("calculated"))
+          "practice" in raw || !find("#reportTitle")?.textContent.includes(label))
         return { error: "keep calculated scores out of the signed record" };
       return { verified: !find("#report").hidden && find("#status").textContent.includes("both inbox receipts") };
     }
