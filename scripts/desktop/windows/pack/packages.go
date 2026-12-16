@@ -14,13 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/AgentMaturity/AgentMaturityCompass/scripts/desktop/windows/internal/winpath"
 )
 
 const product = "agent-maturity-compass"
@@ -41,7 +42,7 @@ var privateFile = regexp.MustCompile(`(?i)(^|/)(\.env(\..*)?|\.amc|\.npmrc|[^/]+
 // Only the validated module suffix becomes an archive name. No lockfile key becomes a disk path.
 func componentPath(key string) string {
 	_, name, found := strings.Cut("/"+key, "/node_modules/")
-	if !found || !fs.ValidPath(name) {
+	if !found || !winpath.Portable(name) {
 		return ""
 	}
 	for _, id := range strings.Split(name, "/node_modules/") {
@@ -68,19 +69,20 @@ func readComponents(consumer, tarball string) ([]component, error) {
 	if err = json.Unmarshal(raw, &lock); err != nil {
 		return nil, err
 	}
-	paths := map[string]string{}
+	names := winpath.New()
+	modules := make(map[string]bool)
 	var inventory []component
 	for key, row := range lock.Packages {
 		if key == "" {
 			continue
 		}
 		location := componentPath(key)
-		// Windows resolves case variants to the same file. Preserve the exact spelling for required modules.
-		canonical := strings.ToLower(location)
-		if location == "" || paths[canonical] != "" || row.Version == "" || len(row.OS)+len(row.CPU) > 0 {
+		// Every package owns one manifest. Validate that path and all of its
+		// parents before opening any tarball, including the product's.
+		if location == "" || !names.AddFile(location+"/package.json") || row.Version == "" || len(row.OS)+len(row.CPU) > 0 {
 			return nil, errors.New("unexpected locked runtime dependency")
 		}
-		paths[canonical] = location
+		modules[location] = true
 		name := strings.Split(location, "/node_modules/")
 		c := row.component
 		c.Name, c.Location = name[len(name)-1], location
@@ -106,7 +108,7 @@ func readComponents(consumer, tarball string) ([]component, error) {
 		}
 		inventory = append(inventory, c)
 	}
-	if paths[product] != product || paths["better-sqlite3"] != "better-sqlite3" {
+	if !modules[product] || !modules["better-sqlite3"] {
 		return nil, errors.New("missing installed AMC or SQLite")
 	}
 	sort.Slice(inventory, func(i, j int) bool { return inventory[i].Location < inventory[j].Location })
@@ -152,7 +154,7 @@ func writePackage(out *zip.Writer, c component) error {
 		}
 		name, ok := strings.CutPrefix(h.Name, "package/")
 		total += h.Size
-		if !ok || !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:") ||
+		if !ok || !winpath.Portable(name) ||
 			privateFile.MatchString(name) || h.Typeflag != tar.TypeReg || total > 350<<20 || h.Size > 128<<20 {
 			return fmt.Errorf("unexpected file in %s: %s", c.Name, h.Name)
 		}

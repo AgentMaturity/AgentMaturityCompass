@@ -27,8 +27,15 @@ func goTool(dir, arch string, vars []string, args ...string) (string, error) {
 	return string(data), nil
 }
 
-func stage(dir, hash string) error {
-	files, err := os.ReadDir(".")
+func copySources(dir, folder string) error {
+	info, err := os.Lstat(folder)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("missing launcher source folder %s", folder)
+	}
+	if err = os.MkdirAll(filepath.Join(dir, folder), 0700); err != nil {
+		return err
+	}
+	files, err := os.ReadDir(folder)
 	if err != nil {
 		return err
 	}
@@ -40,11 +47,20 @@ func stage(dir, hash string) error {
 		if !file.Type().IsRegular() {
 			return fmt.Errorf("unexpected source type for %s", name)
 		}
-		data, err := os.ReadFile(name)
+		data, err := os.ReadFile(filepath.Join(folder, name))
 		if err != nil {
 			return err
 		}
-		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+		if err = os.WriteFile(filepath.Join(dir, folder, name), data, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stage(dir, hash string) error {
+	for _, folder := range []string{".", "internal/winpath"} {
+		if err := copySources(dir, folder); err != nil {
 			return err
 		}
 	}

@@ -9,30 +9,14 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
-	"strings"
+
+	"github.com/AgentMaturity/AgentMaturityCompass/scripts/desktop/windows/internal/winpath"
 )
 
 var errEngine = errors.New("unverified AMC runtime")
-var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[1-9¹²³])$`)
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
-
-// Also validate Windows names on the cross-build host, before a single file is written.
-func portable(name string) bool {
-	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, `\:*?"<>|`) || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 {
-		return false
-	}
-	for _, part := range strings.Split(name, "/") {
-		stem, _, _ := strings.Cut(part, ".")
-		if strings.TrimRight(part, ". ") != part || reserved.MatchString(strings.TrimRight(stem, " ")) {
-			return false
-		}
-	}
-	return true
-}
 
 type archiveIndex struct {
 	files map[string]*zip.File
@@ -47,27 +31,14 @@ func indexArchive(body []byte, expected string) (*archiveIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	idx := &archiveIndex{map[string]*zip.File{}, map[string]bool{".": true}}
-	// Case-fold all names, even on systems with case-sensitive directories.
-	seen := map[string]string{}
+	names := winpath.New()
+	idx := &archiveIndex{map[string]*zip.File{}, names.Dirs}
 	for _, file := range z.File {
 		name := file.Name
-		if !file.Mode().IsRegular() || file.UncompressedSize64 > 160<<20 || !portable(name) {
-			return nil, errEngine
-		}
-		if _, ok := seen[strings.ToLower(name)]; ok {
+		if !file.Mode().IsRegular() || file.UncompressedSize64 > 160<<20 || !names.AddFile(name) {
 			return nil, errEngine
 		}
 		idx.files[name] = file
-		seen[strings.ToLower(name)] = name
-		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			key := strings.ToLower(parent)
-			if previous, ok := seen[key]; ok && (previous != parent || !idx.dirs[parent]) {
-				return nil, errEngine
-			}
-			idx.dirs[parent] = true
-			seen[key] = parent
-		}
 	}
 	for _, name := range []string{"runtime/bin/node.exe", "recorder.mjs", "windowsSession.mjs",
 		"runtime/node_modules/better-sqlite3/build/Release/better_sqlite3.node", "runtime/node_modules/agent-maturity-compass/dist/amc.js"} {

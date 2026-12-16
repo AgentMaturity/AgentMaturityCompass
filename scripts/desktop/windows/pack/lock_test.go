@@ -9,6 +9,24 @@ import (
 	"testing"
 )
 
+func TestLauncherSources(t *testing.T) {
+	t.Chdir("..")
+	dir := t.TempDir()
+	if err := stage(dir, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "engine.go", "internal/winpath/names.go", "preview_bundle_windows.go"} {
+		if st, err := os.Lstat(filepath.Join(dir, name)); err != nil || !st.Mode().IsRegular() {
+			t.Fatal(name, err)
+		}
+	}
+	for _, name := range []string{"pack", "internal/winpath/names_test.go", "engine_test.go"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+}
+
 func TestLockedDependencies(t *testing.T) {
 	type row map[string]any
 	type lock map[string]row
@@ -22,6 +40,23 @@ func TestLockedDependencies(t *testing.T) {
 		"missing sqlite":  func(items lock) { delete(items, "node_modules/better-sqlite3") },
 		"missing product": func(items lock) { delete(items, "node_modules/"+product) },
 		"hash length":     func(items lock) { items["node_modules/addon"]["integrity"] = "sha512-Zm9v" },
+		"product integrity": func(items lock) {
+			items["node_modules/"+product]["integrity"] = "sha512-Zm9v"
+		},
+		"digest newline": func(items lock) {
+			own := items["node_modules/"+product]
+			own["integrity"] = own["integrity"].(string) + "\n"
+		},
+		"trailing dot": func(items lock) { items["node_modules/addon."] = items["node_modules/addon"] },
+		"device":       func(items lock) { items["node_modules/Com3.js"] = items["node_modules/addon"] },
+		"scope case": func(items lock) {
+			items["node_modules/@Team/a"] = items["node_modules/addon"]
+			items["node_modules/@team/b"] = items["node_modules/addon"]
+		},
+		"parent case": func(items lock) {
+			items["node_modules/Addon/node_modules/sub"] = items["node_modules/addon"]
+		},
+
 		"hash algorithm": func(items lock) {
 			items["node_modules/addon"]["integrity"] = items["node_modules/addon"]["integrity"].(string)[7:]
 		},
