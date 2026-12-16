@@ -608,7 +608,8 @@ export async function createPasswordSession(params: Parameters<typeof createSess
     authentication: ownerGeneration ? "totp" : "password" });
 }
 
-function localSessionAssurance(workspace: string, payload: SessionPayload) {
+export function localSessionAssurance(workspace: string, payload: Pick<SessionPayload,
+  "roles" | "authentication" | "userId" | "username" | "ownerGeneration">) {
   if (!payload.roles.includes("OWNER") || payload.authentication === "operator") return true;
   if (payload.authentication !== "totp" || !payload.ownerGeneration) return false;
   try {
@@ -639,7 +640,7 @@ export function revokeSessionByToken(params: {
 }
 
 /** Every parseable session record of the workspace; an unreadable one is skipped. */
-function forEachSessionRecord(workspace: string, visit: (path: string, parsed: SessionStoreRecord) => void): void {
+export function forEachSessionRecord(workspace: string, visit: (path: string, parsed: SessionStoreRecord) => void): void {
   const dir = sessionsDir(workspace);
   if (!pathExists(dir)) return;
   for (const file of readdirSync(dir).filter((name) => name.endsWith(".json"))) {

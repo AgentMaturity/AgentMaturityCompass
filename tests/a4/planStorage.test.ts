@@ -78,6 +78,24 @@ test("the owner can set up the first local destination and the normal completion
   expect((await j.p.get(alice, "/verify")).body.data).toMatchObject({ report: { integrity: { status: "pass" } } });
 });
 
+test("existing storage and provider names stay usable beside a reserved Mac destination", async () => {
+  const { governanceFixture } = await import("../governor/governanceFixture.js");
+  const { workspace } = governanceFixture();
+  const { localExampleDestination } = await import("../../src/residency/deviceDestination.js");
+  const { ON_DEVICE_ORIGIN, ON_DEVICE_PATH } = await import("../../src/llm/providers/onDevice.js");
+  const prior = { ...localExampleDestination("US"), destinationId: "a4-device-" + "e".repeat(24) };
+  initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: null, rules: [], destinations: [
+    { destinationId: "a4-device-storage", match: { hosts: ["office.example"] }, channels: ["storage"],
+      region: { jurisdiction: "US", code: "local-sqlite" }, transferBasis: null },
+    { ...prior, destinationId: "a4-device-" + "d".repeat(24), match: { hosts: ["other.example"] } }, prior
+  ] });
+  expect(checkEgress({ workspace, channel: "storage", url: "https://office.example" }).destinationId).toBe("a4-device-storage");
+  expect(checkEgress({ workspace, channel: "provider", url: "https://other.example" }).destinationId).toMatch(/^a4-device-dd/);
+  expect(() => checkEgress({ workspace, channel: "provider", providerId: "ondevice", url: ON_DEVICE_ORIGIN + ON_DEVICE_PATH }))
+    .toThrow(EgressBlocked);
+});
+
+
 const packagedApp = process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED && process.env.AMC_PREVIEW_TEST_APP;
 if (packagedApp) test("the installed Mac app completes a reviewed local example with a signed run summary", async () => {
   const { installedExample } = await import("./approvedDevice.js");
@@ -109,12 +127,22 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     expect(view).toMatchObject({ deviceModel: device.ON_DEVICE_MODEL, matchesReview: true, offlineOnly: false });
     const body = async () => ({ clientRequestId: randomUUID(), expectedHeadSeq: (await j.p.get(alice)).body.data!.headSeq,
       provider: "ondevice", connection: "local", model: device.ON_DEVICE_MODEL, example: "Fictional visitor item 16. Please check my draft." });
-    const review = (who: typeof alice, input: object) => a4(workspace, who, "POST", j.p.path + "/trial/review", input, { local: true });
+    const { activeUserRecord, createSession, revokeSessionByToken } = await import("../../src/auth/authApi.js");
+    const signIn = () => createSession({ workspace, user: activeUserRecord(workspace, alice.userId)! }).token;
+    const token = signIn();
+    const review = (who: typeof alice, input: object, cookie = "amc_session=" + token, mode = "") =>
+      a4(workspace, who, "POST", j.p.path + "/trial/" + mode + "review", input, { local: true, cookie });
     expect((await review(alice, await body())).status).toBeGreaterThanOrEqual(400);
     expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
     const current = await body();
     const result = await review(alice, current);
     expect(result.status, JSON.stringify(result.body).slice(0, 300)).toBe(200);
+    const { example, ...connection } = current;
+    const { provider, clientRequestId, model, expectedHeadSeq } = connection;
+    const station = { provider, clientRequestId, model, expectedHeadSeq, variant: 2 };
+    const pair = { ...connection, level: "separate", drafts: [{ file: "a.txt", example }, { file: "b.txt", example }] };
+    for (const response of [await review(alice, pair, undefined, "drafts/"), await review(alice, station, undefined, "station/")])
+      expect(response.body.code, String(response.status)).toBe("A4_APPROVED_EXAMPLE_HELD");
     const approval = { approvalRequestId: approvalId, registrySha256: storage.registrySha256, planDigest: activeControlPlan(workspace)?.digest };
     expect(result.body.data).toMatchObject({ approvedPlan: approval, tools: "none", maxSteps: 1, provider: "ondevice", model: device.ON_DEVICE_MODEL });
     const project = (await j.p.get(alice)).body.data!;
@@ -122,9 +150,21 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     const { trialBinding } = await import("../../src/studio/nativeTrial.js");
     const { verifyApprovedExample } = await import("../../src/a4/a4DeviceReview.js");
     const binding = trialBinding.strip().parse(result.body.data);
-    const verify = (key = alice.userId) => verifyApprovedExample(workspace, String(project.agentId), "LOCAL_USER:" + key, binding);
+    const { bindDispatchSession } = await import("../../src/auth/dispatchSession.js");
+    const creator = "LOCAL_USER:" + alice.userId;
+    const session = (value: string) => bindDispatchSession(workspace, {
+      headers: { cookie: "amc_session=" + value }, url: j.p.path + "/trial/run", method: "POST"
+    } as import("node:http").IncomingMessage, creator, current.clientRequestId);
+    const original = session(token)!;
+    expect(original?.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(result.body)).not.toContain(original.digest);
+    expect(JSON.stringify(original)).not.toContain(token);
+    const verify = (key = alice.userId, auth = original, request = current.clientRequestId) =>
+      verifyApprovedExample(workspace, String(project.agentId), "LOCAL_USER:" + key, binding, request, auth);
     expect(verify()).toBe(true);
     expect(verify(bob.userId)).toBe(false);
+    expect(verify(alice.userId, original, randomUUID())).toBe(false);
+    expect((await review(alice, current, "")).status).toBe(403);
     expect((await review(bob, current)).status).toBe(403);
     for (const override of [{ model: "different" }, { provider: "llamacpp" }, { provider: "openai-responses", connection: "key" },
       { provider: "chatgpt", connection: "chatgpt" }, { practice: true, example: undefined }]) {
@@ -135,10 +175,20 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     for (const transport of [undefined, wrong, device.onDeviceTransport]) expect(() => checkEgress(request, transport)).toThrow(EgressBlocked);
     expect(wrong).not.toHaveBeenCalled();
     expect(() => checkScopedEgress(workspace, "provider", "http://127.0.0.1:9931/v1/chat/completions")).toThrow(EgressBlocked);
+    const second = signIn();
+    const live = session(second)!;
+    expect(live.digest).not.toBe(original.digest);
+    const switched = await a4(workspace, alice, "POST", j.p.path + "/trial/run", {
+      ...current, confirmed: true, reviewDigest: result.body.data!.reviewDigest }, { local: true, cookie: "amc_session=" + second });
+    expect(switched.body.code).toBe("A4_REVIEW_CHANGED");
+    revokeSessionByToken({ workspace, token });
+    expect(verify()).toBe(false);
+    expect((await review(alice, current)).status).toBe(403);
+    expect(verify(alice.userId, live)).toBe(true);
     const perm = registered.registry;
     initDestinationRegistry(workspace, { ...perm, rules: perm.rules.map(row => ({ ...row, ruleId: "different" })) });
     expect((await j.p.get(alice)).body.data?.approvedExample).toBeUndefined();
-    expect(verify()).toBe(false);
+    expect(verify(alice.userId, live)).toBe(false);
     const stopped = await a4(workspace, alice, "POST", j.p.path + "/trial/run", {
       ...current, confirmed: true, reviewDigest: result.body.data!.reviewDigest }, { local: true });
     expect(stopped.body.code).toBe("A4_APPROVED_EXAMPLE_HELD");

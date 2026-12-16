@@ -878,6 +878,9 @@ the agent's prompt pack.
 
   **When you vote**, follow **Review plan and storage** from the inbox. Check the location, hosts, paths and fingerprint in **Check destinations and fingerprint**. If the request changed while you were reading it, use the current request. Changing settings between votes needs another review. The general approval buttons and approval commands cannot decide a project plan. If the inbox cannot find the current request, open the project and check the latest plan. A project approver’s denial still closes the request.
 
+  Stay signed in until AMC sends the example. If you sign out, change accounts or lose your owner role during startup, sign in and review the example again. Each approved project can run one example at a time. If a run is still pending, open its record before trying again. AMC checks the signed task when you retry the same request. A new request cannot replace a pending run. Two-draft workflows and station exercises each need their own review in Aspire.
+
+
   **If your policy requires a signature**, open **Plan activation** and choose **Sign decision**. Choose Approve or Deny, select a meaning and write your reason. Choose **Show what I will sign**. Read the statement, check the location and re-enter your own workspace password. Check for the recorded decision before trying again if the page lost its connection. Changing members withdraws a request on an open completion gate. The owner must obtain a new completion before another plan vote.
 
   **If activation fails after completion**, leave the project unchanged and select **Re-open the plan review**. When enough eligible people have approved, the owner’s open page shows **Retry activation**. AMC keeps the earlier completion on record. If someone has already changed the project, enter a reason and select **Reopen Adapt** instead. Check the new version and get fresh approvals before returning to Activate.

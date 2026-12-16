@@ -5,7 +5,12 @@ import type { DestinationRecordV1, DestinationRegistryV1 } from "./types.js";
 
 // The reviewed destination names a specific installed model. A new model needs a new signed declaration.
 const prefix = "a4-device-";
-export const isDeviceDestination = (id: string) => id.startsWith(prefix);
+/** Preserve existing user-chosen names. Earlier installed models with the same private route still require the guarded transport. */
+export function isDeviceDestination(row: DestinationRecordV1) {
+  if (!row.region || !/^a4-device-[a-f0-9]{24}$/.test(row.destinationId)) return false;
+  const expected = localExampleDestination(row.region.jurisdiction);
+  return canonicalize({ ...row, destinationId: expected.destinationId }) === canonicalize(expected);
+}
 
 export function localExampleDestination(jurisdiction: string): DestinationRecordV1 {
   return {

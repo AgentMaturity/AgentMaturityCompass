@@ -19,6 +19,7 @@ import { loadA4State } from "./a4Gates.js";
 import { checkTrialReference, requireActiveShortcut, trialComparison } from "./trialReference.js";
 
 import { approvedExample } from "./a4DeviceReview.js";
+import { bindDispatchSession } from "../auth/dispatchSession.js";
 
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
@@ -65,16 +66,19 @@ function planBinding(route: A4Route, model: string) {
   catch { throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Reconnect ChatGPT and choose a model listed for this account."); }
 }
 
-export function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>) {
+export function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>, surface: "single" | "pair" | "station") {
   const { principal, native } = localOwner(route);
   const state = precheck(route, projectId, "ask", body.expectedHeadSeq, true);
   const project = state.project;
   if (project.created_by_key !== principal.key || !["aspire", "activate"].includes(project.stage) || project.hold || project.deployed_release_id)
     throw a4Fail(403, "A4_TRIAL_DRAFT", "Use your own active draft or a project approved for a local example.");
-  const approvedPlan = approvedExample(route.store, state, principal.key);
+  const approvedPlan = surface === "single" ? approvedExample(route.store, state, principal.key) : undefined;
   if (project.stage === "activate" && (!approvedPlan || body.provider !== "ondevice" || body.model !== approvedPlan.model ||
       body.connection !== "local" || body.practice || body.repeatOf))
     throw a4Fail(409, "A4_APPROVED_EXAMPLE_HELD", "Check the approved plan and storage settings. Only one example on the built-in model can run here.");
+  const dispatchSession = approvedPlan ? bindDispatchSession(route.workspace, route.req, principal.key, body.clientRequestId) : undefined;
+  if (approvedPlan && !dispatchSession)
+    throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Sign in on this computer again before reviewing this example.");
   const { answers } = aspireSpecOf(state);
   if (Object.values(answerGaps(answers)).some(items => items.length > 0))
     throw a4Fail(409, "A4_BRIEF_INCOMPLETE", "Finish the required Aspire answers and review any changed answers first.");
@@ -110,8 +114,8 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
     ...(body.repeatOf ? { repeatOf: body.repeatOf } : {}),
     ...(body.checks ? { checksDigest: trialChecksDigest(body.checks) } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
-    contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
-  return { input, actor, binding, pricing, industryPack, controls, systemPrompt: context.systemPrompt, native };
+    contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null }, dispatchSession);
+  return { input, actor, binding, dispatchSession, pricing, industryPack, controls, systemPrompt: context.systemPrompt, native };
 }
 
 function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
@@ -146,9 +150,9 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {
-    const { input, actor, binding, pricing, industryPack, controls, systemPrompt, native } = prepareReview(route, projectId, body);
+    const { input, actor, binding, dispatchSession, pricing, industryPack, controls, systemPrompt, native } = prepareReview(route, projectId, body, "single");
     const assertCurrent = () => {
-      if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
+      if (prepareReview(route, projectId, body, "single").binding.reviewDigest !== binding.reviewDigest)
         throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
     };
     if (binding.repeatOf) {
@@ -169,7 +173,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
         throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Your connection changed. Sign in and review the task again.");
       });
     }
-    const task = await native.service.start(actor, input, { binding, secret, assertCurrent, checks: body.checks });
+    const task = await native.service.start(actor, input, { binding, dispatchSession, secret, assertCurrent, checks: body.checks });
     apiSuccess(route.res, { task });
   } catch (error) {
     if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) throw a4Fail(error.statusCode, error.code, error.message);

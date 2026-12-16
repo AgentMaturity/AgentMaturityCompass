@@ -16,7 +16,7 @@ import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ed25519Signer, signDsse } from "./dsse.js";
-import { MANIFEST_PAYLOAD, runCheckCode, runManifestSchema, verifyRunManifest, type RunManifest } from "./runManifestVerification.js";
+import { MANIFEST_PAYLOAD, runCheckCode, runManifestSchema, verifyReplyCheck, verifyRunManifest, type RunManifest } from "./runManifestVerification.js";
 import { digest, hash, label, object, openingIdentity, route, runTrigger, type Meta, type StudioManifestContext } from "./runFacts.js";
 
 type Harness = RunManifest["harnesses"][number];
@@ -114,14 +114,32 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
   return { endings, identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial: studio?.trial ?? null };
 }
 
-function matchesSavedResult(saved: RunManifest, current: RunManifest): boolean {
-  if (jcs(saved) === jcs(current)) return true;
-  // Earlier signed summaries did not expect the sha256: prefix and projected this field as null. Keep their exact bytes
-  // only if the signed harness and every other field still match. Never sign a new summary without the digest.
+/** Before policy digest normalization, checked replies signed the same harness with a blank compiled field. */
+function historicalProjection(current: RunManifest): RunManifest | undefined {
   const harness = current.harnesses[0];
   if (!current.trial?.check?.proof || current.trial.approval || current.harnesses.length !== 1 || !harness ||
-      typeof harness.policy.compiled !== "string" || saved.harnesses[0]?.policy.compiled !== null) return false;
-  return jcs(saved) === jcs({ ...current, harnesses: [{ ...harness, policy: { ...harness.policy, compiled: null } }] });
+      typeof harness.policy.compiled !== "string") return;
+  return { ...current, harnesses: [{ ...harness, policy: { ...harness.policy, compiled: null } }] };
+}
+
+function matchesSavedResult(saved: RunManifest, current: RunManifest): boolean {
+  if (jcs(saved) === jcs(current)) return true;
+  const prior = historicalProjection(current);
+  return !!prior && jcs(saved) === jcs(prior);
+}
+
+/** In older stores only the checker proof survived. It must authenticate the entire projection before re-signing. */
+function checkedProjection(body: RunManifest, fingerprint: string) {
+  if (!body.trial?.check?.proof) return body;
+  try {
+    verifyReplyCheck(body, fingerprint);
+    return body;
+  } catch (error) {
+    const prior = historicalProjection(body);
+    if (!prior) throw error;
+    verifyReplyCheck(prior, fingerprint);
+    return prior;
+  }
 }
 
 /** Use the operator's existing monitor pins and issuance checks. The artifact key signs a projection, never raw content. */
@@ -163,7 +181,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
   const signer = ed25519Signer(getSigningKey(workspace, "artifact-seal"));
   const keyFingerprint = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   if (keyFingerprint !== signer.keyid) throw new Error("The signing keys do not match.");
-  const envelope = signDsse(MANIFEST_PAYLOAD, Buffer.from(jcs(body)!), signer);
+  const envelope = signDsse(MANIFEST_PAYLOAD, Buffer.from(jcs(checkedProjection(body, keyFingerprint))!), signer);
   const manifest = { kind: "amc.signed-run/v2", publicKeyPem: signer.publicKeyPem, envelope };
   verifyRunManifest(manifest, keyFingerprint);
   return { manifest, keyFingerprint, runCode: runCheckCode(keyFingerprint, envelope.payload) };

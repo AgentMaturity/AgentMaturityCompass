@@ -148,7 +148,7 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
-  if (destination && isDeviceDestination(destination.destinationId) && (input.channel !== "provider" ||
+  if (destination && isDeviceDestination(destination) && (input.channel !== "provider" ||
     input.url !== ON_DEVICE_ORIGIN + ON_DEVICE_PATH || input.providerId !== "ondevice" || !isReviewedDeviceTransport(transport))) {
     return block(input, "destination_unregistered", "reviewed_device_required", applicable, destination.destinationId);
   }

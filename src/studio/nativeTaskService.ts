@@ -519,10 +519,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
         }
         assertNativeStorageAdmission(workspace); capacity();
-        if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 current tasks. Close and explicitly archive a reviewed task before creating more tasks.");
+        const tasks = descriptors.list();
+        if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&
+          task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
+          throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
+        if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 current tasks. Close and explicitly archive a reviewed task before creating more tasks.");
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
+          ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
@@ -539,7 +544,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       try { entry.preparation = prepare(actor, entry, "new", preparedInput!, trial); await entry.preparation;
         if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); await dispatch(entry, preparedInput!, trial?.assertCurrent); }
       catch (error) { entry.error = error instanceof NativeTaskServiceError ? error.message : "Native startup did not finish. No model request was automatically retried; inspect setup and task status.";
-        entry.admissionRefused = error instanceof NativeTaskServiceError && !entry.descriptor.sessionId; await stop(entry); entry.state = "failed"; }
+        entry.admissionRefused = error instanceof NativeTaskServiceError && !entry.descriptor.sessionId; await stop(entry); entry.state = "failed";
+        // Dispatch handles uncertain submissions separately. Here startup stopped before a turn was submitted.
+        if (entry.descriptor.trial?.approvedPlan && entry.processCleanupConfirmed && entry.descriptor.pendingTurn)
+          persist(entry, { pendingTurn: false });
+      }
       finally { entry.preparation = undefined; }
       return view(entry);
     },

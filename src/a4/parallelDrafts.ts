@@ -53,7 +53,7 @@ function prepare(route: A4Route, project: string, body: Request) {
   const one = (index: 0 | 1) => {
     const { file, example } = body.drafts[index];
     const reviewed = prepareReview(route, project, { provider, connection, model, expectedHeadSeq,
-      clientRequestId: draftChildId(clientRequestId, index), example });
+      clientRequestId: draftChildId(clientRequestId, index), example }, "pair");
     // Check the fictional text separately. The user's complete brief is kept in the trial, never copied into the queue.
     assertQueueText({ ...reviewed.input, prompt: example });
     const taskId = nativeTaskId(reviewed.actor.principalId, reviewed.input.clientRequestId);

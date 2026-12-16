@@ -1,5 +1,5 @@
 import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
-import { matchesTrialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { approvedTrialMatches, matchesTrialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { approvedExampleTransport, onDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
 import { checkEgress } from "../residency/checkEgress.js";
@@ -38,7 +38,7 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
     if (!pending || !sessionId || opened !== sessionId || pending.sessionId !== sessionId ||
         !pending.pendingTurn || pending.closed || pending.archivedAt !== undefined || pending.validation ||
         pending.agentId !== agentId || pending.principalId !== principalId || pending.provider !== provider ||
-        pending.model !== model || !pending.trial || taskBodyHash(pending.trial) !== taskBodyHash(trial) ||
+        pending.model !== model || pending.dispatchSession?.digest !== task.dispatchSession?.digest || !pending.trial || taskBodyHash(pending.trial) !== taskBodyHash(trial) ||
         taskBodyHash(pending.submissions) !== taskBodyHash(task.submissions)) refused();
     checkContext();
   };
@@ -59,21 +59,20 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
         tools: "none", maxSteps: 1, maxTokens: 1024, prompt: text } as const;
       const { reviewDigest, ...binding } = trial;
       if (taskBodyHash(input) !== submission.bodyHash ||
-          trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest) refused();
+          trialReview({ principalId, agentId, demo: false }, input, binding, task.dispatchSession).reviewDigest !== reviewDigest) refused();
       submitted = taskBodyHash(text);
     },
     dispatch,
     transport(sessionId: string, base: HttpTransport): HttpTransport {
       if (!trial.approvedPlan) return request => { dispatch(sessionId); return base(request); };
-      if (base !== onDeviceTransport || provider !== "ondevice" || model !== trial.approvedPlan.model ||
-        trial.connection !== "local" || trial.practice || trial.repeatOf || trial.priceDigest) return refused();
+      if (base !== onDeviceTransport || !task.dispatchSession || !approvedTrialMatches(trial, provider, model)) return refused();
       const transport = approvedExampleTransport(async (text, system) => {
         if (taskBodyHash(text) !== submitted || system !== review.systemPrompt) return refused();
         dispatch(sessionId);
         const { verifyApprovedExample } = await import("../a4/a4DeviceReview.js");
         const confirm = () => {
           current(sessionId);
-          if (!verifyApprovedExample(workspace, agentId, review.initiator, trial)) refused();
+          if (!verifyApprovedExample(workspace, agentId, review.initiator, trial, submission.clientRequestId, task.dispatchSession)) refused();
           checkEgress({ workspace, channel: "provider", url: ON_DEVICE_ORIGIN + ON_DEVICE_PATH, providerId: provider }, transport);
         };
         confirm();

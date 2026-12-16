@@ -4,7 +4,8 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
-import { activeControlPlan } from "../../src/catalog/compiler/activate.js";
+import { activeControlPlan, activeControlSnapshot } from "../../src/catalog/compiler/activate.js";
+import { loadDestinationRegistrySnapshot } from "../../src/residency/destinationRegistry.js";
 import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
 import { ON_DEVICE_MODEL } from "../../src/llm/providers/onDevice.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -23,7 +24,7 @@ async function packagedStudio(app: string, workspace: string) {
       AMC_CREDENTIALS_FILE: join(AMC_HOME, "credentials.yaml"), AMC_A4_PREVIEW: "1", AMC_EXPECTED_MONITOR_FINGERPRINT: pinWorkspaceMonitor(workspace)
     }
   });
-  const closed = once(child, "close");
+  const closed = once(child, "exit");
   child.stderr!.resume();
   const started = once(child, "message", { signal: AbortSignal.timeout(45_000) });
   child.stdin!.end(`
@@ -47,9 +48,13 @@ async function packagedStudio(app: string, workspace: string) {
 }
 
 export async function installedExample(app: string, j: Journey) {
-  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const { chromium, webkit, expect: playwrightExpect } = await import("@playwright/test");
+  const check = playwrightExpect.configure({ timeout: 18_000 });
   const { workspace } = j.t;
   const mobile = process.env.AMC_PREVIEW_WEBKIT === "1";
+  // The governance fixture opens its own unrelated session. The workspace must be sealed before cold verification.
+  const ledger = (await import("../../src/ledger/ledger.js")).openLedger(workspace);
+  try { ledger.sealSession(j.t.sessionId); } finally { ledger.close(); }
   const server = await packagedStudio(app, workspace);
   const errors: string[] = [];
   const preview = async () => {
@@ -63,6 +68,7 @@ export async function installedExample(app: string, j: Journey) {
       await page.goto(server.url + "/console/a4Project?project=" + j.p.projectId + "&stage=adapt&card=activation");
       const card = page.locator('[data-card="activation"]');
       await check(card).toBeVisible({ timeout: 18_000 });
+      if (login === "alice" && process.env.AMC_PREVIEW_SHOTS) await page.screenshot({ path: join(process.env.AMC_PREVIEW_SHOTS, "00-storage.png"), fullPage: true });
       return { page, card };
     };
     try {
@@ -115,20 +121,37 @@ export async function installedExample(app: string, j: Journey) {
       await check(page.locator("#trialRun")).toContainText(ON_DEVICE_MODEL);
       await check(page.locator("#trialPrompt")).toContainText("D42");
       await snap("04-review");
+      const originalRun = page.waitForResponse(r => r.url().endsWith("/trial/run") && r.request().method() === "POST", { timeout: 65_000 });
       await page.getByRole("button", { name: "Run on this Mac" }).click();
+      const admitted = await originalRun;
+      const submitted = (await admitted.json()).data?.task;
+      expect(admitted.status()).toBe(200);
+      const { nativeTaskSchemas } = await import("../../src/studio/nativeTaskOpenapi.js");
+      const { Ajv2020 } = await import("ajv/dist/2020.js");
+      const schemas = nativeTaskSchemas();
+      const validate = new Ajv2020({ strict: false, validateFormats: false, allErrors: true })
+        .compile({ components: { schemas }, $ref: "#/components/schemas/NativeTask" });
+      expect(validate(submitted), JSON.stringify(validate.errors)).toBe(true);
+      expect(submitted?.trial?.approvedPlan?.model).toBe(ON_DEVICE_MODEL);
+      expect(JSON.stringify(submitted)).not.toContain("dispatchSession");
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 145_000 });
+      await snap("05-reply");
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await check(page.locator("#trialReceipt")).toContainText("Matches the current approved plan");
-      await snap("05-reply");
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 35_000 }),
         page.getByRole("button", { name: "Save evidence" }).click()]);
       const code = await page.getByLabel("Run check code").inputValue();
       const raw = readFileSync(await file.path(), "utf8");
       const saved = verifyRunCode(JSON.parse(raw), code).run;
       const active = activeControlPlan(workspace)!;
-      const approved = (await j.p.get(j.t.alice)).body.data!.approvedExample as { registrySha256: string; approvalRequestId: string };
-      expect(saved.trial?.approval).toMatchObject({ planDigest: active.digest, registrySha256: approved.registrySha256,
-        approvalRequestSha256: sha256Hex(approved.approvalRequestId) });
+      const record = activeControlSnapshot(workspace)!;
+      const registry = loadDestinationRegistrySnapshot(workspace);
+      if (registry.state !== "verified") throw new Error("Missing signed storage registry");
+      const approved = submitted.trial.approvedPlan;
+      expect(approved).toMatchObject({ planDigest: active.digest, registrySha256: registry.digestSha256,
+        approvalRequestId: record.signed.approvalRequestId, entrySha256: record.entrySha256 });
+      expect(saved.trial?.approval).toEqual({ planDigest: active.digest, registrySha256: registry.digestSha256,
+        entrySha256: record.entrySha256, approvalRequestSha256: sha256Hex(record.signed.approvalRequestId) });
       expect(saved.harnesses[0]!.policy.compiled).toBe(active.runtimePolicy.policyDigest.replace(/^sha256:/, ""));
       expect(saved.requests).toMatchObject([{ providerId: "ondevice", model: ON_DEVICE_MODEL }]);
       expect(saved.endings).toEqual(["complete"]);

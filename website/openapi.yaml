@@ -2988,6 +2988,36 @@ components:
             connectionId:
               type: string
               format: uuid
+            approvedPlan:
+              type: object
+              additionalProperties: false
+              required:
+                - approvalRequestId
+                - entrySha256
+                - registrySha256
+                - planDigest
+                - model
+                - aspireRevision
+              properties:
+                approvalRequestId:
+                  type: string
+                  pattern: ^apprreq_[a-f0-9]{32}$
+                entrySha256:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                registrySha256:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                planDigest:
+                  type: string
+                  pattern: ^sha256:[a-f0-9]{64}$
+                model:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                aspireRevision:
+                  type: integer
+                  minimum: 1
             checksDigest:
               type: string
               pattern: ^[a-f0-9]{64}$

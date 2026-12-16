@@ -57,6 +57,42 @@ test("a signed run keeps the compiled policy fingerprint from its recorded harne
   const { manifest, keyFingerprint } = exportRunManifest(workspace, id, workspaceKeyTrust(workspace));
   const run = verifyRunManifest(manifest, keyFingerprint);
   expect(run.harnesses[0]!.policy.compiled).toBe(before.runtimePolicy.policyDigest.replace(/^sha256:/, ""));
+  // Simulate both ledger formats predating normalization of the compiled policy digest.
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { default: jcs } = await import("canonicalize");
+  const { sha256Hex } = await import("../src/utils/hash.js");
+  const { getSigningKey } = await import("../src/crypto/keys.js");
+  const { ed25519Signer, signDsse } = await import("../src/attest/dsse.js");
+  const { MANIFEST_PAYLOAD, runCheckCode } = await import("../src/attest/runManifestVerification.js");
+  const { replyProof, REPLY_TYPE } = await import("../src/attest/replyCheckSchema.js");
+  const checker = ed25519Signer(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }).toString());
+  const signer = ed25519Signer(getSigningKey(workspace, "artifact-seal"));
+  const hash = sha256Hex("archived reviewed run");
+  const setup = { schema: "amc.reply-reservation/v1" as const, reviewDigest: hash, checksDigest: hash, issuedAt: run.startedAt,
+    artifactFingerprint: keyFingerprint, monitorFingerprint: run.monitorFingerprint, verifierKeyPem: checker.publicKeyPem,
+    excluded: { monitor: run.monitorFingerprint, auditor: keyFingerprint, lease: hash, session: hash } };
+  const studio = { principalId: "LOCAL_USER:reviewer", agentId: "default", model: run.requests[0]!.model,
+    provider: run.requests[0]!.providerId, trial: { connection: "sample" as const, reviewDigest: hash, headDigest: hash,
+      answersDigest: hash, packDigest: null, check: { setup } } };
+  const issue = (info: typeof studio, recordedManifest?: unknown) =>
+    exportRunManifest(workspace, id, workspaceKeyTrust(workspace), { studio: info, recordedManifest });
+  const historical = verifyRunManifest(issue(studio).manifest, keyFingerprint);
+  historical.harnesses[0]!.policy.compiled = null;
+  const verdict = { schema: "amc.reply-verdict/v1", role: "verifier", scope: "reply-text", recordedAt: run.endedAt,
+    runDigest: sha256Hex(jcs(historical)!), textDigest: run.replies[0]!, detector: "amc-claim/1", claimed: false,
+    rules: [{ kind: "include", passed: true }], status: "passed" };
+  const proof = replyProof.parse(signDsse(REPLY_TYPE, Buffer.from(jcs(verdict)!), checker));
+  const confirmed = { ...studio, trial: { ...studio.trial, check: { setup, proof } } };
+  historical.trial!.check!.proof = proof;
+  const envelope = signDsse(MANIFEST_PAYLOAD, Buffer.from(jcs(historical)!), signer);
+  const previous = { kind: "amc.signed-run/v2", publicKeyPem: signer.publicKeyPem, envelope };
+  const expected = runCheckCode(keyFingerprint, envelope.payload);
+  for (const saved of [previous, undefined]) {
+    const reopened = issue(confirmed, saved);
+    expect(reopened.runCode).toBe(expected);
+    expect(verifyRunManifest(reopened.manifest, keyFingerprint)).toEqual(historical);
+    expect(() => issue({ ...confirmed, trial: { ...confirmed.trial, headDigest: "0".repeat(64) } }, saved)).toThrow();
+  }
 }, 120_000);
 
 test("the offline file reader distinguishes early summaries and rejects ambiguous encodings", async () => {

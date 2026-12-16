@@ -2,6 +2,7 @@
  * Single local, tool-free examples after a successful Adapt activation. No ability to start a release or
  * to select another provider. A URL, a checked box or a signed policy on its own grants no authority.
  */
+import { dispatchSessionActive, type DispatchSession } from "../auth/dispatchSession.js";
 import { activeControlSnapshot, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { planReviewIntent } from "../catalog/compiler/sign.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -65,8 +66,9 @@ export function approvedExample(store: A4Store, state: A4ReadinessState, creator
 }
 
 /** The worker reloads the exact signed project, even when a change happens while the local model starts. */
-export function verifyApprovedExample(workspace: string, agentId: string, creator: string, trial: TrialBinding): boolean {
-  if (!trial.approvedPlan) return false;
+export function verifyApprovedExample(workspace: string, agentId: string, creator: string, trial: TrialBinding,
+  requestId: string, session: DispatchSession | undefined): boolean {
+  if (!trial.approvedPlan || !session) return false;
   const ledger = openLedger(workspace, { readonly: true });
   try {
     signedA4Floor(workspace);
@@ -75,6 +77,7 @@ export function verifyApprovedExample(workspace: string, agentId: string, creato
     if (state.project.head_digest !== trial.headDigest || state.project.head_seq !== trial.headSeq || state.project.agent_id !== agentId ||
         verifyA4Chain(ledger, trial.projectId).integrity.status !== "pass") return false;
     const offered = approvedExample(store, state, creator);
-    return offered !== undefined && canonicalize(offered) === canonicalize(trial.approvedPlan);
+    return offered !== undefined && canonicalize(offered) === canonicalize(trial.approvedPlan) &&
+      dispatchSessionActive(workspace, creator, requestId, session);
   } finally { ledger.close(); }
 }

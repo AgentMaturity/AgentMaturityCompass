@@ -20,6 +20,7 @@ export const taskDescriptorSchema = z.object({
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
   trial: trialBinding.optional(),
+  dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional() }).optional(),
   detached: z.literal(true).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
   maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(1024),
@@ -39,6 +40,7 @@ export const taskDescriptorSchema = z.object({
     || new Set(value.submissions.map(s => s.clientRequestId)).size !== value.submissions.length
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
+    || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
     || (value.detached && (value.demo || value.trial || value.forkedFrom || isTrialOnlyProvider(value.provider)))
     || (value.validation !== undefined && (value.demo || value.tools !== "workspace"))

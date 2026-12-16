@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
@@ -23,6 +24,7 @@ export type TrialBinding = z.infer<typeof trialBinding>;
 /** In-process only. A key is handed to one tool-free child, never stored in a task or supplied as an argument. */
 export interface TrialLaunch {
   readonly binding: TrialBinding;
+  readonly dispatchSession?: DispatchSession;
   readonly secret?: string;
   readonly checks?: ReplyRules;
   readonly assertCurrent: () => void;
@@ -57,23 +59,29 @@ export function trialContext(workspace: string, agentId: string, provider: Nativ
   return { systemPrompt, contextDigest: sha256Hex(canonicalize([systemPrompt, context.loaded])) };
 }
 
-export function trialReview(actor: NativeTaskActor, input: NativeTaskStartRequest, binding: Omit<TrialBinding, "reviewDigest">): TrialBinding {
-  return { ...binding, reviewDigest: sha256Hex(canonicalize(["amc/a4-trial/v1", actor, input, binding])) };
+export function trialReview(actor: NativeTaskActor, input: NativeTaskStartRequest, binding: Omit<TrialBinding, "reviewDigest">, session?: DispatchSession): TrialBinding {
+  const values = ["amc/a4-trial/v1", actor, input, binding, ...(session ? [session.digest] : [])];
+  return { ...binding, reviewDigest: sha256Hex(canonicalize(values)) };
+}
+
+export function approvedTrialMatches(binding: Omit<TrialBinding, "reviewDigest">, provider: string, model: string | null | undefined) {
+  return !!binding.approvedPlan && provider === "ondevice" && model === binding.approvedPlan.model &&
+    binding.connection === "local" && !binding.practice && !binding.repeatOf && !binding.priceDigest;
 }
 
 export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: TrialLaunch): void {
   const { reviewDigest, ...binding } = trialBinding.parse(trial.binding);
   if (actor.demo || !actor.principalId.startsWith("session:LOCAL_USER:") || input.tools !== "none" ||
     input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
-    (binding.approvedPlan && (input.provider !== "ondevice" || input.model !== binding.approvedPlan.model || binding.connection !== "local" ||
-      binding.practice || binding.repeatOf || binding.priceDigest)) ||
+    !!binding.approvedPlan !== !!trial.dispatchSession ||
+    (binding.approvedPlan && !approvedTrialMatches(binding, input.provider, input.model)) ||
     (binding.practice && (binding.connection === "sample" || trial.checks || binding.repeatOf)) ||
     (binding.repeatOf && binding.connection === "sample") || !matchesTrialConnection(input.provider, binding.connection) ||
     trialChecksDigest(trial.checks) !== binding.checksDigest ||
     (binding.connection === "key" || binding.connection === "chatgpt") !== (trial.secret !== undefined) ||
     (binding.connection === "chatgpt") !== (binding.connectionId !== undefined) ||
     (trial.secret !== undefined && !(binding.connection === "chatgpt" ? /^[!-~]{8,16384}$/ : /^[!-~]{8,4096}$/).test(trial.secret)) ||
-    trialReview(actor, input, binding).reviewDigest !== reviewDigest) {
+    trialReview(actor, input, binding, trial.dispatchSession).reviewDigest !== reviewDigest) {
     throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The reviewed task has changed. Review the instructions before trying again.");
   }
   trial.assertCurrent();

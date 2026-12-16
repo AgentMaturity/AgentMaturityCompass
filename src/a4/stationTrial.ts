@@ -23,7 +23,7 @@ export async function handleStationTrial(route: A4Route, projectId: string, run:
   const { body } = run ? await readJson(route, approved) : await readJson(route, request);
   // Reuse the signed pack floor, draft, local authority and immutable revision checks. No project text goes to this model.
   const prepare = () => prepareReview(route, projectId, { clientRequestId: body.clientRequestId, expectedHeadSeq: body.expectedHeadSeq,
-    model: body.model, provider: body.provider, connection: "local", example: "Two rounds on a fictional review board." });
+    model: body.model, provider: body.provider, connection: "local", example: "Two rounds on a fictional review board." }, "station");
   const { industryPack, binding, controls } = prepare();
   if (!industryPack) throw a4Fail(409, "A4_STATION_REQUIRED", "Start from an industry pack to try its station exercise.");
   const assertCurrent = () => { if (prepare().binding.reviewDigest !== binding.reviewDigest) throw changed(); };

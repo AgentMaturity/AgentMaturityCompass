@@ -575,6 +575,41 @@ test("fork (P2-13): an owned child task whose session names the verified parent,
     .rejects.toMatchObject({ code: "NATIVE_FORK_TAMPERED" });
 }, 120_000);
 
+test("the same approval admits one pending example across Studio restarts and returns the task on an exact retry", async () => {
+  const { taskBodyHash } = await import("../src/studio/nativeTaskDescriptors.js");
+  const who = { principalId: "session:LOCAL_USER:creator", agentId: "default", demo: false };
+  const store = new NativeTaskDescriptors(root);
+  const s = service();
+  const make = () => {
+    const request = { ...input(), provider: "ondevice" as const, model: "fixture-unavailable-on-this-host", maxSteps: 1, maxTokens: 1024 };
+    const digest = "2".repeat(64);
+    const dispatchSession = { digest: taskBodyHash(request.clientRequestId) };
+    const binding = trialReview(who, request, { contextDigest: trialContext(root, who.agentId, request.provider).contextDigest,
+      projectId: "a4p_" + "a".repeat(32), headDigest: digest, headSeq: 9, answersDigest: digest, packDigest: null, connection: "local",
+      approvedPlan: { approvalRequestId: "apprreq_" + "a".repeat(32), model: request.model, registrySha256: digest,
+        entrySha256: digest, planDigest: "sha256:" + digest, aspireRevision: 1 } }, dispatchSession);
+    const trial = { binding, dispatchSession, assertCurrent: vi.fn() };
+    return { request, trial, taskId: nativeTaskId(who.principalId, request.clientRequestId) };
+  };
+  const { request, trial, taskId } = make();
+  const next = make();
+  store.lock(() => store.write({ ...who, taskId, kind: "amc/studio-native-task/v1", sessionId: null, provider: request.provider,
+    model: request.model, tools: "none", toolsDigest: null, maxSteps: 1, maxTokens: 1024, revision: 1, pendingTurn: true, closed: false,
+    createdAt: Date.now(), updatedAt: Date.now(), trial: trial.binding, dispatchSession: trial.dispatchSession,
+    submissions: [{ clientRequestId: request.clientRequestId, bodyHash: taskBodyHash(request), revision: 1 }] }));
+  const retry = await s.start(who, request, trial);
+  expect(retry.taskId).toBe(taskId);
+  expect(JSON.stringify(retry)).not.toContain(trial.dispatchSession.digest);
+  await expect(s.start(who, next.request, next.trial)).rejects.toMatchObject({ code: "NATIVE_APPROVED_EXAMPLE_BUSY", statusCode: 409 });
+  expect(store.read(next.taskId)).toBeNull();
+  store.lock(() => store.write({ ...store.read(taskId)!, pendingTurn: false }));
+  await expect(s.start(who, next.request, { ...next.trial, dispatchSession: undefined })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  next.trial.assertCurrent.mockImplementationOnce(() => undefined).mockImplementation(() => { throw new Error("cancel startup"); });
+  expect((await s.start(who, next.request, next.trial)).state).toBe("failed");
+  expect(store.read(next.taskId)?.pendingTurn).toBe(false);
+}, 90_000);
+
+
 test("a signed A4 trial is bound to one reviewed prompt and cannot be resumed, forked, steered or extended", async () => {
   const who = { principalId: "session:LOCAL_USER:test", agentId: "default", demo: false };
   // Pin the freshly created fixture's monitor outside the managed workspace, as an operator would.
