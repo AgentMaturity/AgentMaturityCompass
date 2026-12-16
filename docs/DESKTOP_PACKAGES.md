@@ -41,6 +41,10 @@ To include the local model, set `AMC_PREVIEW_INFERENCE` to a directory containin
 
 The optional `AMC_PREVIEW_TEST_APP="/path/to/AMC Preview.app" pnpm exec vitest run tests/desktopPreview.test.ts` exercises the bundled launcher, local console and real signing stack with a disposable home and simulated Keychain. Add `AMC_PREVIEW_TRY_BUNDLED=1` to run an example with the included model and `AMC_PREVIEW_WEBKIT=1` for Playwright WebKit. Separately test the real macOS permission dialogs, window and save panel before distribution.
 
+## Try a local Windows preview
+
+For the unsigned x64 and ARM64 test builds, see [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). They include their own runtime and launch a local browser. The Windows preview uses a separate workspace and a Windows account to protect the recorder and vault. It does not include a model.
+
 ## Portable installers
 
 AMC can produce portable installer archives for macOS, Linux, and Windows from the local repository build. Each archive includes an `Agent Maturity Compass Studio` launcher app so people can start the local Studio console without typing CLI commands.

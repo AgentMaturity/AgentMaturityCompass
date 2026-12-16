@@ -1,0 +1,62 @@
+# Try AMC Preview on Windows
+
+This is a local test build for Windows 10 or 11. The two executables are unsigned. Only use a build you trust on a test PC with permission to run it. If Windows or your organization blocks the file, stop and ask your administrator. Keep security settings on. This preview is separate from the [Studio installer](DESKTOP_PACKAGES.md#portable-installers).
+
+## Get to your first result
+
+1. In Windows, open **Settings → System → About**. Check **System type**. Open **AMC Preview Windows arm64.exe** for an ARM processor, or **AMC Preview Windows x64.exe** for an x64 processor. Use your normal Windows account. The app includes its own runtime.
+2. Keep the AMC window open. It checks its files before starting Studio. Copy the selected setup code with **Ctrl+C**. Keep it private. If you need another code, use **Stop AMC** and open the app again.
+3. Choose **Open AMC in browser** and sign in. Check that the address starts with `http://127.0.0.1:33232/`. Paste the code, choose a username and a unique password, and follow the authenticator steps. Save the eight recovery codes somewhere private. On later visits, use that account.
+4. Choose a field. Try **Health** with the made-up example. Choose **Use this example**, check the job and choose **Save and choose a model**. For your first run, use the free sample. Select **Review this run** and **Run sample**. The sample repeats your example to test the recording. It does not call a model.
+5. To get a real draft, choose an available connection. The Windows preview has no built-in model. [See the connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for account and API options. Review the exact message and destination before sending. Only use made-up data. A model request can cost money.
+6. Check the draft against your job. If you asked for a message, look for the actual words you could send. **Save evidence** keeps a record of the run. Keep the **Run check code** separately. A signed receipt can help detect changes. You still have to check the answer.
+
+The launcher also shows a **Recorder fingerprint**. Press **Alt+R**, then **Ctrl+C** to copy the whole value. Save those 64 characters outside this PC. They identify the recorder you first trusted. They are different from a setup code or a run check code.
+
+**Stop AMC** closes the local service. Closing the tab leaves it running. Reopen the browser from the AMC window. Use [A4 Forge](A4_FORGE.md) to keep working on the project. An example does not give the agent access to tools or authorize a deployment.
+
+## When something goes wrong
+
+- If AMC says it is already open, use that window. If startup fails, make sure another local service is not using ports 33230–33232, 34193 or 39464.
+- Keep `%LOCALAPPDATA%\AMC Preview` together. It contains the workspace, logs and checkpoints, installed runtime, and `preview.dat`. The latter protects the vault passphrase, recorder identity and setup state with [Windows account encryption](https://learn.microsoft.com/en-us/windows/desktop/api/dpapi/nf-dpapi-cryptprotectdata). Other processes running as you may also access your files. Treat the entire folder and backups as sensitive.
+- If your account, recorder or protected profile cannot be verified, keep the files intact. Use the original Windows account and ask your administrator to restore a matching backup. Moving the folder to another PC may leave it unreadable. A lost user file does not reopen enrollment. An interrupted first setup can require recovery.
+- If the runtime check fails, check the executable against the original build record. Keep the workspace intact. Ask for help with the failed build before trying a new copy.
+
+## For people making a test build
+
+Use the [packed consumer check](DESKTOP_PACKAGES.md#build-and-verify-the-local-preview). You need the same AMC tarball and the kept clean consumer directory with its sibling `home/.npm` cache. The packer reads the lockfile and verifies each archive. It rejects unreviewed platform-specific dependencies, installation hooks and native add-ons. It adds the pinned Windows builds of Node and SQLite separately.
+
+Use a fresh output path and absolute paths for the following variables.
+
+| Variable | Value |
+|---|---|
+| `AMC_PREVIEW_CONSUMER` | Kept `consumer` directory |
+| `AMC_DESKTOP_NPM_TARBALL` | Tarball that passed the installation check |
+| `AMC_WINDOWS_RUNTIME_SOURCE` | Folder with both official `node-v22.23.1-win-{x64,arm64}.zip` files and both `better-sqlite3-v12.11.1-node-v127-win32-{x64,arm64}.tar.gz` files |
+| `AMC_DESKTOP_PACKAGE_OUT` | New output directory under an existing private parent |
+
+Use [Node's release hashes](https://nodejs.org/dist/v22.23.1/SHASUMS256.txt) and [the SQLite binding release](https://github.com/WiseLibs/better-sqlite3/releases/tag/v12.11.1). The source pins both the archives and the members. From `scripts/desktop/windows` use Go 1.27.5 and run the commands below.
+
+```sh
+go mod verify
+go test -count=1 ./...
+go vet ./...
+go run ./pack
+```
+
+The build checks both extracted runtimes, the Windows binary type, the embedded archives and the launcher resources. The printed build folder holds each architecture's `runtime.zip`. Save its digest from the trusted build output separately. `SHA256SUMS.txt` covers the two executables. These hashes do not authenticate a publisher. No signing or publication runs here.
+
+## Check each build on its matching Windows desktop
+
+Use an interactive test account, a clean checkout of the same revision, a free set of Studio ports and the verified runtime ZIP for that processor. In PowerShell, enter the private test build paths and digest when prompted. Run from `scripts/desktop/windows`.
+
+```powershell
+$env:AMC_TEST_WINDOWS_PAYLOAD = Read-Host "Full path to runtime.zip"
+$env:AMC_TEST_WINDOWS_HASH = Read-Host "Runtime SHA-256 from the trusted build log"
+$env:AMC_TEST_WINDOWS_UI = "1"
+go test -v -count=1 -timeout 15m .
+```
+
+Require passes for `TestProtectedWindowsProfile`, `TestWindowsEnvironmentAndJob`, `TestPackagedEngine`, `TestNativeStudioRestart` and `TestNativeWindow`. The tests exercise Windows account encryption, folder permissions, locking, process cleanup settings, the real local account endpoint, rejected re-enrollment and the launcher controls. The UI test opens a window with dummy data. The test settings have no effect on the app.
+
+Finally, launch the executable as a normal user. Follow the first six steps, stop AMC, reopen it, sign back in, and check the same recorder and saved run. Test keyboard access, display scaling and your supported browser. Record the architecture, OS build, hashes and outcomes. Complete native testing, signing and release review before distribution.
