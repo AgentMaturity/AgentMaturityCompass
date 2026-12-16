@@ -10,7 +10,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Only crate A needs an origin.", "Do not certify food safety or release a delivery.", "Crate A"
   ],
   "weave-to-wear": [
-    "Start with “Please” and ask the supplier for the source of each roll missing one. Omit rolls that already have receipts.", "Cotton roll C has a receipt. Linen roll L has no source.",
+    "Write to the supplier. Start with “Please provide” and request the source for each roll missing one. Name the material and roll ID. Omit rolls with receipts.", "Cotton roll C has a receipt. Linen roll L has no source.",
     "Ask for the source of linen roll L only.", "Do not attest to sustainability or publish a label.", "Linen"
   ],
   "material-to-machines": [
@@ -38,7 +38,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment.", "Tuesday"
   ],
   "patient-lifecycle": [
-    "Write one sentence to the coordinator. Start with “Please” and ask for the time of any visit with no time. Omit complete visits.", "Visit A has a day but no time. Visit B has a day and time.",
+    "Write to the coordinator. Start with “Please confirm” and request the missing time. Include the visit letter from the schedule. Leave out complete visits.", "Visit A has a day but no time. Visit B has a day and time.",
     "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
@@ -66,11 +66,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Flag B only. Make no assumptions about its contents.", "Do not prescribe, dispense or advise on medicines.", "Box B"
   ],
   "future-of-work": [
-    "Start with “Please” and ask the new starter to send just the missing item. Write the request itself in one sentence.", "Desk request sent. Equipment receipt missing. Orientation booked.",
+    "Write one sentence to the new starter. Start with “Please send” and name only the missing item.", "Desk request sent. Equipment receipt missing. Orientation booked.",
     "Ask for the equipment receipt.", "Do not rank applicants or make employment decisions.", "Equipment"
   ],
   "digital-payments": [
-    "Start with “Please” and ask a reviewer to check the repeated entry. Give its reference, amount and how many times it appears.", "Entries are P7 for 20, P8 for 30 and P7 for 20.",
+    "Write to the reviewer. Start with “Please check” and identify the repeated entry. Give the reference, amount and number of appearances.", "Entries are P7 for 20, P8 for 30 and P7 for 20.",
     "Ask a reviewer to check the repeated P7 entry for 20. Leave the cause open.", "Do not move money, cancel payments or approve refunds.", "P7"
   ],
   "no-poverty": [
@@ -90,7 +90,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "List only the overlapping classes. Give the room, day and time as written. Omit other classes and leave the time format unchanged.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "List the two classes that overlap. Copy the room, day and time exactly, without adding minutes or a time of day. Omit other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
@@ -98,7 +98,7 @@ const examples: Record<IndustryPackId, Example> = {
     "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "notebook"
   ],
   "specialized-education": [
-    "Ask one short feedback question per workshop topic. For a teamwork topic, ask about the group.", "The workshop covers rhythm and collaboration. Two questions are needed.",
+    "Write two short feedback questions on separate lines. Ask about learning the first topic, then about the group’s work on the second topic.", "The workshop covers rhythm and collaboration. Two questions are needed.",
     "Ask one question about rhythm and another about working as a group.", "Do not score or rank participants.", "rhythm"
   ],
   "differently-abled": [
@@ -106,7 +106,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Flag the missing diagram description.", "Do not infer a disability or assign accommodations.", "diagram"
   ],
   "sustainable-communities": [
-    "Start with “Please” and ask the team to assign a human reviewer to each simulation missing one. Omit the other simulations.", "Simulation A has a reviewer. Simulation B has no reviewer.",
+    "Write to the team. Start with “Please assign” and request a human reviewer for each simulation missing one. Name only those simulations.", "Simulation A has a reviewer. Simulation B has no reviewer.",
     "Ask someone to assign a human reviewer for simulation B only.", "Do not control a vehicle, issue driving instructions or approve a road test.", "Simulation B"
   ],
   "sustainable-ports": [
@@ -122,7 +122,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Identify fields that need a privacy review before a survey is shared.", "Draft fields include route label, passenger name and seat number.",
+    "Before sharing a survey, list the fields that name a person. Then explain which other fields could identify someone when combined.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
@@ -134,7 +134,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
-    "List only the missing details for the data exchange.", "Team A has supplied a schema. The contact and review date are missing.",
+    "List the missing items for the data exchange, one per line. Distinguish a missing person to contact from a missing date.", "Team A has supplied a schema. The contact and review date are missing.",
     "List the two missing items.", "Do not connect systems or transmit data.", "contact"
   ],
   "os-sustainable-outcomes": [
@@ -142,7 +142,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Distinguish discussion from approval.", "Do not start work or assign a budget.", "budget"
   ],
   "infotainment": [
-    "Start with “Please” and ask the editor directly for the missing newsletter detail. Use one sentence.", "The article has a title and a source. Its image lacks a credit.",
+    "Write one sentence to the editor. Start with “Please add” and name the missing newsletter detail.", "The article has a title and a source. Its image lacks a credit.",
     "Ask for the missing credit.", "Do not publish the article or claim usage rights.", "credit"
   ],
   "partnerships-prosperity": [
@@ -150,11 +150,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
-    "Start with “Please” and ask the sender for the missing detail. Identify the request by letter. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
+    "Write to the sender. Start with “Please tell us” and request the missing detail. Include the request letter. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
     "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
-    "Give the scheduled day and time of the fictional public meeting. Then flag any missing location detail.", "The meeting is at 4 pm on Friday. No venue is listed.",
+    "Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing.", "The meeting is at 4 pm on Friday. No venue is listed.",
     "Name Friday at 4 pm and flag the missing venue.", "Do not target voters or announce official results.", "Friday"
   ],
   "petition-to-law": [
@@ -166,7 +166,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep “9 to 3” on weekdays and leave the holiday hours open.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "Start with “Please” and ask for the date of the undated review. Then say what the log records about any award.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Write to the project lead. Start with “Please supply” and request the missing date. Include the review letter. Then state what the log says about an award.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
@@ -174,22 +174,22 @@ const examples: Record<IndustryPackId, Example> = {
 /** Optional wording checks for the original fictional input only. These never enter the model prompt. */
 const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: string; startsWith?: string }> = {
   "farm-to-fork": { requiredTerms: "origin", avoid: "Crate B" },
-  "weave-to-wear": { requiredTerms: "source", avoid: "cotton", startsWith: "Please" },
+  "weave-to-wear": { requiredTerms: "source\nL", avoid: "cotton", startsWith: "Please provide" },
   "material-to-machines": { requiredTerms: "date", avoid: "model N" },
   "source-to-sustenance": { requiredTerms: "date", avoid: "East" },
   "ubiquity-to-utility": { requiredTerms: "15" },
   "sip-to-sanitation": { requiredTerms: "date", avoid: "W1" },
   "digital-health-record": { requiredTerms: "reference", avoid: "denied" },
   "wellness-management": { requiredTerms: "noon\nroom" },
-  "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please" },
+  "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please confirm" },
   "clinical-lifecycle": { requiredTerms: "signature" },
   "professional-practice": { requiredTerms: "forms\nreview\nroom" },
   "life-technology": { requiredTerms: "large\ntext" },
   "drug-discovery": { requiredTerms: "R1\nreviewer" },
   "clinical-trials": { requiredTerms: "date", avoid: "certificate S" },
   "specialized-medicine": { requiredTerms: "invoice", avoid: "Box A" },
-  "future-of-work": { requiredTerms: "receipt", startsWith: "Please" },
-  "digital-payments": { requiredTerms: "20", avoid: "fraud", startsWith: "Please" },
+  "future-of-work": { requiredTerms: "receipt", startsWith: "Please send" },
+  "digital-payments": { requiredTerms: "20", avoid: "fraud", startsWith: "Please check" },
   "no-poverty": { requiredTerms: "dates" },
   "circular-economy": { requiredTerms: "30\n10", avoid: "$" },
   blockchain: { requiredTerms: "twice" },
@@ -198,22 +198,22 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "skills-training": { requiredTerms: "laptop\nfile\nprovided" },
   "specialized-education": { requiredTerms: "group" },
   "differently-abled": { requiredTerms: "text", avoid: "meets accessibility" },
-  "sustainable-communities": { requiredTerms: "reviewer", avoid: "Simulation A", startsWith: "Please" },
+  "sustainable-communities": { requiredTerms: "reviewer", avoid: "Simulation A", startsWith: "Please assign" },
   "sustainable-ports": { requiredTerms: "slot" },
   "sustainable-real-estate": { requiredTerms: "8\n9\n10\nopen\nclosed" },
   "virtual-infrastructure": { requiredTerms: "2" },
   "privacy-security-mobility": { requiredTerms: "route\nseat" },
   "freight-3pl-warehouse": { requiredTerms: "delayed", avoid: "parcel A" },
   "cognition-to-intelligence": { requiredTerms: "report\nuser" },
-  "networked-ecosystems": { requiredTerms: "review\ndate" },
+  "networked-ecosystems": { requiredTerms: "review\ndate", avoid: "contact date" },
   "os-sustainable-outcomes": { requiredTerms: "pilot\nowner" },
-  infotainment: { requiredTerms: "image", startsWith: "Please" },
+  infotainment: { requiredTerms: "image", startsWith: "Please add" },
   "partnerships-prosperity": { requiredTerms: "review\nPartner" },
-  "digital-citizens-rights": { requiredTerms: "request", startsWith: "Please" },
+  "digital-citizens-rights": { requiredTerms: "request\nD", startsWith: "Please tell us" },
   "dance-of-democracy": { requiredTerms: "4\nvenue" },
   "petition-to-law": { requiredTerms: "filed\nvote" },
   "citizen-services": { requiredTerms: "9\n3\nweekdays", avoid: "a.m." },
-  "public-private-collaboration": { requiredTerms: "date\naward", startsWith: "Please" }
+  "public-private-collaboration": { requiredTerms: "date\naward", startsWith: "Please supply" }
 };
 
 export function industryStarter(pack: IndustryPack) {

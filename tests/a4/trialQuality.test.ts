@@ -417,11 +417,15 @@ test("the direct request starters teach the opening, show it before consent and 
     const fields = new FormData();
     expect(readReplyRules(fields, pack.exampleChecks)).toBeUndefined();
     const option = replyRuleFields({}, { pack });
-    expect.soft(option, id).toContain("Start with “Please”");
-    expect.soft(pack.task, id).toContain("Please");
+    const opening = pack.exampleChecks.startsWith;
+    expect.soft(opening, id).toMatch(/^Please (?:provide|confirm|send|check|assign|add|tell|supply)\b/);
+    expect.soft(option, id).toContain(`Start with “${opening}”`);
+    expect.soft(pack.task, id).toContain(`“${opening}”`);
     fields.set("suggestedPhrase", pack.examplePhrase);
     const checks = replyRules.parse(readReplyRules(fields, pack.exampleChecks));
-    expect.soft(checks.startsWith, id).toBe("Please");
+    expect.soft(checks.startsWith, id).toBe(opening);
+    const indirect = "Please ask someone to " + sampleReplies[pack.id].slice("Please ".length);
+    expect.soft(matchReplyRules(indirect, checks), id).toContainEqual({ kind: "startsWith", passed: false });
     const sample = sampleReplies[pack.id];
     expect.soft(matchReplyRules(sample, checks).every(item => item.passed), id).toBe(true);
     const description = "I drafted the request. " + sample;
@@ -429,6 +433,17 @@ test("the direct request starters teach the opening, show it before consent and 
     fields.set("startsWith", "Would you");
     expect(readReplyRules(fields, pack.exampleChecks)).toEqual({ startsWith: "Would you" });
   }
+});
+
+test.each([
+  ["digital-citizens-rights", "Please tell us which office is responsible for the request."],
+  ["weave-to-wear", "Please provide the source for a linen roll."],
+  ["networked-ecosystems", "Contact date and review date are missing."]
+])("the suggested %s rules flag known omissions or changes of meaning", (id, answer) => {
+  const pack = industryStarters().find(row => row.id === id)!;
+  const rules = { include: pack.examplePhrase, ...pack.exampleChecks };
+  expect(matchReplyRules(answer, rules).every(item => item.passed)).toBe(false);
+  expect(matchReplyRules(sampleReplies[pack.id], rules).every(item => item.passed)).toBe(true);
 });
 
 test("the website gives a direct request using only supplied facts in the linen example", () => {
