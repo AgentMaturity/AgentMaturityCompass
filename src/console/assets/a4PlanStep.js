@@ -11,12 +11,15 @@ export function planDecision(readiness, ctx) {
     approved: step.status === "QUORUM_MET" && step.current && !step.needsReview };
 }
 
+function storageHeld(project) {
+  return Boolean(project?.residencyHeld || (project?.destinationRegistry && project.destinationRegistry !== "verified"));
+}
+
 // The approval engine can retain the same request status after a member loses a role.
 export function planReviewMatches(project, id) {
   const storage = project?.planStorage;
   return Boolean(id && storage?.matchesReview === true && storage.approvalRequestId === id &&
-    !storage.canRenew && !storage.needsNewVote && !project.residencyHeld &&
-    (!project.destinationRegistry || project.destinationRegistry === "verified"));
+    !storage.canRenew && !storage.needsNewVote && !storageHeld(project));
 }
 
 // The activation card and next-step guide must agree which signed request a person may decide.
@@ -30,8 +33,7 @@ export function planStep(ctx) {
   const drifted = storage?.status === "RESOURCE_DRIFTED";
   const reopen = storage?.status === "REVISION_CHANGED" || (drifted && ctx.project.stage === "activate");
   const wrongLink = Boolean(!drifted && ctx.inboxReviewId && (ctx.inboxReviewId !== id || id !== storage?.approvalRequestId));
-  const held = Boolean(ctx.project?.residencyHeld || (ctx.project?.destinationRegistry && ctx.project.destinationRegistry !== "verified")
-    || drifted || ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status));
+  const held = Boolean(storageHeld(ctx.project) || drifted || ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status));
   const current = !held && !wrongLink && planReviewMatches(ctx.project, id);
   const denied = status === "DENIED" && !storage?.canRenew;
   const needsReview = !denied && (storage?.canRenew || storage?.needsNewVote || storage?.status === "REVIEW_CHANGED" || ["EXPIRED", "CANCELLED"].includes(status));

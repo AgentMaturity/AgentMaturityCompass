@@ -100,7 +100,7 @@ describe("a second request's people in the A4 panel", () => {
     const vote = vi.spyOn(api, "apiGet").mockResolvedValue(detail);
     const holder = { isConnected: true, innerHTML: "", dataset: { a4Second: "r9", planDigest: "d1", planStatus: "PENDING" },
       getAttribute: () => "r9" };
-    const read = () => (planReviewCurrent as (...args: unknown[]) => Promise<boolean>)("p", "r9", "PENDING", { querySelector: () => holder });
+    const read = () => (planReviewCurrent as (...args: unknown[]) => Promise<boolean>)("p", "r9", "PENDING", { querySelector: () => holder, querySelectorAll: () => [] });
     try {
       expect(await read()).toBe(true);
       expect(holder.innerHTML).toContain("third");
@@ -110,12 +110,45 @@ describe("a second request's people in the A4 panel", () => {
       expect(holder.innerHTML).not.toContain("third");
       decision.requestDigestSha256 = "d1";
       storage.canRenew = true;
-      expect(await read()).toBe(false);
+      detail.status = "QUORUM_MET";
+      holder.dataset.planStatus = "QUORUM_MET";
+      expect(await planReviewCurrent("p", "r9", "QUORUM_MET")).toBe(false);
     } finally {
       project.mockRestore();
       vote.mockRestore();
     }
   });
+
+  test("a slower initial read cannot remove a recorded vote that the poll has shown", async () => {
+    const api = await import("../../src/console/assets/api.js");
+    const { planReviewCurrent, showSecondPeople } = await import("../../src/console/assets/a4Approvals.js");
+    const project = vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ planStorage: { matchesReview: true, approvalRequestId: "r9" } });
+    const detail = { status: "PENDING", requestIntegrity: { valid: true }, chainIntegrity: { valid: true },
+      request: { approvalRequestId: "r9", rolesAllowed: ["APPROVER"] }, decisions: [], quorum: { required: 2, received: 0 } };
+    let release!: () => void;
+    const first = new Promise<typeof detail>(resolve => { release = () => resolve(detail); });
+    const reads = vi.spyOn(api, "apiGet").mockReturnValueOnce(first).mockResolvedValue({
+      ...detail, decisions: [{ username: "third", decision: "APPROVE_EXECUTE", authentication: "authenticated", requestDigestSha256: "d1" }],
+      quorum: { required: 2, received: 1 }
+    });
+    const holder = { isConnected: true, innerHTML: "", dataset: { a4Second: "r9", planDigest: "d1", planStatus: "PENDING" },
+      getAttribute: () => "r9" };
+    const root = { querySelector: () => holder, querySelectorAll: () => [] };
+    try {
+      showSecondPeople(root);
+      await planReviewCurrent("p", "r9", "PENDING", root);
+      expect(holder.innerHTML).toContain("third");
+      release();
+      await first;
+      expect(holder.innerHTML).toContain("third");
+      expect(holder.innerHTML).toContain("1 of 2 approvals");
+    } finally {
+      release();
+      project.mockRestore();
+      reads.mockRestore();
+    }
+  });
+
 
   test("Activate shows the plan approval's people as the fallback; a failed read reveals it", () => {
     const html = start.renderStartHere(ctx("activate", "release_effect") as never);

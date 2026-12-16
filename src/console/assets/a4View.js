@@ -708,6 +708,11 @@ export function nameOf(ctx, key) {
  */
 export const completeLabel = (met, stage, readiness) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
   : (stage === "adapt" ? planDecision(readiness)?.label : null) ?? `Complete ${stageTitle(stage)}`);
+// The stage renders before the signed reviewer list arrives. Never offer a plan action on a placeholder.
+export function waitForPlanReview(requestId) {
+  return ` data-reviewers-for="${esc(requestId)}" disabled title="Check the plan and storage reviewers before applying these rules."`;
+}
+
 // Gate approvals can survive a second plan vote, and the old DOM can still be
 // visible while a poll checks the account. Never turn a signed-only click into
 // permission to apply workspace rules on a newer project head.
@@ -759,6 +764,8 @@ export function renderApprovalsBar(ctx) {
     ${list(old.decisions.map((decision) => decisionRow(decision)), "No decisions.")}</li>`);
   const otherStale = readiness.staleApprovals.filter((row) => !shownIds.has(row.decisionId))
     .map((row) => `<li>${strikeIfStale(`<code>${esc(row.decisionId)}</code>`, staleCodes.get(row.decisionId))} ${codes(row.reasonCodes)}</li>`);
+  const waitForNames = stage === "adapt" && met?.gate === "completion" && planDecision(readiness, ctx)?.mode === "apply"
+    ? waitForPlanReview(ctx.project?.planStorage?.approvalRequestId ?? "") : "";
   // Only what a person can do now is a button; the rest is listed under More with the reason in words (actionButton).
   const { html: buttons, rows: waiting } = collectNotNow(() => [
     actionButton("Approve", "approve", open ? pinned(approveOffer(allowed.decide, open, readiness, ctx.me)) : NO_OPEN_REQUEST),
@@ -767,7 +774,7 @@ export function renderApprovalsBar(ctx) {
     actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
     actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
       : met ? effectHold(met, readiness, ctx) ?? pinned(allowed.progress) : NOTHING_TO_USE,
-    `data-completion-pin="${esc(completionPin(ctx, met))}"`)].join(" "));
+    `data-completion-pin="${esc(completionPin(ctx, met))}"` + waitForNames)].join(" "));
   const { html: more, rows: moreNotNow } = collectNotNow(() => [actionButton("Hold", "hold", allowed.hold),
     actionButton("Deny", "deny", open ? pinned(allowed.decide) : NO_OPEN_REQUEST), allowed.resume ? actionButton("Resume", "resume", allowed.resume) : ""].join(" "));
   return `<section class="card a4-approvals"><h4>Approvals</h4>${gateChange ? gateChangeBanner(gateChange) : ""}

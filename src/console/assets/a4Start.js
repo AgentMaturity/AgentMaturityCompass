@@ -10,7 +10,7 @@ import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, st
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { practiceBanner, stageBanner } from "./a4View.js";
-import { actionButton, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
+import { actionButton, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -414,12 +414,12 @@ function peopleFormHtml(ctx) {
 }
 
 /** The primary action: one button (or link) per screen; a4.js moves to or presses the page control it names. */
-function primary(act, also, style = "a4-primary") {
+function primary(act, also, style = "a4-primary", hold = "") {
   if (!act) return "";
   if (act.copy) return `<button type="button" class="a4-primary" data-a4-copy-link>${esc(act.label)}</button> <span class="muted" role="status" data-a4-copy-status></span>`;
   if (act.href) return `<a class="button a4-primary" href="${esc(act.href)}">${esc(act.label)}</a>`;
   const target = act.press ? `[data-a4-action="${esc(act.press)}"]` : act.focus;
-  return `<button type="button" class="${style}" data-a4-go="${esc(target)}"${act.press ? " data-a4-press" : ""}${also ? ` data-a4-also="${esc(also)}"` : ""}>${esc(act.label)}</button>`;
+  return `<button type="button" class="${style}" data-a4-go="${esc(target)}"${hold}${act.press ? " data-a4-press" : ""}${also ? ` data-a4-also="${esc(also)}"` : ""}>${esc(act.label)}</button>`;
 }
 
 /** Who must approve the live gate of the viewed stage, why, and how to add a person; "" when no gate is live. */
@@ -462,6 +462,8 @@ export function renderStartHere(ctx) {
   const approved = stage === project.stage && live?.status === "QUORUM_MET";
   const plan = stage === "adapt" && (approved || project.planStorage?.retryGateId) ? planStep(ctx) : null;
   const planVoters = plan?.current && !plan.needsReview && ["PENDING", "QUORUM_MET"].includes(plan.status);
+  const hold = planVoters && plan.status === "QUORUM_MET" && (move.act?.press === "retry-activation" ||
+    (move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.mode === "apply")) ? waitForPlanReview(plan.id) : "";
   const second = approved && !plan ? pendingSecondRequest(ctx) : "";
   // Stopped: on hold, or this Studio cannot make the release (deployment.same_host); never only because no button is offered.
   // One state for the project's own stage (projectState, as Home and the Build page draw it); at that stage the person's own
@@ -497,7 +499,7 @@ export function renderStartHere(ctx) {
           <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
         </div></div>`
         : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
-      <div class="row wrap">${primary(move.act, move.also)}${primary(move.other, null, "secondary")}</div>${move.people ? peopleFormHtml(ctx) : ""}
+      <div class="row wrap">${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}</div>${move.people ? peopleFormHtml(ctx) : ""}
       ${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
       ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}

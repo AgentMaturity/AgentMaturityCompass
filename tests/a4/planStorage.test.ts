@@ -258,6 +258,17 @@ test("changes to approved storage or to its profile are checked again before con
       });
       await check(reviewers).toContainText("a4-owner", { timeout: 22_000 });
       await check(run, (await card.innerText()).slice(0, 660)).toBeEnabled({ timeout: 22_000 });
+      const retryGuide = page.locator(".a4-start").getByRole("button", { name: "Retry activation" });
+      const reviewUrl = "**/approvals/requests/" + await reviewers.getAttribute("data-a4-second") + "/view*";
+      await page.route(reviewUrl, route => route.fulfill({ status: 503, json: { error: "Names unavailable" } }));
+      await check(reviewers).toContainText("unavailable", { timeout: 24_000 });
+      await check(run).toBeDisabled();
+      await check(retryGuide).toBeDisabled();
+      expect(activeControlPlan(workspace)).toBeNull();
+      await page.unroute(reviewUrl);
+      await check(reviewers).toContainText("a4-owner", { timeout: 24_000 });
+      await check(run).toBeEnabled();
+      await check(retryGuide).toBeEnabled();
       await run.click();
       await check.poll(() => activeControlPlan(workspace)?.profile.deployment?.deploymentId, { timeout: 15_000 }).toBe(j.p.projectId);
     });
@@ -643,6 +654,46 @@ async function storageForVote() {
   await j.p.ok(alice, path, { ...here, action: "prepare", reviewDigest: preview.reviewDigest, confirmLocalStorage: true });
   return { j, gate };
 }
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for the checked names and withdraws on role loss without a project edit", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const { setUserRoles } = await import("../../src/auth/authApi.js");
+  const { j, gate } = await storageForVote();
+  const { workspace, alice } = j.t;
+  const id = await j.openEffect("adapt", "completion", gate);
+  const project = async () => (await j.p.get(alice)).body.data!;
+  const before = await project();
+  expect(before.planStorage).toMatchObject({ approvalRequestId: id, canRenew: false, matchesReview: true });
+  await studioProject(j, "activation", async (page, check) => {
+    let blocked = true, reads = 0;
+    await page.route("**/approvals/requests/" + id + "/view*", async route => {
+      reads++;
+      if (blocked) return route.fulfill({ status: 503, json: { error: "Reviewer details unavailable" } });
+      return route.continue();
+    });
+    await page.reload();
+    const names = page.locator("[data-a4-second][data-plan-status]");
+    const apply = page.locator('[data-a4-action="complete"]');
+    const guide = page.locator(".a4-start").getByRole("button", { name: "Apply rules to every agent" });
+    await check.poll(() => reads, { timeout: 18_000 }).toBeGreaterThan(0);
+    await check(names).toContainText("unavailable");
+    await check(apply).toBeDisabled();
+    await check(guide).toBeDisabled();
+    blocked = false;
+    await check(names).toContainText("a4-owner", { timeout: 24_000 });
+    await check(guide).toBeEnabled();
+    await check(apply).toBeEnabled();
+    // This changes the workspace role only. It does not append an A4 project transition or replace the request.
+    setUserRoles({ workspace, username: "a4-owner", roles: ["VIEWER"] });
+    const after = await project();
+    expect(after.headSeq).toBe(before.headSeq);
+    expect(after.planStorage).toMatchObject({ approvalRequestId: id, canRenew: true, matchesReview: true });
+    await check(names).toHaveCount(0, { timeout: 24_000 });
+    await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
+    await check(guide).toHaveCount(0);
+    expect(activeControlPlan(workspace)).toBeNull();
+  });
+}, 180_000);
 
 async function movePolicy(workspace: string) {
   const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
