@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
 import { activeFreezeStatus, assertPersonLifts, liftFreeze, liftFreezeAsync, liftFreezeForAuthority } from "./freezeEngine.js";
 import { dispatchAlert } from "./alerts.js";
-import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError, driftNotEvaluated,
+import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError,
   driftNotEvaluatedAlert, type DriftCheckResult } from "./driftDetector.js";
 
 /** Drift that could not be evaluated alerts the owner; an alert that cannot be delivered is said in the result, never swallowed. */
 async function alertWhenNotEvaluated<T extends DriftCheckResult>(workspace: string, result: T): Promise<T> {
-  if (!driftNotEvaluated(result)) return result;
+  // An empty history is expected on first use. Unverified rules cannot authorize an outbound alert.
+  if (result.comparison !== "EVIDENCE_UNAVAILABLE") return result;
   try {
     await dispatchAlert(workspace, driftNotEvaluatedAlert(result));
     return result;
@@ -24,6 +25,8 @@ export async function driftCheckCli(params: {
   against?: "previous";
 }): Promise<{
   agentId: string;
+  comparison: DriftCheckResult["comparison"];
+  confirmation?: DriftCheckResult["confirmation"];
   triggered: boolean;
   incidentId: string | null;
   reasons: string[];
@@ -35,6 +38,8 @@ export async function driftCheckCli(params: {
   }));
   return {
     agentId,
+    comparison: result.comparison,
+    ...(result.confirmation === undefined ? {} : { confirmation: result.confirmation }),
     triggered: result.triggered,
     incidentId: result.incidentId,
     reasons: result.reasons

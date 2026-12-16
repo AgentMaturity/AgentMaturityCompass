@@ -36,6 +36,8 @@ function loadRunRows(workspace: string, agentId: string, trusted = trustedHashes
 
 export interface DriftCheckResult {
   agentId: string;
+  comparison: "HISTORY_REQUIRED" | "EVIDENCE_UNAVAILABLE" | "RULES_UNAVAILABLE" | "COMPARED" | "TRIGGERED";
+  confirmation?: "confirmed" | "unconfirmed";
   triggered: boolean;
   ruleId: string | null;
   reasons: string[];
@@ -48,7 +50,8 @@ export interface DriftCheckResult {
  * Drift that could not be evaluated: the run history it compares is not whole (an unreadable ledger, a thinned, hidden or
  * unverifiable run). Alerting callers treat it as alertable, never as a clean non-trigger (security review 2026-10-31).
  */
-export function driftNotEvaluated(result: Pick<DriftCheckResult, "reasons">): boolean {
+export function driftNotEvaluated(result: Pick<DriftCheckResult, "reasons"> & Partial<Pick<DriftCheckResult, "comparison">>): boolean {
+  if (result.comparison !== undefined) return result.comparison !== "COMPARED" && result.comparison !== "TRIGGERED";
   return result.reasons.some((reason) => reason.startsWith("INSUFFICIENT_EVIDENCE"));
 }
 
@@ -72,13 +75,15 @@ function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResu
   const rows = loadRunRows(params.workspace, agentId, trustedHashes(scan.runs)), runs = rows.map(row => row.run);
   // Another agent's copy is left out and reported, never blocking, so planting one cannot silence a freeze.
   const unverified = scan.foreign.map(reason => `UNVERIFIED: ${reason}; excluded from drift`);
-  const empty = (reasons: string[], previousRunId: string | null, currentRunId: string | null): { result: DriftCheckResult } => ({ result: {
-    agentId, triggered: false, ruleId: null, reasons: [...reasons, ...unverified], previousRunId, currentRunId, incidentId: null } });
+  const empty = (comparison: Exclude<DriftCheckResult["comparison"], "TRIGGERED">, reasons: string[], previousRunId: string | null, currentRunId: string | null): { result: DriftCheckResult } => ({ result: {
+    agentId, comparison, triggered: false, ruleId: null, reasons: [...reasons, ...unverified], previousRunId, currentRunId, incidentId: null } });
   // This agent's history is not whole (unreadable ledger, deleted, hidden, renamed, duplicated or unanchored runs): the
   // pair drift would compare may be stale, so it is never evaluated and never reported as a clean non-trigger.
-  if (scan.untrusted.length > 0) return empty([`INSUFFICIENT_EVIDENCE: ${scan.untrusted.join("; ")}; drift not evaluated`], null, runs.at(-1)?.runId ?? null);
-  if (rows.length !== scan.runs.length) return empty(["INSUFFICIENT_EVIDENCE: verified run files changed or could not be read; drift not evaluated"], null, null);
-  if (runs.length < 2) return empty(["not enough runs for drift comparison"], null, runs.at(-1)?.runId ?? null);
+  if (scan.untrusted.length > 0) return empty("EVIDENCE_UNAVAILABLE", [`INSUFFICIENT_EVIDENCE: ${scan.untrusted.join("; ")}; drift not evaluated`], null, runs.at(-1)?.runId ?? null);
+  if (rows.length !== scan.runs.length) return empty("EVIDENCE_UNAVAILABLE", ["INSUFFICIENT_EVIDENCE: verified run files changed or could not be read; drift not evaluated"], null, null);
+  if (params.currentRunId !== undefined && !runs.some(run => run.runId === params.currentRunId))
+    return empty("EVIDENCE_UNAVAILABLE", ["INSUFFICIENT_EVIDENCE: the requested run is unavailable; drift not evaluated"], null, null);
+  if (runs.length < 2) return empty("HISTORY_REQUIRED", ["not enough runs for drift comparison"], null, runs.at(-1)?.runId ?? null);
   const select = (values: ReturnType<typeof loadRunRows>) => {
     const current = (params.currentRunId ? values.find(row => row.run.runId === params.currentRunId) : values.at(-1)) ?? values.at(-1)!;
     const prior = values.filter(row => row.run.ts < current.run.ts);
@@ -86,24 +91,26 @@ function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResu
     return { current, previous: prior.at(-1), baseline };
   };
   const selected = select(rows);
-  if (!selected.previous) return empty(["not enough previous runs for drift comparison"], null, selected.current.run.runId);
+  if (!selected.previous) return empty("HISTORY_REQUIRED", ["not enough previous runs for drift comparison"], null, selected.current.run.runId);
   const { current, previous } = { current: selected.current.run, previous: selected.previous.run };
   // A tampered, unreadable or newer unsealed run means the selected pair may be stale: report it, never decide on it (WP37).
   const blocking = refusedRunsBlocking(scanVerifiedRuns(params.workspace, agentId).refused, current.ts);
-  if (blocking.length > 0) return empty([`INSUFFICIENT_EVIDENCE: unverifiable diagnostic run(s) ${blocking.map(row => row.file).join(", ")}; drift not evaluated`], previous.runId, current.runId);
+  if (blocking.length > 0) return empty("EVIDENCE_UNAVAILABLE", [`INSUFFICIENT_EVIDENCE: unverifiable diagnostic run(s) ${blocking.map(row => row.file).join(", ")}; drift not evaluated`], previous.runId, current.runId);
   let alerts: ReturnType<typeof captureVerifiedAlertsConfig>;
   try { alerts = captureVerifiedAlertsConfig(params.workspace); }
-  catch (error) { return empty([`alerts config invalid: ${error instanceof Error ? error.message : "unknown"}`], previous.runId, current.runId); }
+  catch (error) { return empty("RULES_UNAVAILABLE", [`alerts config invalid: ${error instanceof Error ? error.message : "unknown"}`], previous.runId, current.runId); }
+  if (alerts.config.alerts.rules.length === 0)
+    return empty("RULES_UNAVAILABLE", ["alerts config invalid: no drift rules"], previous.runId, current.runId);
   const assurance = () => latestAssuranceByPack({ workspace: params.workspace, agentId, windowStartTs: current.windowStartTs, windowEndTs: current.windowEndTs });
   const baseline = selected.baseline.map(row => row.run);
   let assuranceByPack: ReturnType<typeof assurance>, evaluated: ReturnType<typeof evaluateDriftRules>;
   // A refused newer assurance report throws INSUFFICIENT_EVIDENCE as well (security sweep 2026-10-31).
   try { assuranceByPack = assurance(); evaluated = evaluateDriftRules({ config: alerts.config, previousRun: previous, baselineRuns: baseline, currentRun: current, assuranceByPack }); }
   catch (error) {
-    if (error instanceof Error && error.message.startsWith("INSUFFICIENT_EVIDENCE:")) return empty([error.message], previous.runId, current.runId);
+    if (error instanceof Error && error.message.startsWith("INSUFFICIENT_EVIDENCE:")) return empty("EVIDENCE_UNAVAILABLE", [error.message], previous.runId, current.runId);
     throw error;
   }
-  if (!evaluated.triggered || !evaluated.ruleId) return empty(evaluated.reasons, previous.runId, current.runId);
+  if (!evaluated.triggered || !evaluated.ruleId) return empty("COMPARED", evaluated.reasons, previous.runId, current.runId);
   const rule = alerts.config.alerts.rules.find(item => item.id === evaluated.ruleId)!;
   const used = new Set<string>();
   for (const row of alerts.config.alerts.rules) { for (const id of Object.keys(row.when.assuranceDropBelow)) used.add(id); if (row === rule) break; }
@@ -264,7 +271,7 @@ async function finishDriftCheck(params: DriftCheckParams, ready: ReadyDrift, inc
       completed.push("alert");
     }
 
-    return { agentId, triggered: true, ruleId: evaluated.ruleId, reasons: evaluated.reasons,
+    return { agentId, comparison: "TRIGGERED", confirmation: evaluated.confirmation, triggered: true, ruleId: evaluated.ruleId, reasons: evaluated.reasons,
       previousRunId: previous.runId, currentRunId: current.runId, incidentId: incident.incidentId };
   } catch (error) {
     if (!checked) throw error;

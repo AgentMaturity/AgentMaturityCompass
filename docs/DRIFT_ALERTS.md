@@ -25,6 +25,23 @@ amc freeze status --agent <id>
 amc freeze lift --agent <id> --incident <incidentId>
 ```
 
+## Read a score comparison
+
+Run `amc drift check --agent <id> --against previous`. Studio shows the same comparison on **Drift**.
+Match `comparison` and the exit code before acting on a result. An absent or unrecognized result is a reason to stop and check the installation.
+
+| Comparison | Exit | Meaning |
+| --- | --- | --- |
+| `HISTORY_REQUIRED` | 3 | AMC needs a prior full score for this agent. Collect evidence before scoring again. |
+| `RULES_UNAVAILABLE` | 3 | An owner must check or restore the signed drift rules. An empty rule list cannot pass. |
+| `EVIDENCE_UNAVAILABLE` | 3 | Check the run history, measurements and signatures. A missing requested run cannot be replaced by a different run. |
+| `TRIGGERED` | 2 | Review the incident and the `confirmation` field. An unconfirmed drop can still trigger a configured pause. |
+| `COMPARED` | 0 | No configured rule fired. Check the reasons for records excluded from the comparison. |
+
+This table applies to the full-score comparison. The observed traffic check has its own result.
+When history is short or rules cannot be verified, AMC skips outgoing drift alerts.
+An unreadable history can generate an alert through a verified channel. A nonzero exit can also mean the command itself failed.
+
 ## Observed change
 
 `amc drift check --against observed` reads what AMC recorded about the agent's traffic in the window: replies that went

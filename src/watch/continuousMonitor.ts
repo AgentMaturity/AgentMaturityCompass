@@ -337,9 +337,9 @@ export class ContinuousMonitor extends EventEmitter {
         this.metrics.activeIncidents += 1;
         await this.handleDriftDetected(result);
       } else if (driftNotEvaluated(result)) {
-        // A history that is not whole is never a clean non-trigger (security review 2026-10-31): count it and alert.
+        // Count missing history and invalid rules. Only an evidence failure needs an alert under verified rules.
         this.metrics.driftNotEvaluated += 1;
-        if (this.config.enableWebhooks) {
+        if (this.config.enableWebhooks && result.comparison === "EVIDENCE_UNAVAILABLE") {
           try {
             await dispatchAlert(this.config.workspace, driftNotEvaluatedAlert(result));
           } catch (error) {

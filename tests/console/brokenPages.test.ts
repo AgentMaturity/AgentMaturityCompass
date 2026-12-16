@@ -396,6 +396,22 @@ describe("drift results in Studio", () => {
     }
   });
 
+  test("a stable comparison code decides guidance even after the reason text changes", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const render = (comparison: string, reasons: string[] = []) => driftResult("health-a", { ...run, comparison, reasons });
+    expect(render("HISTORY_REQUIRED", ["Get another score."])).toContain("Two full scores are needed");
+    expect(render("RULES_UNAVAILABLE")).toContain("alert rules");
+    expect(render("EVIDENCE_UNAVAILABLE")).toContain("AMC could not verify enough evidence");
+    expect(render("COMPARED")).toContain("No drift rule fired");
+    for (const value of ["TRIGGERED", "unrecognized", "EVIDENCE_UNAVAILABLE", "RULES_UNAVAILABLE"])
+      expect(render(value)).not.toContain("No drift rule fired");
+    for (const confirmation of ["unconfirmed", undefined]) {
+      const out = driftResult("health-a", { ...run, comparison: "TRIGGERED", confirmation, ruleId: "sample",
+        incidentId: "example", triggered: true, reasons: ["unavailable inputs"] });
+      expect(out).toContain("unconfirmed");
+    }
+  });
+
   test("name the next step for empty history, uncertain results and alerts", async () => {
     const { driftResult } = await import("../../src/console/assets/driftView.js");
     const few = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] });
