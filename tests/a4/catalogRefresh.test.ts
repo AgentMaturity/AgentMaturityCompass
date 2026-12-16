@@ -23,11 +23,13 @@ import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, aspireAnswers, type Who } from "./a4Harness.js";
 import { ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
 
-const release = vi.hoisted(() => ({ prior: true }));
+const release = vi.hoisted(() => ({ prior: true, referenceOnly: false }));
 const delta = JSON.parse(readFileSync(new URL("../fixtures/catalog/upgrade/prior-0.1.7.json", import.meta.url), "utf8")) as
   Pick<CatalogLockfile, "catalog" | "register" | "vocabulary" | "controls" | "packs" | "sources">;
 
 function priorLock(current: CatalogLockfile): CatalogLockfile {
+  if (release.referenceOnly) return { ...current, register: { ...current.register,
+    digest: "sha256:966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676" } };
   return { ...current, ...delta,
     controls: current.controls.map(row => delta.controls.find(old => old.id === row.id) ?? row),
     sources: current.sources.map(row => delta.sources.find(old => old.controlId === row.controlId && old.citationKey === row.citationKey) ?? row)
@@ -39,7 +41,7 @@ vi.mock("../../src/catalog/admission/gate.js", async original => {
   const actual = await original<typeof import("../../src/catalog/admission/gate.js")>();
   return { ...actual, loadAdmittedCatalog: (...args: Parameters<typeof actual.loadAdmittedCatalog>) => {
     const catalog = actual.loadAdmittedCatalog(...args);
-    if (!release.prior) return catalog;
+    if (!release.prior || release.referenceOnly) return catalog;
     const controls = new Map(catalog.controls);
     for (const prior of delta.controls) controls.set(prior.id, { ...controls.get(prior.id)!, version: prior.version });
     return { ...catalog, controls };
@@ -52,7 +54,7 @@ vi.mock("../../src/catalog/compiler/compile.js", async original => {
     const plan = actual.compilePlan(input);
     if (!release.prior) return plan;
     const { digest: _digest, ...body } = plan;
-    const requirements = plan.requirements.map(row => {
+    const requirements = release.referenceOnly ? plan.requirements : plan.requirements.map(row => {
       const old = delta.controls.find(c => c.id === row.controlId);
       return old ? { ...row, controlVersion: old.version, controlDigest: old.digest } : row;
     });
@@ -72,7 +74,7 @@ vi.mock("../../src/catalog/lockfile.js", async original => {
 });
 
 vi.setConfig({ testTimeout: 240_000 });
-afterEach(() => { release.prior = true; cleanupGovernanceFixtures(); });
+afterEach(() => { release.prior = true; release.referenceOnly = false; cleanupGovernanceFixtures(); });
 
 const route = "/api/v1/a4/catalog-refresh";
 
@@ -102,7 +104,7 @@ async function activatedFinanceProject(prepare?: (workspace: string) => Promise<
   await j.openEffect("adapt", "completion", gate);
   const result = await j.complete("adapt", gate);
   expect(result.status, JSON.stringify(result.body).slice(0, 400)).toBeLessThan(300);
-  expect(activeControlPlan(j.t.workspace)?.lock.catalog.version).toBe("0.1.7");
+  expect(activeControlPlan(j.t.workspace)?.lock.catalog.version).toBe(release.referenceOnly ? "0.1.10" : "0.1.7");
   expect(loadActiveCompiledPolicy(j.t.workspace)?.revision).toBe(1);
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FINISHED");
   release.prior = false;
@@ -120,6 +122,11 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   const preview = await get(alice);
   expect(preview.status, JSON.stringify(preview.body).slice(0, 400)).toBe(200);
   expect(preview.body.data).toMatchObject({ projectId: j.p.projectId, before: "0.1.7", after: "0.1.10", canRequest: true });
+  const register = preview.body.data!.registerChange as { original: string; updated: string; changes: { id: string; fields: unknown[] }[] };
+  expect(register.original).toBe(before.lock.register.digest);
+  expect(register.updated).toBe("sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131");
+  expect(register.changes).toHaveLength(33);
+  expect(register.changes.find(item => item.id === "eu-eidas2")?.fields).toContainEqual(expect.objectContaining({ field: "keyDates" }));
   const changes = preview.body.data!.sourceChanges as Array<{ previous: CatalogLockfile["sources"][number]; updated: CatalogLockfile["sources"][number] }>;
   expect(changes).toHaveLength(delta.sources.length);
   expect(changes.map(row => row.previous)).toEqual(expect.arrayContaining(delta.sources));
@@ -181,6 +188,16 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
     const { digest: _old, ...rest } = clone;
     return { ...rest, digest: digestOf(rest) };
   };
+  for (const digest of [
+    "966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676", "f3b1a921ba184325787135adf5e7b6b300eb86e9a903b02023f4b7977695dde4",
+    "365fa90b26c0f37bf05811780ee64d6fd493f406ab5c9dbfd2b1d75848660924", "8300d8f0ad60c7c094734824aba21c2e14f81609b93d968257b9255df87ef22f"
+  ]) {
+    const earlier = revise(plan => { plan.lock.register.digest = "sha256:" + digest; });
+    expect(() => assertCatalogRefresh(earlier, active)).not.toThrow();
+    expect(() => assertCatalogRefresh(active, earlier)).toThrow();
+    expect(() => assertCatalogRefresh(earlier, revise(plan => { plan.runtimePolicy.policyDigest = "tampered"; }))).toThrow();
+  }
+  expect(() => assertCatalogRefresh(revise(plan => { plan.lock.register.digest = "sha256:" + "3".repeat(64); }), active)).toThrow();
   for (const changed of [
     revise(plan => { plan.profile.sha256 = "1".repeat(64); }),
     revise(plan => { plan.requirements[0]!.mandatory = !plan.requirements[0]!.mandatory; }),
@@ -196,6 +213,7 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
 // The built server has no historical mocks. Three fresh browser contexts use real
 // fixture accounts and owner factors. Only the local Studio origin is allowed.
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people update the catalog from the held Studio home", async () => {
+  const ownerWidth = process.env.AMC_DESKTOP_BROWSER === "1" ? 1360 : 320;
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { pathToFileURL } = await import("node:url");
   const { resolve } = await import("node:path");
@@ -234,8 +252,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         return page;
       }
-      const requester = await enter("alice", "p235-alice-password", 320);
+      const requester = await enter("alice", "p235-alice-password", ownerWidth);
       await requester.getByText("Check what changed", { exact: true }).click();
+      const updates = requester.locator("#catalogReview .catalog-rule-change");
+      await check(updates).toHaveCount(33);
+      const wallet = updates.filter({ hasText: "eu-eidas2" });
+      await wallet.locator("summary").click();
+      await check(wallet).toContainText("Previous dates");
+      await check(wallet).toContainText("Updated dates");
+      await check(wallet.getByRole("link").last()).toHaveAttribute("href", /^https:\/\//);
       const references = requester.locator("#catalogReview .catalog-source");
       await check(references).toHaveCount(delta.sources.length);
       await references.first().locator("summary").click();
@@ -251,7 +276,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
       expect((await requester.request.post(server.url + "/auth/first-owner")).status()).toBe(403);
       await requester.getByRole("button", { name: "Request review" }).click();
       await check(requester.locator("#catalogReview")).toContainText("0 of 2");
-      for (const [username, password, width] of [["bob", "p235-bob-password", 1280], ["a4-owner", "p235-owner-password", 320]] as const) {
+      for (const [username, password, width] of [["bob", "p235-bob-password", 1280], ["a4-owner", "p235-owner-password", ownerWidth]] as const) {
         const reviewer = await enter(username, password, width);
         await reviewer.getByRole("button", { name: "Approve update" }).click();
         await check(reviewer.locator("#catalogReview")).toContainText(username === "bob" ? "1 of 2" : "2 of 2", { timeout: 12_000 });
@@ -276,7 +301,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
   } finally { await restarted.close(); }
 });
 
-test("CLI owners can inspect and request the same held review without Studio", async () => {
+test.each([false, true])("CLI owners can inspect and request the same held review without Studio (register only = %s)", async referenceOnly => {
+  release.referenceOnly = referenceOnly;
+  // Each distribution memoizes its lock once at startup. This case simulates a second distribution in the same worker.
+  if (referenceOnly) {
+    const policy = await import("../../src/a4/adaptPolicy.js");
+    const { lockDigestOf } = await import("../../src/a4/spec/adapt.js");
+    const { buildCatalogLock } = await import("../../src/catalog/lockfile.js");
+    const { loadAdmittedCatalog } = await import("../../src/catalog/admission/gate.js");
+    vi.spyOn(policy, "shippedLockDigest").mockReturnValue(lockDigestOf(buildCatalogLock(loadAdmittedCatalog())));
+  }
   const { registerA4Commands } = await import("../../src/cli-a4-commands.js");
   const { Command } = await import("commander");
   const { loginAs } = await import("../governor/governanceFixture.js");
@@ -294,12 +328,20 @@ test("CLI owners can inspect and request the same held review without Studio", a
     };
     const preview = await run();
     expect(preview).toMatchObject({ projectId: project.p.projectId, canRequest: true, status: "NEW" });
+    if (referenceOnly) {
+      expect(preview).toMatchObject({ before: "0.1.10", after: "0.1.10", changedControls: [], sourceChanges: [] });
+      expect((preview as unknown as { registerChange: { changes: unknown[] } }).registerChange.changes).toHaveLength(22);
+      const plain = new Command().exitOverride();
+      registerA4Commands(plain);
+      await plain.parseAsync(["node", "amc", "a4", "catalog-refresh", "--session-token-file", tokenFile]);
+      expect(log.mock.calls.flat().join("\n")).toContain("eu-eidas2");
+    }
     const request = await run("request", "--review-digest", preview.reviewDigest);
     expect(request.status).toBe("PENDING");
     expect(request.approvalRequestId).toBeTruthy();
     expect((await run()).approvalRequestId).toBe(request.approvalRequestId);
     expect(() => assertStorageAdmission(project.t.workspace)).toThrow(EgressBlocked);
-  } finally { process.exitCode = code; log.mockRestore(); cwd.mockRestore(); }
+  } finally { process.exitCode = code; log.mockRestore(); cwd.mockRestore(); vi.restoreAllMocks(); }
 });
 
 test("a stricter signed approval rule and a demoted reviewer both invalidate old votes", async () => {

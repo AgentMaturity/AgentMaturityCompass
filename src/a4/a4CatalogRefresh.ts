@@ -12,6 +12,7 @@ import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
 import { compileInputs } from "../catalog/compileInputs.js";
 import { activateControlPlan, activeControlSnapshot } from "../catalog/compiler/activate.js";
+import { compareRegisters } from "../catalog/compiler/registerComparison.js";
 import { assertCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, changedSourceReferences } from "../catalog/compiler/catalogRefresh.js";
 import { compilePlan, parseDeploymentProfile } from "../catalog/compiler/compile.js";
 import { signPlan } from "../catalog/compiler/sign.js";
@@ -117,6 +118,7 @@ function comparison(route: A4Route) {
   const view = {
     projectId, projectName: project.name, before: before.lock.catalog.version, after: next.lock.catalog.version,
     originalPlan: before.digest, updatedPlan: next.digest, policyDigest: before.runtimePolicy.policyDigest, reviewDigest,
+    registerChange: compareRegisters(before.lock.register.digest, next.lock.register.digest),
     sourceChanges: changedSourceReferences(before, next), approvalPolicySha256, storageRegistrySha256: refresh.storageRegistrySha256,
     changedControls: next.requirements.filter((row, index) => row.controlDigest !== before.requirements[index]?.controlDigest)
       .map(row => ({ id: row.controlId, title: catalog.controls.get(row.controlId)?.title, applies: row.applicability })),

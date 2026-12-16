@@ -330,6 +330,18 @@ function registerReads(a4: Command): void {
         console.log(`${safe(result.projectName)} · catalog ${safe(result.before)} → ${safe(result.after)} · ${safe(result.status)}`);
         console.log(`${safe(result.received)} of ${safe(result.required)} approvals. The compiled policy and evidence requirements match.`);
         for (const row of (result.changedControls as Data[])) console.log(`${safe(row.id)}  ${safe(row.title)} (${safe(row.applies)})`);
+        const register = result.registerChange as Data;
+        if (register.original !== register.updated) {
+          console.log(`Register ${safe(register.original)} → ${safe(register.updated)}`);
+          console.log(`Added publisher domains · ${safe(register.addedHosts)}  Removed · ${safe(register.removedHosts)}`);
+          for (const item of register.changes as Data[]) {
+            console.log(`${safe(item.id)}  ${safe(item.title)}`);
+            for (const field of item.fields as Data[]) {
+              console.log(`  Previous ${safe(field.field)} · ${safe(JSON.stringify(field.previous))}`);
+              console.log(`  Updated ${safe(field.field)} · ${safe(JSON.stringify(field.updated))}`);
+            }
+          }
+        }
         for (const row of (result.sourceChanges as Data[])) {
           const updated = row.updated as Data;
           console.log(`${safe(updated.controlId)} · ${safe(updated.citationKey)} · ${safe(row.applicability)} · citation in scope: ${safe(row.inScope)}`);

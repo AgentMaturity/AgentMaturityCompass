@@ -20,9 +20,12 @@
 /* Digests, reason codes and ids are long unbroken strings: wrap them instead of clipping them at phone width. */
 #app code { overflow-wrap: anywhere; }
 #catalogReview { overflow-wrap: anywhere; }
-#catalogReview .catalog-source { padding-block: 10px; border-top: 1px solid var(--border); }
-#catalogReview .catalog-source summary { cursor: pointer; line-height: 1.55; }
-#catalogReview .catalog-source a { text-decoration: underline; }
+#catalogReview .catalog-comparison { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(22rem,100%),1fr)); gap: 16px; overflow-wrap: anywhere; }
+#catalogReview .catalog-comparison > div { min-width: 0; }
+#catalogReview .catalog-comparison li { margin-block: 6px; }
+#catalogReview :is(.catalog-source,.catalog-rule-change) { padding-block: 10px; border-top: 1px solid var(--border); }
+#catalogReview :is(.catalog-source,.catalog-rule-change) summary { cursor: pointer; line-height: 1.55; }
+#catalogReview :is(.catalog-source,.catalog-rule-change) a { text-decoration: underline; }
 
 /* First-run guidance (a4Start.js): the "What to do now" panel and its one primary action. */
 .a4-now { font-size: 1.05rem; }

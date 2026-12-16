@@ -39,6 +39,42 @@ function reference({ previous, updated, applicability, inScope }) {
     ${source("Previous source", previous)}${source("Updated source", updated)}</details>`;
 }
 
+const referenceLabels = { keyDates: "dates", agentObligations: "duties", openQuestions: "open questions", sources: "sources",
+  citation: "citation", lastReviewed: "review date", instrument: "title", bindingForce: "legal force", verified: "verification",
+  taskStatus: "review status", affectedPacks: "packs", provenance: "source notes", codeSurfaces: "features", digestRows: "records",
+  catalogueIds: "catalog IDs", ref: "reference", retrievedAt: "retrieved", fetched: "retrieved successfully", id: "ID" };
+
+function referenceValue(value) {
+  if (value == null) return "None recorded";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.length
+    ? `<ul>${value.map(item => `<li>${referenceValue(item)}</li>`).join("")}</ul>` : "None recorded";
+  if (typeof value === "object") return Object.entries(value).map(([key, item]) => {
+    const label = referenceLabels[key] ?? key;
+    if (key === "url" && /^https:\/\/[^\s]+$/i.test(item))
+      return `<a href="${esc(item)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(item)}</a>`;
+    return `<span><strong>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</strong> ${referenceValue(item)}</span>`;
+  }).join("<br>");
+  return esc(value);
+}
+
+function registerReview(change) {
+  if (!change || change.original === change.updated) return "";
+  return `<h3>${change.changes.length} changes to the regulatory register</h3>
+    <p>These entries cover all fields. Check which ones apply here. Previous text shows what AMC recorded at the time.
+    Confirm the current rules with the publisher before you act.</p>
+    ${change.changes.map(row => `<details class="catalog-rule-change">
+      <summary>${row.added ? "Added · " : ""}${esc(row.title)} · ${esc(row.id)}</summary>
+      <p>${esc(row.stations.join(" · "))}</p>
+      ${row.fields.map(({ field, previous, updated }) => `<div class="catalog-comparison">
+        <div><h4>Previous ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(previous)}</div>
+        <div><h4>Updated ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(updated)}</div></div>`).join("")}
+    </details>`).join("")}
+    ${change.addedHosts.length ? `<p>New publisher domains · ${esc(change.addedHosts.join(", "))}</p>` : ""}
+    ${change.removedHosts.length ? `<p>Removed publisher domains · ${esc(change.removedHosts.join(", "))}</p>` : ""}
+    <p>Previous register<br><code>${esc(change.original)}</code><br>Updated register<br><code>${esc(change.updated)}</code></p>`;
+}
+
 function details(view) {
   const controls = view.changedControls.filter(row => row.applies !== "not_applicable");
   const hashes = [["Original plan", view.originalPlan], ["Updated plan", view.updatedPlan], ["Unchanged policy", view.policyDigest],
@@ -51,6 +87,7 @@ function details(view) {
     ${view.sourceChanges.length ? `<h3>${view.sourceChanges.length} source changes across the catalog</h3>
       <p>Expand a reference to compare editions. Links open the publisher’s site in a new tab.</p>
       ${view.sourceChanges.map(reference).join("")}` : "<p>The source references are unchanged.</p>"}
+    ${registerReview(view.registerChange)}
     <ul class="a4-rows">${hashes.map(([label, value]) => `<li>${label}<br><code>${esc(value)}</code></li>`).join("")}</ul></details>`;
 }
 
@@ -59,10 +96,10 @@ function draw(view) {
   const status = view.status === "STALE" ? "Review needed again" : view.status === "NEW" ? `Needs approval from at least ${view.required} other accounts` :
     `${view.received} of ${view.required} approvals recorded`;
   root.innerHTML = `<section class="card a4-card" id="catalogReview" aria-labelledby="catalogTitle">
-    <p class="muted">${esc(view.projectName)} · Catalog ${esc(view.before)} → ${esc(view.after)}</p>
+    <p class="muted">${esc(view.projectName)} · Catalog ${esc(view.before)}${view.before === view.after ? " · Reference update" : ` → ${esc(view.after)}`}</p>
     <h2 id="catalogTitle" tabindex="-1">${applied ? "Update applied" : "Work is paused for a catalog review"}</h2>
     <p>AMC checked the original instructions against the updated catalog. The agent keeps the same permissions, tool limits and evidence requirements.</p>
-    ${applied ? "" : `<p>The catalog adds industry choices${view.changedControls.length ? " and updates source references" : ""}. This review can update the references on this workspace’s active plan.</p>`}
+    ${applied ? "" : `<p>${view.before === view.after ? "The catalog version stayed the same. The regulatory register changed." : "The catalog adds industry choices and updates references."} The review can update this workspace’s active plan.</p>`}
     ${applied ? "" : `<p>Check each change for this workspace. AMC checks separate accounts. You need to confirm who controls them.
       If a source is wrong, decline the update. After applying, pause the agent and request a full plan review to correct it.</p>`}
     <p role="status"><strong>${esc(status)}</strong>${["PENDING", "QUORUM_MET"].includes(view.status) && view.expiresAt ?
