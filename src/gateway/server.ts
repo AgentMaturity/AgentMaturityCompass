@@ -1,3 +1,4 @@
+import { joinPath, routePath } from "./upstreamPath.js";
 import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
@@ -109,27 +110,6 @@ function toHeaderObject(headers: IncomingHttpHeaders): Record<string, string | s
 }
 
 
-function joinPath(basePathname: string, forwardedPathname: string): string {
-  const left = basePathname.endsWith("/") ? basePathname.slice(0, -1) : basePathname;
-  const right = forwardedPathname.startsWith("/") ? forwardedPathname : `/${forwardedPathname}`;
-  if (!left) {
-    return right;
-  }
-  if (right === "/") {
-    return left || "/";
-  }
-  return `${left}${right}`;
-}
-function routePath(pathname: string, route: GatewayConfig["routes"][number]): string {
-  if (!route.stripPrefix) {
-    return pathname;
-  }
-  const stripped = pathname.slice(route.prefix.length);
-  if (!stripped) {
-    return "/";
-  }
-  return stripped.startsWith("/") ? stripped : `/${stripped}`;
-}
 function normalizeResponseHeaders(headers: IncomingHttpHeaders): Record<string, string> {
   const out = Object.create(null) as Record<string, string>;
   for (const [key, value] of Object.entries(headers)) {

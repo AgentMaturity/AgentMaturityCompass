@@ -1,7 +1,7 @@
 import { listAssurancePacks } from "../assurance/packs/index.js";
 import { applicabilityLimit } from "../diagnostic/applicabilityLimits.js";
 import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
-import { replayableQuestionRow } from "../diagnostic/questionScoreExplainability.js";
+import { replayableQuestionRow } from "../diagnostic/questionEvidenceReplay.js";
 import { getQuestionSet } from "../diagnostic/questionSets.js";
 import { listTrustedRuns } from "../governor/runTrust.js";
 import { openLedger } from "../ledger/ledger.js";
