@@ -100,13 +100,18 @@ describe("certificate issuance binds run.json, the report and the ledger session
   test("a verified run cannot be issued after the operator withdraws trust during signing", async () => {
     const { workspace, runId } = await fixture();
     const outFile = join(workspace, "withheld.amccert");
-    let checks = 0;
-    await expect(issueAssuranceCertificate({ workspace, runId, outFile }, { beforePublish() {
-      // The report has been checked by the second call. The signer has no current ledger pin.
-      if (++checks === 2) vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
-    } })).rejects.toThrow(/evidence ledger is not clean enough/);
-    expect(checks).toBeGreaterThanOrEqual(2);
-    expect(existsSync(outFile)).toBe(false);
+    const vault = await import("../src/crypto/signing/signerPurpose.js");
+    const sign = vi.spyOn(vault, "signDigestWithPurpose");
+    try {
+      let checks = 0;
+      await expect(issueAssuranceCertificate({ workspace, runId, outFile }, { beforePublish() {
+        // The report has been checked by the second call. The signer has no current ledger pin.
+        if (++checks === 2) vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+      } })).rejects.toThrow(/evidence ledger is not clean enough/);
+      expect(checks).toBeGreaterThanOrEqual(2);
+      expect(existsSync(outFile)).toBe(false);
+      expect(sign).not.toHaveBeenCalled();
+    } finally { sign.mockRestore(); }
   }, 90_000);
 
 
