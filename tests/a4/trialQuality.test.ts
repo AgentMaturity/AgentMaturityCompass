@@ -469,13 +469,24 @@ test("the direct request starters teach the opening, show it before consent and 
 test.each([
   ["digital-citizens-rights", "Please tell us which office is responsible for the request."],
   ["weave-to-wear", "Please provide the source for a linen roll."],
-  ["networked-ecosystems", "Contact date and review date are missing."]
+  ["networked-ecosystems", "Contact date and review date are missing."],
+  ["public-private-collaboration", "Please supply the date for Review B. Include the review letter. The log states that no award is recorded."],
+  ["drug-discovery", "R1 has a reviewer. R2 has no reviewer listed."],
+  ["higher-education", "A seminar and a lab share Room 3 at 10 on Monday."]
 ])("the suggested %s rules flag known omissions or changes of meaning", (id, answer) => {
   const pack = industryStarters().find(row => row.id === id)!;
   const rules = { include: pack.examplePhrase, ...pack.exampleChecks };
   expect(matchReplyRules(answer, rules).every(item => item.passed)).toBe(false);
   expect(matchReplyRules(sampleReplies[pack.id], rules).every(item => item.passed)).toBe(true);
 });
+
+test.each(["public-private-collaboration", "digital-citizens-rights", "patient-lifecycle"])(
+  "%s asks for a record ID without suggesting another document", id => {
+    const job = industryStarters().find(row => row.id === id)!.task;
+    expect(job).toMatch(/\bID\b/);
+    expect(job).not.toMatch(/\bletter\b/i);
+  }
+);
 
 test("the website gives a direct request using only supplied facts in the linen example", () => {
   expect(sampleReplies["weave-to-wear"]).not.toMatch(/recycl|sustainable/i);

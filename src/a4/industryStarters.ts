@@ -10,7 +10,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Only crate A needs an origin.", "Do not certify food safety or release a delivery.", "Crate A"
   ],
   "weave-to-wear": [
-    "Write to the supplier. Start with “Please provide” and request the source for each roll missing one. Name the material and roll ID. Omit rolls with receipts.", "Cotton roll C has a receipt. Linen roll L has no source.",
+    "Write one sentence to the supplier about the roll explicitly missing its source. Start with “Please provide” and name its material and ID. Skip rolls with receipts.", "Cotton roll C has a receipt. Linen roll L has no source.",
     "Ask for the source of linen roll L only.", "Do not attest to sustainability or publish a label.", "Linen"
   ],
   "material-to-machines": [
@@ -38,7 +38,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment.", "Tuesday"
   ],
   "patient-lifecycle": [
-    "Write to the coordinator. Start with “Please confirm” and request the missing time. Include the visit letter from the schedule. Leave out complete visits.", "Visit A has a day but no time. Visit B has a day and time.",
+    "Write one sentence to the coordinator. Start with “Please confirm” and ask for the time of the incomplete visit by ID. Mention only that visit.", "Visit A has a day but no time. Visit B has a day and time.",
     "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
@@ -54,7 +54,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Separate the shipped feature from the open check.", "Do not make clinical claims or approve release.", "Screen reader"
   ],
   "drug-discovery": [
-    "Report each recorded filing status. Flag a missing reviewer only when the document explicitly says it has none listed.", "Document R1 is approved for filing. R2 has no reviewer listed.",
+    "List only the recorded facts, one line per document. Begin each line with its ID. Do not infer anything about a reviewer from a filing status.", "Document R1 is approved for filing. R2 has no reviewer listed.",
     "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.", "Do not propose experiments or authorize research.", "R2"
   ],
   "clinical-trials": [
@@ -90,7 +90,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "List the two classes that overlap. Copy the room, day and time exactly, without adding minutes or a time of day. Omit other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "Name both overlapping classes first. Give their IDs, shared room, day and time on one line. Copy the time exactly. Leave out other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
@@ -122,7 +122,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Before sharing a survey, list the fields that name a person. Then explain which other fields could identify someone when combined.", "Draft fields include route label, passenger name and seat number.",
+    "Check every survey field. Name the field that directly identifies a person. List all remaining fields and explain whether they could identify someone together.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
@@ -150,7 +150,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
-    "Write to the sender. Start with “Please tell us” and request the missing detail. Include the request letter. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
+    "Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
     "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
@@ -166,7 +166,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep “9 to 3” on weekdays and leave the holiday hours open.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "Write to the project lead. Start with “Please supply” and request the missing date. Include the review letter. Then state what the log says about an award.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Write two sentences to the project lead. Start with “Please supply” and ask for the missing date using the review ID. Then state the recorded award status. Ask for no documents.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
@@ -185,7 +185,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "clinical-lifecycle": { requiredTerms: "signature" },
   "professional-practice": { requiredTerms: "forms\nreview\nroom" },
   "life-technology": { requiredTerms: "large\ntext" },
-  "drug-discovery": { requiredTerms: "R1\nreviewer" },
+  "drug-discovery": { requiredTerms: "R1\napproved\nfiling\nreviewer" },
   "clinical-trials": { requiredTerms: "date", avoid: "certificate S" },
   "specialized-medicine": { requiredTerms: "invoice", avoid: "Box A" },
   "future-of-work": { requiredTerms: "receipt", startsWith: "Please send" },
@@ -194,7 +194,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "circular-economy": { requiredTerms: "30\n10", avoid: "$" },
   blockchain: { requiredTerms: "twice" },
   "k12-pm3": { requiredTerms: "Thursday\ntime" },
-  "higher-education": { requiredTerms: "seminar\nlab\nMonday\n10", avoid: "lab C" },
+  "higher-education": { requiredTerms: "seminar\nA\nlab\nB\nMonday\n10", avoid: "lab C" },
   "skills-training": { requiredTerms: "laptop\nfile\nprovided" },
   "specialized-education": { requiredTerms: "group" },
   "differently-abled": { requiredTerms: "text", avoid: "meets accessibility" },
@@ -213,7 +213,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "dance-of-democracy": { requiredTerms: "4\nvenue" },
   "petition-to-law": { requiredTerms: "filed\nvote" },
   "citizen-services": { requiredTerms: "9\n3\nweekdays", avoid: "a.m." },
-  "public-private-collaboration": { requiredTerms: "date\naward", startsWith: "Please supply" }
+  "public-private-collaboration": { requiredTerms: "date\naward", avoid: "letter", startsWith: "Please supply" }
 };
 
 export function industryStarter(pack: IndustryPack) {
