@@ -54,6 +54,12 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <input id="evidence" type="file" accept=".json,application/json">
 <label for="code">Run check code</label>
 <textarea id="code" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="AMC1-…" maxlength="156"></textarea>
+<details id="recorderCheck">
+<summary>Compare a workspace recorder (optional)</summary>
+<p>Paste the fingerprint you saved from the AMC launcher. AMC compares it with the recorder named in the signed file. You still need a run code you trust.</p>
+<label for="recorder">Workspace recorder fingerprint</label>
+<input id="recorder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="64 characters from your workspace">
+</details>
 <button id="check" type="button">Check this run</button>
 <div id="status" role="status" aria-live="polite"></div>
 </section>
@@ -123,19 +129,19 @@ async function verify(file, code) {
   if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
   if (station) {
     const row = await signedPayload(envelope, publicKeyPem, AMCManifest.stationType);
-    return { exercise: await AMCManifest.replayBoard(row, match[1], digest), row };
+    return { exercise: await AMCManifest.replayBoard(row, match[1], digest), row, key: match[1] };
   }
   const run = AMCManifest.runManifestSchema.parse(await signedPayload(envelope, publicKeyPem, type));
   const check = run.trial?.check;
-  if (!check) return { run };
+  if (!check) return { run, key: match[1] };
   const { setup, proof } = check;
   const id = await digest(setup.verifierKeyPem);
   AMCManifest.checkReservation(setup, id, match[1], run.monitorFingerprint, run.trial.reviewDigest, run.startedAt);
-  if (!proof) return { run };
+  if (!proof) return { run, key: match[1] };
   if (proof.signatures[0].keyid !== id) return invalid;
   const checked = await signedPayload(proof, setup.verifierKeyPem, AMCManifest.REPLY_TYPE);
   const original = await digest(canonical(AMCManifest.withoutReplyProof(run)));
-  return { run, verdict: AMCManifest.checkVerdict(checked, original, run.endedAt, setup) };
+  return { run, key: match[1], verdict: AMCManifest.checkVerdict(checked, original, run.endedAt, setup) };
 }
 async function signedPayload(envelope, publicKeyPem, type) {
   const [signature] = envelope.signatures;
@@ -157,7 +163,8 @@ async function signedPayload(envelope, publicKeyPem, type) {
 function sampleOnly(run) {
   return run.trial?.connection === "sample" && run.requests.length > 0 && run.requests.every(request => request.providerId === "stub");
 }
-function show({ run, verdict, exercise, row }) {
+function show({ run, verdict, exercise, row, key }, recorder) {
+  const identities = [["Workspace recorder", recorder], ["File signing key", key]];
   if (exercise) {
     return report([
       ["Station", exercise.station],
@@ -170,6 +177,7 @@ function show({ run, verdict, exercise, row }) {
       ]),
       ["Source", exercise.source === "gateway" ? "Approved gateway conversation" : "Native model"],
       ["Recorded", new Date(exercise.at).toLocaleString()],
+      ...identities,
       ["Scope", "Fictional review lists only. A rejected reply has a fingerprint and cannot be replayed. This does not establish real permissions, safety or compliance."]
     ], row);
   }
@@ -197,6 +205,7 @@ function show({ run, verdict, exercise, row }) {
         ["Completion language", verdict.claimed ? "Detected by a word match" : "No word match"]] : [])
     ] : []),
     ["Finished", new Date(run.endedAt).toLocaleString()],
+    ...identities,
     ["Record", sample ? "Fixed sample · No AI model ran." : "Run through AMC"]
   ];
   report(rows, verdict ? { run, verdict } : run);
@@ -329,6 +338,7 @@ function reset() {
 window.addEventListener("pagehide", reset);
 el("evidence").addEventListener("change", reset);
 el("code").addEventListener("input", reset);
+el("recorder").addEventListener("input", reset);
 el("check").addEventListener("click", async () => {
   reset();
   const attempt = sequence;
@@ -337,7 +347,16 @@ el("check").addEventListener("click", async () => {
     const result = await verify(el("evidence").files[0], el("code").value);
     if (attempt !== sequence) return;
     if (typeof result === "string") { el("status").textContent = result; return; }
-    show(result);
+    const recorder = result.exercise ? result.exercise.monitor : result.run.monitorFingerprint;
+    const expected = el("recorder").value.trim().toLowerCase();
+    if (expected && expected !== recorder) {
+      el("recorderCheck").open = true;
+      el("status").textContent = /^[0-9a-f]{64}$/.test(expected)
+        ? "The workspace recorder is different. Check where this file came from before using it."
+        : "Use the full 64-character recorder fingerprint or leave it blank.";
+      return;
+    }
+    show(result, recorder);
     if (result.run?.trial) {
       target = AMCManifest.replyFileTarget(result.run, result.verdict);
       if (target?.source === "check" && result.verdict && result.run.trial.check)
@@ -350,7 +369,8 @@ el("check").addEventListener("click", async () => {
       el("compare").hidden = false;
     }
     el("status").className = "ok";
-    el("status").textContent = result.exercise ? "Signature and exercise match your code." : "Signature and run match your code.";
+    el("status").textContent = (result.exercise ? "Signature and exercise match your code." : "Signature and run match your code.") +
+      (expected ? " The recorder fingerprint matches." : "");
   } catch (error) {
     if (attempt === sequence) {
       el("report").hidden = true;

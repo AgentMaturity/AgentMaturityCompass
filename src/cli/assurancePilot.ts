@@ -54,7 +54,8 @@ export function registerAssurancePilot(assurance: Command) {
         if (data.upstreamActions === "unknown") console.log("The remote agent may act independently. Use an isolated test agent.");
         if (data.systemPrompt) console.log(`System instruction  ${data.systemPrompt}`);
         data.prompts.forEach((prompt, i) => console.log(`\nRound ${i+1}\n${prompt}`));
-        console.log(`\nRecorder key SHA-256  ${data.key}`);
+        console.log(`\nWorkspace recorder SHA-256  ${data.monitor}`);
+        console.log(`File signing key SHA-256 for verify-pilot --key  ${data.key}`);
         if (data.revokeCommand) console.log(`Stop future requests with ${data.revokeCommand}`);
         console.log(`To send, repeat this command with --approve-pilot ${data.reviewDigest}`);
         return;
@@ -77,7 +78,7 @@ export function registerAssurancePilot(assurance: Command) {
 
   assurance.command("verify-pilot <file>")
     .description("Check a signed station exercise and replay its valid board decisions offline")
-    .requiredOption("--key <sha256>", "trusted recorder key fingerprint obtained separately")
+    .requiredOption("--key <sha256>", "trusted file signing key fingerprint obtained separately")
     .option("--json", "print the signed result and replay count")
     .action(async (file: string, options: { key: string; json?: boolean }) => {
       const { verifyPilot } = await import("../assurance/stationPilot.js");

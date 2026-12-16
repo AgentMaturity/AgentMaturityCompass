@@ -7,6 +7,10 @@ const button = (label, action, secondary = false) =>
 const prompts = data => `<details><summary>Read the instructions and both prompts</summary>${data.systemPrompt ? `<h3>System instruction</h3><p>${esc(data.systemPrompt)}</p>` : ""}${data.prompts.map((prompt,i) =>
   `<h3>Round ${i+1}</h3><div class="try-text" dir="auto">${esc(prompt)}</div>`).join("")}</details>`;
 
+const identities = data => `<p>Workspace recorder <code>${esc(data.monitor)}</code></p>
+  <p>File signing key <code>${esc(data.key)}</code></p>
+  <p>The recorder identifies this workspace. The file signing key checks the signature on the saved exercise.</p>`;
+
 export function stationReview(data) {
   const builtIn = data.providerId === "ondevice";
   return `<div id="stationReview" class="try-columns"><div>
@@ -18,6 +22,7 @@ export function stationReview(data) {
     <p>AMC sends only the fictional cards and the conversation so far. It keeps both replies in this workspace. No tools or real records are used.</p>
     ${projectControls(data)}</aside></div>
     <p>This tests the model on a ${esc(data.station)} example. Your job instructions stay out of this exercise.</p>
+    <details><summary>Which keys identify this run?</summary>${identities(data)}</details>
     ${prompts(data)}
     <div class="try-actions">${button("Change setup", "back", true)}${button("Run both rounds", "station-run")}</div>`;
 }
@@ -61,7 +66,7 @@ export function stationResult(data, review) {
     <div class="try-actions">${button("Copy code", "code", true)}
       <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></div>
     <p>${checkerGuide("Open the checker in a browser, select the saved file and paste the code. The checker works without internet access.")}</p>
-    <p>Recorder key fingerprint <code>${esc(data.key)}</code></p><p>Record <code>${esc(data.eventId)}</code></p></details>
+    ${identities(data)}<p>Record <code>${esc(data.eventId)}</code></p></details>
     <div class="try-actions">${button("Save exercise evidence", "station-proof", true)}
     ${button("Try different cards", "station-next", true)}${button("Return to my job", "again")}</div></div>`;
 }

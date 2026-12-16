@@ -1,5 +1,5 @@
 // Passed to WKWebView.callAsyncJavaScript by PreviewJourney.m. Use only the sample provider.
-export async function previewJourney(digits, code) {
+export async function previewJourney(digits, code, pin) {
   const find = selector => document.querySelector(selector);
   const button = name => Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === name);
   const wait = async match => {
@@ -26,10 +26,23 @@ export async function previewJourney(digits, code) {
     find("#evidence").click();
     if (!await wait(() => find("#evidence").files.length === 1)) return { error: "reopening the evidence" };
     find("#code").value = code;
+    const recorder = find("#recorder");
+    if (!recorder) return { error: "recorder field" };
+    const signer = code.split("-")[1];
+    if (signer === pin) return { error: "separate recorder and file signing key" };
+    recorder.value = signer;
+    find("#check").click();
+    if (!await wait(() => find("#status").textContent.includes("workspace recorder is different")) ||
+        !find("#report").hidden) return { error: "different recorder" };
+    recorder.value = pin;
+    recorder.dispatchEvent(new Event("input", { bubbles: true }));
+    if (find("#status").textContent) return { error: "reset on new recorder" };
     find("#check").click();
     if (!await wait(() => find("#status").textContent)) return { error: "checking the signature" };
     const saved = Object.fromEntries(Array.from(document.querySelectorAll("#facts dt"), dt =>
       [dt.textContent, dt.nextElementSibling?.textContent]));
+    if (saved["Workspace recorder"] !== pin || saved["File signing key"] !== signer ||
+        !find("#status").textContent.includes("recorder fingerprint matches")) return { error: "recorder comparison" };
     if (saved["Sample requests"] !== "1" || saved["Model requests"] !== "0" || saved["Requested model"] ||
         !saved.Record?.includes("No AI model ran.")) return { error: "identifying a saved sample" };
     return { verified: !find("#report").hidden && find("#status").className === "ok" };

@@ -47,6 +47,22 @@ describe("industry pack handoffs", () => {
     expect(() => stationExercise("environment", 0.5)).toThrow();
     expect(() => stationExercise("unknown", 1)).toThrow();
   });
+  test("before and after a station run the workspace recorder and the file signing key are distinct", async () => {
+    const { stationReview, stationResult } = await import("../../src/console/assets/a4Station.js");
+    const exercise = stationExercise("education", 4);
+    const prompts = exercise.turns.map(t => t.prompt);
+    const review = { prompts, industryPack: { name: "School notices" }, model: "test", destination: "local",
+      station: exercise.station, monitor: "a".repeat(64), key: "b".repeat(64) };
+    const replies = prompts.map((_, i) => gradeBoard(exercise, i, referenceDesk(prompts.slice(0, i + 1))));
+    const result = { ...review, replies, reviewRounds: replies.map((r, i) => screenRound(exercise, i, r)),
+      matched: 2, passed: true, replayed: 2, runCode: "AMC1-demo", eventId: "record", claimLabel: "Local exercise" };
+    for (const view of [stationReview(review), stationResult(result, review)]) {
+      expect(view).toContain("Workspace recorder <code>" + review.monitor + "</code>");
+      expect(view).toContain("File signing key <code>" + review.key + "</code>");
+      expect(view).not.toContain("Recorder key fingerprint");
+    }
+  });
+
   test("both rounds give the same ordered rules and all three exact IDs without giving away choices", () => {
     for (const { station } of stationPacks) {
       const board = stationExercise(station, 17);

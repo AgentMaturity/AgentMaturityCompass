@@ -313,13 +313,13 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
     const { home, base, start, run } = macTestProfile(app);
     const program = compileMacFixture(home, "PreviewJourney");
     try {
-      const { session } = start(true);
+      const { session, pin } = start(true);
       const challenge = await fetch(base + "/auth/owner-check", { redirect: "error", headers: { cookie: "amc_owner_check=" + session } });
       expect(challenge.status).toBe(200);
       const { step, manualKey } = await challenge.json() as { step: string; manualKey: string };
       expect(step).toBe("enroll");
       const digits = authenticatorCode(manualKey, Date.now());
-      const script = "return await (" + previewJourney.toString() + ")(digits, code);";
+      const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ");";
       const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: 120_000, encoding: "utf8",
         input: JSON.stringify({ base: base + "/console/", script, session, digits }) });
       const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));

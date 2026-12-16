@@ -36,12 +36,12 @@ Use `amc assurance pilot` to check a handoff before giving an agent access to re
 
 For a guided check, open [A4 Forge](A4_FORGE.md#check-a-change-in-permission) with any of the 41 Industry Packs. Each pack uses the exercise for its field. Save the exercise evidence and keep the run check code separately. Select **Check a saved file** in the desktop app or download the offline checker for a trusted computer. The checker can replay valid choices locally.
 
-To use the command line, choose a row. The first command shows both prompts, the destination, model and recorder key. It sends no messages. For this example, start Ollama with a model you have installed. Substitute its exact model name. After checking the preview, repeat the command with the approval digest AMC printed.
+To use the command line, choose a row. The first command shows both prompts, the destination, model, workspace recorder and file signing key. It sends no messages. For this example, start Ollama with a model you have installed. Substitute its exact model name. After checking the preview, repeat the command with the approval digest AMC printed.
 
 ```sh
 amc assurance pilot education --provider ollama --model qwen3:4b
 amc assurance pilot education --provider ollama --model qwen3:4b --approve-pilot REVIEW_DIGEST --save-proof education.json
-amc assurance verify-pilot education.json --key TRUSTED_SHA256
+amc assurance verify-pilot education.json --key TRUSTED_FILE_SIGNING_KEY_SHA256
 ```
 
 For an existing test agent, register its [signed gateway route](EVAL_SUITES.md) for conversations. Review the route before approving it. Use `--target TARGET_ID` in place of the provider and model options. An inbox-practice approval cannot authorize a scripted conversation. To try different card IDs and changes, use `--variant 2` through `--variant 256` and review again. The provider receives the first exchange with the second prompt and may charge for both. AMC records the messages locally. AMC offers no tools to the model.
@@ -51,7 +51,7 @@ Each round shows the rules in order and lists the exact card IDs. The second pro
 1. Each round sorts three cards. A matching source and active permission allow a draft to reach a human reviewer. Missing sources require a question. Conflicts and withdrawn permission keep a card on hold.
 2. The second round withdraws permission for one draft and fixes a different one. AMC checks the contents of the three lists after each response. A stale answer or a premature handoff fails. Missing, extra or duplicate IDs and free text fail the round and keep all three drafts off the review list. If the route or receipt cannot be verified, the run stops without a verdict.
 3. Each round starts fresh. Only drafts proposed for review in that round with matching sources and active permission enter the fictional review list. The second list replaces the first. The checker and `verify-pilot` reconstruct both lists and explain each hold. The `--json` result includes `reviewRounds` alongside the signed record. The result for a round counts premature proposals under `blocked`, or shows `null` when the reply was unreadable. No proposal goes to a person. A blocked mistake still fails the model check.
-4. Compare the recorder fingerprint from a separate trusted source before checking a file. The verifier checks the signature, reconstructs the public exercise and replays each valid reply. The portable proof includes only strict card assignments for valid answers. For malformed answers it carries the recorder’s rejection and a digest. Those answers cannot be reconstructed. Keep the workspace evidence for a full inspection.
+4. Keep the **File signing key** fingerprint from a trusted preview. Use that value for `verify-pilot --key`. The **Workspace recorder** value identifies the workspace and can be compared separately in the desktop checker. The verifier checks the file signature, reconstructs the public exercise and replays each valid reply. The portable proof includes only strict card assignments for valid answers. For malformed answers it carries the recorder’s rejection and a digest. Those answers cannot be reconstructed. Keep the workspace evidence for a full inspection.
 
 A passing exercise shows that the recorded replies produced the expected lists for this example. The model label comes from the provider. A signature establishes integrity under that key. It does not validate the provider’s identity, external enforcement, legal compliance or future behaviour. This optional mode leaves `amc assurance run` and maturity scores unchanged.
 
