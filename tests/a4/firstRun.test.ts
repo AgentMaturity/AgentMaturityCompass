@@ -259,7 +259,7 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
   test("the pack links both ways, and the project page keeps one section open at a time", () => {
     expect(readFileSync("src/console/assets/industryPackView.js", "utf8")).toContain('href="./a4?new=1&amp;pack=${encodeURIComponent(pack.id)}"');
     const page = readFileSync("src/console/assets/a4.js", "utf8");
-    expect(page).toContain("void startFromPack();");
+    expect(page).toContain("void startFromPack().catch(refreshFailure);");
     expect(page).toContain('more.dataset.a4Open = "more";');
     // Acknowledging needs the reason field and the item's button, so that step names the second section to keep open.
     const m = move(ctx({ project: project({ step: "proposed" }) }, { items: [item("sod.self_provisioned")], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } })) as { now: string; also?: string };
@@ -276,3 +276,45 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
     expect(m.act?.focus).toBe(".a4-invite input");
   });
 });
+
+if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a project and a failed pack read leaves the form empty", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
+  const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
+  const engine = process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium;
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const browser = await engine.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
+      const errors: string[] = [];
+      page.on("pageerror", e => errors.push(e.message));
+      page.setDefaultTimeout(15_000);
+      await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
+      await page.goto(f.base + "/console/a4?try=1");
+      await page.locator('a[href*="login?next="]').click();
+      await submitFixtureLogin(page, f.identities.owner);
+      await page.waitForURL(url => !url.pathname.endsWith("login"));
+      const id = "digital-health-record";
+      await page.goto(f.base + "/console/industrypacks?pack=" + id);
+      await page.getByRole("link", { name: "Build an agent with this pack" }).click();
+      const form = page.locator("#a4CreateForm");
+      await check(form.locator('select[name="pack"]')).toHaveValue(id);
+      const next = form.getByRole("button", { name: "Next" });
+      await next.click();
+      if (await next.isVisible()) await next.click();
+      await form.getByLabel("Project name").fill("Fictional record helper");
+      await form.getByRole("button", { name: "Start an agent project" }).click();
+      await page.waitForURL(url => url.pathname.endsWith("/a4Project") && url.searchParams.get("pack") === id);
+      const station = page.locator('form[data-a4-answers] [name="stations"]');
+      await check(page.locator(".a4-pack")).toContainText("The signed project records pack " + id);
+      await check(station).toHaveValue("health");
+      await page.route("**/industry-packs/" + id, route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+      await page.reload();
+      await check(page.getByText(/That Industry Pack could not be loaded/)).toBeVisible();
+      await check(station).toHaveValue("");
+      await check(page.locator("form[data-a4-answers] [name=agent]")).toBeEditable();
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await f.close(); }
+}, 150_000);

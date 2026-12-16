@@ -104,7 +104,7 @@
     {
       "siteId": "src/api/apiCli.ts:net.createConnection:b8dec05e2a6dfc3a:1",
       "path": "src/api/apiCli.ts",
-      "line": 30,
+      "line": 34,
       "call": "net.createConnection",
       "source": "const sock = net.createConnection({ port: 3212, timeout: 1000 }, () => {",
       "status": "non-data-exempt",
@@ -181,9 +181,9 @@
       "reason": "Bootstrap public-key GET uses captured absolute workspace and notary URL, prepared native GET options, network-tool admission before notary/auth persistence and again immediately before the same-URL native constructor. Unknown resource classes/purpose and system actor; native redirects are not followed. Source-only: earlier workspace/vault/owner/config/LAN effects and a late secret write remain possible. Later trustConfig/signer transports remain blocked pending implementation; no complete notary, HTTPS, response-bound, region or legal qualification claim."
     },
     {
-      "siteId": "src/bridge/bridgeServer.ts:residencyFetch:284dc94890de6400:1",
+      "siteId": "src/bridge/bridgeServer.ts:residencyFetch:84b145c90c21675d:1",
       "path": "src/bridge/bridgeServer.ts",
-      "line": 284,
+      "line": 237,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(params.workspace, \"bridge\", target, {",
       "status": "gated",
@@ -213,7 +213,7 @@
     {
       "siteId": "src/cli-late-stage-commands.ts:fetch:89702a96ce28c5ec:1",
       "path": "src/cli-late-stage-commands.ts",
-      "line": 317,
+      "line": 316,
       "call": "fetch",
       "source": "await fetch(`${gatewayUrl.replace(/\\/$/, \"\")}/local/v1/models`);",
       "status": "blocked-pending",
@@ -223,7 +223,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:1",
       "path": "src/cli-trace-commands.ts",
-      "line": 353,
+      "line": 354,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -233,7 +233,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:2",
       "path": "src/cli-trace-commands.ts",
-      "line": 426,
+      "line": 427,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -243,7 +243,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:3",
       "path": "src/cli-trace-commands.ts",
-      "line": 477,
+      "line": 478,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 866,
+      "line": 872,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -263,7 +263,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 895,
+      "line": 901,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -283,7 +283,7 @@
     {
       "siteId": "src/console/assets/api.js:fetch:b0e4a559c790bea9:1",
       "path": "src/console/assets/api.js",
-      "line": 133,
+      "line": 232,
       "call": "fetch",
       "source": "response = await fetch(withBase(path), {",
       "status": "blocked-pending",
@@ -293,7 +293,7 @@
     {
       "siteId": "src/console/assets/api.js:fetch:d3c59bd2b2b94d74:1",
       "path": "src/console/assets/api.js",
-      "line": 313,
+      "line": 465,
       "call": "fetch",
       "source": "const response = await fetch(withBase(path), { credentials: \"include\", headers: buildHeaders(), cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -303,7 +303,7 @@
     {
       "siteId": "src/console/assets/app.js:fetch:a4bd1d996040de01:1",
       "path": "src/console/assets/app.js",
-      "line": 1241,
+      "line": 1256,
       "call": "fetch",
       "source": "const snapshot = await fetch(withConsolePath(\"/snapshot\")).then((res) => res.json());",
       "status": "blocked-pending",
@@ -313,9 +313,9 @@
     {
       "siteId": "src/console/assets/app.js:EventSource:51ac4aac10f8cf9d:1",
       "path": "src/console/assets/app.js",
-      "line": 2866,
+      "line": 2948,
       "call": "EventSource",
-      "source": "orgEventStream = new EventSource(orgEventsPath(), { withCredentials: true });",
+      "source": "const stream = new EventSource(orgEventsPath(), { withCredentials: true });",
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
@@ -363,7 +363,7 @@
     {
       "siteId": "src/console/assets/shell.js:fetch:3983d780f4be2781:1",
       "path": "src/console/assets/shell.js",
-      "line": 493,
+      "line": 507,
       "call": "fetch",
       "source": "const reply = await fetch(\"/healthz\", { cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -373,7 +373,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:26f437593db59a87:1",
       "path": "src/console/assets/sw.js",
-      "line": 86,
+      "line": 93,
       "call": "fetch",
       "source": "const snapshot = await fetch(snapshotPath);",
       "status": "blocked-pending",
@@ -383,7 +383,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:1",
       "path": "src/console/assets/sw.js",
-      "line": 129,
+      "line": 136,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -393,7 +393,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:2",
       "path": "src/console/assets/sw.js",
-      "line": 148,
+      "line": 155,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -403,7 +403,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:3",
       "path": "src/console/assets/sw.js",
-      "line": 169,
+      "line": 176,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -513,7 +513,7 @@
     {
       "siteId": "src/doctor/secretFileChecks.ts:spawnSync:5c9c69e91e673b59:1",
       "path": "src/doctor/secretFileChecks.ts",
-      "line": 19,
+      "line": 20,
       "call": "spawnSync",
       "source": "const git = (...args: string[]) => spawnSync(\"git\", [\"-C\", workspace, ...args], { env, encoding: \"utf8\", stdio: \"pipe\", timeout: 3_000 });",
       "status": "blocked-pending",
@@ -533,7 +533,7 @@
     {
       "siteId": "src/drift/alerts.ts:requestImpl:e3d57010becd15d1:1",
       "path": "src/drift/alerts.ts",
-      "line": 275,
+      "line": 395,
       "call": "requestImpl",
       "source": "const req = requestImpl(",
       "status": "gated",
@@ -623,7 +623,7 @@
     {
       "siteId": "src/gateway/server.ts:impl:6beb549ac58f8de6:1",
       "path": "src/gateway/server.ts",
-      "line": 280,
+      "line": 263,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
@@ -633,7 +633,7 @@
     {
       "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
       "path": "src/gateway/server.ts",
-      "line": 902,
+      "line": 872,
       "call": "netConnect",
       "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
       "status": "gated",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1605,
+      "line": 1590,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
@@ -743,7 +743,7 @@
     {
       "siteId": "src/llm/adapter/llmRuntime.ts:dispatchWithTimeouts:d9692f08512499f9:1",
       "path": "src/llm/adapter/llmRuntime.ts",
-      "line": 394,
+      "line": 400,
       "call": "dispatchWithTimeouts",
       "source": "response = await dispatchWithTimeouts(this.transport, { ...request, redirect: \"error\",",
       "status": "gated",
@@ -753,7 +753,7 @@
     {
       "siteId": "src/llm/adapter/transport.ts:fetch:f57de9ebcc3140b7:1",
       "path": "src/llm/adapter/transport.ts",
-      "line": 135,
+      "line": 137,
       "call": "fetch",
       "source": "const response = await fetch(request.url, {",
       "status": "gated",
@@ -773,7 +773,7 @@
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
       "path": "src/llm/providers/onDevice.ts",
-      "line": 45,
+      "line": 46,
       "call": "request",
       "source": "const call = request({ socketPath, agent: false, signal, method: body ? \"POST\" : \"GET\", path: body ? endpoint : \"/health\",",
       "status": "gated",
@@ -833,7 +833,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:78583a58bcda1c6c:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 172,
+      "line": 171,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(encryptedPath, encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -843,7 +843,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 174,
+      "line": 173,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -853,7 +853,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1138789a59b63af3:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 216,
+      "line": 215,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -883,7 +883,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 244,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "blocked-pending",
@@ -893,7 +893,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:f2b65572b1cb2598:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 443,
+      "line": 446,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);",
       "status": "blocked-pending",
@@ -903,7 +903,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 448,
+      "line": 451,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -913,7 +913,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 449,
+      "line": 452,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -923,7 +923,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 460,
+      "line": 463,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.json\"), manifestBytes, 0o644);",
       "status": "blocked-pending",
@@ -933,7 +933,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 465,
+      "line": 468,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -943,7 +943,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:ce8ce8286765a60e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 466,
+      "line": 469,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"keys\", \"auditor.pub\"), policySigner.publicKeyPem, 0o644);",
       "status": "blocked-pending",
@@ -953,7 +953,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 487,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "blocked-pending",
@@ -973,7 +973,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:0af1b27a785d6407:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 758,
+      "line": 760,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(",
       "status": "blocked-pending",
@@ -983,7 +983,7 @@
     {
       "siteId": "src/ops/backup/backupInputs.ts:writeFileAtomic:18d7c61da285e522:1",
       "path": "src/ops/backup/backupInputs.ts",
-      "line": 76,
+      "line": 104,
       "call": "writeFileAtomic",
       "source": "if (snapshot) writeFileAtomic(dest, snapshot.bytes, snapshot.mode);",
       "status": "blocked-pending",
@@ -993,7 +993,7 @@
     {
       "siteId": "src/ops/backup/backupInputs.ts:copyFileSync:d7de43af26b3d8e4:1",
       "path": "src/ops/backup/backupInputs.ts",
-      "line": 77,
+      "line": 105,
       "call": "copyFileSync",
       "source": "else copyFileSync(source, dest);",
       "status": "blocked-pending",
@@ -1013,7 +1013,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:1b9f6948e055c34d:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 11,
+      "line": 19,
       "call": "renameSync",
       "source": "renameSync(stage, target);",
       "status": "blocked-pending",
@@ -1023,7 +1023,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:6c1a76085347d3ef:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 21,
+      "line": 29,
       "call": "renameSync",
       "source": "renameSync(live, join(aside, name));",
       "status": "blocked-pending",
@@ -1033,7 +1033,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:a2c5bbe305769365:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 24,
+      "line": 32,
       "call": "renameSync",
       "source": "renameSync(join(stage, name), live);",
       "status": "blocked-pending",
@@ -1043,7 +1043,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:f6d0a58d31ba6160:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 29,
+      "line": 37,
       "call": "renameSync",
       "source": "for (const [from, to] of moved.reverse()) renameSync(from, to);",
       "status": "blocked-pending",
@@ -1053,7 +1053,7 @@
     {
       "siteId": "src/ops/backup/sqliteSnapshot.ts:storage SQL:9521d9d7bb23971a:1",
       "path": "src/ops/backup/sqliteSnapshot.ts",
-      "line": 42,
+      "line": 87,
       "call": "storage SQL",
       "source": "db.prepare(\"VACUUM INTO ?\").run(dest);",
       "status": "blocked-pending",
@@ -1163,7 +1163,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:target.putObject:a7bfc5232a8c274e:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 118,
+      "line": 119,
       "call": "target.putObject",
       "source": "stored = await target.putObject(key, body, { retainUntil, mode: \"COMPLIANCE\" });",
       "status": "blocked-pending",
@@ -1173,7 +1173,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:writeFileSync:b4f3edb25160b0c6:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 123,
+      "line": 124,
       "call": "writeFileSync",
       "source": "writeFileSync(localStatePath(workspace, target.kind), JSON.stringify(state, null, 2));",
       "status": "blocked-pending",
@@ -1183,7 +1183,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:writeFileSync:46e9fd00da1df7ef:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 168,
+      "line": 169,
       "call": "writeFileSync",
       "source": "writeFileSync(localIndexPath, signed);",
       "status": "blocked-pending",
@@ -1253,7 +1253,7 @@
     {
       "siteId": "src/persistence/jsonl/jsonlEventLog.ts:openSync:d9f71e80f6fc4154:1",
       "path": "src/persistence/jsonl/jsonlEventLog.ts",
-      "line": 237,
+      "line": 233,
       "call": "openSync",
       "source": "this.fd = openSync(path, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);",
       "status": "blocked-pending",
@@ -1263,7 +1263,7 @@
     {
       "siteId": "src/persistence/jsonl/jsonlEventLog.ts:writeSync:c1c112e98a5dcca1:1",
       "path": "src/persistence/jsonl/jsonlEventLog.ts",
-      "line": 257,
+      "line": 253,
       "call": "writeSync",
       "source": "const written = writeSync(this.fd, bytes, offset, bytes.length - offset);",
       "status": "blocked-pending",
@@ -1283,7 +1283,7 @@
     {
       "siteId": "src/persistence/postgres/postgresHead.ts:writeFileAtomic:1eb1da39d2bf55fd:1",
       "path": "src/persistence/postgres/postgresHead.ts",
-      "line": 75,
+      "line": 76,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(headPath(workspace, stream), `${JSON.stringify(record, null, 2)}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -1983,7 +1983,7 @@
     {
       "siteId": "src/residency/checkEgress.ts:fetch:1ef20d049ac676f9:1",
       "path": "src/residency/checkEgress.ts",
-      "line": 165,
+      "line": 187,
       "call": "fetch",
       "source": "return fetch(url, { ...init, redirect: init.redirect === \"error\" ? \"error\" : \"manual\", signal: init.signal ?? AbortSignal.timeout(30_000) });",
       "status": "gated",
@@ -2091,24 +2091,24 @@
       "reason": "Caller-owned createA4Client binds its base URL and credentials, then sends the session cookie or admin token and serialized A4 records. No verified AMC workspace is available to the client; disabling redirects alone does not admit the destination."
     },
     {
-      "siteId": "src/sdk/amcClient.ts:this.fetchImpl:e93bebf26db4f5e5:1",
+      "siteId": "src/sdk/amcClient.ts:this.fetchImpl:f53fb611db43bdd5:1",
       "path": "src/sdk/amcClient.ts",
-      "line": 123,
+      "line": 128,
       "call": "this.fetchImpl",
       "source": "response = await this.fetchImpl(`${this.bridgeUrl}${path}`, {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The AMC SDK resolves caller configuration for the Bridge URL, token and optional workspace ID. It POSTs JSON plus the bearer token through the default or injected fetch; caller-supplied workspace ID is not product workspace authority."
+      "reason": "The SDK checks the Bridge URL, disables redirects and sends JSON and any bearer token by default or injected fetch. A caller-provided workspace ID cannot establish workspace authority for network policy."
     },
     {
-      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:89e5726bbe34992e:1",
+      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:4d2cec0c1ad0ee0a:1",
       "path": "src/sdk/amcTelemetry.ts",
-      "line": 29,
+      "line": 31,
       "call": "fetchImpl",
-      "source": "response = await fetchImpl(`${params.bridgeUrl.replace(/\\/+$/, \"\")}/bridge/telemetry`, {",
+      "source": "response = await fetchImpl(`${bridgeUrl}/bridge/telemetry`, {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The telemetry SDK sends event JSON and the caller's bearer token to the Bridge URL's /bridge/telemetry route via the default or injected fetch. It does not establish verified workspace or final-hop policy."
+      "reason": "Telemetry checks the Bridge URL and disables redirects before posting to /bridge/telemetry. A caller-provided URL and optional bearer token do not prove the workspace or its final destination policy."
     },
     {
       "siteId": "src/sdk/decisionReadClient.ts:fetch:4d2b1610ffb343a0:1",
@@ -2121,9 +2121,9 @@
       "reason": "Caller-owned createDecisionReader accepts an HTTPS Studio base URL or loopback HTTP and an optional session cookie, then sends GET or POST JSON to /api/v1/ routes with redirect \"error\". No verified AMC workspace is available to the client and the destination is not admitted here. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/sdk/mobileFetch.ts:fetchImpl:2938a246382da3d3:1",
+      "siteId": "src/sdk/mobileFetch.ts:fetchImpl:ba5ba34e3d78e289:1",
       "path": "src/sdk/mobileFetch.ts",
-      "line": 168,
+      "line": 165,
       "call": "fetchImpl",
       "source": "return await fetchImpl(targetUrl, {",
       "status": "blocked-pending",
@@ -2353,7 +2353,7 @@
     {
       "siteId": "src/storage/blobs/blobVerify.ts:openLedger:defdd81fa6a3a746:1",
       "path": "src/storage/blobs/blobVerify.ts",
-      "line": 34,
+      "line": 74,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace);",
       "status": "blocked-pending",
@@ -2433,7 +2433,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:openLedger:d793028d8418743a:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 222,
+      "line": 224,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace, { readonly: true });",
       "status": "blocked-pending",
@@ -2469,6 +2469,15 @@
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+    },
+    {
+      "siteId": "src/studio/studioSupervisor.ts:fetch:547b442cf5ef458c:1",
+      "path": "src/studio/studioSupervisor.ts",
+      "line": 595,
+      "call": "fetch",
+      "source": "const reply = await fetch(`http://${host}:${state.apiPort}/healthz`, {",
+      "status": "non-data-exempt",
+      "reason": "The local demo checks an existing Studio instance with a credential-free HEAD to /healthz on a fixed loopback host and validated port. LAN mode is refused. The request has no workspace payload or agent data, and redirects are disabled."
     },
     {
       "siteId": "src/time/tsaClient.ts:(https ? httpsRequest : httpRequest):7cd1870c4962354f:1",
@@ -2543,7 +2552,7 @@
     {
       "siteId": "src/watch/otlpSetup.ts:fetch:f9c6621c36602479:1",
       "path": "src/watch/otlpSetup.ts",
-      "line": 72,
+      "line": 77,
       "call": "fetch",
       "source": "response = await fetch(studioBase(scope.workspace) + \"/v1/traces\", { method: \"POST\", redirect: \"error\", signal: AbortSignal.timeout(5000),",
       "status": "blocked-pending",
@@ -2571,7 +2580,7 @@
     {
       "siteId": "src/workspaces/workspaceStudioProxy.ts:httpRequest:1f2a7199b165acd4:1",
       "path": "src/workspaces/workspaceStudioProxy.ts",
-      "line": 33,
+      "line": 44,
       "call": "httpRequest",
       "source": "const upstream = httpRequest({",
       "status": "blocked-pending",
