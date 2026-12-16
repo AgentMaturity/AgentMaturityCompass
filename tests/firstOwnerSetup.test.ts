@@ -185,6 +185,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
   });
 }, 60000);
 
+test("replacing a sign-in stops pending work from that browser and preserves separate sessions", async () => {
+  const { addUser, createSession, verifyTrackedSessionToken } = await import("../src/auth/authApi.js");
+  const { bindDispatchSession, dispatchSessionActive } = await import("../src/auth/dispatchSession.js");
+  await fresh(async ({ workspace, base }) => {
+    const owner = initUsersConfig({ workspace, username: "creator", password: randomUUID() }).owner;
+    const password = randomUUID();
+    addUser({ workspace, username: "second", password, roles: ["VIEWER"] });
+    const first = createSession({ workspace, user: owner }), separate = createSession({ workspace, user: owner });
+    const id = randomUUID(), creator = "LOCAL_USER:" + owner.userId;
+    const cookie = "amc_session=" + first.token;
+    const prev = bindDispatchSession(workspace, { headers: { cookie } } as import("node:http").IncomingMessage, creator, id)!;
+    const attempt = (entry: string) => fetch(base + "/auth/login", { method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify({ username: "second", password: entry }) });
+    expect(dispatchSessionActive(workspace, creator, id, prev)).toBe(true);
+    expect((await attempt("wrong-password")).status).toBe(401);
+    expect(dispatchSessionActive(workspace, creator, id, prev)).toBe(true);
+    const signedIn = await attempt(password);
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.headers.get("set-cookie")).toContain("amc_session=");
+    expect(dispatchSessionActive(workspace, creator, id, prev)).toBe(false);
+    expect(verifyTrackedSessionToken({ workspace, token: first.token }).ok).toBe(false);
+    expect(verifyTrackedSessionToken({ workspace, token: separate.token }).ok).toBe(true);
+  });
+}, 90_000);
+
+
+
 test("a password alone grants no owner access. Pairing uses the first setup code and one-time recovery closes prior sessions", async () => {
   await fresh(async ({ base, code, workspace }) => {
     const password = "owner-passphrase-for-practice";

@@ -9,7 +9,7 @@ import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
 test("an approved local example is optional, fixed to the reviewed model and visibly separate from a release", async () => {
-  const { connect } = await import("../../src/console/assets/a4TrialView.js");
+  const { connect, result } = await import("../../src/console/assets/a4TrialView.js");
   const { firstStorageHtml, declaredStorageHtml } = await import("../../src/console/assets/a4LocalStorage.js");
   const model = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
   const setup = (onDevice: string | null, roles = ["OWNER"]) => firstStorageHtml({
@@ -27,6 +27,16 @@ test("an approved local example is optional, fixed to the reviewed model and vis
     { example: "Example 4", provider: "ondevice" }, { job: "Check a fictional invoice" }, [], {}, undefined);
   expect(form).toContain("Review this run");
   expect(form).toContain(approval.registrySha256);
+  const pending = { taskId: "b".repeat(64), state: "failed", sessionId: null, pendingExampleStart: true,
+    trial: { projectId: project.projectId, approvedPlan: { ...approval, entrySha256: "4".repeat(64) } } };
+  const recovery = connect(project, {}, {}, {}, [pending], {}, undefined);
+  expect(recovery).toContain("Open pending request");
+  expect(recovery).not.toContain("Review this run");
+  const stopped = (active: boolean) => result(project, { ...pending, pendingExampleStart: active },
+    [], false, project, "", undefined, undefined, undefined, undefined, undefined, undefined);
+  expect(stopped(true)).toContain("Cancel pending start");
+  expect(stopped(false)).toContain("Review a new run");
+  expect(stopped(false)).not.toContain("Cancel pending start");
   expect(form).toContain("Example 4");
   expect(form).not.toMatch(/<select|Edit the job|API key|ChatGPT|Claude|ten made-up tickets/i);
 });

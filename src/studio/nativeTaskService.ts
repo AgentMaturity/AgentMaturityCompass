@@ -151,6 +151,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
       if (!current || current.revision !== entry.descriptor.revision || current.sessionId !== entry.descriptor.sessionId) throw new NativeTaskServiceError("TASK_CHANGED", 409, "Native task descriptor changed during execution.");
+      // A second Studio can cancel an abandoned admission before its original writer attaches a session.
+      // The same lock protects that handoff. An in-flight writer cannot restore permission after cancellation.
+      if (current.trial?.approvedPlan && patch.sessionId && !current.pendingTurn)
+        throw new NativeTaskServiceError("START_CANCELLED", 409, "This example was cancelled before startup finished.");
       const { lastFailure, ...next } = { ...current, ...patch, updatedAt: Date.now() }; // `lastFailure: undefined` drops it
       entry.descriptor = lastFailure === undefined ? next : { ...next, lastFailure }; descriptors.write(entry.descriptor);
     });
@@ -250,6 +254,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
 
 
     const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+      ...(d.trial?.approvedPlan && d.pendingTurn && !d.closed && !d.sessionId ? { pendingExampleStart: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...verificationNotice(entry, p?.storeHeadEventHash),
@@ -644,6 +649,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return answerSteerWithin(answer);
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
+      const d = entry.descriptor;
+      if (d.trial?.approvedPlan && d.pendingTurn && !d.closed && !d.sessionId) {
+        persist(entry, { pendingTurn: false }); // Also checks that no session was attached since control().
+        entry.error = restingError(entry.descriptor);
+      }
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
       else if (entry.turn) { entry.state = "cancel-requested"; if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.turn.cancel(); }
       return view(entry); },

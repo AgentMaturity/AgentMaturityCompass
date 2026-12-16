@@ -1,6 +1,6 @@
 // Build a local, ad hoc signed Apple Silicon preview from the independently installed consumer tested by packed-install-check.
 import { createHash } from "node:crypto";
-import { chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +31,8 @@ function includeLocalModel(resources, run) {
     throw new Error("Wrong llama.cpp build or model license.");
   mkdirSync(inference);
   const file = join(inference, "model.gguf");
-  copyFileSync(model, file, constants.COPYFILE_FICLONE);
+  // Ask macOS for a copy-on-write clone of the large model. The app must also work on a separate volume.
+  run("/bin/cp", ["-c", model, file]);
   const digest = run("/usr/bin/shasum", ["-a", "256", file]).stdout.split(/\s/)[0];
   if (digest !== modelSha256) throw new Error("The supplied model did not match the pinned Q4_K_M file.");
   const entries = run("/usr/bin/tar", ["tf", engine]).stdout.split("\n").filter(name =>

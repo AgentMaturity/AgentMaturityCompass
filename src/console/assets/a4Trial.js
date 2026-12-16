@@ -584,6 +584,13 @@ export async function mountTrial() {
       // The comment can move the ledger head. Recheck a stale signature before offering a shortcut.
       await follow(task.taskId, true);
     });
+    else if (action === "refresh-start") void follow(task.taskId, true);
+    else if (action === "cancel-start") void perform(async () => {
+      if (!task.pendingExampleStart || task.sessionId || !task.trial?.approvedPlan) return;
+      const id = task.taskId;
+      await post(taskPath(id, "/cancel"), { expectedRevision: task.revision });
+      await follow(id, false);
+    });
     else if (action === "cancel") void perform(async () => {
       await post(taskPath(task.taskId, "/cancel"), { expectedRevision: task.revision });
       el("trialStatus").textContent = "Cancellation requested. A provider may already have received the input.";

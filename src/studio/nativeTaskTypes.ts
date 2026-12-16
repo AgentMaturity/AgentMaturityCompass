@@ -130,6 +130,8 @@ export interface NativeTaskHistory {
 export interface NativeTaskView {
   readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;
+  /** An approved local example whose reservation has no session. Cancellation prevents the later session handoff. */
+  readonly pendingExampleStart?: true;
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";

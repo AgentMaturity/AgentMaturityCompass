@@ -160,6 +160,9 @@ function previousRuns(project, previous) {
 }
 
 export function connect(project, config, selection, draft, previous, suggestion, pair) {
+  const pending = project.approvedExample && previous.find(item => item.pendingExampleStart && item.trial?.approvedPlan && item.trial.projectId === project.projectId);
+  if (pending) return frame(2, "A previous example is starting", `<p>Only one example can run under this plan. Open the previous request to check it or cancel its start.</p>
+    <a class="btn" href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(pending.taskId)}">Open pending request</a>`, project);
   if (project.approvedExample) return frame(2, "Try one example on this Mac", `<form id="trialConnect"><div class="try-columns"><div>
     <input type="hidden" name="provider" value="ondevice">
     ${field("Example", "Fictional input to try", selection.example, 4)}
@@ -291,6 +294,16 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const approval = task.trial?.approvedPlan;
+  if (approval && !task.sessionId && task.state === "failed") {
+    const pending = task.pendingExampleStart;
+    return frame(4, pending ? "The start is still pending" : "The example did not start", `<div id="trialResult">
+      <p>${pending ? "Studio saved the request. No model session was attached at the last check. If the start was interrupted, cancel it before trying again."
+        : "No model session was attached. Studio will not retry this request."}</p>
+      ${task.error ? `<p>${esc(task.error)}</p>` : ""}
+      <div class="try-actions">${pending ? btn("Check status", "refresh-start") + btn("Cancel pending start", "cancel-start", true)
+        : btn("Review a new run", "again")}</div>
+      <p><a href="${linked(project, task)}">Open full task record</a></p></div>`, project);
+  }
   const current = latest?.approvedExample;
   const sameStage = approval ? latest?.stage === "activate" && current && current.planDigest === approval.planDigest &&
     current.registrySha256 === approval.registrySha256 && current.entrySha256 === approval.entrySha256 &&

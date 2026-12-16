@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { activeControlPlan, activeControlSnapshot } from "../../src/catalog/compiler/activate.js";
 import { loadDestinationRegistrySnapshot } from "../../src/residency/destinationRegistry.js";
-import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
+import { verifyReplyCheck, verifyRunCode } from "../../src/attest/runManifestVerification.js";
 import { ON_DEVICE_MODEL } from "../../src/llm/providers/onDevice.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
@@ -116,6 +116,8 @@ export async function installedExample(app: string, j: Journey) {
       await check(example).toBeVisible({ timeout: 15_000 });
       await check(page.locator("select#trialProvider,#trialKey")).toHaveCount(0);
       await example.fill("Fictional invoice D42 lists a binder twice. Draft a request for a person to check.");
+      await page.locator("#replyRules summary").first().click();
+      await page.locator("#trialLength").fill("4000");
       await snap("03-example");
       await page.getByRole("button", { name: "Review this run" }).click();
       await check(page.locator("#trialRun")).toContainText(ON_DEVICE_MODEL);
@@ -142,7 +144,9 @@ export async function installedExample(app: string, j: Journey) {
         page.getByRole("button", { name: "Save evidence" }).click()]);
       const code = await page.getByLabel("Run check code").inputValue();
       const raw = readFileSync(await file.path(), "utf8");
-      const saved = verifyRunCode(JSON.parse(raw), code).run;
+      const { run: saved, key } = verifyRunCode(JSON.parse(raw), code);
+      expect(verifyReplyCheck(saved, key)).toMatchObject({ status: "passed", role: "verifier",
+        rules: [{ kind: "maxCharacters", passed: true }] });
       const active = activeControlPlan(workspace)!;
       const record = activeControlSnapshot(workspace)!;
       const registry = loadDestinationRegistrySnapshot(workspace);

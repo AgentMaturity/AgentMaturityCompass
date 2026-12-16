@@ -76,7 +76,7 @@ export function readTrialReply(workspace: string, task: NativeTaskDescriptor, ru
   const input = { agentId, clientRequestId: submission.clientRequestId, provider, ...(model ? { model } : {}),
     tools: "none", maxSteps: 1, maxTokens: 1024, prompt } as const;
   if (taskBodyHash(input) !== submission.bodyHash ||
-      trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest)
+      trialReview({ principalId, agentId, demo: false }, input, binding, task.dispatchSession).reviewDigest !== reviewDigest)
     throw new Error("The recorded challenge differs from the reviewed one.");
   const textBlocks = blocks.filter(row => (JSON.parse(row.meta_json) as { blockKind?: string }).blockKind === "text").map(text);
   return { textBlocks, history, prompt };

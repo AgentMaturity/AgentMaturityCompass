@@ -92,7 +92,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/fork`]: { post: operation("Fork this task's session into a new owned task: a child whose signed open row names the verified parent (P2-13)", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
-    ["cancel", "Request cancellation of this task revision; cancellation is not successful completion"],
+    ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
     ["release", "Dispose: release the native writer, keeping an eligible session resumable, then stop the runtime process"],
     ["resume", "Resume an owned signed session without replaying a pending prompt"],
     ["verify", "Close an active idle writer and verify native evidence; a sealed session cannot resume"],
@@ -167,6 +167,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer,
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
+      pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
       createdAt: integer, updatedAt: integer, archived: bool, turnEndReason: nullableString, error: nullableString,
       verification: { type: "string", enum: ["not-verified", "workspace-key-consistency", "externally-anchored", "anchored-prefix", "failed"],
         description: "Evidence integrity result, separate from task success. anchored-prefix: anchored to the operator's monitor pin over a verified prefix (verificationScope names the unfinalized sessions); it is not a complete verification." },
@@ -179,7 +180,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage", "trial", "queue", "completion", "verificationReason"]),
+    }, undefined, ["plans", "usage", "trial", "pendingExampleStart", "queue", "completion", "verificationReason"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

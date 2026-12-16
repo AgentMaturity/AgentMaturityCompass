@@ -3153,6 +3153,11 @@ components:
             - failed
             - verifying
             - closed
+        pendingExampleStart:
+          type: boolean
+          description: This approved example is pending with no model session attached.
+          enum:
+            - true
         createdAt:
           type: integer
           minimum: 0
@@ -14954,7 +14959,8 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/cancel:
     post:
-      summary: Request cancellation of this task revision; cancellation is not successful completion
+      summary: Request cancellation of this task revision. Cancelling a pending local example before session
+        attachment prevents it from starting.
       tags:
         - Studio
         - Native Tasks

@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { activeUserRecord, authenticateUser, createPasswordSession, setSessionCookie,
+import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { activeUserRecord, authenticateUser, createPasswordSession, revokeSessionByToken, setSessionCookie,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
 import type { UserRecord } from "../auth/userSchema.js";
 import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
@@ -81,6 +82,15 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
       userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
     } }, () => { if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
+    const previous = parseCookieHeader(req.headers.cookie, "amc_session");
+    if (previous && previous !== session.token) {
+      // Replacing this browser's cookie also retires any in-flight permission tied to the old sign-in.
+      revokeSessionByToken({ workspace, token: previous });
+      if (verifyTrackedSessionToken({ workspace, token: previous }).ok) {
+        revokeSessionByToken({ workspace, token: session.token });
+        throw new Error("Studio could not retire the previous sign-in.");
+      }
+    }
     throttle.succeed(username, clientIp);
     setSessionCookie(res, session.token, maxAgeSec, "/", secure);
     send(200, { ok: true, user: { userId: user.userId, username: user.username, roles: user.roles } });
