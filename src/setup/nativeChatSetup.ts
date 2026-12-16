@@ -4,7 +4,8 @@
  * the default), the model (with the family the workspace model taxonomy expects), and a missing credential, stored the
  * way `amc credentials set` stores it, behind a masked prompt. Nothing here prints or logs a key value.
  */
-import { loadModelTaxonomy } from "../bridge/modelTaxonomy.js";
+import { defaultModelTaxonomy, modelTaxonomyPath, readSignedModelTaxonomy } from "../bridge/modelTaxonomy.js";
+import { pathExists } from "../utils/fs.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { NATIVE_FIRST_USE_PROVIDER_LIST, NATIVE_FIRST_USE_PROVIDERS, type NativeFirstUseGuide, type NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
@@ -42,7 +43,9 @@ export function workspaceModelFamilies(workspace: string, provider: string): rea
   const filed = taxonomyProvider(provider);
   if (filed === null) return [];
   try {
-    return loadModelTaxonomy(workspace).taxonomy.providers.find((entry) => entry.provider === filed)?.families.map((family) => family.pattern) ?? [];
+    // Before a workspace exists these are examples. Never offer a family from an unverified file.
+    const taxonomy = pathExists(modelTaxonomyPath(workspace)) ? readSignedModelTaxonomy(workspace) : defaultModelTaxonomy();
+    return taxonomy?.taxonomy.providers.find((entry) => entry.provider === filed)?.families.map((family) => family.pattern) ?? [];
   } catch {
     return []; // an unreadable taxonomy only loses the hint
   }

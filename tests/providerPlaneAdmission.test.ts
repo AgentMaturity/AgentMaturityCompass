@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -236,6 +236,14 @@ describe("the bridge plane", () => {
   // The wheel job sets this after a real install. Python runs outside the checkout,
   // isolated from PYTHONPATH, with no provider credentials or inherited proxies.
   const python = process.env.AMC_INSTALLED_BRIDGE_PYTHON;
+  async function withdrawModel() {
+    const { saveModelTaxonomy, signModelTaxonomy } = await import("../src/bridge/modelTaxonomy.js");
+    saveModelTaxonomy(workspace, { taxonomy: { version: 1, providers: [
+      { provider: "openai", families: [{ pattern: "another-model", tags: [] }] }
+    ] } });
+    signModelTaxonomy(workspace);
+  }
+
   async function reviewOperations(operations: ("audio" | "images" | "embeddings")[], enforceTruth = false) {
     const { loadPromptPolicy } = await import("../src/prompt/promptPolicyStore.js");
     const { promptPolicyApplyForApi } = await import("../src/prompt/promptPackApi.js");
@@ -296,7 +304,7 @@ describe("the bridge plane", () => {
     } finally { await runtime.stop(); }
   });
 
-  test.each(["operation", "model"])("withdrawing permission for the %s after Bridge approval stops the relay before provider contact", async decision => {
+  test.each(["operation", "model", "taxonomy signature", "Bridge signature"])("withdrawing permission for the %s after Bridge approval stops the relay before provider contact", async decision => {
     const egress = await import("../src/residency/checkEgress.js");
     const send = egress.residencyFetch;
     registry({ allowedDataClasses: ["phi"] });
@@ -313,12 +321,11 @@ describe("the bridge plane", () => {
       relay.mockImplementation(async (...args) => {
         if (args[1] === "bridge") {
           if (decision === "operation") await reviewOperations([]);
-          else {
-            const { saveModelTaxonomy, signModelTaxonomy } = await import("../src/bridge/modelTaxonomy.js");
-            saveModelTaxonomy(workspace, { taxonomy: { version: 1, providers: [
-              { provider: "openai", families: [{ pattern: "another-model", tags: [] }] }
-            ] } });
-            signModelTaxonomy(workspace);
+          else if (decision.endsWith("signature")) {
+            const path = join(workspace, ".amc", decision === "taxonomy signature" ? "model-taxonomy.yaml.sig" : "bridge.yaml.sig");
+            renameSync(path, path + ".held");
+          } else {
+            await withdrawModel();
           }
           withdrew = true;
         }
@@ -557,6 +564,58 @@ print(json.dumps([fast_reply.headers["x-amc-correlation-id"], flask_reply.header
     expect(reports[3].payload).toMatchObject({ generation_count: 1 });
     expect(upstreamHits).toBe(0);
   });
+
+  test("a signed model withdrawal while preparing a chat stops before the provider", async () => {
+    registry({ allowedDataClasses: ["phi"] });
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    const prompt = await import("../src/prompt/promptPackApi.js");
+    const prepare = prompt.preparePromptForBridgeRequest;
+    const spy = vi.spyOn(prompt, "preparePromptForBridgeRequest");
+    try {
+      spy.mockImplementationOnce(async input => {
+        const prepared = await prepare(input);
+        await withdrawModel();
+        return prepared;
+      });
+      const target = `http://${runtime.state.host}:${runtime.state.apiPort}/bridge/openai/v1/chat/completions`;
+      const reply = await post(target, { authorization: `Bearer ${lease()}` }, chat("Summarise the changelog."));
+      expect(spy).toHaveBeenCalledOnce();
+      expect(reply.status).toBe(403);
+      expect(upstreamHits).toBe(0);
+      expect(audits("BRIDGE_MODEL_DENIED")).toHaveLength(1);
+    } finally { spy.mockRestore(); await runtime.stop(); }
+  });
+
+
+  test("setup suggests only authenticated workspace models and the public model check denies an unsigned file", async () => {
+    const { workspaceModelFamilies } = await import("../src/setup/nativeChatSetup.js");
+    const { modelTaxonomySigPath, taxonomyAllowsModel } = await import("../src/bridge/modelTaxonomy.js");
+    expect(workspaceModelFamilies(workspace, "anthropic")).toEqual(["claude-*"]);
+    expect(taxonomyAllowsModel(workspace, "anthropic", "claude-fixture")).toBe(true);
+    const signature = modelTaxonomySigPath(workspace);
+    renameSync(signature, signature + ".held");
+    expect(taxonomyAllowsModel(workspace, "anthropic", "claude-fixture")).toBe(false);
+    expect(workspaceModelFamilies(workspace, "anthropic")).toEqual([]);
+  });
+
+  test.each(["bridge.yaml", "model-taxonomy.yaml"])("Bridge needs the signed %s even if defaults would allow a chat", async name => {
+    registry({ allowedDataClasses: ["phi"] });
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const target = `http://${runtime.state.host}:${runtime.state.apiPort}/bridge/openai/v1/chat/completions`;
+      const headers = { authorization: `Bearer ${lease()}` };
+      const config = join(workspace, ".amc", name);
+      for (const file of [config + ".sig", config]) {
+        renameSync(file, file + ".held");
+        const response = await post(target, headers, chat("Summarise the changelog."));
+        expect(response.status).toBe(503);
+        expect(upstreamHits).toBe(0);
+      }
+    } finally { await runtime.stop(); }
+  });
+
 
   test("a bridge call a purpose does not admit is refused, typed, before the provider is called", async () => {
     registry({ allowedDataClasses: ["phi"] });

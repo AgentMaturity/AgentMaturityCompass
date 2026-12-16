@@ -59,4 +59,8 @@ Provider/model allowlisting is owner-controlled via signed config:
 - `.amc/bridge.yaml` (+ `.sig`)
 - `.amc/model-taxonomy.yaml` (+ `.sig`)
 
+Both files and their matching signatures are required for model requests through Bridge. AMC checks the signatures over the same bytes it reads to make a decision. Missing or invalid files stop the request. Restore the approved files and matching signatures together, then check the authorized models before retrying. The example model names shown before setup do not grant permission.
+
+Bridge rechecks the owner’s model permissions after preparing a chat, before it passes the request to the gateway. For embeddings, images and speech, the gateway checks the Bridge permission again before sending the operation. Revoking permission cannot recall a request a provider has already received.
+
 Unknown models/providers are denied by default and audited (`BRIDGE_MODEL_DENIED` / `BRIDGE_PROVIDER_DENIED`).

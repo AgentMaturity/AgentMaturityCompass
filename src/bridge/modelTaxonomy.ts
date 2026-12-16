@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { signFileWithAuditor, verifySignedFileWithAuditor, type SignedFileVerification } from "../org/orgSigner.js";
 import type { BridgeProvider } from "./bridgeConfigSchema.js";
+import { readSignedBridgePolicy } from "./bridgeConfigStore.js";
 import { wildcardMatch } from "../leases/leaseVerifier.js";
 
 const modelFamilySchema = z.object({
@@ -111,11 +112,17 @@ export function initModelTaxonomy(workspace: string): { path: string; sigPath: s
   return { path, sigPath };
 }
 
+export function readSignedModelTaxonomy(workspace: string): ModelTaxonomy | null {
+  return readSignedBridgePolicy(workspace, modelTaxonomyPath(workspace), modelTaxonomySchema);
+}
+
 export function taxonomyAllowsModel(workspace: string, provider: BridgeProvider, model: string | null): boolean {
-  if (!model || model.trim().length === 0) {
-    return false;
-  }
-  const taxonomy = loadModelTaxonomy(workspace);
+  const taxonomy = readSignedModelTaxonomy(workspace);
+  return taxonomy !== null && modelInTaxonomy(taxonomy, provider, model);
+}
+
+export function modelInTaxonomy(taxonomy: ModelTaxonomy, provider: BridgeProvider, model: string | null): boolean {
+  if (!model || model.trim().length === 0) return false;
   const providerDef = taxonomy.taxonomy.providers.find((row) => row.provider === provider);
   if (!providerDef) {
     return false;

@@ -7,8 +7,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { openLedger, hashBinaryOrPath } from "../ledger/ledger.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
-import { bridgeConfigSchema } from "./bridgeConfigSchema.js";
-import { loadBridgeConfig, verifyBridgeConfigSignature } from "./bridgeConfigStore.js";
+import { readSignedBridgeConfig } from "./bridgeConfigStore.js";
 import { verifyBridgeLease } from "./bridgeAuth.js";
 import { inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { resolveBridgeRoute, buildModelIntent } from "./bridgeRoutes.js";
@@ -638,15 +637,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     return true;
   }
 
-  const bridgeSig = verifyBridgeConfigSignature(options.workspace);
-  if (bridgeSig.signatureExists && !bridgeSig.valid) {
+  const bridgeConfig = readSignedBridgeConfig(options.workspace);
+  if (!bridgeConfig) {
     writeJson(options.res, 503, {
       error: "BRIDGE_CONFIG_UNTRUSTED",
-      reason: bridgeSig.reason
+      reason: "The Bridge configuration or its signature is missing or invalid."
     });
     return true;
   }
-  const bridgeConfig = bridgeConfigSchema.parse(loadBridgeConfig(options.workspace));
 
   let requestBody: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let bodyJson: unknown = {};
@@ -707,6 +705,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       payload: approvedLease
     }
   });
+  const currentBridgePolicy = () => {
+    const current = readSignedBridgeConfig(options.workspace);
+    if (!current || canonicalize(current) !== canonicalize(bridgeConfig)) {
+      return { ok: false, status: 503, auditType: "BRIDGE_CONFIG_UNTRUSTED", reason: "Bridge settings changed. Review the current configuration." };
+    }
+    return checkBridgePolicy();
+  };
+
   const policy = checkBridgePolicy();
   if (!policy.ok) {
     const requestId = randomUUID();
@@ -978,13 +984,28 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       return true;
     }
 
+    // Prompt preparation may have awaited a provider-independent check. Apply the owner's current
+    // model permissions just before handoff. Non-chat operations repeat this at the gateway instead.
+    if (!operation) {
+      const current = currentBridgePolicy();
+      if (!current.ok) {
+        const reason = current.reason ?? "Bridge policy denied";
+        appendBridgeAudit({
+          ledger, sessionId, auditType: current.auditType ?? "BRIDGE_POLICY_DENIED", severity: "HIGH",
+          details: { requestId, agentId: approvedLease.agentId, provider: route.provider, model: intent.model, reason }
+        });
+        ledger.sealSession(sessionId);
+        writeControlError(options.res, current.status, reason);
+        return true;
+      }
+    }
+
+
     const response = await forwardToGateway({
       workspace: options.workspace,
       gatewayBaseUrl: options.gatewayBaseUrl,
       ...(operation ? { checkOperation: () => {
-        if (!preparedPrompt.assertOperationCurrent || !verifyBridgeConfigSignature(options.workspace).valid
-          || canonicalize(loadBridgeConfig(options.workspace)) !== canonicalize(bridgeConfig)
-          || !checkBridgePolicy().ok
+        if (!preparedPrompt.assertOperationCurrent || !currentBridgePolicy().ok
           || runtimeFirewallEnabled(options.workspace) !== firewallActive
           || canonicalize(loadRuntimeFirewallPolicy(options.workspace)) !== firewallBefore)
           throw new Error("Bridge operation policy changed.");
