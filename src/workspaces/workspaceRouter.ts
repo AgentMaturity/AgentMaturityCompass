@@ -90,6 +90,7 @@ interface StartWorkspaceRouterOptions {
   port: number;
   defaultWorkspaceId?: string;
   allowLocalDemoWorkspace?: boolean;
+  localDemoInstance?: string;
   allowedCidrs?: string[];
   trustedProxyHops?: number;
   /** The proxies whose forwarding headers count (AMC_TRUSTED_PROXY_CIDRS, SR-1/SR-2); absent or empty, none do. */
@@ -551,6 +552,9 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
       applySecurityHeaders(res, { trustedHttps, noStore: true });
 
       if (pathname === "/host/healthz" || pathname === "/healthz") { // D-R14: host liveness, never one tenant's readiness
+        if (req.method === "HEAD" && options.allowLocalDemoWorkspace && options.localDemoInstance) {
+          res.setHeader("x-amc-local-demo", options.localDemoInstance);
+        }
         json(res, 200, { ok: true, mode: "host" });
         return;
       }

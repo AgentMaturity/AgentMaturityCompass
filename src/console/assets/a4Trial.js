@@ -1,5 +1,5 @@
 import { apiNativeRequest as request } from "./api.js";
-import { API, editorActive, me, params, root, saveStep, uuid } from "./a4Send.js";
+import { API, editorActive, me, params, requireConfirmedDraft, requireEditor, root, saveStep, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
@@ -13,9 +13,9 @@ import { mountDraftReview } from "./a4DraftReview.js";
 
 const native = "/api/v1/native-tasks";
 async function apiNativeRequest(path, options) {
-  if (!editorActive()) throw new DOMException("Draft closed", "AbortError");
+  await requireEditor();
   const result = await request(path, options);
-  if (!editorActive()) throw new DOMException("Draft closed", "AbortError");
+  await requireEditor();
   return result;
 }
 const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body });
@@ -119,6 +119,7 @@ export async function mountTrial(session) {
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function connect(mode = "edit") {
+    requireConfirmedDraft();
     ++pollGeneration;
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,13 +17,14 @@ import * as httpExecutor from "../src/toolhub/toolhubExecutors/http.js";
 import * as processExecutor from "../src/toolhub/toolhubExecutors/process.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
 import * as validators from "../src/toolhub/toolhubValidators.js";
-import { findToolDefinition, initToolsConfig, loadToolsConfig, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
+import { findToolDefinition, initToolsConfig, loadToolsConfig, toolsConfigPath, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { toolhubAllowlistGuard } from "../src/tools/guards/policyGuards.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createWorkOrder } from "../src/workorders/workorderEngine.js";
+import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
 
 const agentId = "working-folder-agent";
@@ -398,15 +399,59 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
       expect(intent.approvalRequestId).toBeUndefined();
       expect(intent.approvalRequired).toBe(false);
     }
+    const visible = () => service.listPendingIntents().some(row => row.intentId === intent.intentId);
+    expect(visible()).toBe(!blockedFirst);
     denyGitFlag(blockedFirst ? "other" : "review");
     const execution = await service.executeIntent({ intentId: intent.intentId, execTicket });
     expect(execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
     denyGitFlag("other");
+    expect(visible()).toBe(false);
     const retry = await service.executeIntent({ intentId: intent.intentId, execTicket });
     expect(retry).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
     expect(git).not.toHaveBeenCalled();
     expect(successfulResultEvents(intent.intentId)).toBe(0);
   });
+
+  it("a different signed action policy cannot authorize the previous Git request", async () => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const original = loadActionPolicy(workspace);
+    const { workOrderId, execTicket } = spawnTicket("git.commit");
+    const { intentId, effectiveMode } = service.createIntent({ initiator: "fixture-operator", agentId, toolName: "git.commit",
+      args: { message: "review" }, requestedMode: "EXECUTE", workOrderId });
+    expect(effectiveMode).toBe("EXECUTE");
+    initActionPolicy(workspace);
+    const refused = await service.executeIntent({ intentId, execTicket });
+    expect(refused.allowed).toBe(false);
+    initActionPolicy(workspace, original);
+    expect((await service.executeIntent({ intentId, execTicket })).allowed).toBe(false);
+    expect(git).not.toHaveBeenCalled();
+    expect(successfulResultEvents(intentId)).toBe(0);
+  });
+
+
+  it.each(["parseable", "invalid"])("requires a fresh command after a bad settings signature, %s settings", async contents => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const { workOrderId, execTicket } = spawnTicket("git.commit");
+    const request = () => service.createIntent({ initiator: "fixture-operator", agentId, toolName: "git.commit",
+      args: { message: "review" }, requestedMode: "EXECUTE", workOrderId });
+    const { intentId } = request();
+    const file = toolsConfigPath(workspace), original = readFileSync(file, "utf8");
+    writeFileSync(file, contents === "parseable" ? original + "\n# unsigned change\n" : "not valid: [");
+    try {
+      const refused = await service.executeIntent({ intentId, execTicket });
+      expect(refused).toMatchObject({ allowed: false, result: { auditType: "CONFIG_SIGNATURE_INVALID" } });
+    } finally {
+      writeFileSync(file, original);
+    }
+    expect((await service.executeIntent({ intentId, execTicket })).allowed).toBe(false);
+    expect(service.listPendingIntents().some(row => row.intentId === intentId)).toBe(false);
+    expect(git).not.toHaveBeenCalled();
+    expect(successfulResultEvents(intentId)).toBe(0);
+    const next = request();
+    expect((await service.executeIntent({ intentId: next.intentId, execTicket })).allowed).toBe(true);
+    expect(git).toHaveBeenCalledTimes(1);
+  });
+
 
   it("applies fixed Git status arguments before the signed deny list, even when the list is omitted", async () => {
     const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);

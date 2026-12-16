@@ -321,6 +321,16 @@ export function verifyActionPolicySignature(workspace: string, explicitPath?: st
 }
 
 
+/** Never reopen the policy after verification. The digest and decision must cover the same bytes. */
+export function verifiedActionPolicy(workspace: string): { digest: string; policy: ActionPolicy } | null {
+  let snapshot: { digest: string; policy: ActionPolicy } | null = null;
+  const checked = verifyActionPolicySignature(workspace, undefined, (bytes, digest) => {
+    snapshot = { digest, policy: actionPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown) };
+  });
+  return checked.valid ? snapshot : null;
+}
+
+
 export interface ActionPolicyPairOptions {
   explicitPath?: string; onlyIfMissing?: boolean;
   beforePublish?: () => void; assertInputsCurrent?: () => void;

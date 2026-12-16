@@ -1,5 +1,5 @@
 import { apiGet, navigationPending, navigationVersion, waitForPage } from "./api.js";
-import { me, notice, root, setClaimSink, setShowClaims, showClaims } from "./a4Send.js";
+import { me, notice, pauseWrites, resumeWrites, retireEditor, root as app, setClaimSink, setShowClaims, showClaims } from "./a4Send.js";
 
 function sameSession(active) {
   return Boolean(me?.userId && active?.userId === me.userId &&
@@ -9,11 +9,12 @@ function sameSession(active) {
 }
 
 /** Pin drafts to the session that opened the page, including after a canceled navigation. */
-export function watchA4Session() {
+export function watchA4Session(root = app) {
   let epoch = 0;
   const session = { current, onPause: null, onResume: null, onDiscard: null };
 
   function discard() {
+    retireEditor();
     // Destroy the editor and its event handlers. An earlier read that finishes
     // after this point can only render into the detached original.
     const message = root.cloneNode(false);
@@ -50,6 +51,7 @@ export function watchA4Session() {
   function pause() {
     if (!root.isConnected) return;
     ++epoch;
+    pauseWrites();
     root.hidden = true;
     document.body.dataset.a4Checking = "";
     session.onPause?.();
@@ -61,6 +63,7 @@ export function watchA4Session() {
     if (document.hidden || !await current() || started !== epoch || document.hidden || !root.isConnected) return;
     delete document.body.dataset.a4Checking;
     root.hidden = false;
+    resumeWrites();
     session.onResume?.();
   }
 

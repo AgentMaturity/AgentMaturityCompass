@@ -13,6 +13,8 @@ export interface StudioState {
   catalogRecovery?: true;
   /** Compatibility hint for desktop relaunch. Never a substitute for a fresh settings check. */
   desktopProtocol?: string;
+  /** Identifies a demo listener for local re-entry. It grants no access. */
+  localDemoDigest?: string;
   pid: number;
   startedTs: number;
   apiPort: number;

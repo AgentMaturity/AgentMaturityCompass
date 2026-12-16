@@ -21,7 +21,7 @@ type Identity = { ownerCode?: () => string | undefined; username: string; passwo
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean } = {}) {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean; otherAsOperator?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
@@ -73,7 +73,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     for (const name of ["other", "viewer", "ada", "grace"] as const) {
       const user = identities[name]!;
       addUser({ workspace, username: user.username, password: user.password,
-        roles: name === "other" ? ["OWNER"] : name === "viewer" ? ["VIEWER"] : ["APPROVER"] });
+        roles: name === "other" ? [options.otherAsOperator ? "OPERATOR" : "OWNER"] : name === "viewer" ? ["VIEWER"] : ["APPROVER"] });
     }
     const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
     const admin = `local-fixture-${randomUUID()}`;

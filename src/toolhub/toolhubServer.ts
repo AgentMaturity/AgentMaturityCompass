@@ -5,19 +5,19 @@ import { resolve } from "node:path";
 import { loadTargetProfile } from "../targets/targetProfile.js";
 import {
   evaluateActionPermission,
-  loadActionPolicy,
+  defaultActionPolicy,
   summarizeGovernorInput,
-  verifyActionPolicySignature,
   type GovernorDecision
 } from "../governor/actionPolicyEngine.js";
+import { verifiedActionPolicy } from "../governor/actionPolicyStore.js";
+import { defaultToolsConfig } from "./toolsSchema.js";
 import { toolhubIntentDecisionEvidence } from "../governor/decisionLog.js";
 import { type ActionClass, type ExecutionMode } from "../types.js";
 import { openLedger } from "../ledger/ledger.js";
 import {
   findToolDefinition,
-  loadToolsConfig,
-  validateToolRequest,
-  verifyToolsConfigSignature
+  loadVerifiedToolsConfigSnapshot,
+  validateToolRequest
 } from "./toolhubValidators.js";
 import { redactedEvidenceValue } from "./toolhubReceipts.js";
 import {
@@ -112,7 +112,8 @@ export interface ToolExecutionResponse {
 
 interface IntentRecord {
   intentId: string;
-  commandRefusal?: string;
+  actionPolicyDigest: string | null;
+  settingsRefusal?: string;
   createdTs: number;
   expiresTs: number;
   request: ToolIntentRequest;
@@ -124,7 +125,8 @@ interface IntentRecord {
 }
 
 interface IntentContext {
-  commandRefusal: string | null;
+  actionPolicyDigest: string | null;
+  settingsRefusal: string | null;
   tool: NonNullable<ReturnType<typeof findToolDefinition>>;
   configTrusted: boolean;
   decision: GovernorDecision;
@@ -192,7 +194,7 @@ export class ToolHubService {
     reasons: string[];
   }> {
     return [...this.intents.values()]
-      .filter((intent) => !intent.commandRefusal && intent.expiresTs > Date.now())
+      .filter((intent) => !intent.settingsRefusal && intent.expiresTs > Date.now())
       .sort((a, b) => b.createdTs - a.createdTs)
       .slice(0, limit)
       .map((intent) => ({
@@ -380,10 +382,11 @@ export class ToolHubService {
 
   /** Actual read-oriented inspection. Ledger/keyset/history/cache effects remain real on every invocation. */
   private inspectIntentContext(input: ToolIntentRequest): IntentContext {
-    const actionPolicySig = verifyActionPolicySignature(this.workspace);
-    const toolsSig = verifyToolsConfigSignature(this.workspace);
-    const configTrusted = actionPolicySig.valid && toolsSig.valid;
-    const tools = loadToolsConfig(this.workspace);
+    const actionPolicy = verifiedActionPolicy(this.workspace);
+    const snapshot = loadVerifiedToolsConfigSnapshot(this.workspace);
+    const configTrusted = !!(actionPolicy && snapshot.config);
+    // Defaults supply names for a refusal only. Never parse unverified settings.
+    const tools = snapshot.config ?? defaultToolsConfig();
     const tool = findToolDefinition(tools, input.toolName);
     if (!tool) {
       throw new Error(`Tool not allowed: ${input.toolName}`);
@@ -417,7 +420,7 @@ export class ToolHubService {
     }
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
-    const invalid = this.commandRefusal(tool, input.args, configTrusted);
+    const invalid = this.settingsRefusal(tool, input.args, configTrusted);
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -434,11 +437,11 @@ export class ToolHubService {
       hasExecTicket: false,
       freezeStatus: activeFreezeStatus(this.workspace, input.agentId),
       budgetStatus: evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) }),
-      policy: loadActionPolicy(this.workspace),
-      policySignatureValid: actionPolicySig.valid
+      policy: actionPolicy?.policy ?? defaultActionPolicy(),
+      policySignatureValid: !!actionPolicy
     }), invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
       arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES));
-    return { tool, configTrusted, decision, workOrderContext, commandRefusal: invalid };
+    return { tool, configTrusted, actionPolicyDigest: actionPolicy?.digest ?? null, decision, workOrderContext, settingsRefusal: invalid };
   }
 
   private prepareIntent(input: ToolIntentRequest, context: IntentContext) {
@@ -451,7 +454,7 @@ export class ToolHubService {
       const approvalRule = approvalPolicy.approvalPolicy.actionClasses[normalizeActionClass(tool.actionClass)];
       manualApprovalsRequired = approvalRule?.requiredApprovals ?? 0;
     }
-    const approvalRequired = !context.commandRefusal &&
+    const approvalRequired = !context.settingsRefusal &&
       normalizeMode(input.requestedMode) === "EXECUTE" &&
       (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
@@ -466,7 +469,8 @@ export class ToolHubService {
     });
     const record: IntentRecord = {
       intentId,
-      ...(context.commandRefusal ? { commandRefusal: context.commandRefusal } : {}),
+      actionPolicyDigest: context.actionPolicyDigest,
+      ...(context.settingsRefusal ? { settingsRefusal: context.settingsRefusal } : {}),
       createdTs: Date.now(),
       expiresTs: Date.now() + 10 * 60_000,
       request: {
@@ -657,18 +661,11 @@ export class ToolHubService {
       throw new Error(`Intent expired: ${input.intentId}`);
     }
 
-    const toolsSig = verifyToolsConfigSignature(this.workspace);
-    const actionSig = verifyActionPolicySignature(this.workspace);
-    const configTrusted = toolsSig.valid && actionSig.valid;
-    const tools = loadToolsConfig(this.workspace);
-    const tool = findToolDefinition(tools, intent.request.toolName);
-    if (!tool) {
-      if (configTrusted && Object.hasOwn(commandInputs, intent.request.toolName)) intent.commandRefusal = "Tool is not configured in tools.yaml";
-      return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", "Tool is not configured in tools.yaml");
-    }
-
+    const tools = loadVerifiedToolsConfigSnapshot(this.workspace).config;
+    const actionPolicy = verifiedActionPolicy(this.workspace);
     const requestedMode = normalizeMode(intent.request.requestedMode);
-    if (!configTrusted) {
+    if (!tools || !actionPolicy) {
+      intent.settingsRefusal = "Signed tool or action settings could not be verified";
       return this.auditDenied(
         intent,
         "CONFIG_SIGNATURE_INVALID",
@@ -682,9 +679,16 @@ export class ToolHubService {
 
     // An invalid intent cannot become executable after the rules change. A new
     // restriction must also take effect before checking an approval or ticket.
-    const invalid = intent.commandRefusal ?? this.commandRefusal(tool, intent.request.args, configTrusted);
-    if (invalid) intent.commandRefusal = invalid;
-    if (invalid) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", invalid,
+    const tool = findToolDefinition(tools, intent.request.toolName);
+    if (!tool) intent.settingsRefusal = "Tool is not configured in tools.yaml";
+    else if (intent.actionPolicyDigest !== actionPolicy.digest || normalizeActionClass(tool.actionClass) !== intent.actionClass) {
+      intent.settingsRefusal = "The action policy or tool classification changed. Request this action again.";
+    } else if (!intent.settingsRefusal) {
+      const refusal = this.settingsRefusal(tool, intent.request.args, true);
+      if (refusal) intent.settingsRefusal = refusal;
+    }
+    if (!tool || intent.settingsRefusal) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED",
+      intent.settingsRefusal ?? "Tool is not configured in tools.yaml",
       { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
       arguments: intent.request.args, requestedMode }, TOOLHUB_DECIDES); // AXR-01, re-read at execution
@@ -961,11 +965,11 @@ export class ToolHubService {
     throw new Error(`Unsupported tool implementation: ${toolName}`);
   }
 
-  private commandRefusal(tool: IntentContext["tool"], args: Record<string, unknown>, trusted: boolean): string | null {
+  private settingsRefusal(tool: IntentContext["tool"], args: Record<string, unknown>, trusted: boolean): string | null {
+    if (!trusted) return "Signed tool or action settings could not be verified";
     if (!Object.hasOwn(commandInputs, tool.name)) return null;
     const shape = commandArgumentError(tool.name, args, "toolhub");
     if (shape) return shape;
-    if (!trusted) return "Signed tool or action settings could not be verified";
     const checked = this.validateToolArgs(tool, args, true, true);
     return checked.ok ? null : (checked.reason ?? "The command is outside the signed tool rules");
   }

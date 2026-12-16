@@ -814,6 +814,41 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for
   });
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a stopped navigation without a browser cancellation event offers a sign-in check before resuming", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const j = await Journey.start();
+  await studioProject(j, "conversation", async (page, check) => {
+    await page.addInitScript(() => Object.defineProperty(window, "navigation", { configurable: true, value: undefined }));
+    await page.reload();
+    await check(page.locator("#app")).toBeVisible();
+    const current = page.url();
+    let finish!: () => void, requested = false;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    await page.route("**/console/waiting-destination", async route => {
+      requested = true;
+      await pending;
+      await route.abort().catch(() => {});
+    });
+    try {
+      await page.evaluate(() => {
+        window.addEventListener("beforeunload", () => setTimeout(() => window.stop(), 350), { once: true });
+        location.assign("/console/waiting-destination");
+      });
+      await check.poll(() => requested).toBe(true);
+      await check(page.locator("#app")).toBeHidden();
+      const resume = page.getByRole("button", { name: "Stay on this page" });
+      await check(resume).toBeVisible({ timeout: 10_000 });
+      const identity = page.waitForResponse("**/auth/me");
+      await resume.click();
+      expect((await identity).status()).toBe(200);
+      await check(page.locator("#app")).toBeVisible({ timeout: 12_000 });
+      await check(resume).toHaveCount(0);
+      expect(page.url()).toBe(current);
+    } finally { finish(); }
+  });
+}, 90_000);
+
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a slow navigation cannot start account reads on the departing project", async () => {
   const { studioProject } = await import("./studioProject.js");
   const j = await Journey.start();

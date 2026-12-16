@@ -14,8 +14,32 @@ let departure;
 function settleDeparture() {
   const previous = departure;
   departure = undefined;
-  previous?.resolve();
+  if (previous) {
+    clearTimeout(previous.reminder);
+    previous.notice?.remove();
+    previous.resolve();
+  }
 }
+// Some browsers emit neither navigateerror nor pageshow after Stop. Let the
+// person cancel explicitly. A timer alone cannot prove a slow load was stopped.
+function offerToStay(pending) {
+  if (departure !== pending || leaving || typeof document === "undefined") return;
+  const main = document.querySelector?.("main");
+  if (!main) return;
+  const notice = document.createElement("section");
+  notice.className = "card shell-notice";
+  notice.setAttribute("role", "status");
+  notice.innerHTML = '<p>The next page is taking a while. If you stopped loading it, you can continue here.</p>' +
+    '<button type="button">Stay on this page</button>';
+  notice.querySelector("button").addEventListener("click", () => {
+    if (departure !== pending) return;
+    window.stop();
+    if (departure === pending) settleDeparture();
+  });
+  pending.notice = notice;
+  main.prepend(notice);
+}
+
 if (typeof window !== "undefined") {
   // A slow destination can outlive any timer. After a cancellable departure,
   // wait for pagehide or cancellation. Focus can return during a slow load. A canceled
@@ -29,6 +53,7 @@ if (typeof window !== "undefined") {
       const done = new Promise(complete => { resolve = complete; });
       const pending = { done, resolve };
       departure = pending;
+      pending.reminder = setTimeout(() => offerToStay(pending), 2500);
       setTimeout(() => {
         if (departure === pending && (event.defaultPrevented ||
             (typeof event.returnValue === "string" && event.returnValue !== ""))) settleDeparture();

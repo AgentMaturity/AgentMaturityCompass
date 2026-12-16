@@ -310,14 +310,22 @@ test("the signed plan, the workspace decision and the switch are three different
   const html = start.renderStartHere(signed as never);
   expect(html).toContain("Review workspace rules");
   expect(html).toContain("Finish with signed plan only");
-  const requested = (state: string) => ctx({ ...base, project: { ...base.project,
-    planStorage: { matchesReview: true, approvalRequestId: "review" } } }, { gates, items: [
+  const requested = (state: string, bound = true) => ctx({ ...base, revision: { revisionNo: 4 }, project: { ...base.project,
+    planStorage: { matchesReview: true, approvalRequestId: "review" } } }, {
+    bindingDigest: "c".repeat(64), gates: { completion: { ...gates.completion, revisionNo: 4,
+      ...(bound ? { bindingDigest: "a".repeat(64) } : {}) } }, items: [
     { id: "plan_review_opened", status: "READY", reasonCodes: ["EFFECT_GATE_OPENED", "APPROVAL_REQUEST:review:sha", state] },
     { id: "plan_activated", status: "READY", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }
   ] });
   expect(move(requested("REVIEW_STATUS_NOT_READ")).act?.press).toBeUndefined();
   expect(move(requested("APPROVAL_STATUS:PENDING")).act?.press).toBeUndefined();
-  expect(move(requested("APPROVAL_STATUS:QUORUM_MET")).act).toEqual({ label: "Apply rules to every agent", press: "complete" });
+  const voted = requested("APPROVAL_STATUS:QUORUM_MET");
+  expect(move(requested("APPROVAL_STATUS:QUORUM_MET", false)).act).toBeUndefined();
+  expect(move({ ...voted, readiness: { ...voted.readiness, bindingDigest: undefined } }).act).toBeUndefined();
+  expect(move({ ...voted, revision: { revisionNo: 5 } }).act).toBeUndefined();
+  expect(move({ ...voted, allowed: { progress: { allowed: false, reasonCodes: ["PRINCIPAL_ROLE_INSUFFICIENT"] } } }).act).toBeUndefined();
+  expect(move(voted).act).toEqual({ label: "Apply rules to every agent", press: "complete" });
+  expect(start.renderStartHere(voted as never)).toContain('data-reviewers-for="review" disabled');
 });
 
 test("a regulated Adapt: the plan review is opened, then its approvers are asked on the Plan activation card", () => {

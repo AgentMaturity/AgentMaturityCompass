@@ -3639,8 +3639,9 @@ program
       console.log(`Workspace: ${workspace}`);
       console.log(`Host data: ${demoHostDir}`);
       console.log(`Default workspace: ${defaultWorkspaceId}`);
-      console.log(`Studio API: http://${state.host}:${state.apiPort}`);
-      const consoleUrl = `http://${state.host}:${state.apiPort}/w/${defaultWorkspaceId}/console/`;
+      const demoHost = state.host === "::1" ? "[::1]" : state.host;
+      console.log(`Studio API: http://${demoHost}:${state.apiPort}`);
+      const consoleUrl = `http://${demoHost}:${state.apiPort}/w/${defaultWorkspaceId}/console/`;
       console.log(`Compass Console: ${consoleUrl}`);
       console.log("API examples: Compass Console home > API Quickstart.");
       if (opts.open !== false) {
@@ -3664,6 +3665,7 @@ program
     const running = studioStatus(workspace);
     if (running.running && running.state) {
       if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
+      if (running.state.localDemoDigest) throw new Error("The local demo is running. Use amc up --demo to return or amc down to stop it before opening Studio.");
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);

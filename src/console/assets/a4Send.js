@@ -7,7 +7,7 @@ import { errorHtml } from "./a4Start.js";
 
 export const API = "/api/v1/a4";
 export const root = document.getElementById("app");
-export const notice = document.getElementById("a4Notice");
+export const notice = document.getElementById("a4Notice") ?? (document.getElementById("a4HomeCard") ? document.createElement("div") : null);
 export const params = new URLSearchParams(location.search);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 export const listOf = (data, key) => (Array.isArray(data) ? data : Array.isArray(data?.[key]) ? data[key] : []);
@@ -30,8 +30,28 @@ let writing = null;
 let retired = false;
 export const editorActive = () => !retired && root.isConnected;
 
+// All replies that could advance the project wait for the account that
+// resumed. A newer pause shares the same wait until the latest check finishes.
+let paused;
+export function pauseWrites() {
+  if (paused || retired) return;
+  let resume;
+  const done = new Promise(resolve => { resume = resolve; });
+  paused = { done, resume };
+}
+export function resumeWrites() {
+  paused?.resume();
+  paused = undefined;
+}
+
+export async function requireEditor() {
+  while (paused && editorActive()) await paused.done;
+  if (!editorActive()) throw new DOMException("Editor closed", "AbortError");
+}
+
 export function retireEditor(refusedId) {
   retired = true;
+  resumeWrites();
   const unconfirmed = pending !== null || (writing !== null && writing !== refusedId);
   writing = null;
   pending = null;
@@ -84,29 +104,34 @@ export function tell(message) {
  * action is unconfirmed no other is sent, so a second lost acknowledgement can never go unreported.
  */
 export async function send(action, retry = false) {
-  if (retired) throw new DOMException("Editor closed", "AbortError");
+  await requireEditor();
   if (writing !== null || (pending !== null && pending !== action)) throw new Error("Nothing was sent.");
   writing = action.body.clientRequestId ?? Symbol();
   try {
     const data = await apiNativeRequest(action.path, { method: "POST", body: action.body, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
-    if (retired) throw new DOMException("Editor closed", "AbortError");
+    await requireEditor();
     pending = null;
     if (!action.draft) tell(`Done: ${action.label}. Studio recorded it.`); // a visible confirmation after every write (A4-14)
     return data;
   } catch (error) {
     const refused = (error?.code === "NATIVE_CSRF_REQUIRED" && !retry) || definiteNativeSubmissionRefusal(error, retry);
-    pending = retired || refused ? null : action;
+    pending = !editorActive() || refused ? null : action;
     throw error;
   } finally {
     writing = null;
   }
 }
 
+const unconfirmedDraft = "Studio did not confirm the original change. Check Agent projects before editing it. To retry, use the original values.";
+export function requireConfirmedDraft() {
+  if (pending?.draft) throw new Error(unconfirmedDraft);
+}
+
 /** Only non-secret draft fields may be retained for retry. Never pass provider credentials. */
 export async function saveStep(path, fields) {
   const draft = JSON.stringify([path, fields]);
   if (pending && pending.draft !== draft) {
-    throw new Error("Studio did not confirm the original change. Check Agent projects before editing it. To retry, use the original values.");
+    throw new Error(unconfirmedDraft);
   }
   const action = pending ?? { path, draft, body: { clientRequestId: uuid(), ...fields } };
   try {

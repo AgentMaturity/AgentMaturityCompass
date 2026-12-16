@@ -11,6 +11,7 @@ import { initPluginWorkspace } from "../src/plugins/pluginApi.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import * as gateway from "../src/gateway/server.js";
 import * as trust from "../src/trust/trustConfig.js";
+import { writeStudioState } from "../src/studio/studioState.js";
 import { initHostDb } from "../src/workspaces/hostDb.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import { assertDesktopReentry, runStudioForeground, startStudioDaemon } from "../src/studio/studioSupervisor.js";
@@ -208,6 +209,15 @@ describe("host mode", () => {
       expect(reopened.pid).toBe(chosen.state.pid);
       expect(reopened.apiPort).toBe(free);
       await expect(assertDesktopReentry(root, reopened)).rejects.toThrow(/desktop.*settings/i);
+      const expectDemoRefusal = (requested = hostDir, id = demo.defaultWorkspaceId) =>
+        expect(startStudioDaemon(root, { hostDir: requested, ...demo, defaultWorkspaceId: id })).rejects.toThrow(/local demo/i);
+      await expectDemoRefusal(dir("amc-other-host-"));
+      await expectDemoRefusal(hostDir, "different");
+      writeStudioState(root, { ...reopened, host: "example.invalid" });
+      await expectDemoRefusal();
+      writeStudioState(root, { ...reopened, apiPort: (await hold())! });
+      await expectDemoRefusal();
+      writeStudioState(root, reopened);
     } finally {
       vi.unstubAllEnvs();
       await chosen.stop();

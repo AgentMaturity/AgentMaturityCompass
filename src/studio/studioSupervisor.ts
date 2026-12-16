@@ -344,12 +344,14 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
         });
       }
     };
+    const instance = demo ? randomBytes(24).toString("hex") : undefined;
     const startRouter = (port: number) => startWorkspaceRouter({
       hostDir,
       host: listen.apiHost,
       port,
       defaultWorkspaceId,
       allowLocalDemoWorkspace: params.allowLocalDemoWorkspace,
+      localDemoInstance: instance,
       allowedCidrs: listen.allowedCidrs,
       trustedProxyHops: params.trustedProxyHops,
       trustedProxyCidrs: listen.trustedProxyCidrs,
@@ -363,6 +365,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
       pid: process.pid,
       startedTs: Date.now(),
       apiPort: router.port,
+      ...(instance ? { localDemoDigest: demoDigest(instance, hostDir, defaultWorkspaceId, process.pid) } : {}),
       gatewayPort: 0,
       proxyPort: 0,
       dashboardPort: 0,
@@ -578,6 +581,26 @@ export async function assertDesktopReentry(workspace: string, state: StudioState
   await assertDesktopSettings(workspace, "existing");
 }
 
+// The host label and workspace ID must match a live, loopback-only demo.
+// The nonce distinguishes listeners. Never send credentials or follow a redirect.
+function demoDigest(instance: string, hostDir: string, id: string, pid: number): string {
+  return sha256Hex(JSON.stringify([instance, resolve(hostDir), id, pid]));
+}
+
+async function assertDemoListener(state: StudioState, options: StartStudioDaemonOptions): Promise<void> {
+  const mismatch = new Error("A different Studio is running. Check its workspace before stopping it and opening the local demo.");
+  if (!options.hostDir || !state.localDemoDigest || !["127.0.0.1", "localhost", "::1"].includes(state.host) ||
+      state.lanEnabled || !Number.isInteger(state.apiPort) || state.apiPort < 1 || state.apiPort > 65535) throw mismatch;
+  const host = state.host === "::1" ? "[::1]" : state.host;
+  const reply = await fetch(`http://${host}:${state.apiPort}/healthz`, {
+    method: "HEAD", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000)
+  }).catch(() => null);
+  const instance = reply?.headers.get("x-amc-local-demo");
+  if (!reply?.ok || !instance || demoDigest(instance, options.hostDir, options.defaultWorkspaceId ?? "default", state.pid) !== state.localDemoDigest) {
+    throw mismatch;
+  }
+}
+
 export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState & { firstOwnerOffered?: true }> {
   assertStandaloneWorkspace(workspace);
   if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
@@ -591,8 +614,9 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   ensureDir(studioLogsDir(workspace));
   const existing = readStudioState(workspace);
   if (existing && processRunning(existing.pid)) {
-    const localDemo = options.hostDir && options.allowLocalDemoWorkspace === true;
-    if (process.env.AMC_STUDIO_DESKTOP === "1" && !localDemo) await assertDesktopReentry(workspace, existing);
+    if (options.allowLocalDemoWorkspace) await assertDemoListener(existing, options);
+    else if (existing.localDemoDigest) throw new Error("This workspace is running a local demo. Stop the demo before starting Studio.");
+    else if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, existing);
     return existing;
   }
 
@@ -642,6 +666,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   while (Date.now() - started < STUDIO_DAEMON_START_MS) {
     const state = readStudioState(workspace);
     if (state && state.pid > 0 && processRunning(state.pid)) {
+      if (options.allowLocalDemoWorkspace) await assertDemoListener(state, options);
       if (terminal && state.pid === child.pid && setupCode) {
         process.stdout.write(`\nFirst owner setup code (valid for 10 minutes): ${setupCode}\nEnter it only on your local Studio sign-in page. Keep it private.\n`);
         return { ...state, firstOwnerOffered: true };

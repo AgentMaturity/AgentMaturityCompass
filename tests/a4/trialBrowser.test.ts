@@ -133,6 +133,147 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["try", "n
 }, 60_000);
 
 
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a Home operator can retry a lost project reply and a hold closes only the creation card", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const f = await publicTaskHttpFixture("success", "sqlite", { otherAsOperator: true });
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: size(1360, 900), serviceWorkers: "block" });
+    page.setDefaultTimeout(14_000);
+    const attempts: unknown[] = [], errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.context().addCookies([{ name: "amc_session", value: f.identities.other!.cookie.substring("amc_session=".length), url: f.base }]);
+    await page.route("**/api/v1/a4/projects", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      attempts.push(route.request().postDataJSON());
+      if (attempts.length === 1) return route.fulfill({ status: 503, json: { error: "Lost acknowledgement" } });
+      await route.fulfill({ status: 403, json: { ok: false, code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
+    });
+    await page.goto(f.base + "/console/");
+    const card = page.locator("#a4HomeCard");
+    await check(card.locator("#a4HomeForm")).toHaveCount(1, { timeout: 15_000 });
+    await page.locator("#homeBuildTile").click();
+    await card.locator('[name="name"]').fill("Home desk");
+    await card.locator('button[type="submit"]').click();
+    await check(card).toContainText("did not confirm");
+    await card.getByRole("button", { name: "Retry", exact: true }).click();
+    await check(card.locator("#a4StorageHold")).toBeVisible();
+    await check(card).toContainText("did not confirm");
+    await check(card.locator("form, button")).toHaveCount(0);
+    await check(page.locator("#app #a4StorageHold")).toHaveCount(0);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({ name: "Home desk", clientRequestId: expect.any(String) });
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(errors).toEqual([]);
+  } finally { await browser.close(); await f.close(); }
+}, 90_000);
+
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an unanswered edit cannot advance through Keep saved version or unchanged fields", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const f = await publicTaskHttpFixture("success", "sqlite");
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: size(1360, 900), serviceWorkers: "block" });
+    page.setDefaultTimeout(14_000);
+    const writes: string[] = [];
+    await page.context().addCookies([{ name: "amc_session", value: f.identities.owner!.cookie.substring("amc_session=".length), url: f.base }]);
+    await page.goto(f.base + "/console/a4?try=1");
+    await page.locator('[data-trial-station="health"]').click();
+    await page.getByRole("button", { name: "Use this example", exact: true }).click();
+    const save = page.getByRole("button", { name: "Save and choose a model" });
+    await save.click();
+    await page.locator('#trialConnect [data-trial="back"]').click();
+    const job = page.locator("#trialJob");
+    const original = await job.inputValue();
+    await page.route("**/stages/aspire/answers", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      writes.push(route.request().postDataJSON().clientRequestId);
+      if (writes.length === 1) return route.fulfill({ status: 503, json: { error: "Lost acknowledgement" } });
+      await route.continue();
+    });
+    await job.fill("Review this training example only.");
+    await save.click();
+    const warning = page.locator("#trialAlert");
+    await check(warning).toContainText("did not confirm");
+    await page.getByRole("button", { name: "Keep saved version" }).click();
+    await check(warning).toContainText("original");
+    await check(page.locator("#trialConnect")).toHaveCount(0);
+    await job.fill(original);
+    await save.click();
+    await check(warning).toContainText("original");
+    await check(page.locator("#trialConnect")).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    await job.fill("Review this training example only.");
+    await save.click();
+    await check(page.locator("#trialConnect")).toBeVisible();
+    expect(writes).toEqual([writes[0], writes[0]]);
+  } finally { await browser.close(); await f.close(); }
+}, 90_000);
+
+
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a late project save cannot change the address or submit answers across an account check", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const f = await publicTaskHttpFixture("success", "sqlite");
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+  try {
+    for (const pending of [true, false]) {
+      const page = await browser.newPage({ viewport: size(1360, 900), serviceWorkers: "block" });
+      page.setDefaultTimeout(12_000);
+      let release!: () => void, resume!: () => void;
+      const post = new Promise<void>(resolve => { release = resolve; });
+      const account = new Promise<void>(resolve => { resume = resolve; });
+      const errors: string[] = [], writes: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const use = (name: string) => page.context().addCookies([{ name: "amc_session",
+        value: f.identities[name]!.cookie.substring("amc_session=".length), url: f.base }]);
+      try {
+        await use("owner");
+        await page.goto(f.base + "/console/a4?try=1");
+        await page.locator('[data-trial-station="health"]').click();
+        await page.getByRole("button", { name: "Use this example", exact: true }).click();
+        const before = page.url();
+        let captured = false;
+        await page.route("**/api/v1/a4/projects", async route => {
+          if (route.request().method() !== "POST") return route.continue();
+          const response = await route.fetch();
+          captured = response.ok();
+          await post;
+          await route.fulfill({ response });
+        });
+        page.on("request", req => {
+          if (req.method() === "POST" && req.url().includes("/projects/")) writes.push(req.url());
+        });
+        await page.getByRole("button", { name: "Save and choose a model" }).click();
+        await check.poll(() => captured).toBe(true);
+        await use("other");
+        if (pending) await page.route("**/auth/me", async route => { await account; await route.continue(); });
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        const app = page.locator("#app");
+        if (!pending) await check(app).toContainText("Check your account");
+        else await check(app).toBeHidden();
+        const delivered = page.waitForResponse("**/api/v1/a4/projects");
+        release();
+        await (await delivered).finished();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        expect(page.url()).toBe(before);
+        expect(writes).toEqual([]);
+        resume();
+        await check(app).toContainText("Check your account");
+        await check(page.locator("#trialName")).toHaveCount(0);
+        expect(page.url()).toBe(before);
+        expect({ writes, errors }).toEqual({ writes: [], errors: [] });
+      } finally {
+        release(); resume();
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    await f.close();
+  }
+}, 90_000);
+
+
 if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in trial conceals edits on return and discards them across an account change, including a late response", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite");

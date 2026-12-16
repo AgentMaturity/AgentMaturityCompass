@@ -68,7 +68,12 @@ async function showHomeEntry() {
     card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null,
       latestReadiness, owner: canCreate(who, options) && isOwner(who) && who.userId ? "LOCAL_USER:" + who.userId : "" });
     const homeForm = card.querySelector("#a4HomeForm");
-    if (homeForm) watchStorage(() => null, (error, id, refusedId) => showStorageHold(error, undefined, id, refusedId, card));
+    if (homeForm) {
+      notice.setAttribute("role", "status");
+      homeForm.prepend(notice);
+      watchA4Session(homeForm);
+      watchStorage(() => null, (error, details) => showStorageHold(error, { ...details, target: card }));
+    }
     bindCreateForm(homeForm);
     placeHomeCard(card, { waiting: Boolean(waiting), empty: projects.length === 0 });
   } catch {
@@ -212,13 +217,13 @@ function mountProject(projectId, options, session) {
     reflection = explanation = reviewed = null;
   };
 
-  async function refreshFailure(error, _id, refusedId) {
+  async function refreshFailure(error, { refusedId } = {}) {
     if (stopped()) return;
     if (isA4StorageHold(error)) {
       storageHeld = true;
       clearTimeout(timer);
       clearInterval(heartbeatTimer);
-      return showStorageHold(error, stage, projectId, refusedId).catch(pageLoadError);
+      return showStorageHold(error, { stage, projectId, refusedId }).catch(pageLoadError);
     }
     if (navigationPending() && !await waitForPage()) return;
     if (!stopped()) showError(error);
@@ -873,9 +878,9 @@ async function main() {
   if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
   if (page === "a4") {
     const trial = params.has("try") && canCreate(me, options) && me.roles.includes("OWNER");
-    watchStorage(() => trial ? new URLSearchParams(location.search).get("project") : null, (error, id, refusedId) => {
+    watchStorage(() => trial ? new URLSearchParams(location.search).get("project") : null, (error, details) => {
       session.onDiscard?.();
-      return showStorageHold(error, undefined, id, refusedId);
+      return showStorageHold(error, details);
     });
     if (!trial) return renderListPage(options);
     const { mountTrial } = await import("./a4Trial.js");
@@ -896,11 +901,11 @@ function watchStorage(currentProject, handle) {
       const project = API + "/projects/" + encodeURIComponent(id);
       if (path !== project && !path.startsWith(project + "/") && !path.startsWith(project + "?")) return;
     } else if (path !== API + "/projects") return;
-    void handle(error, id, refusedId).catch(pageLoadError);
+    void handle(error, { projectId: id, refusedId }).catch(pageLoadError);
   });
 }
 
-async function showStorageHold(error, stage = params.get("stage"), projectId = projectIdFromUrl, refusedId, target = root) {
+async function showStorageHold(error, { stage = params.get("stage"), projectId = projectIdFromUrl, refusedId, target = root } = {}) {
   if (!editorActive()) return;
   const unconfirmed = retireEditor(refusedId);
   if (notice) notice.hidden = true;
