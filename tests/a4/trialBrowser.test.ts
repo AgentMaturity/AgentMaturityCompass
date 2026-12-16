@@ -600,6 +600,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(chat).toHaveAttribute("rel", "noopener noreferrer");
     await click("Copy prompt");
     await check(page.locator("#trialStatus")).toContainText(/copied|selected/i);
+    // A failed Back must leave the visible check rules attached to this form.
+    const unavailable = "**/api/v1/native-tasks/options?*";
+    await page.route(unavailable, route => route.fulfill({
+      status: 503, json: { ok: false, error: { message: "Connection list unavailable" } }
+    }));
+    await click("Back");
+    await check(page.locator("#trialAlert")).toBeVisible({ timeout: 6000 });
+    await check(page.locator("#checkPreview")).toContainText("local-only-check");
+    await page.unroute(unavailable);
     await page.locator("#trialPaste").fill(pasted + " — send tomorrow. <b>Keep me as text</b>");
     await click("Compare here");
     await check(page.locator("#trialManual")).toContainText("Self-reported");

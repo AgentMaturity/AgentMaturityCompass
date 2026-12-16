@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
@@ -15,7 +15,7 @@ import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
-import { inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
 import { initUsersConfig, createSession, revokeSessionByToken } from "../src/auth/authApi.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
@@ -119,14 +119,44 @@ describe("native approvals retain authenticated authority and exact request bind
     expect(verify().ok).toBe(false);
   });
 
-  it("retains a reviewed digest across legitimate status transitions and rejects later changed request content", () => {
+  function withReviewedRequest() {
     const f = fixture();
+    const request = { workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId };
     decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId,
       decision: "APPROVED", mode: "EXECUTE", reason: "reviewed exact request", username: "reviewer", userId: "reviewer-id", userRoles: ["OWNER"],
       expectedRequestDigestSha256: f.item.requestDigestSha256 });
     const verify = () => verifyApprovalForExecution({ workspace: f.workspace, approvalId: f.approvalRequestId,
       expectedAgentId: "default", expectedIntentId: f.approvalId, expectedToolName: "fs.write", expectedActionClass: "WRITE_LOW" });
     expect(verify().ok).toBe(true);
+    const [record] = listApprovalDecisions(request);
+    const path = join(approvalConsumptionPaths(request).decisions, record!.approvalDecisionId + ".json");
+    return { f, request, verify, record: record!, path };
+  }
+
+  it.each([
+    ["approvalDecisionId", "apprdec_" + "b".repeat(32), "DECISION_BINDING_INVALID"],
+    ["agentId", "other-agent", "DECISION_AGENT_INVALID"]
+  ] as const)("rejects signed decisions with mismatched %s in the list, review and execution", (field, value, code) => {
+    const { f, request, verify, record, path } = withReviewedRequest();
+    writeFileSync(path, JSON.stringify({ ...record, [field]: value }, null, 2));
+    signedArtifact(f.workspace, path);
+    expect.soft(listApprovalDecisions({ ...request, includeUncounted: true })).toHaveLength(0);
+    expect.soft(inspectApprovalChainIntegrity(request).reasonCodes).toContain(code);
+    expect(verify().ok).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32").each(["", ".sig"])("refuses a linked approval decision%s consistently", suffix => {
+    const { request, path: decision, verify } = withReviewedRequest();
+    const path = decision + suffix;
+    renameSync(path, path + ".saved");
+    symlinkSync(path + ".saved", path);
+    expect(listApprovalDecisions(request)).toHaveLength(0);
+    expect(inspectApprovalChainIntegrity(request).valid).toBe(false);
+    expect(verify().ok).toBe(false);
+  });
+
+  it("retains a reviewed digest across legitimate status transitions and rejects later changed request content", () => {
+    const { f, verify } = withReviewedRequest();
     const request = JSON.parse(readFileSync(f.created.filePath, "utf8"));
     request.boundHashes.intentHash = sha256Hex("different arguments");
     writeFileSync(f.created.filePath, JSON.stringify(request, null, 2)); signedArtifact(f.workspace, f.created.filePath);

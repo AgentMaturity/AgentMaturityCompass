@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addUser, authenticateUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
 
-import { approvalConsumptionPaths } from "../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
 
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initBudgets } from "../src/budgets/budgets.js";
@@ -785,6 +785,49 @@ describe("the ToolHub approval in Studio", () => {
       initToolsConfig(workspace, defaultToolsConfig());
       expect(readFileSync(file).equals(before)).toBe(true);
       expect((await detail(git, owner)).call?.approveHere).not.toBe(true);
+    } finally { await api.close(); }
+  });
+
+  it("keeps the affected command on hold after activity sees a broken decision signature", async () => {
+    const { api, owner, signIn, request, detail, review } = await openReview();
+    try {
+      const url = await request(), other = await request();
+      const reviewer = signIn("reviewer");
+      const first = await detail(url, owner);
+      expect((await review(url, first.requestDigestSha256)).status).toBe(200);
+      expect((await detail(url, reviewer)).call?.approveHere).toBe(true);
+      const params = { workspace, agentId, approvalRequestId: url.slice(url.lastIndexOf("/") + 1) };
+      const [row] = listApprovalDecisions(params);
+      const sidecar = join(approvalConsumptionPaths(params).decisions, row!.approvalDecisionId + ".json.sig");
+      const signature = readFileSync(sidecar);
+      try {
+        writeFileSync(sidecar, "{}");
+        const activity = await fetch(new URL(readPath("activity", url), api.url), { headers: owner });
+        expect(activity.status).toBe(200);
+        expect(await activity.text()).toContain("DECISION_INTEGRITY_INVALID");
+      } finally { writeFileSync(sidecar, signature); }
+      expect.soft((await detail(url, reviewer)).call?.approveHere).not.toBe(true);
+      expect((await detail(other, owner)).call?.approveHere).toBe(true);
+    } finally { await api.close(); }
+  });
+
+  it("hides private output in the execution journal response and history after ticketed dispatch", async () => {
+    const { api, tickets, lease, request } = await openReview();
+    try {
+      const hidden = "fixture-private-value";
+      const url = await request({ argv: ["--clientSecret", hidden] });
+      const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue({ ...SPAWNED, stdout: hidden, stderr: hidden });
+      const headers = { "content-type": "application/json", "x-amc-lease": lease };
+      const response = await fetch(api.url + "/toolhub/execute", { method: "POST", headers, body: JSON.stringify(tickets.get(url)) });
+      const executed = await response.json();
+      expect(executed).toMatchObject({ allowed: true, effectiveMode: "EXECUTE", result: { redacted: true, code: 0 } });
+      expect(executed.action).toBeDefined();
+      expect(spawn).toHaveBeenCalledOnce();
+      const history = await fetch(api.url + "/toolhub/executions/" + executed.executionId, { headers });
+      expect(history.status).toBe(200);
+      const stored = await history.json();
+      expect(stored.result).toEqual(executed.result);
+      for (const view of [executed, stored]) expect(JSON.stringify(view)).not.toContain(hidden);
     } finally { await api.close(); }
   });
 

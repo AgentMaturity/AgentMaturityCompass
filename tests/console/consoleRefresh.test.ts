@@ -120,14 +120,36 @@ describe("org event stream", () => {
   function stream() {
     const listeners = new Map<string, (event: { data: string }) => void>();
     let opened = 0;
-    class FakeEventSource { constructor() { opened += 1; } addEventListener(type: string, fn: (event: { data: string }) => void) { listeners.set(type, fn); } }
-    const context = vm.createContext({ EventSource: FakeEventSource, window: {}, orgEventsPath: () => "/events/org" });
+    const page = new EventTarget(), close = vi.fn();
+    class FakeEventSource {
+      constructor() { opened += 1; }
+      close = close;
+      addEventListener(type: string, fn: (event: { data: string }) => void) { listeners.set(type, fn); }
+    }
+    const context = vm.createContext({ EventSource: FakeEventSource, window: page, orgEventsPath: () => "/events/org" });
     const start = app.indexOf("let orgEventStream = null;");
     vm.runInContext(app.slice(start, app.indexOf("\n}\n", app.indexOf("function subscribeOrgSse(", start)) + 3), context);
     const subscribe = context.subscribeOrgSse as (fn: (event: { type: string }) => void, key?: string) => void;
     const send = (type: string) => listeners.get(type)!({ data: JSON.stringify({ type }) });
-    return { subscribe, send, opened: () => opened };
+    return { subscribe, send, opened: () => opened, close, page };
   }
+
+  test("leaving closes live updates and a restored page gets one fresh connection", () => {
+    const { subscribe, send, opened, page, close } = stream();
+    const view = vi.fn(), count = vi.fn();
+    subscribe(view);
+    page.dispatchEvent(new Event("pagehide"));
+    expect(close).toHaveBeenCalledTimes(1);
+    subscribe(count, "count");
+    send("APPROVAL_DENIED");
+    expect(view).not.toHaveBeenCalled();
+    expect(opened()).toBe(1);
+    page.dispatchEvent(new Event("pageshow"));
+    page.dispatchEvent(new Event("pageshow"));
+    expect(opened()).toBe(2);
+    send("APPROVAL_DENIED");
+    for (const update of [view, count]) expect(update).toHaveBeenCalledTimes(1);
+  });
 
   test("two subscribers on one page both receive an approval event, over one stream", () => {
     const { subscribe, send, opened } = stream();

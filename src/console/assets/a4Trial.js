@@ -71,6 +71,8 @@ export async function mountTrial(session) {
   };
   function draw(next, html, focus = true) {
     if (!editorActive()) return;
+    // A failed navigation leaves the current form and its selected checks usable.
+    if (next !== 3) pastedChecks = undefined;
     step = next;
     root.innerHTML = html;
     mountSources(el("trialSources"), pack, catalog.guidance, saveFile,
@@ -119,7 +121,6 @@ export async function mountTrial(session) {
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function connect(mode = "edit") {
-    pastedChecks = undefined;
     requireConfirmedDraft();
     ++pollGeneration;
     updateAddress();
@@ -267,16 +268,17 @@ export async function mountTrial(session) {
     if (provider.id === "handoff") {
       const rules = readReplyRules(fields, pack.exampleChecks);
       selection = { provider: provider.id, example };
-      pastedChecks = undefined;
+      let local;
       if (rules) {
         const { replyRules, matchReplyRules } = await import("./a4LocalChecks.js");
         const parsed = replyRules.safeParse(rules);
         if (!parsed.success) throw new Error("Check the wording and length of your text rules.");
-        pastedChecks = { rules: parsed.data, match: matchReplyRules };
+        local = { rules: parsed.data, match: matchReplyRules };
       }
       const data = await post(path() + "/trial/review", { provider: "stub", connection: "sample", example,
         clientRequestId: uuid(), expectedHeadSeq: project.headSeq });
       review = null;
+      pastedChecks = local;
       draw(3, view.handoff(project, data.prompt, pastedChecks?.rules));
       return;
     }
@@ -497,7 +499,6 @@ export async function mountTrial(session) {
       if (!reply.trim()) return fail(new Error("Paste the reply first."));
       const result = pastedChecks && { rules: pastedChecks.match(reply, pastedChecks.rules), wording: pastedChecks.rules };
       el("trialPaste").value = "";
-      pastedChecks = undefined;
       draw(4, view.manualResult(project, selection.example, reply, draft.check, result));
     } else if (form.id === "trialRun" && review) void perform(launch);
     else if (step === 1 || step === 2) void perform(() => step === 1 ? save(form) : preview(form));

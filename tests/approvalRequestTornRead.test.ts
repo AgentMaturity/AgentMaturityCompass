@@ -6,14 +6,14 @@ import { expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { createApprovalForIntent } from "../src/approvals/approvalEngine.js";
-import { approvalConsumptionPaths, loadApprovalRequestRecord, updateApprovalRequestStatus } from "../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, inspectApprovalActivityInventory, loadApprovalRequestRecord, updateApprovalRequestStatus } from "../src/approvals/approvalChainStore.js";
 
 /*
  * A status update replaces the request body, then its signature sidecar. A reader in another process (the native
  * runtime polling for its approval while Studio records the quorum) can read the new body with the old sidecar. That
  * torn pair must be read again, not reported as tampering; a mismatch that lasts is still refused.
  */
-test("a torn request/sidecar pair is re-read until consistent; a lasting digest mismatch is still refused", async () => {
+test.each(["direct", "activity"] as const)("a torn request/sidecar pair is re-read by %s and lasting mismatches are refused", async path => {
   const prior = process.env.AMC_VAULT_PASSPHRASE;
   process.env.AMC_VAULT_PASSPHRASE = "approval-torn-read-pass";
   const workspace = mkdtempSync(join(tmpdir(), "amc-approval-torn-"));
@@ -46,7 +46,12 @@ test("a torn request/sidecar pair is re-read until consistent; a lasting digest 
     try {
       await new Promise(done => writer.once("online", done));
       writer.postMessage({ sig, bytes: newSig });
-      expect(loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId }).status).toBe("CANCELLED");
+      if (path === "activity") {
+        const inventory = inspectApprovalActivityInventory({ workspace, agentId: "default" });
+        expect(inventory).toMatchObject({ valid: true, requests: [{ approvalRequestId, status: "CANCELLED" }] });
+      } else {
+        expect(loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId }).status).toBe("CANCELLED");
+      }
     } finally { await writer.terminate(); }
   } finally {
     rmSync(workspace, { recursive: true, force: true });

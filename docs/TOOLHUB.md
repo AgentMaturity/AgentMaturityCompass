@@ -128,7 +128,7 @@ AMC checks the live request against the signed record and current rules. The pre
 
 For Studio to offer approval of a live command, attach a signed work order that allows the action. Use its description to say why you need the command. The reviewer sees that reason, potential impact, risk, recovery advice and the earliest expiry. The person still needs to check what the program will actually do and whether recovery is possible.
 
-Studio stops offering a vote after dispatch starts or the reviewer has already voted under a two-person rule. If AMC observes an invalid signature or conflicting settings during review or execution, create a new request after the repair. A separate execution ticket may authorize an action where the rules permit it. A pending approval alone does not tell you whether a command ran. Check the execution record before trying again.
+Studio stops offering a vote after dispatch starts or the reviewer has already voted under a two-person rule. If AMC observes an invalid signature or conflicting settings during review or execution, create a new request after the repair. If the activity check finds a damaged decision and cannot identify its request, Studio puts the agent’s pending commands on hold. A separate execution ticket may authorize an action where the rules permit it. A pending approval alone does not tell you whether a command ran. Check the execution record before trying again.
 
 If the request urges you to hurry, check the deadline with the person responsible. Studio flags common pressure phrases. You still decide whether there is enough evidence to act.
 

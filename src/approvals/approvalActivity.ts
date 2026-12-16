@@ -217,11 +217,12 @@ export function searchApprovalActivity(params: ApprovalInboxRead & {
   agentId: string;
   filters: ApprovalActivityFilters;
 }): ApprovalActivityResult {
-  const inventory = inspectApprovalActivityInventory({
+  const audit = () => inspectApprovalActivityInventory({
     workspace: params.workspace,
-    agentId: params.agentId
+    agentId: params.agentId,
+    onInventory: params.onInventory
   });
-  params.onInventory?.(params.agentId, inventory.requests);
+  const inventory = audit();
   if (!inventory.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory });
   }
@@ -259,11 +260,7 @@ export function searchApprovalActivity(params: ApprovalInboxRead & {
       }
     });
   }
-  const inventoryAfterProjection = inspectApprovalActivityInventory({
-    workspace: params.workspace,
-    agentId: params.agentId
-  });
-  params.onInventory?.(params.agentId, inventoryAfterProjection.requests);
+  const inventoryAfterProjection = audit();
   if (!inventoryAfterProjection.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory: inventoryAfterProjection });
   }

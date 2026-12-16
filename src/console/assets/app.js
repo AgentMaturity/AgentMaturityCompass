@@ -2923,14 +2923,27 @@ let orgEventStream = null;
 // One handler per key, all fed by one stream: a page subscribes under "page" (again on each redraw, replacing its own),
 // and a part of the page such as the Home approvals tile under its own key.
 const orgSseHandlers = new Map();
+let orgPaused = false;
+window.addEventListener("pagehide", () => {
+  orgPaused = true;
+  orgEventStream?.close();
+  orgEventStream = null;
+});
+window.addEventListener("pageshow", () => {
+  if (!orgPaused) return;
+  orgPaused = false;
+  if (orgSseHandlers.size) subscribeOrgSse();
+});
 function subscribeOrgSse(onUpdate, key = "page") {
   if (typeof onUpdate === "function") orgSseHandlers.set(key, onUpdate);
-  if (orgEventStream || typeof EventSource === "undefined") {
+  if (orgPaused || orgEventStream || typeof EventSource === "undefined") {
     return;
   }
   try {
-    orgEventStream = new EventSource(orgEventsPath(), { withCredentials: true });
+    const stream = new EventSource(orgEventsPath(), { withCredentials: true });
+    orgEventStream = stream;
     const handler = (event) => {
+      if (stream !== orgEventStream) return;
       let payload;
       try {
         payload = JSON.parse(event.data || "{}");
@@ -2974,7 +2987,7 @@ function subscribeOrgSse(onUpdate, key = "page") {
       "APPROVAL_CONSUMED",
       "BENCHMARK_INGESTED",
       "FEDERATION_IMPORTED"
-    ].forEach((type) => orgEventStream.addEventListener(type, handler));
+    ].forEach((type) => stream.addEventListener(type, handler));
   } catch {
     // Ignore SSE setup errors.
   }

@@ -93,11 +93,11 @@ function signArtifact(workspace: string, path: string): string {
 
 /** Pass the bytes the caller will parse, so what is verified is what is read (no verify-then-reread). */
 function verifyArtifact(workspace: string, path: string, bytes: Buffer): { valid: boolean; reason?: string } {
-  if (!pathExists(path)) {
+  if (!isRegularFile(path)) {
     return { valid: false, reason: "file missing" };
   }
   const sigPath = sigPathFor(path);
-  if (!pathExists(sigPath)) {
+  if (!isRegularFile(sigPath)) {
     return { valid: false, reason: "signature missing" };
   }
   try {
@@ -244,10 +244,8 @@ export function loadApprovalRequestRecord(params: {
 
 class RequestBindingError extends Error {}
 
-/** Direct lookup and inbox scans must check the same bytes, owner and file name. */
-function readRequest(workspace: string, agentId: string, approvalRequestId: string, signed: boolean): ApprovalRequestRecord {
-  const path = requestPath(workspace, agentId, approvalRequestId);
-  if (!pathExists(path)) {
+function readRequestBytes(workspace: string, path: string, signed: boolean): Buffer {
+  if (!isRegularFile(path)) {
     throw new Error(`approval request not found: ${path}`);
   }
   let bytes = readFileInPass(path);
@@ -264,6 +262,13 @@ function readRequest(workspace: string, agentId: string, approvalRequestId: stri
       throw new Error(`invalid approval request signature: ${verification.reason ?? "unknown"}`);
     }
   }
+  return bytes;
+}
+
+/** Direct lookup and inbox scans must check the same bytes, owner and file name. */
+function readRequest(workspace: string, agentId: string, approvalRequestId: string, signed: boolean): ApprovalRequestRecord {
+  const path = requestPath(workspace, agentId, approvalRequestId);
+  const bytes = readRequestBytes(workspace, path, signed);
   const request = approvalRequestSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
   if (request.approvalRequestId !== approvalRequestId || request.agentId !== agentId) {
     throw new RequestBindingError("invalid approval request binding");
@@ -382,6 +387,29 @@ export function countedApprovalDecisions(rows: readonly ApprovalDecisionRecord[]
   return rows.filter((row) => row.decision === "DENY" || row.authentication === "authenticated" || row.authentication === "terminal");
 }
 
+type DecisionRead = { decision: ApprovalDecisionRecord } | { issue: string; holdRequestId?: string };
+
+/** Share file, signer and identity checks across the list, the activity scan and execution.
+ * An unverified ID can only cause a hold. Never return the contents of a failed decision. */
+function readDecision(workspace: string, agentId: string, dir: string, file: string, requestedId?: string): DecisionRead | null {
+  const path = join(dir, file);
+  if (!isRegularFile(path)) return { issue: "DECISION_INTEGRITY_INVALID" };
+  let bytes: Buffer;
+  try { bytes = readFileInPass(path); } catch { return { issue: "DECISION_INTEGRITY_INVALID" }; }
+  let decision: ApprovalDecisionRecord;
+  try {
+    decision = approvalDecisionSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+  } catch {
+    return { issue: verifyArtifact(workspace, path, bytes).valid ? "DECISION_ARTIFACT_UNPARSEABLE" : "DECISION_INTEGRITY_INVALID" };
+  }
+  const holdRequestId = decision.approvalRequestId;
+  if (requestedId !== undefined && holdRequestId !== requestedId) return null;
+  if (!verifyArtifact(workspace, path, bytes).valid) return { issue: "DECISION_INTEGRITY_INVALID", holdRequestId };
+  if (file !== decision.approvalDecisionId + ".json") return { issue: "DECISION_BINDING_INVALID", holdRequestId };
+  if (decision.agentId !== agentId) return { issue: "DECISION_AGENT_INVALID", holdRequestId };
+  return { decision };
+}
+
 /** Signed decisions in time order, only the counted ones (countedApprovalDecisions) unless `includeUncounted` (displays). */
 export function listApprovalDecisions(params: {
   workspace: string;
@@ -399,18 +427,8 @@ export function listApprovalDecisions(params: {
     if (!file.endsWith(".json")) {
       continue;
     }
-    const path = join(dir, file);
-    const bytes = verifiedBytes(params.workspace, path);
-    if (!bytes) continue;
-    try {
-      const row = approvalDecisionSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
-      if (params.approvalRequestId && row.approvalRequestId !== params.approvalRequestId) {
-        continue;
-      }
-      out.push(row);
-    } catch {
-      continue;
-    }
+    const result = readDecision(params.workspace, agentId, dir, file, params.approvalRequestId);
+    if (result && "decision" in result) out.push(result.decision);
   }
   out.sort((a, b) => a.decisionTs - b.decisionTs);
   return params.includeUncounted === true ? out : countedApprovalDecisions(out);
@@ -530,16 +548,10 @@ function jsonArtifacts(dir: string): string[] {
   return readdirSync(dir).filter((file) => file.endsWith(".json")).sort((a, b) => a.localeCompare(b));
 }
 
-function hasOrphanedSignatures(dir: string): boolean {
-  if (!pathExists(dir)) {
-    return false;
-  }
-  return readdirSync(dir).some((file) => {
-    if (!file.endsWith(".json.sig")) {
-      return false;
-    }
-    return !isRegularFile(join(dir, file.slice(0, -4)));
-  });
+function orphanedSignatureIds(dir: string): string[] {
+  if (!pathExists(dir)) return [];
+  return readdirSync(dir).flatMap(file => file.endsWith(".json.sig") && !isRegularFile(join(dir, file.slice(0, -4)))
+    ? [file.slice(0, -".json.sig".length)] : []);
 }
 
 /**
@@ -550,21 +562,24 @@ function hasOrphanedSignatures(dir: string): boolean {
 export function inspectApprovalActivityInventory(params: {
   workspace: string;
   agentId?: string;
+  onInventory?: (agentId: string, trusted: readonly ApprovalRequestRecord[]) => void;
 }): ApprovalActivityInventory {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const reasonCodes: string[] = [];
   const requests: ApprovalRequestRecord[] = [];
-  const requestIds = new Set<string>();
+  const requestsById = new Map<string, ApprovalRequestRecord>();
+  const blocked = new Set<string>();
+  let unknownDecision = false;
 
   const requestRoot = requestsDir(params.workspace, agentId);
   const requestFiles = jsonArtifacts(requestRoot);
-  if (hasOrphanedSignatures(requestRoot)) {
+  if (orphanedSignatureIds(requestRoot).length) {
     reasonCodes.push("REQUEST_ARTIFACT_MISSING");
   }
   for (const file of requestFiles) {
     const path = join(requestRoot, file);
-    const bytes = verifiedBytes(params.workspace, path);
-    if (!bytes) {
+    let bytes: Buffer;
+    try { bytes = readRequestBytes(params.workspace, path, true); } catch {
       reasonCodes.push("REQUEST_INTEGRITY_INVALID");
       continue;
     }
@@ -584,45 +599,39 @@ export function inspectApprovalActivityInventory(params: {
       reasonCodes.push("REQUEST_AGENT_INVALID");
       continue;
     }
-    if (requestIds.has(request.approvalRequestId)) {
+    if (requestsById.has(request.approvalRequestId)) {
       reasonCodes.push("REQUEST_DUPLICATE");
       continue;
     }
-    requestIds.add(request.approvalRequestId);
+    requestsById.set(request.approvalRequestId, request);
     requests.push(request);
   }
 
   const decisionRoot = decisionsDir(params.workspace, agentId);
   const decisionFiles = jsonArtifacts(decisionRoot);
-  if (hasOrphanedSignatures(decisionRoot)) {
+  if (orphanedSignatureIds(decisionRoot).length) {
     reasonCodes.push("DECISION_ARTIFACT_MISSING");
+    unknownDecision = true;
   }
   const decisionIds = new Set<string>();
   for (const file of decisionFiles) {
-    const path = join(decisionRoot, file);
-    const bytes = verifiedBytes(params.workspace, path);
-    if (!bytes) {
-      reasonCodes.push("DECISION_INTEGRITY_INVALID");
+    const result = readDecision(params.workspace, agentId, decisionRoot, file);
+    if (!result) continue;
+    if ("issue" in result) {
+      reasonCodes.push(result.issue);
+      if (result.holdRequestId && requestsById.has(result.holdRequestId)) blocked.add(result.holdRequestId);
+      else unknownDecision = true;
       continue;
     }
-    let decision: ApprovalDecisionRecord;
-    try {
-      decision = approvalDecisionSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
-    } catch {
-      reasonCodes.push("DECISION_ARTIFACT_UNPARSEABLE");
-      continue;
-    }
-    const fileDecisionId = file.slice(0, -5);
-    if (decision.approvalDecisionId !== fileDecisionId) {
-      reasonCodes.push("DECISION_BINDING_INVALID");
-      continue;
-    }
-    if (decision.agentId !== agentId) {
-      reasonCodes.push("DECISION_AGENT_INVALID");
-      continue;
-    }
-    if (!requestIds.has(decision.approvalRequestId)) {
+    const { decision } = result;
+    const request = requestsById.get(decision.approvalRequestId);
+    if (!request) {
       reasonCodes.push("DECISION_REQUEST_UNKNOWN");
+      continue;
+    }
+    if (decision.requestDigestSha256 !== undefined && decision.requestDigestSha256 !== approvalRequestBindingDigest(request)) {
+      reasonCodes.push("DECISION_REQUEST_BINDING_INVALID");
+      blocked.add(decision.approvalRequestId);
       continue;
     }
     if (decisionIds.has(decision.approvalDecisionId)) {
@@ -634,15 +643,19 @@ export function inspectApprovalActivityInventory(params: {
 
   const consumptionRoot = consumedDir(params.workspace, agentId);
   const consumptionFiles = jsonArtifacts(consumptionRoot);
-  if (hasOrphanedSignatures(consumptionRoot)) {
+  const missing = orphanedSignatureIds(consumptionRoot);
+  if (missing.length) {
     reasonCodes.push("CONSUMPTION_ARTIFACT_MISSING");
+    for (const requestId of missing) blocked.add(requestId);
   }
   const consumedRequestIds = new Set<string>();
   for (const file of consumptionFiles) {
+    const fileRequestId = file.slice(0, -5);
     const path = join(consumptionRoot, file);
     const bytes = verifiedBytes(params.workspace, path);
     if (!bytes) {
       reasonCodes.push("CONSUMPTION_INTEGRITY_INVALID");
+      blocked.add(fileRequestId);
       continue;
     }
     let consumed: ApprovalConsumedRecord;
@@ -650,18 +663,21 @@ export function inspectApprovalActivityInventory(params: {
       consumed = approvalConsumedSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
     } catch {
       reasonCodes.push("CONSUMPTION_ARTIFACT_UNPARSEABLE");
+      blocked.add(fileRequestId);
       continue;
     }
-    const fileRequestId = file.slice(0, -5);
     if (consumed.approvalRequestId !== fileRequestId) {
       reasonCodes.push("CONSUMPTION_BINDING_INVALID");
+      blocked.add(fileRequestId);
+      blocked.add(consumed.approvalRequestId);
       continue;
     }
     if (consumed.agentId !== agentId) {
       reasonCodes.push("CONSUMPTION_AGENT_INVALID");
+      blocked.add(fileRequestId);
       continue;
     }
-    if (!requestIds.has(consumed.approvalRequestId)) {
+    if (!requestsById.has(consumed.approvalRequestId)) {
       reasonCodes.push("CONSUMPTION_REQUEST_UNKNOWN");
       continue;
     }
@@ -672,6 +688,9 @@ export function inspectApprovalActivityInventory(params: {
     consumedRequestIds.add(consumed.approvalRequestId);
   }
 
+  // Exclude only the affected live commands when the failed chain can be identified.
+  // An unreadable decision with no target cannot safely clear any pending command for this agent.
+  params.onInventory?.(agentId, unknownDecision ? [] : requests.filter(request => !blocked.has(request.approvalRequestId)));
   const uniqueReasons = [...new Set(reasonCodes)].sort((a, b) => a.localeCompare(b));
   return {
     valid: uniqueReasons.length === 0,
@@ -703,21 +722,14 @@ export const inspectApprovalChainIntegrity = inCheckPass(function inspectApprova
   if (pathExists(decisionRoot)) {
     for (const file of readdirSync(decisionRoot)) {
       if (!file.endsWith(".json")) continue;
-      const path = join(decisionRoot, file);
-      let decision: ApprovalDecisionRecord;
-      let bytes: Buffer;
-      try {
-        bytes = readFileInPass(path);
-        decision = approvalDecisionSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
-      } catch {
-        reasonCodes.push("DECISION_ARTIFACT_UNPARSEABLE");
+      const result = readDecision(params.workspace, agentId, decisionRoot, file, params.approvalRequestId);
+      if (!result) continue;
+      if ("issue" in result) {
+        reasonCodes.push(result.issue);
         continue;
       }
-      if (decision.approvalRequestId !== params.approvalRequestId) continue;
+      const { decision } = result;
       if (decision.requestDigestSha256 !== undefined && decision.requestDigestSha256 !== requestBinding) reasonCodes.push("DECISION_REQUEST_BINDING_INVALID");
-      if (!verifyArtifact(params.workspace, path, bytes).valid) {
-        reasonCodes.push("DECISION_INTEGRITY_INVALID");
-      }
     }
   }
 
