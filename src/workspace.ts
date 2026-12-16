@@ -21,6 +21,7 @@ import {
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { sha256Hex } from "./utils/hash.js";
 import { canonicalize } from "./utils/json.js";
+import { withWriterAdmission } from "./lifecycle/restoreLock.js";
 import { openLedger } from "./ledger/ledger.js"; import { evidenceStoreExists, recordCreatedWorkspaceIdentity } from "./session/ledgerHeadAnchor.js";
 import { witnessingEnabled, workspaceIsNew } from "./transparency/configWitness.js";
 import { getWorkspacePaths, type WorkspacePaths } from "./workspacePaths.js";
@@ -258,6 +259,10 @@ export function defaultWorkspaceArtifactBodies(paths: Pick<WorkspacePaths, "guar
 
 export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath: string; contextGraphHash: string } {
   const workspace = opts.workspacePath ?? process.cwd();
+  return withWriterAdmission(workspace, () => initialize(workspace, opts));
+}
+
+function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
   const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists

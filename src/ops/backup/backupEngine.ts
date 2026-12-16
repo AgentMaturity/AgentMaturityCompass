@@ -18,7 +18,7 @@ import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
 import { checkOfflineDestination, commitRestore, restoreStage } from "./restoreCommit.js";
-import { withRestoreLock } from "../../lifecycle/restoreLock.js";
+import { withRestoreLock, withWriterAdmission } from "../../lifecycle/restoreLock.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
 import { backupManifestSchema, backupManifestSigSchema, type BackupManifest, type BackupManifestSig } from "./backupSchema.js";
 import { decryptBackupPayload, encryptBackupPayload, type BackupEncryptionEnvelope } from "./backupCrypto.js";
@@ -728,7 +728,7 @@ export async function restoreBackup(params: {
       if (physicalPathWithMissingSuffix(params.toDir) !== target || pathExists(target) !== existed) throw new Error("restore target changed while staging");
       assertKeysetRestorable(target, stage);
       if (existed) checkOfflineDestination(target, stage);
-      else ensureDir(dirname(target));
+      // On a fresh restore the parent opening lock covers the final rename.
       const result = commitRestore(stage, target, existed);
       published = true;
       if (!inspection && !copy && verify.report.trusted && ledger.ok && warnings.every(isInfo) && !publishHead()) {
@@ -742,7 +742,7 @@ export async function restoreBackup(params: {
       return result;
     };
     const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
-      const result = existed ? withRestoreLock(target, stage, publish) : publish();
+      const result = existed ? withRestoreLock(target, stage, publish) : withWriterAdmission(dirname(target), publish);
       try {
         if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
       } catch {

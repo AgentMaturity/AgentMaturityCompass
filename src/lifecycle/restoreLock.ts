@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { ensureContainedDir } from "../utils/containedFs.js";
 import { ensureDir } from "../utils/fs.js";
 import { acquireControlFileLock, withControlFileLock } from "./controlFileLock.js";
@@ -23,29 +24,37 @@ function assertNoParentRestore(root: string): void {
   }
 }
 
-/** A remote writer still publishes blobs and signed heads here. Each writer has its own lease. */
-const pgPrefix = "amc-pg-writer-";
-export function acquirePostgresWriter(workspace: string): () => void {
+// An async setup may pause after its first write. A PostgreSQL writer also uses
+// local blobs and signed heads. Hold one lease per writer until its work ends.
+const pgPrefix = "amc-pg-writer-", setupPrefix = "amc-setup-writer-";
+const leasePrefix = (file: string) => [pgPrefix, setupPrefix].find(prefix => file.startsWith("." + prefix));
+
+function acquireWriterLease(workspace: string, prefix: typeof pgPrefix | typeof setupPrefix): () => void {
   return withWriterAdmission(workspace, () => acquireControlFileLock({
-    root: realpathSync.native(workspace), name: pgPrefix + randomUUID(), queueInRoot: true
+    root: realpathSync.native(workspace), name: prefix + randomUUID(), queueInRoot: true
   }));
 }
 
-function assertPostgresOffline(workspace: string): void {
+export const acquirePostgresWriter = (workspace: string) => acquireWriterLease(workspace, pgPrefix);
+export const acquireWorkspaceSetup = (workspace: string) => acquireWriterLease(workspace, setupPrefix);
+
+function assertWritersOffline(workspace: string): void {
   for (const file of readdirSync(workspace)) {
-    if (!/^\.amc-pg-writer-[a-f0-9-]{36}\.lock$/.test(file)) continue;
+    const prefix = leasePrefix(file);
+    if (!prefix || !/^[a-f0-9-]{36}\.lock$/.test(file.slice(1 + prefix.length))) continue;
     // A stale owner is recoverable only through the same identity-checked lock machinery.
     try {
       withControlFileLock({ root: workspace, name: file.slice(1, -5), queueInRoot: true, timeoutMs: 0, operation: () => undefined });
     } catch (cause) {
-      throw new Error("A Postgres session is still open. Stop its writers before restoring.", { cause });
+      throw new Error(prefix === pgPrefix ? "A Postgres session is still open. Stop its writers before restoring."
+        : "Workspace setup is still running. Wait for setup to finish before restoring.", { cause });
     }
   }
 }
 
 export function isWorkspaceControlFile(name: string): boolean {
   const lower = name.toLowerCase();
-  return lower === lock || lower === "." + opening + ".lock" || lower.startsWith("." + pgPrefix);
+  return lower === lock || lower === "." + opening + ".lock" || !!leasePrefix(lower);
 }
 
 function withOpeningLock<T>(root: string, operation: () => T): T {
@@ -58,7 +67,7 @@ const admitting = new Set<string>();
 /** Hold only until the live database handle or single-writer lock is visible to a restore. */
 export function withWriterAdmission<T>(workspace: string, operation: () => T): T {
   assertNoRestore(workspace);
-  if (!lstatSync(workspace, { throwIfNoEntry: false })) assertNoParentRestore(resolve(workspace));
+  if (!lstatSync(workspace, { throwIfNoEntry: false })) assertNoParentRestore(physicalPathWithMissingSuffix(workspace));
   ensureDir(workspace);
   const root = realpathSync.native(workspace);
   if (admitting.has(root)) return operation();
@@ -81,7 +90,7 @@ export function withRestoreLock<T>(workspace: string, stage: string, operation: 
   ensureContainedDir(workspace, directory);
   return withControlFileLock({ root: workspace, name, operation: () => withOpeningLock(workspace, () => {
     assertNoParentRestore(realpathSync.native(workspace));
-    assertPostgresOffline(workspace);
+    assertWritersOffline(workspace);
     return operation();
   }) });
 }

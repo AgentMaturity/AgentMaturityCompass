@@ -13,12 +13,14 @@ import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { withRestoreLock, withWriterAdmission } from "../src/lifecycle/restoreLock.js";
+import { acquireWorkspaceSetup, withRestoreLock, withWriterAdmission } from "../src/lifecycle/restoreLock.js";
 import { checkOfflineDestination } from "../src/ops/backup/restoreCommit.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { initWorkspaceAsync } from "../src/workspaceInitializationAsync.js";
+import { withControlFileLockAsync } from "../src/lifecycle/controlFileLock.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 
 const cleanupFault = vi.hoisted(() => ({ operator: "", attempts: 0 }));
@@ -158,6 +160,47 @@ it("holds child workspace creation when its parent starts recovery, even before 
   withWriterAdmission(nested, () => {
     expect(() => withRestoreLock(a, b, () => checkOfflineDestination(a, b))).toThrow(/nested workspace/i);
   });
+});
+
+it("keeps both setup entry points from writing under a parent during restore", async () => {
+  const { a, b } = setup();
+  const child = join(a, ".amc", "archive", "team");
+  mkdirSync(child, { recursive: true });
+  const input = { workspacePath: child, trustBoundaryMode: "isolated" as const };
+  await withControlFileLockAsync({ root: a, name: "amc-restore", operation: async () => {
+    expect(() => initWorkspace(input)).toThrow(/restore owns/);
+    expect.soft(readdirSync(child)).toEqual([]);
+    await expect(initWorkspaceAsync(input)).rejects.toThrow(/restore owns/);
+  } });
+  expect(readdirSync(child)).toEqual([]);
+  await initWorkspaceAsync(input);
+  expect(readdirSync(child)).toContain(".amc");
+  closeWorkspace(child);
+});
+
+it("refuses a restore until the last setup writer has finished", () => {
+  const { a, b } = setup();
+  const first = acquireWorkspaceSetup(a), last = acquireWorkspaceSetup(a);
+  try {
+    expect(() => withRestoreLock(a, b, () => true)).toThrow(/setup is still running/);
+    first();
+    expect(() => withRestoreLock(a, b, () => true)).toThrow(/setup is still running/);
+  } finally { last(); }
+  expect(withRestoreLock(a, b, () => true)).toBe(true);
+  expect(readdirSync(a).filter(name => name.startsWith(".amc-setup-writer-"))).toEqual([]);
+});
+
+it("keeps a fresh restore out of a parent being restored", async () => {
+  const { a, b, backup } = setup();
+  const toDir = join(b, ".amc", "archive", "child");
+  const params = { workspace: a, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a), toDir, backupFile: backup.outFile };
+  await withControlFileLockAsync({ root: b, name: "amc-restore", operation: async () => {
+    await expect(restoreBackup(params)).rejects.toThrow(/restore owns/);
+  } });
+  expect(readdirSync(join(b, ".amc"))).not.toContain("archive");
+  const result = await restoreBackup(params);
+  expect(result.ledger.ok).toBe(true);
+  expect(readdirSync(toDir)).toContain(".amc");
 });
 
 it("stops before moving an open unsigned practice ledger", async () => {
