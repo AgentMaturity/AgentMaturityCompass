@@ -5,7 +5,7 @@ import { trialPrice } from "./trialPrice.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { practiceBatch } from "../diagnostic/practice/profile.js";
 import { practiceBatchId } from "../diagnostic/practice/receipts.js";
-import { codexInstalled, codexReady } from "../llm/providers/codexApp.js";
+import { codexInstalled, codexConnectionIssue } from "../llm/providers/codexApp.js";
 import { CODEX_MODEL, CODEX_REQUEST } from "../llm/providers/codexTrialAdapter.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
@@ -173,8 +173,8 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
       assertCurrent();
     }
     if (binding.connection === "codex") {
-      if (!await codexReady())
-        throw a4Fail(409, "A4_CODEX_LOGIN", "Open Codex and sign in with ChatGPT on this Mac. Then return to AMC and review again. You can also choose another connection.");
+      const issue = await codexConnectionIssue();
+      if (issue) throw a4Fail(409, "A4_CODEX_LOGIN", issue + " AMC has not sent this example.");
       assertCurrent();
     }
     if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, controls, systemPrompt, ...(pricing ? { pricing } : {}) });

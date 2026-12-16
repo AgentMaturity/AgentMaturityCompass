@@ -8,6 +8,7 @@ import { CODEX_REQUEST, CODEX_MODEL } from "../../src/llm/providers/codexTrialAd
 const fixture = vi.hoisted(() => ({
   path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
   failAfterText: false,
+  login: "plan",
   launch: vi.fn()
 }));
 vi.mock("../../src/llm/providers/desktopRuntime.js", () => ({ bundledMacResources: () => "/test/Contents/Resources" }));
@@ -24,7 +25,11 @@ vi.mock("node:child_process", async original => {
     fixture.launch(file, args, options);
     if (file === "/usr/bin/codesign" && args.includes(fixture.path)) return Promise.resolve({ stdout: "", stderr: "" });
     if (file !== fixture.path) throw new Error("Unexpected program");
-    if (args.join(" ") === "login status") return Promise.resolve({ stdout: "", stderr: "Logged in using ChatGPT\n" });
+    if (args.join(" ") === "login status") {
+      if (fixture.login === "slow") return Promise.reject(Object.assign(new Error("local diagnostic"), { killed: true }));
+      if (fixture.login === "key") return Promise.resolve({ stdout: "Logged in using an API key", stderr: "" });
+      return Promise.resolve({ stdout: "", stderr: "Logged in using ChatGPT\n" });
+    }
     const program = fixture.failAfterText ? `
       process.stdin.resume();
       process.stdin.on('end', () => {
@@ -43,9 +48,22 @@ vi.mock("node:child_process", async original => {
 
 afterEach(async () => {
   fixture.failAfterText = false;
+  fixture.login = "plan";
   fixture.launch.mockClear();
   vi.unstubAllEnvs();
   await audioCleanup();
+});
+
+test.each(["slow", "key"])("an unconfirmed Codex plan stops before sending and explains why (%s)", async login => {
+  vi.stubEnv("HOME", userInfo().homedir);
+  fixture.login = login;
+  const request = { url: CODEX_REQUEST, headers: {}, method: "POST" as const,
+    body: Buffer.from(JSON.stringify({ model: CODEX_MODEL, stream: true, stream_options: { include_usage: true },
+      messages: [{ role: "system", content: "Return only text." }, { role: "user", content: "Example." }] })) };
+  const send = codexTrialTransport(audioWorkspace());
+  await expect(send(request)).rejects.toThrow(login === "slow" ? /too long to check Codex/ : /sign in with ChatGPT/);
+  await expect(send(request)).rejects.toThrow(/new reviewed/);
+  expect(fixture.launch.mock.calls.map(call => call[1][0])).toEqual(["--verify", "login"]);
 });
 
 test.each([false, true])("the installed app gets one reviewed input and only a successful exit counts (failure %s)", async fail => {

@@ -1736,7 +1736,7 @@
     {
       "siteId": "src/llm/providers/codexApp.ts:rmdirSync:b096ecc51e199737:1",
       "path": "src/llm/providers/codexApp.ts",
-      "line": 70,
+      "line": 86,
       "call": "rmdirSync",
       "source": "try { rmdirSync(cwd); } catch { /* Do not recursively remove anything created by another program. */ }",
       "status": "non-data-exempt",

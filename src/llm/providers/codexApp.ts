@@ -24,15 +24,30 @@ function environment() {
   return { HOME: userInfo().homedir, PATH: "/usr/bin:/bin", LC_ALL: "C" };
 }
 
-export async function codexReady(signal?: AbortSignal): Promise<boolean> {
-  if (!codexInstalled()) return false;
-  const opts = { cwd: "/", env: environment(), timeout: 8_000, maxBuffer: 8192, signal };
+/** A local check can time out even while the plan is signed in. No diagnostic text leaves the process. */
+export async function codexConnectionIssue(signal?: AbortSignal): Promise<string | null> {
+  if (!codexInstalled()) return "Open AMC Preview on the Mac with your Codex sign-in.";
+  const opts = { cwd: "/", env: environment(), timeout: 12_000, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
+  let signatureChecked = false;
   try {
     await exec("/usr/bin/codesign", ["--verify", "--strict",
       '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"', installed], opts);
+    signatureChecked = true;
     const { stdout, stderr } = await exec(installed, ["login", "status"], opts);
-    return (stdout + stderr).trim() === "Logged in using ChatGPT";
-  } catch { return false; }
+    if ((stdout + stderr).trim() === "Logged in using ChatGPT") return null;
+    return "Open Codex and sign in with ChatGPT. Return to AMC and review again.";
+  } catch (error) {
+    signal?.throwIfAborted();
+    if ((error as { killed?: boolean })?.killed)
+      return "It took too long to check Codex. Wait a moment and review again.";
+    return signatureChecked
+      ? "AMC couldn’t confirm your ChatGPT plan. Check your sign-in in Codex and review again."
+      : "AMC couldn’t verify the installed Codex app. Update the app or choose another connection.";
+  }
+}
+
+export async function codexReady(signal?: AbortSignal): Promise<boolean> {
+  return await codexConnectionIssue(signal) === null;
 }
 
 const options = [
@@ -49,7 +64,8 @@ export function codexTrialTransport(workspace: string): HttpTransport {
     if (used || signal?.aborted || url !== CODEX_REQUEST || method !== "POST" || headers.authorization || !validCodexInput(body))
       throw new Error("Codex needs a new reviewed example.");
     used = true;
-    if (!await codexReady(signal)) throw new Error("Check your ChatGPT sign-in in Codex.");
+    const issue = await codexConnectionIssue(signal);
+    if (issue) throw new Error(issue);
     // Recheck the stop control and handling policy after the local sign-in check.
     checkEgress({ workspace, channel: "provider", url, providerId: "codex" });
     signal?.throwIfAborted();
