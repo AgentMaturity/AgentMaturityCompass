@@ -7,12 +7,12 @@ describe("AMCClient SDK ergonomics", () => {
   test("uses environment defaults when config is omitted", () => {
     const prevUrl = process.env.AMC_BRIDGE_URL;
     const prevToken = process.env.AMC_TOKEN;
-    process.env.AMC_BRIDGE_URL = "http://env-bridge:7777";
+    process.env.AMC_BRIDGE_URL = "https://env-bridge:7777";
     process.env.AMC_TOKEN = "env-token";
 
     try {
       const client = new AMCClient({});
-      expect(client.bridgeUrl).toBe("http://env-bridge:7777");
+      expect(client.bridgeUrl).toBe("https://env-bridge:7777");
       expect(client.token).toBe("env-token");
     } finally {
       process.env.AMC_BRIDGE_URL = prevUrl;
@@ -34,11 +34,51 @@ describe("AMCClient SDK ergonomics", () => {
 
   test("createAMCClientFromEnv allows explicit overrides", () => {
     const client = createAMCClientFromEnv({
-      bridgeUrl: "http://override-bridge:1234",
+      bridgeUrl: "https://override-bridge:1234",
       token: "override-token"
     });
-    expect(client.bridgeUrl).toBe("http://override-bridge:1234");
+    expect(client.bridgeUrl).toBe("https://override-bridge:1234");
     expect(client.token).toBe("override-token");
+  });
+
+  test("checks the destination before sending a lease or a report", async () => {
+    const { sendBridgeTelemetry } = await import("../src/sdk/amcTelemetry.js");
+    const { createAMCMobileFetchBridge } = await import("../src/sdk/mobileFetch.js");
+    const { requireBridgeUrl } = await import("../src/sdk/amcGuards.js");
+    const event = { sessionId: "fixture", eventType: "agent_stdout" as const, payload: "hello" };
+    let calls = 0;
+    const fetchImpl = async () => { calls += 1; return new Response(null, { status: 202 }); };
+    for (const bridgeUrl of ["http://example.invalid", "http://localhost.example.invalid", "https://amc.invalid/?personal=REDACT",
+      "https://person:REDACT@example.invalid", "https://amc.invalid/#REDACT", "https://", "fake://REDACT"]) {
+      try { requireBridgeUrl(bridgeUrl); throw new Error("accepted URL"); } catch (error) {
+        expect(error).toMatchObject({ code: "INVALID_BRIDGE_URL" });
+        expect(String(error)).not.toContain("REDACT");
+      }
+      expect(() => new AMCClient({ bridgeUrl, token: "fixture", fetchImpl })).toThrow(AMCSDKError);
+      expect(() => createAMCMobileFetchBridge({ bridgeUrl, token: "fixture", agentId: "sample", fetchImpl })).toThrow(AMCSDKError);
+      await expect(sendBridgeTelemetry({ bridgeUrl, token: "fixture", event, fetchImpl })).rejects.toMatchObject({ code: "INVALID_BRIDGE_URL" });
+    }
+    expect(calls).toBe(0);
+    for (const url of ["http://127.0.0.1:3212", "http://[::1]:3212", "http://localhost:1234", "https://studio.example.org/w/acme"])
+      expect(requireBridgeUrl(url + "/")).toBe(url);
+  });
+
+  test("a redirect cannot send a model request to another path", async () => {
+    const { createServer } = await import("node:http");
+    const { once } = await import("node:events");
+    let hits = 0;
+    const local = createServer((req, res) => {
+      if (req.url === "/changed") { hits++; return res.end("{}"); }
+      res.writeHead(307, { location: "/changed" }).end();
+    }).listen(0, "127.0.0.1");
+    try {
+      await once(local, "listening");
+      const addr = local.address();
+      if (!addr || typeof addr !== "object") throw new Error("missing port");
+      const client = new AMCClient({ bridgeUrl: `http://127.0.0.1:${addr.port}`, token: "fixture" });
+      await expect(client.openaiEmbeddings({ input: "fixture", model: "example" })).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+      expect(hits).toBe(0);
+    } finally { local.closeAllConnections(); local.close(); }
   });
 
   test("speech keeps audio bytes through the client, instrumented method and fetch transport", async () => {

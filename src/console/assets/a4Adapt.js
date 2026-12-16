@@ -131,7 +131,7 @@ function renderActivation(ctx) {
       sessions, ACP sessions and in-process sessions with workspace tools mint their own, naming the active <code>users.yaml</code> user whose
       username is the OS account, which their delegated children inherit; a run whose OS account is not one is refused
       <code>PRINCIPAL_UNRESOLVED</code> before its session opens or a child starts. Tasks started before activation carry none and are denied.
-      A non-regulated project therefore completes with the plan signed and not activated.</p></div></details>
+      On a standard project, the owner can choose to finish with only the signed plan.</p></div></details>
     ${["plan_signed", "plan_activated", "plan_review_opened", "adapt.plan.nativeSessionsAllowed"].map((id) => status(ctx, id)).join("")}
     ${step.wrongLink ? '<p class="status-bad">This link is for an earlier request. Open the current request in the inbox.</p>' : ""}
     ${step.denied ? '<p class="status-bad">A reviewer declined this plan. Check the reason and revise the project.</p>' : ""}
@@ -141,12 +141,13 @@ function renderActivation(ctx) {
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
       ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",
         ctx.allowed.openEffect, `data-gate="${esc(step.retry)}"`) : ""}</div>
-    ${currentRequest ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
+    ${currentRequest ? `<details class="a4-record" data-a4-open="activation:request"><summary>Review request ID</summary><code>${esc(request[0])}</code></details><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}
-    <h4>Lifecycle bridge (testing → staging)</h4>${table(["Control", "Status"], coded(itemOf(ctx, "lifecycle_bridge"), "BRIDGE")
+    <details class="a4-record" data-a4-open="activation:checks"><summary>Checks before staging</summary>
+      <h4>Lifecycle bridge (testing → staging)</h4>${table(["Control", "Status"], coded(itemOf(ctx, "lifecycle_bridge"), "BRIDGE")
       .map(([control, state]) => [`<code>${esc(control)}</code>`, `<code>${esc(state)}</code>`]), "Not evaluated.")}
-    ${status(ctx, "lifecycle_bridge")}`;
+    ${status(ctx, "lifecycle_bridge")}</details>`;
 }
 
 /** The conformance statement: counts and the five dimensions per control, never a percentage; owner-settled ones stay unresolved. */

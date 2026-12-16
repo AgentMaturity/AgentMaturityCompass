@@ -127,6 +127,8 @@ export class AMCClient {
     try {
       response = await this.fetchImpl(`${this.bridgeUrl}${path}`, {
         method: "POST",
+        redirect: "error",
+        credentials: "omit",
         headers,
         body: JSON.stringify(payload)
       });

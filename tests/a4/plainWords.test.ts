@@ -14,6 +14,21 @@ import { PLAIN, itemWithRecord, notReadyWords, record, short, when } from "../..
 import { renderOutline } from "../../src/console/assets/a4Outline.js";
 import * as view from "../../src/console/assets/a4View.js";
 
+test("ready to finish does not imply the workspace uses the plan", () => {
+  const status = (reason: string) => itemWithRecord({ id: "plan_activated", status: "READY", reasonCodes: [reason] }, "plan_activated");
+  expect(status("PLAN_SIGNED_NOT_ACTIVATED")).toContain("Signed only");
+  expect(status("PLAN_SIGNED_NOT_ACTIVATED")).not.toContain("switched on");
+  expect(status("ACTIVATED_AT_COMPLETION")).toContain("Awaiting completion");
+  expect(status("PLAN_ACTIVATED")).toContain("Applied at completion");
+  expect(status("UNRECOGNIZED")).not.toContain("switched on");
+  const hold = (state: string) => view.effectHold({ gate: "completion" }, { items: [
+    { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }, { id: "plan_review_opened", reasonCodes: [state] }
+  ] });
+  expect(hold("REVIEW_STATUS_NOT_READ")).toMatchObject({ allowed: false });
+  expect(hold("APPROVAL_STATUS:PENDING")).toMatchObject({ allowed: false });
+  expect(hold("APPROVAL_STATUS:QUORUM_MET")).toBeNull();
+});
+
 type Table = keyof typeof PLAIN;
 const enums: Array<[Table, readonly string[], string]> = [
   ["stage", A4_STAGES, "A4_STAGES"], ["stageState", A4_STAGE_STATES, "A4_STAGE_STATES"], ["step", A4_STEPS, "A4_STEPS"],

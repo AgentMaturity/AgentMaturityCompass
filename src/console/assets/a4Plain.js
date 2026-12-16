@@ -95,8 +95,8 @@ const ITEM_TITLES = {
   composition_bound: "How the agent is put together is checked", lifecycle_bridge: "The agent's life-cycle stage",
   profile_facts_complete: "Facts about where and how it is used", plan_compiled: "The rules that apply are worked out", plan_no_missing_facts: "No rule waits for a fact",
   plan_conflicts_resolved: "Rules that disagree are settled", plan_unresolved: "Rules that depend on unknown facts", plan_lock_drift: "The rule catalog is unchanged",
-  plan_signed: "The rules are signed", conformance_statement: "Which rules are met", plan_review_opened: "The review of the rules is open",
-  plan_activated: "The rules are switched on", memory_policy_present: "What it may remember", memory_policy_retention_floor: "How long it must keep records",
+  plan_signed: "The rules are signed", conformance_statement: "Which rules are met", plan_review_opened: "Separate review of the workspace rules",
+  plan_activated: "Workspace rules", memory_policy_present: "What it may remember", memory_policy_retention_floor: "How long it must keep records",
   configs_trusted: "Settings are trusted", clocks_classified: "Reporting deadlines are sorted", required_entries_satisfied: "Required approvals are recorded",
   regulatory_sources_status: "The rule texts' status", data_handling_declared: "How it handles data is declared", prompts_attributed: "Where its instructions come from",
   context_reaches_runtime_frame: "Its instructions reach it when it runs", model_delivery: "Its instructions reach a real model",
@@ -160,9 +160,23 @@ export const short = (value) => {
   return text.length > 16 ? `<span class="a4-hash" title="${esc(text)}">${esc(text.slice(0, 12))}…</span>` : esc(text);
 };
 
+// A successful completion is historical. A later project can replace the workspace plan.
+function planStatus(item) {
+  const codes = item.reasonCodes ?? [];
+  if (item.id !== "plan_activated" || item.status === "BLOCKED") return null;
+  if (codes.includes("PLAN_ACTIVATED")) return ["complete", "Applied at completion", "Check workspace settings for the rules in force today."];
+  if (codes.includes("PLAN_SIGNED_NOT_ACTIVATED")) return ["waiting", "Signed only", "This plan has not changed the workspace rules."];
+  if (codes.includes("ACTIVATED_AT_COMPLETION")) return ["waiting", "Awaiting completion", "The rules take effect only after a separate approval and completion."];
+  if (codes.includes("PLAN_ACTIVATION_DEFERRED") && codes.includes("OWNER_ACKNOWLEDGED"))
+    return ["waiting", "Deferred", "The owner recorded why the current plan must stay in place."];
+  return null;
+}
+
 /** One readiness item as a line of words: what it checks, its state, and what it still needs; codes stay in the record. */
 export function itemLine(item, withNext = true) {
   if (!item) return "";
+  const state = planStatus(item);
+  if (state) return `<p class="a4-item"><span class="a4-state a4-state-${state[0]}">${esc(state[1])}</span> ${esc(state[2])}</p>`;
   const open = !["READY", "COMPLETE"].includes(item.status);
   // A caller that shows the item's next action itself (a link or a command) passes withNext false, so its label is not said twice.
   const words = open && (withNext || notReadyWords(item) !== item.nextAction?.label) ? notReadyWords(item) : undefined;

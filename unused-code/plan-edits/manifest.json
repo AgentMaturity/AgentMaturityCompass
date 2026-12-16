@@ -87,6 +87,13 @@
       "sha256": "a4dbfed9efbf5ecb84afb56734d297a03f3a2744ffb217d7fdb04885ae7284d9"
     },
     {
+      "path": "dist/sdk/mobileFetch.d.ts",
+      "issue": "BASE-43f9d466c4657f77940c9ce0356878096a79f751",
+      "baseCommit": "43f9d466c4657f77940c9ce0356878096a79f751",
+      "archivePath": "unused-code/plan-edits/BASE-43f9d466c4657f77940c9ce0356878096a79f751/dist/sdk/mobileFetch.d.ts.landed",
+      "sha256": "b35427a4de1324020064b8a6dcbf2cb26b93caca8fc388b77bb6e60c8801fe3b"
+    },
+    {
       "path": "dist/sdk/nativeAgentClient.d.ts",
       "issue": "P0-06",
       "baseCommit": "b552b69cd220d7d73b63a58685f77bb2bbb26c8f",
@@ -974,6 +981,13 @@
       "baseCommit": "7828ff53343de5ce2bef89bdad6b743ccf8a47b9",
       "archivePath": "unused-code/plan-edits/GAP-WP37/src/score/outputAttestation.ts.landed",
       "sha256": "1db61d14b575c1d73497c7eec18e807621081887bfa98ec39ba60bd65bb4e071"
+    },
+    {
+      "path": "src/sdk/mobileFetch.ts",
+      "issue": "BASE-43f9d466c4657f77940c9ce0356878096a79f751",
+      "baseCommit": "43f9d466c4657f77940c9ce0356878096a79f751",
+      "archivePath": "unused-code/plan-edits/BASE-43f9d466c4657f77940c9ce0356878096a79f751/src/sdk/mobileFetch.ts.landed",
+      "sha256": "9deb8aeddb4d085286443d462f32f2a620d33e254e5752d403c510759b9232f2"
     },
     {
       "path": "src/sdk/nativeAgentClient.ts",

@@ -8,6 +8,7 @@ import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
 import { exclusionLine, PRACTICE_CHOICE } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
 import { STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
+import { planDecision } from "./a4PlanStep.js";
 import { renderOutline } from "./a4Outline.js";
 import { laterFold, projectState } from "./a4Journey.js";
 import { moreInfo, noticeChip, pictureCard, routeTrack } from "./pageKit.js";
@@ -403,7 +404,7 @@ export const changedParts = (spec, base) => Object.fromEntries(Object.entries(is
 
 export function renderSpecEditor(ctx) {
   const { revision, allowed, project, stage } = ctx;
-  const outline = renderOutline(stage, ctx.stageRevision);
+  const outline = renderOutline(stage, ctx.stageRevision, ctx);
   if (stage !== project.stage) {
     // Another stage's view: the head revision belongs to the project's current stage, so it is shown, never proposed here.
     return `${outline}${record(`<p class="muted">${esc(stageTitle(stage))} is not this project's current stage (${esc(stageTitle(project.stage))}).
@@ -705,8 +706,8 @@ export function nameOf(ctx, key) {
  * What consuming the approved gate does: the direction approval moves the stage on to Build, the completion approval
  * completes the stage.
  */
-export const completeLabel = (met, stage) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
-  : `Complete ${stageTitle(stage)}`);
+export const completeLabel = (met, stage, readiness) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
+  : (stage === "adapt" ? planDecision(readiness)?.label : null) ?? `Complete ${stageTitle(stage)}`);
 /**
  * Assemble's completion runs a required effect: it is consumed only once an owner opened the effect gate and project
  * approvers approved its request (409 EFFECT_GATE_NOT_OPEN / EFFECT_QUORUM_INSUFFICIENT otherwise); its effect_gate item
@@ -714,6 +715,9 @@ export const completeLabel = (met, stage) => (met?.gate === "direction" ? "Use t
  */
 export function effectHold(met, readiness) {
   if (met?.gate !== "completion") return null;
+  const decision = planDecision(readiness);
+  if (decision && !decision.optional && !decision.deferred && !decision.approved)
+    return held(decision.known ? "The workspace plan needs its own approval before you finish." : "Refresh to check the latest plan votes.");
   const effect = readiness.items.find((item) => item.id === "effect_gate");
   if (!effect) return null;
   if (effect.reasonCodes.includes("EFFECT_GATE_NOT_OPEN")) return held("An owner first opens the effect gate on the stage's effect card; project approvers then approve it there.");
@@ -754,7 +758,7 @@ export function renderApprovalsBar(ctx) {
     actionButton("Request changes", "request-changes", open ? pinned(allowed.requestChanges) : NO_OPEN_REQUEST),
     actionButton("Request direction approval", "request-direction", requestOffer(ctx, "direction")),
     actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
-    actionButton(completeLabel(met, stage), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
+    actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
       : met ? effectHold(met, readiness) ?? pinned(allowed.progress) : NOTHING_TO_USE)].join(" "));
   const { html: more, rows: moreNotNow } = collectNotNow(() => [actionButton("Hold", "hold", allowed.hold),
     actionButton("Deny", "deny", open ? pinned(allowed.decide) : NO_OPEN_REQUEST), allowed.resume ? actionButton("Resume", "resume", allowed.resume) : ""].join(" "));

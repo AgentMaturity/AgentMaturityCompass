@@ -2,7 +2,7 @@
 // and one primary action), who must approve a gate, errors in sentences, the preview-off and demo pages, and example
 // answers. Pure: data in, HTML or plain values out; every server string goes through esc(). Studio re-checks every
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
-import { planStep, retryMove } from "./a4PlanStep.js";
+import { planDecision, planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
 import { SELF_APPROVE, decidedByMe, selfApproves, selfCountsOnce } from "./a4Who.js";
 import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
@@ -264,6 +264,19 @@ function gateMove(ctx, kind) {
     const what = adapt ? "activates the plan" : "applies what was built";
     const cardName = adapt ? "Plan activation card" : "Completion effect card";
     const cardSel = adapt ? '[data-card="activation"]' : '[data-card="effect"]';
+    const decision = adapt ? planDecision(readiness) : null;
+    if (decision?.optional) {
+      const finish = { label: decision.label, press: "complete" };
+      const review = { label: "Review workspace rules", focus: cardSel };
+      const canReview = ctx.allowed?.openEffect?.allowed || me?.roles?.includes("OWNER");
+      return {
+        now: "The plan is signed. To use it for every agent in this workspace, get separate approval before you finish. If you finish with just the signature, this step closes and the current rules stay in place.",
+        act: canReview ? review : finish,
+        other: canReview ? finish : null
+      };
+    }
+    if (decision?.deferred) return { now: "The owner recorded why these rules must wait. The existing workspace plan will stay in place.",
+      act: { label: decision.label, press: "complete" } };
     const needed = !adapt || list(ctx.allowed?.progress?.reasonCodes).includes("plan_activated") || codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION");
     const review = adapt && needed ? planStep(ctx) : null;
     if (review?.wrongLink) return { now: "This review link has been replaced. Open the current request in your inbox.", waits: true };
@@ -275,6 +288,7 @@ function gateMove(ctx, kind) {
     }
     if (review?.needsReview) return ctx.allowed?.openEffect?.allowed ? { effect: true, now: "The earlier review no longer covers these settings. Check them and open a fresh request.",
       act: { label: "Re-open the plan review", press: "open-effect" } } : { now: "The owner needs to open a fresh plan review before you can vote.", waits: true };
+    if (decision && !decision.known) return { now: "AMC could not confirm the latest plan votes. Refresh before applying any rules.", waits: true };
     if (needed && effect.includes("EFFECT_GATE_NOT_OPEN")) return { effect: true, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
       + `a project owner opens it, then two approvers approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
     const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0];
@@ -291,6 +305,10 @@ function gateMove(ctx, kind) {
       return { effect: true, now: `Waiting for the project's approvers to approve the second request, which ${what}, on the ${cardName} (now ${effectStatus}). The approvals of the completion above do not count for it.`,
         why: WAITING_HOW, act: COPY_LINK };
     }
+    if (decision) return decision.approved
+      ? { now: "The plan and its storage settings are approved. Finishing now applies these rules to every agent in the workspace.",
+        act: { label: decision.label, press: "complete" } }
+      : { now: "Check the latest plan review before continuing.", waits: true };
     return { now: `Approved. Complete ${title(stage)} to move the project on.`, act: { label: `Complete ${title(stage)}`, press: "complete" } };
   }
   if (status === "PENDING") {
@@ -396,12 +414,12 @@ function peopleFormHtml(ctx) {
 }
 
 /** The primary action: one button (or link) per screen; a4.js moves to or presses the page control it names. */
-function primary(act, also) {
+function primary(act, also, style = "a4-primary") {
   if (!act) return "";
   if (act.copy) return `<button type="button" class="a4-primary" data-a4-copy-link>${esc(act.label)}</button> <span class="muted" role="status" data-a4-copy-status></span>`;
   if (act.href) return `<a class="button a4-primary" href="${esc(act.href)}">${esc(act.label)}</a>`;
   const target = act.press ? `[data-a4-action="${esc(act.press)}"]` : act.focus;
-  return `<button type="button" class="a4-primary" data-a4-go="${esc(target)}"${act.press ? " data-a4-press" : ""}${also ? ` data-a4-also="${esc(also)}"` : ""}>${esc(act.label)}</button>`;
+  return `<button type="button" class="${style}" data-a4-go="${esc(target)}"${act.press ? " data-a4-press" : ""}${also ? ` data-a4-also="${esc(also)}"` : ""}>${esc(act.label)}</button>`;
 }
 
 /** Who must approve the live gate of the viewed stage, why, and how to add a person; "" when no gate is live. */
@@ -472,7 +490,7 @@ export function renderStartHere(ctx) {
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}
       <p class="a4-now"${move.keep ? ` data-a4-keep="${esc(move.keep)}"` : ""}><strong>${esc(move.now)}</strong></p>
       ${second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
-      <div class="row wrap">${primary(move.act, move.also)}</div>${move.people ? peopleFormHtml(ctx) : ""}
+      <div class="row wrap">${primary(move.act, move.also)}${primary(move.other, null, "secondary")}</div>${move.people ? peopleFormHtml(ctx) : ""}
       ${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
       ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}

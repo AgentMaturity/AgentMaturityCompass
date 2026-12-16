@@ -141,6 +141,8 @@ This endpoint observes. It does not return allow, deny, or approval decisions.
 
 ## Node/TypeScript
 
+Use a trusted HTTPS Bridge address, including any workspace prefix, for model requests and telemetry. For local development, HTTP works on `127.0.0.1`, `[::1]` or `localhost`. Set the final address directly. Keep user names, passwords, query strings and fragments out of it. Pass an AMC lease separately. The clients request no cookies and refuse redirects.
+
 ```ts
 import { createAMCClientFromEnv, instrumentOpenAIClient } from "agent-maturity-compass";
 
@@ -232,7 +234,9 @@ const response = await amcFetch("https://api.openai.com/v1/chat/completions", {
 });
 ```
 
-The wrapper rewrites the call to `https://amc.example.com/bridge/openai/v1/chat/completions`, strips provider auth headers by default, attaches `x-amc-agent-id`, `x-amc-correlation-id`, and `x-amc-sdk-name`, and blocks self-scoring fields before the request leaves the app.
+The wrapper sends the call to `https://amc.example.com/bridge/openai/v1/chat/completions`. It removes provider auth headers and cookies, including those in `injectHeaders`. The old `stripProviderAuth: false` option has no effect. Only a numeric `trace` of 1–16 digits and Gemini’s `alt=sse` survive a query rewrite. Avoid sensitive data in both paths and query values. Use `token` for the AMC lease. The wrapper adds `x-amc-agent-id`, `x-amc-correlation-id` and `x-amc-sdk-name`. Its check for self-scoring fields covers JSON string bodies.
+
+Mobile runtimes differ. Confirm that the fetch implementation honors `redirect: "error"` and `credentials: "omit"` on the target device. Use a trusted backend if it cannot enforce those settings.
 
 ### Flutter / Dart REST shape
 

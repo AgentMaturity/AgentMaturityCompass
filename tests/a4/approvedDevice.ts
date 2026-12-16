@@ -88,6 +88,8 @@ export async function installedExample(app: string, j: Journey) {
       await card.getByRole("button", { name: "Review local storage" }).click();
       expect((await sent).postDataJSON()).toMatchObject({ action: "inspect", allowDeviceExample: true, jurisdiction: "US" });
       await check(card).toContainText(ON_DEVICE_MODEL);
+      await check(page.locator(".a4-start")).toContainText("Finish with signed plan only");
+      expect(await card.innerText()).not.toMatch(/customer_financial|switched on/);
       await snap("01-declaration");
       await card.locator("[data-storage-confirm]").check();
       await card.getByRole("button", { name: "Save local storage rule" }).click();
@@ -107,6 +109,8 @@ export async function installedExample(app: string, j: Journey) {
       await page.reload();
       const finish = page.locator('[data-a4-action="complete"]').first();
       await check(finish).toBeEnabled({ timeout: 20_000 });
+      await check(finish).toHaveText("Apply rules to every agent");
+      await snap("01b-apply");
       const completion = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/stages/adapt/complete"));
       await finish.click();
       expect((await completion).status()).toBeLessThan(300);

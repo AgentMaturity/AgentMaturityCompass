@@ -298,6 +298,27 @@ test("a regulated plan with unknown facts sends the person to the first fact to 
   expect(m.act).toEqual({ label: "Answer the missing facts", focus: 'form[data-a4-answers] [name="jurisdictions"]' });
 });
 
+test("the signed plan, the workspace decision and the switch are three different steps", () => {
+  const base = { stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), gates: [{ gateId: "g8", excludedKeys: [] }],
+    allowed: { progress: { allowed: true, reasonCodes: [] }, openEffect: { allowed: true, reasonCodes: [] } } };
+  const gates = { completion: { gateId: "g8", status: "QUORUM_MET" } };
+  const signed = ctx(base, { gates, items: [
+    { id: "plan_review_opened", status: "WAITING", reasonCodes: ["EFFECT_GATE_NOT_OPEN"] },
+    { id: "plan_activated", status: "READY", reasonCodes: ["PLAN_SIGNED_NOT_ACTIVATED"] }
+  ] });
+  expect(move(signed).now).toContain("before you finish");
+  const html = start.renderStartHere(signed as never);
+  expect(html).toContain("Review workspace rules");
+  expect(html).toContain("Finish with signed plan only");
+  const requested = (state: string) => ctx(base, { gates, items: [
+    { id: "plan_review_opened", status: "READY", reasonCodes: ["EFFECT_GATE_OPENED", state] },
+    { id: "plan_activated", status: "READY", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }
+  ] });
+  expect(move(requested("REVIEW_STATUS_NOT_READ")).act?.press).toBeUndefined();
+  expect(move(requested("APPROVAL_STATUS:PENDING")).act?.press).toBeUndefined();
+  expect(move(requested("APPROVAL_STATUS:QUORUM_MET")).act).toEqual({ label: "Apply rules to every agent", press: "complete" });
+});
+
 test("a regulated Adapt: the plan review is opened, then its approvers are asked on the Plan activation card", () => {
   const base = { stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), gates: [{ gateId: "g8", excludedKeys: ["LOCAL_USER:u1"] }] };
   const met = { completion: { gateId: "g8", status: "QUORUM_MET" } };

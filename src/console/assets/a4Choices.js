@@ -42,7 +42,7 @@ const help = {
 
 const title = value => value.charAt(0).toUpperCase() + value.slice(1);
 const words = term => Object.hasOwn(labels, term) ? labels[term] : title(term.replaceAll("_", " ").replaceAll("-", " "));
-const labelFor = term => term.includes(".") ? term.split(".").map(words).join(" · ") : words(term);
+export const labelFor = term => term.includes(".") ? term.split(".").map(words).join(" · ") : words(term);
 
 function entries(raw) {
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split("\n") : [];

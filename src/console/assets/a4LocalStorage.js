@@ -1,5 +1,6 @@
 // A first local declaration is separate from approving a plan or allowing providers.
 // Keep a comparison only in this page, for the exact head and account that saw it.
+import { labelFor } from "./a4Choices.js";
 import { registerStageAction } from "./a4Cards.js";
 import { actionButton, esc } from "./a4View.js";
 
@@ -11,21 +12,22 @@ const key = (project, head, account) => JSON.stringify([project, head, account])
 
 function storageReview(data) {
   const staging = data.action === "stage";
-  const classes = data.dataClasses.length ? data.dataClasses.map(esc).join(", ") : "No data classes declared";
+  const classes = data.dataClasses.length ? data.dataClasses.map(value => esc(labelFor(value))).join(", ") : "No data classes declared";
   return `<div class="a4-storage-review">
     ${staging ? `<h4>Prepare the revised profile</h4>
     <p>The current plan stays active until a separate vote and completion. The location stays <strong>${esc(data.jurisdiction)}</strong>.</p>` :
     `<h4>Keep evidence on this computer</h4>
     <p>All agents in this workspace will use the same rule. You selected <strong>${esc(data.jurisdiction)}</strong>.
       AMC cannot verify where the computer, its backups or synced folders are located.</p>`}
-    <p>The project declares these data classes<br><strong>${classes}</strong></p>
+    <p>The project lists these types of data<br><strong>${classes}</strong></p>
     <p>${staging ? "This saves a signed copy for review. The existing evidence and model permissions stay the same." :
       data.allowOfflineProbe ? "Allow AMC’s built-in offline rehearsal to repeat test input on this computer." +
         (data.deviceModel ? "" : " Connections to real models still need a separate rule.") :
       data.deviceModel ? "Only the local example below can use a model under this new rule." :
       "No model provider is allowed by this rule. A new rehearsal or a real model call will need a separate provider rule."}</p>
     ${data.deviceModel ? deviceNotice(data.deviceModel) : ""}
-    <details><summary>Check the record</summary><p>Local store · ${esc(data.backend)}<br>
+    <details><summary>Check the record</summary><p>Data classes<br><code>${data.dataClasses.map(esc).join(", ") || "None"}</code><br>
+      Local store · ${esc(data.backend)}<br>
       ${staging ? `Active plan<br><code>${esc(data.previousPlan)}</code><br>` : ""}Review fingerprint<br><code>${esc(data.reviewDigest)}</code></p></details>
     <label class="a4-storage-confirm"><input type="checkbox" data-storage-confirm>
       <span>${staging ? "I checked the changes and this location is allowed for the revised project." :

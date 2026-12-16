@@ -1,3 +1,16 @@
+// Readiness may allow the step to finish without ever switching on these rules.
+export function planDecision(readiness) {
+  const items = readiness?.items ?? [];
+  const codes = items.find(row => row.id === "plan_activated")?.reasonCodes ?? [];
+  if (codes.includes("PLAN_SIGNED_NOT_ACTIVATED")) return { optional: true, label: "Finish with signed plan only" };
+  if (codes.includes("PLAN_ACTIVATION_DEFERRED") && codes.includes("OWNER_ACKNOWLEDGED"))
+    return { deferred: true, label: "Finish with activation deferred" };
+  if (!codes.includes("ACTIVATED_AT_COMPLETION")) return null;
+  const review = items.find(row => row.id === "plan_review_opened")?.reasonCodes ?? [];
+  const known = review.some(code => code.startsWith("APPROVAL_STATUS:"));
+  return { label: "Apply rules to every agent", known, approved: review.includes("APPROVAL_STATUS:QUORUM_MET") };
+}
+
 // The activation card and next-step guide must agree which signed request a person may decide.
 export function planStep(ctx) {
   const storage = ctx.project?.planStorage;

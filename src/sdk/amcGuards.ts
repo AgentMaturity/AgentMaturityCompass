@@ -46,19 +46,17 @@ export function assertNoSelfScoring(payload: Record<string, unknown>): void {
 }
 
 export function requireBridgeUrl(url: string): string {
-  const trimmed = url.trim();
-  if (trimmed.length === 0) {
-    throw new AMCSDKError({
-      code: "INVALID_BRIDGE_URL",
-      message: "bridgeUrl is required. Set AMC_BRIDGE_URL or pass { bridgeUrl } to createAMCClient()."
-    });
-  }
-  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-    throw new AMCSDKError({
-      code: "INVALID_BRIDGE_URL",
-      message: `bridgeUrl must be an absolute http(s) URL, got '${trimmed}'.`,
-      details: "Example: http://127.0.0.1:3212"
-    });
-  }
-  return trimmed.replace(/\/+$/, "");
+  // Never echo input here. Rejected URLs may themselves contain secrets.
+  const value = typeof url === "string" ? url.trim() : "";
+  const reject = () => new AMCSDKError({
+    code: "INVALID_BRIDGE_URL",
+    message: "Set AMC_BRIDGE_URL or bridgeUrl to a trusted HTTPS base URL without credentials, a query or a fragment.",
+    details: "Local HTTP is supported on 127.0.0.1, [::1] and localhost."
+  });
+  if (!/^https?:\/\/[^/]/i.test(value) || /[\s\\?#]/.test(value)) throw reject();
+  let parsed: URL;
+  try { parsed = new URL(value); } catch { throw reject(); }
+  const local = ["127.0.0.1", "[::1]", "localhost"].includes(parsed.hostname);
+  if (parsed.username || parsed.password || (parsed.protocol !== "https:" && !local)) throw reject();
+  return parsed.href.replace(/\/+$/, "");
 }

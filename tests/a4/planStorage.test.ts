@@ -327,6 +327,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       const card = page.locator('[data-card="activation"]');
       const choose = card.getByLabel("Where is this computer?");
       await check(card).toBeVisible({ timeout: 15_000 });
+      const start = page.locator(".a4-start");
+      await check(start.getByRole("button", { name: "Finish with signed plan only" })).toBeVisible();
+      const review = start.getByRole("button", { name: "Review workspace rules" });
+      await check(review).toBeVisible();
+      await review.click();
+      await check(card).toContainText("Signed only");
+      expect(await card.innerText()).not.toContain("switched on");
+      const outline = page.locator(".a4-outline");
+      await check(outline).toContainText("Customer financial information");
+      expect(await outline.innerText()).not.toMatch(/customer_financial|\.amc\//);
       await check(choose, (await card.innerText()).slice(0, 750)).toHaveValue("", { timeout: 6_000 });
       await check(card.locator('[data-a4-action="open-effect"]')).toBeDisabled();
       const offline = card.locator("[data-allow-offline]");
@@ -361,6 +371,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       expect(actions).toEqual([]);
       await card.getByRole("button", { name: "Review local storage" }).click();
       await check(card).toContainText("Connections to real models still need a separate rule");
+      expect(await card.locator(".a4-storage-review").innerText()).toContain("Customer financial information");
+      expect(await card.locator(".a4-storage-review").innerText()).not.toContain("customer_financial");
       expect(actions).toEqual(["inspect"]);
       expect(loadDestinationRegistrySnapshot(workspace).state).toBe("missing");
       await card.getByRole("button", { name: "Change location" }).click();
@@ -394,6 +406,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await check(view).toContainText("No model provider");
       await card.locator('[data-a4-action="open-effect"]').click();
       await check(view).toContainText("These settings match the review request");
+      await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
+      await check(card).toContainText("Awaiting completion");
       const auditor = await fixtureSessionCookie(workspace, server.url, "audrey", "p235-audrey-password");
       await page.context().addCookies([{ name: "amc_session", value: auditor.slice(auditor.indexOf("=") + 1), url: server.url }]);
       await page.reload();
