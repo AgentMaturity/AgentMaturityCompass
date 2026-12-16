@@ -128,7 +128,7 @@ export type ApprovalRequestStatus = z.infer<typeof approvalRequestStatusSchema>;
 export type ApprovalDecisionKind = z.infer<typeof approvalDecisionKindSchema>;
 
 /** Legacy decisions omit the review digest. A recorded digest must always match the reviewed request. */
-export function decisionMatchesRequest(decision: ApprovalDecisionRecord, request: ApprovalRequestRecord | null): boolean {
+export function decisionDigestMatchesIfPresent(decision: ApprovalDecisionRecord, request: ApprovalRequestRecord | null): boolean {
   return decision.requestDigestSha256 === undefined ||
     (request !== null && decision.requestDigestSha256 === approvalRequestBindingDigest(request));
 }

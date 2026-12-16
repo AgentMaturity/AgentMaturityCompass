@@ -1291,6 +1291,11 @@ async function afterSignIn() {
     window.location.assign(`./${safeNextPage(qs("next")) ?? "home"}`);
     return;
   }
+  // A cached sign-in form can still be paused. Start fresh for this user, never with a previous user's listeners.
+  orgEventStream?.close();
+  orgEventStream = null;
+  orgSseHandlers.clear();
+  orgPaused = false;
   await renderPage();
 }
 

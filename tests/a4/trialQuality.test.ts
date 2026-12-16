@@ -419,8 +419,16 @@ test("the last five replies keep the owner's judgment separate from a passing wo
   expect(html).toContain("1 reply passed the text checks but the owner marked it “Needs changes”");
   expect(html).toContain("2 reviewed · 1 met the goal · 1 needed changes");
   expect(html).toContain("No owner assessment");
+  expect(html).toContain("self-reported");
   expect(html).toContain("Assessment unavailable");
   expect(html).not.toMatch(/LOCAL_USER|Private text|BLOB_UNREADABLE|<img>/);
+  const degraded = await recentRunsHtml(project, "original", tasks, read, async id => {
+    if (id === "t5") throw Object.assign(new Error("private note error"), { status: 503 });
+    return notes(id);
+  });
+  expect(degraded).toContain("5 passed");
+  expect(degraded).toContain("1 reviewed · 0 met the goal · 1 needed changes");
+  expect(degraded).not.toContain("private note error");
   await expect(recentRunsHtml(project, "original", tasks, read, async () => {
     throw Object.assign(new Error("session changed"), { status: 403 });
   })).rejects.toThrow("session changed");

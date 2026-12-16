@@ -28,6 +28,31 @@ test("the native preview receipt requires each Windows check on the right packag
   expect(() => requiredWindowsTests(passes.map(row => JSON.stringify(row)).join("\n"))).toThrow("package");
 });
 
+test("qualification does not attribute an untracked launcher to the named source commit", async () => {
+  const { windowsPreviewCommit } = await import("../scripts/qualify-windows-preview.mjs");
+  const repo = testHome(), folder = join(repo, "scripts/desktop/windows");
+  mkdirSync(folder, { recursive: true });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgSign=false",
+    "-c", "user.name=AMC test", "-c", "user.email=fixture@example.invalid", ...args], { cwd: repo, env, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  writeFileSync(join(repo, ".gitignore"), "dist/\nignored.go\n");
+  writeFileSync(join(folder, "main.go"), "package main\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "fixture");
+  let expected = git("rev-parse", "HEAD");
+  expect(windowsPreviewCommit(repo, expected)).toBe(expected);
+  expect(() => windowsPreviewCommit(repo, "a".repeat(40))).toThrow("clean candidate");
+  for (const name of ["ignored.go", "extra_windows.go", "main.go"]) {
+    writeFileSync(join(folder, name), "package main\n// local change\n");
+    expect(() => windowsPreviewCommit(repo, expected), name).toThrow("clean candidate");
+    git("add", "-f", ".");
+    git("commit", "--quiet", "-m", "fixture change");
+    expected = git("rev-parse", "HEAD");
+    expect(windowsPreviewCommit(repo, expected)).toBe(expected);
+  }
+});
+
 test("Windows qualification refuses an unsupported host before any packaging or network access", () => {
   const run = spawnSync(process.execPath, ["scripts/qualify-windows-preview.mjs", process.platform === "win32" ? "other" : process.arch], {
     encoding: "utf8", timeout: 10_000, cwd: process.cwd(), env: { PATH: process.env.PATH }

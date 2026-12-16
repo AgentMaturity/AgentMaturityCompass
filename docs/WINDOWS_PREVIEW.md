@@ -57,7 +57,7 @@ npm run build
 npm run qualify:windows-preview
 ```
 
-The check downloads the two pinned versions above, scans the local npm package, builds both launchers and tests the embedded runtime for this PC. It verifies account protection, the process settings, runtime installation and a Studio restart with a temporary local owner. It rejects a missing or skipped check. It makes no call to a model.
+The check rejects uncommitted changes and untracked files before and after testing. It also checks the launcher folder for files that Git ignores. It downloads the two pinned versions above, scans the local npm package, builds both launchers and tests the embedded runtime for this PC. It verifies account protection, the process settings, runtime installation and a Studio restart with a temporary local owner. It rejects a missing or skipped check. It makes no call to a model.
 
 Keep `tmp/windows-preview/report.json` for the commit you tested. A fresh run requires a new checkout or a different location for the earlier report. CI uploads only that report. The temporary files stay on the machine that ran the check. You still need to test the actual window on both kinds of PC.
 

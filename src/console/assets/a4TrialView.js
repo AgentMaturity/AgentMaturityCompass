@@ -2,7 +2,7 @@ import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
 import { projectControls, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
 import { esc } from "./a4View.js";
-import { assessmentNote, comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
+import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
@@ -322,7 +322,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
   const canSave = !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
-    (!task.trial?.checksDigest || wording) && assessment === assessmentNote(task.taskId, true);
+    (!task.trial?.checksDigest || wording) && assessment === "met";
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
@@ -336,7 +336,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
     ${comparisonPanel(project, comparison)}
     ${matched ? `<div class="try-assess"><h4>${task.trial?.repeatOf ? "Your original success check" : "Your success check"}</h4><p>${esc(criterion)}</p>
-      ${assessment ? `<p>Saved as a personal assessment</p><small>${esc(assessment)}</small>` :
+      ${assessment === "met" || assessment === "revise" ? `<p>Saved as a personal assessment (self-reported)</p><strong>${assessment === "met" ? "Meets my check" : "Needs changes"}</strong>` :
       needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :

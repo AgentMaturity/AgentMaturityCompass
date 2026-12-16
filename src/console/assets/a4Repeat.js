@@ -9,11 +9,25 @@ export const assessmentNote = (id, accepted) => `My assessment of trial ${id} �
 // The project records who wrote the note. Its judgement stays separate from the signed text checks.
 // Match the newest relevant comment exactly. Never resurface an older assessment after a read error.
 export function ownerAssessment(project, id, discussion) {
-  if (!project.createdByKey || !Array.isArray(discussion?.comments)) return;
+  if (!project.createdByKey || !Array.isArray(discussion?.comments)) return "unavailable";
   const last = discussion.comments.filter(item => item.authorKey === project.createdByKey &&
     item.cardId === "trial-" + id && item.via === "studio").at(-1);
-  if (!last) return null;
-  if (!last.reasonCode && [assessmentNote(id, true), assessmentNote(id, false)].includes(last.body)) return last.body;
+  if (!last) return "none";
+  if (last.reasonCode) return "unavailable";
+  if (last.body === assessmentNote(id, true)) return "met";
+  if (last.body === assessmentNote(id, false)) return "revise";
+  return "unavailable";
+}
+
+async function recentAssessment(project, id, readNotes) {
+  try {
+    return ownerAssessment(project, id, await readNotes(id));
+  } catch (error) {
+    // A temporary comment failure does not change a separately verified comparison.
+    // Never suppress a session or access refusal.
+    if (![404, 408, 429, 500, 502, 503, 504].includes(error?.status)) throw error;
+    return "unavailable";
+  }
 }
 
 export function shortcutNote(task, checks, fromStarter = false) {
@@ -160,15 +174,15 @@ export async function recentRunsHtml(project, source, tasks, read, readNotes) {
     const label = result.passed === true ? "Text checks passed" : result.passed === false ? "Missed a rule" : "Unconfirmed";
     let owner = "";
     if (readNotes && result.passed !== undefined) {
-      const note = ownerAssessment(project, task.taskId, await readNotes(task.taskId));
-      if (note === assessmentNote(task.taskId, true)) {
+      const note = await recentAssessment(project, task.taskId, readNotes);
+      if (note === "met") {
         met++;
         owner = "Owner marked “Meets my check”";
-      } else if (note === assessmentNote(task.taskId, false)) {
+      } else if (note === "revise") {
         revise++;
         if (result.passed) conflicts++;
         owner = "Owner marked “Needs changes”";
-      } else owner = note === null ? "No owner assessment" : "Assessment unavailable";
+      } else owner = note === "none" ? "No owner assessment" : "Assessment unavailable";
     }
     const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
     rows.push(`<li><a href="${link}">${esc(new Date(task.createdAt).toLocaleString())}</a>
@@ -181,7 +195,7 @@ export async function recentRunsHtml(project, source, tasks, read, readNotes) {
   return `<h3>Recent runs</h3>
     ${conflicts ? `<p class="try-warn try-conflict"><strong>${warn}</strong></p>` : ""}
     <p>Text checks · <strong>${passed} passed · ${failed} missed a rule · ${runs.length - failed - passed} unconfirmed</strong></p>
-    ${readNotes ? `<p>Owner notes · ${met + revise} reviewed · ${met} met the goal · ${revise} needed changes</p>` : ""}
+    ${readNotes ? `<p>Owner notes (self-reported) · ${met + revise} reviewed · ${met} met the goal · ${revise} needed changes</p>` : ""}
     <ol>${rows.join("")}</ol>
     <p class="muted">Newest first. The original and archived runs are hidden. Text checks can miss mistakes. Owner notes do not approve a release.</p>`;
 }

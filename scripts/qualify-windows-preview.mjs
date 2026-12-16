@@ -109,6 +109,19 @@ export async function buildWindowsPreview({ arch, source, root = process.cwd() }
   return { payload, hashes: { package: scan.sha256, runtime, launcher } };
 }
 
+/** The launcher builder copies local Go sources, including files hidden by ignore rules. */
+export function windowsPreviewCommit(root, expected) {
+  const env = buildEnvironment();
+  for (const key of Object.keys(env)) if (/^GIT_/i.test(key)) delete env[key];
+  const commit = run("git", ["rev-parse", "HEAD"], root, env).trim();
+  if (!/^[0-9a-f]{40}$/.test(commit) || (expected && expected !== commit) ||
+      run("git", ["status", "--porcelain", "--untracked-files=all"], root, env).trim() ||
+      run("git", ["ls-files", "--others", "--", "scripts/desktop/windows"], root, env).trim()) {
+    throw new Error("Build the clean candidate commit");
+  }
+  return commit;
+}
+
 async function qualify(arch) {
   const target = arch === "x64" ? "amd64" : "arm64";
   if (process.platform !== "win32" || !["x64", "arm64"].includes(arch) || process.arch !== arch ||
@@ -118,9 +131,7 @@ async function qualify(arch) {
   const env = buildEnvironment(), root = process.cwd(), dir = join(root, "scripts/desktop/windows");
   const tool = JSON.parse(run("go", ["env", "-json", "GOOS", "GOARCH", "GOHOSTARCH", "GOVERSION"], dir, env));
   if (tool.GOOS !== "windows" || tool.GOARCH !== target || tool.GOHOSTARCH !== target) throw new Error("Use native Windows Go for this CPU");
-  const commit = run("git", ["rev-parse", "HEAD"], root, env).trim();
-  if (!/^[0-9a-f]{40}$/.test(commit) || (process.env.GITHUB_SHA && process.env.GITHUB_SHA !== commit) ||
-      run("git", ["status", "--porcelain", "--untracked-files=no"], root, env).trim()) throw new Error("Build the clean candidate commit");
+  const commit = windowsPreviewCommit(root, process.env.GITHUB_SHA);
   const folder = resolve("tmp/windows-preview");
   mkdirSync(resolve("tmp"), { recursive: true });
   mkdirSync(folder);
@@ -131,6 +142,7 @@ async function qualify(arch) {
     report.sha256 = hashes;
     const output = run("go", ["test", "-count=1", "-timeout", "15m", "-json", "./..."], dir,
       { ...env, AMC_TEST_WINDOWS_PAYLOAD: payload, AMC_TEST_WINDOWS_HASH: hashes.runtime });
+    windowsPreviewCommit(root, commit);
     report.passed = requiredWindowsTests(output);
     report.status = "passed";
   } finally {

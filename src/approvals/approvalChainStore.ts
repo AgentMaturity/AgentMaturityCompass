@@ -13,7 +13,7 @@ import type { ActionClass, ExecutionMode } from "../types.js";
 import type { UserRole } from "../auth/roles.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import {
-  signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest, decisionMatchesRequest,
+  signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest, decisionDigestMatchesIfPresent,
   NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL
 } from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
@@ -641,7 +641,7 @@ export function inspectApprovalActivityInventory(params: {
       reasonCodes.push("DECISION_REQUEST_UNKNOWN");
       continue;
     }
-    if (!decisionMatchesRequest(decision, request)) {
+    if (!decisionDigestMatchesIfPresent(decision, request)) {
       reasonCodes.push("DECISION_REQUEST_BINDING_INVALID");
       blocked.add(decision.approvalRequestId);
       continue;
@@ -741,7 +741,7 @@ export const inspectApprovalChainIntegrity = inCheckPass(function inspectApprova
         continue;
       }
       const { decision } = result;
-      if (!decisionMatchesRequest(decision, request)) reasonCodes.push("DECISION_REQUEST_BINDING_INVALID");
+      if (!decisionDigestMatchesIfPresent(decision, request)) reasonCodes.push("DECISION_REQUEST_BINDING_INVALID");
     }
   }
 

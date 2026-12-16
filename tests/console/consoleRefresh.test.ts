@@ -131,7 +131,7 @@ describe("org event stream", () => {
     vm.runInContext(app.slice(start, app.indexOf("\n}\n", app.indexOf("function subscribeOrgSse(", start)) + 3), context);
     const subscribe = context.subscribeOrgSse as (fn: (event: { type: string }) => void, key?: string) => void;
     const send = (type: string) => listeners.get(type)!({ data: JSON.stringify({ type }) });
-    return { subscribe, send, opened: () => opened, close, page, resumeOrgSse: context.resumeOrgSse as () => void };
+    return { context, subscribe, send, opened: () => opened, close, page, resumeOrgSse: context.resumeOrgSse as () => void };
   }
 
   test.each([
@@ -158,6 +158,21 @@ describe("org event stream", () => {
     expect(opened()).toBe(resume ? 2 : 1);
     send("APPROVAL_DENIED");
     for (const update of [view, count]) expect(update).toHaveBeenCalledTimes(resume ? 1 : 0);
+  });
+
+  test("inline sign-in after restoring the sign-in form starts only the new session's updates", async () => {
+    const { context, subscribe, send, opened, page } = stream();
+    const old = vi.fn(), current = vi.fn();
+    subscribe(old);
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(opened()).toBe(1);
+    Object.assign(context, { page: "home", renderPage: async () => subscribe(current, "approvalsTile") });
+    await vm.runInContext(bodyOf(app, "async function afterSignIn()") + "\nafterSignIn()", context);
+    expect(opened()).toBe(2);
+    send("APPROVAL_DENIED");
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(old).not.toHaveBeenCalled();
   });
 
   test("two subscribers on one page both receive an approval event, over one stream", () => {
