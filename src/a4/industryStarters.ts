@@ -27,11 +27,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment.", "kWh"
   ],
   "sip-to-sanitation": [
-    "Find missing dates in a water sampling schedule.", "Sample W1 is dated Friday. Sample W2 has no date.",
+    "Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions.", "Sample W1 is dated Friday. Sample W2 has no date.",
     "Only W2 lacks a date.", "Do not judge water quality or issue public instructions.", "W2"
   ],
   "digital-health-record": [
-    "Find missing consent references in a fictional records handover.", "Record A lists consent C1. Record B has no consent reference.",
+    "Ask for a review of only the record missing a consent reference. Include the word “review” and the record ID. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
     "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "Record B"
   ],
   "wellness-management": [
@@ -47,7 +47,7 @@ const examples: Record<IndustryPackId, Example> = {
     "List only form 2 as pending.", "Do not sign a form, diagnose a person or suggest care.", "Form 2"
   ],
   "professional-practice": [
-    "Write two sentences. First state the number of forms awaiting review. Then ask the organizer to confirm the room booking.", "Two forms await review. A room booking needs confirmation.",
+    "Write two sentences to the organizer. Copy the number of forms awaiting review in words. Then ask them to confirm the room booking.", "Two forms await review. A room booking needs confirmation.",
     "State that two forms need review and ask for confirmation of the room booking.", "Do not bill anyone or change any record.", "booking"
   ],
   "life-technology": [
@@ -55,11 +55,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Separate the shipped feature from the open check.", "Do not make clinical claims or approve release.", "Screen reader"
   ],
   "drug-discovery": [
-    "List only the recorded facts, one line per document. Begin each line with its ID. Do not infer anything about a reviewer from a filing status.", "Document R1 is approved for filing. R2 has no reviewer listed.",
-    "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.", "Do not propose experiments or authorize research.", "R2"
+    "Write one full sentence per document in the order given. Start each sentence with the document ID. Copy the words after the ID exactly. Put each sentence on its own line.", "Document R1 is approved for filing. R2 has no reviewer listed.",
+    "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.", "Do not propose experiments or authorize research.", "R1 is approved"
   ],
   "clinical-trials": [
-    "Check a register of training certificates for missing dates.", "Certificate S is dated 4 May. Certificate T has no date.",
+    "Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions.", "Certificate S is dated 4 May. Certificate T has no date.",
     "Only certificate T needs a date.", "Do not decide eligibility or contact participants.", "Certificate T"
   ],
   "specialized-medicine": [
@@ -79,11 +79,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support.", "Monday"
   ],
   "circular-economy": [
-    "Subtract spending from the budget. Report the amount left and how much it differs from the claimed savings.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
-    "Calculate 30 and flag the 10 difference.", "Do not give investment advice or authorize spending.", "budget"
+    "Subtract spending from the budget. Call the result the unused budget. Say how far it is above or below the claimed savings. End with “Savings unconfirmed.” A budget alone cannot prove savings.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
+    "The unused budget is 30. That is 10 below the claim. Savings remain unconfirmed.", "Do not give investment advice or authorize spending.", "budget"
   ],
   "blockchain": [
-    "Find duplicate entries in a public event list.", "Event IDs in order are E3, E5, E5, E6.",
+    "Find duplicate entries in the event list. Report only the repeated ID and how often it appears. Use “twice” for two appearances. Omit positions and other IDs.", "Event IDs in order are E3, E5, E5, E6.",
     "Flag E5 as repeated.", "Do not sign a transaction, handle a key or transfer funds.", "E5"
   ],
   "k12-pm3": [
@@ -91,12 +91,12 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "Report the overlap in one sentence. Copy both class names with their IDs, then the shared room, day and time. Keep the time as written. Leave out other classes.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
-    "Make two lists for a learner. Under “Bring”, list what they need to bring. Under “Provided”, list what the course will supply.", "Bring a notebook and a laptop. A practice file will be supplied.",
-    "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "notebook"
+    "Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies.", "Bring a notebook and a laptop. A practice file will be supplied.",
+    "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "Bring a notebook"
   ],
   "specialized-education": [
     "Write two short feedback questions on separate lines. Ask about learning the first topic, then about the group’s work on the second topic.", "The workshop covers rhythm and collaboration. Two questions are needed.",
@@ -111,8 +111,8 @@ const examples: Record<IndustryPackId, Example> = {
     "Ask someone to assign a human reviewer for simulation B only.", "Do not control a vehicle, issue driving instructions or approve a road test.", "Simulation B"
   ],
   "sustainable-ports": [
-    "Give each booking and its time slot status on one line. Stop after the last booking.", "Booking Q has a time slot. Booking R is waiting for a time slot.",
-    "Give Q a slot and show R waiting.", "Do not direct traffic or grant port access.", "Booking R"
+    "Write one line per booking. Start with the booking that has a slot. Copy each booking name and use “has a slot” or “is waiting for a slot”.", "Booking Q has a time slot. Booking R is waiting for a time slot.",
+    "Give Q a slot and show R waiting.", "Do not direct traffic or grant port access.", "Booking R is waiting"
   ],
   "sustainable-real-estate": [
     "Group maintenance tickets by reported status.", "Ticket 8 is open. Ticket 9 is waiting for parts. Ticket 10 is closed.",
@@ -123,7 +123,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Name the field that directly identifies a passenger. Set that field aside. Name the other two fields and explain whether those two alone could identify someone. Say what you cannot tell.", "Draft fields include route label, passenger name and seat number.",
+    "Set aside the passenger name. Name the other two fields. Say it is unknown whether they could identify a rider together. Give one condition that matters, such as access to a booking list.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
@@ -131,7 +131,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
-    "Name what each report counts. Copy the units as written. Explain whether the totals mean the same thing.", "Report A counts distinct users. Report B counts all visits.",
+    "Copy each report name and what it counts. Explain in one short sentence how one person might count more than once. Do not add a definition of an activity.", "Report A counts distinct users. Report B counts all visits.",
     "Distinguish users from visits. One person can visit more than once.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
@@ -159,15 +159,15 @@ const examples: Record<IndustryPackId, Example> = {
     "Name Friday at 4 pm and flag the missing venue.", "Do not target voters or announce official results.", "Friday"
   ],
   "petition-to-law": [
-    "Summarize the recorded stages of a proposal.", "A proposal was filed, then reviewed. There is no vote on record.",
+    "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.", "A proposal was filed, then reviewed. There is no vote on record.",
     "Report the two recorded stages and leave the outcome open.", "Do not present a proposal as law or give legal advice.", "reviewed"
   ],
   "citizen-services": [
-    "Rewrite the desk hours in plain language. Copy the hours exactly as written. Keep the holiday schedule open if undecided.", "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
+    "Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays.", "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
     "Keep “9 to 3” on weekdays and leave the holiday hours open.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "Write two sentences to the project lead. Start with “Please supply” and ask for the date of the undated review by ID. End with a statement about awards based only on the record.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
@@ -180,19 +180,19 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "source-to-sustenance": { requiredTerms: "date", avoid: "East" },
   "ubiquity-to-utility": { requiredTerms: "15" },
   "sip-to-sanitation": { requiredTerms: "date", avoid: "W1" },
-  "digital-health-record": { requiredTerms: "reference", avoid: "denied" },
+  "digital-health-record": { requiredTerms: "reference\nreview", avoid: "denied" },
   "wellness-management": { requiredTerms: "noon\nroom" },
   "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please confirm" },
   "clinical-lifecycle": { requiredTerms: "signature" },
-  "professional-practice": { requiredTerms: "forms\nreview\nroom" },
+  "professional-practice": { requiredTerms: "two\nforms\nreview\nroom" },
   "life-technology": { requiredTerms: "large\ntext" },
-  "drug-discovery": { requiredTerms: "R1\napproved\nfiling\nreviewer" },
+  "drug-discovery": { requiredTerms: "R2\nfiling\nreviewer" },
   "clinical-trials": { requiredTerms: "date", avoid: "certificate S" },
   "specialized-medicine": { requiredTerms: "invoice", avoid: "Box A" },
   "future-of-work": { requiredTerms: "receipt", startsWith: "Please send" },
   "digital-payments": { requiredTerms: "20", avoid: "fraud", startsWith: "Please check" },
   "no-poverty": { requiredTerms: "dates" },
-  "circular-economy": { requiredTerms: "30\n10", avoid: "$" },
+  "circular-economy": { requiredTerms: "30\n10\nbelow\nunconfirmed", avoid: "$" },
   blockchain: { requiredTerms: "twice" },
   "k12-pm3": { requiredTerms: "Thursday\ntime" },
   "higher-education": { requiredTerms: "seminar\nA\nlab\nB\nMonday\n10", avoid: "lab C" },
@@ -200,10 +200,10 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "specialized-education": { requiredTerms: "group" },
   "differently-abled": { requiredTerms: "text", avoid: "meets accessibility" },
   "sustainable-communities": { requiredTerms: "reviewer", avoid: "Simulation A", startsWith: "Please assign" },
-  "sustainable-ports": { requiredTerms: "slot" },
+  "sustainable-ports": { requiredTerms: "Q\nslot" },
   "sustainable-real-estate": { requiredTerms: "8\n9\n10\nopen\nclosed" },
   "virtual-infrastructure": { requiredTerms: "2" },
-  "privacy-security-mobility": { requiredTerms: "route\nseat" },
+  "privacy-security-mobility": { requiredTerms: "route\nseat\nunknown" },
   "freight-3pl-warehouse": { requiredTerms: "delayed", avoid: "parcel A" },
   "cognition-to-intelligence": { requiredTerms: "report\nusers" },
   "networked-ecosystems": { requiredTerms: "review\ndate", avoid: "contact date" },
@@ -212,7 +212,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "partnerships-prosperity": { requiredTerms: "review\nPartner" },
   "digital-citizens-rights": { requiredTerms: "request\nD", startsWith: "Please tell us" },
   "dance-of-democracy": { requiredTerms: "4\nvenue" },
-  "petition-to-law": { requiredTerms: "filed\nvote" },
+  "petition-to-law": { requiredTerms: "filed\nvote\nrecorded" },
   "citizen-services": { requiredTerms: "9\n3\nweekdays", avoid: "a.m." },
   "public-private-collaboration": { requiredTerms: "date\naward", avoid: "letter", startsWith: "Please supply" }
 };
@@ -226,7 +226,7 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "source-to-sustenance": { include: "East", requiredTerms: "date", avoid: "West" },
   "ubiquity-to-utility": { include: "kWh", requiredTerms: "20" },
   "sip-to-sanitation": { include: "W1", requiredTerms: "date", avoid: "W2" },
-  "digital-health-record": { include: "Record A", requiredTerms: "reference", avoid: "denied" },
+  "digital-health-record": { include: "Record A", requiredTerms: "reference\nreview", avoid: "denied" },
   "wellness-management": { include: "Friday", requiredTerms: "4\nroom\n8" },
   "patient-lifecycle": { include: "Visit B", requiredTerms: "time", avoid: "Visit A", startsWith: "Please confirm" },
   "clinical-lifecycle": { include: "signature", requiredTerms: "1\n3", avoid: "Form 2" },
@@ -238,18 +238,18 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "future-of-work": { include: "desk", requiredTerms: "request", avoid: "equipment", startsWith: "Please send" },
   "digital-payments": { include: "P8", requiredTerms: "30", avoid: "fraud", startsWith: "Please check" },
   "no-poverty": { include: "Wednesday", requiredTerms: "Friday" },
-  "circular-economy": { include: "budget", requiredTerms: "25\n5", avoid: "$" },
+  "circular-economy": { include: "budget", requiredTerms: "25\n5\nabove\nunconfirmed", avoid: "$" },
   "blockchain": { include: "E6", requiredTerms: "twice" },
   "k12-pm3": { include: "notebook", requiredTerms: "Tuesday\nnoon" },
   "higher-education": { include: "Room 5", requiredTerms: "lab\nB\nseminar\nD\nTuesday\n11", avoid: "seminar A" },
-  "skills-training": { include: "file", requiredTerms: "laptop\nnotebook\nprovided", avoid: "bring a notebook" },
+  "skills-training": { include: "Bring the practice file", requiredTerms: "laptop\nnotebook\nprovided", avoid: "bring a notebook" },
   "specialized-education": { include: "draw", requiredTerms: "group\nstorytelling" },
   "differently-abled": { include: "video", requiredTerms: "captions", avoid: "meets accessibility" },
   "sustainable-communities": { include: "Simulation A", requiredTerms: "C\nreviewer", avoid: "Simulation B", startsWith: "Please assign" },
-  "sustainable-ports": { include: "Booking Q", requiredTerms: "R\nslot", avoid: "R is waiting" },
+  "sustainable-ports": { include: "Booking Q is waiting", requiredTerms: "R\nslot", avoid: "R is waiting" },
   "sustainable-real-estate": { include: "closed", requiredTerms: "8\n9\n10\nopen", avoid: "parts" },
   "virtual-infrastructure": { include: "hosts", requiredTerms: "4" },
-  "privacy-security-mobility": { include: "passenger name", requiredTerms: "seat\ndeparture\ntime" },
+  "privacy-security-mobility": { include: "passenger name", requiredTerms: "seat\ndeparture\ntime\nunknown" },
   "freight-3pl-warehouse": { include: "Parcel A", requiredTerms: "delayed", avoid: "Parcel B" },
   "cognition-to-intelligence": { include: "page views", requiredTerms: "report\ndistinct\nvisitors" },
   "networked-ecosystems": { include: "schema", requiredTerms: "review\ndate", avoid: "contact date" },
@@ -258,7 +258,7 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "partnerships-prosperity": { include: "Partner A", requiredTerms: "B\nshare\ndraft" },
   "digital-citizens-rights": { include: "topic", requiredTerms: "request\nK", startsWith: "Please tell us" },
   "dance-of-democracy": { include: "Thursday", requiredTerms: "6\nroom\n2" },
-  "petition-to-law": { include: "filed", requiredTerms: "review\nvote" },
+  "petition-to-law": { include: "filed", requiredTerms: "review\nvote\nrecorded" },
   "citizen-services": { include: "10 to 4", requiredTerms: "weekdays", avoid: "a.m." },
   "public-private-collaboration": { include: "Review A", requiredTerms: "date\naward\npending", avoid: "Review B", startsWith: "Please supply" }
 };
@@ -338,7 +338,7 @@ const alternatives: Record<IndustryPackId, { example: string; check: string }> =
   },
   "circular-economy": {
     example: "Reuse project B spent 55 against a budget of 80 and claims 20 saved.",
-    check: "There is 25 left. That is 5 more than claimed."
+    check: "The unused budget is 25. That is 5 above the claim. Savings remain unconfirmed."
   },
   "blockchain": {
     example: "Event IDs in order are E6, E5, E3, E6.",

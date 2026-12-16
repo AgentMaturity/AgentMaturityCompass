@@ -20,7 +20,7 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "future-of-work": "Please send the missing equipment receipt.",
   "digital-payments": "Please check P7 for 20. It appears twice.",
   "no-poverty": "The help desk opens Monday. Application dates are still unknown.",
-  "circular-economy": "A budget of 100 minus 70 spent leaves 30. That is 10 below the claimed savings.",
+  "circular-economy": "The unused budget is 30, which is 10 below the claimed savings. Savings unconfirmed.",
   blockchain: "E5 appears twice in the event list.",
   "k12-pm3": "Our library visit is on Thursday. Please bring a library card. The time is still unknown.",
   "higher-education": "Seminar A and lab B both need Room 3 at 10 on Monday.",
@@ -28,10 +28,10 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "specialized-education": "Which part of learning rhythm helped you most?\nHow did your group work together?",
   "differently-abled": "The diagram needs a text description.",
   "sustainable-communities": "Please assign a human reviewer to simulation B.",
-  "sustainable-ports": "Booking Q has a slot.\nBooking R is waiting for one.",
+  "sustainable-ports": "Booking Q has a slot.\nBooking R is waiting for a slot.",
   "sustainable-real-estate": "Ticket 8 is open, ticket 9 awaits parts and ticket 10 is closed.",
   "virtual-infrastructure": "The summary lists 2 more hosts than the inventory.",
-  "privacy-security-mobility": "The passenger name identifies someone directly. The route label and seat number might identify a rider through a booking list. We do not know whether such a list is available.",
+  "privacy-security-mobility": "Set aside the passenger name. It is unknown whether the route label and seat number can identify a rider together. It depends on who can see the booking list.",
   "freight-3pl-warehouse": "Parcel B is delayed. We have no confirmed delivery date yet.",
   "cognition-to-intelligence": "Report A counts distinct users. Report B counts all visits, so one person can count more than once. The totals measure different things.",
   "networked-ecosystems": "Contact person missing\nReview date missing",
@@ -40,7 +40,7 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "partnerships-prosperity": "Partner A agreed to review only.\nPartner B has yet to respond.",
   "digital-citizens-rights": "Please tell us, which office handles request D?",
   "dance-of-democracy": "The meeting is at 4 pm on Friday. The notice gives no venue.",
-  "petition-to-law": "The proposal was filed and reviewed. There is no record of a vote.",
+  "petition-to-law": "The proposal was filed and reviewed. No vote is recorded.",
   "citizen-services": "Desk A opens from 9 to 3 on weekdays. Holiday hours are undecided.",
-  "public-private-collaboration": "Please supply the date for Review B. There is no award on record."
+  "public-private-collaboration": "Please supply the date for Review B. No award is recorded."
 };

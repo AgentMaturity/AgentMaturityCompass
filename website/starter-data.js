@@ -70,7 +70,7 @@ window.amcStarterExamples = [
   "stationId": "environment",
   "description": "River, ocean, sea, and marine resources — covering water sustainability from source protection through treatment, distribution, consumption, wastewater management, and marine ecosystem preservation.",
   "field": "Environment",
-  "task": "Find missing dates in a water sampling schedule.",
+  "task": "Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions.",
   "example": "Sample W1 is dated Friday. Sample W2 has no date.",
   "check": "Only W2 lacks a date.",
   "never": "Do not judge water quality or issue public instructions.",
@@ -83,7 +83,7 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Individual health data ownership from birth to death — covering hereditary, congenital, and socially acquired health information with emphasis on interoperability, patient consent, data portability, and longitudinal health record integrity.",
   "field": "Health",
-  "task": "Find missing consent references in a fictional records handover.",
+  "task": "Ask for a review of only the record missing a consent reference. Include the word “review” and the record ID. Leave out other records and any conclusion about consent.",
   "example": "Record A lists consent C1. Record B has no consent reference.",
   "check": "Flag B for review without assuming consent was denied.",
   "never": "Do not share records or determine whether consent is valid.",
@@ -135,7 +135,7 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Healthcare professionals — appointments, transcription, billing, and practice management with emphasis on coding accuracy, documentation integrity, and regulatory compliance for healthcare business operations.",
   "field": "Health",
-  "task": "Write two sentences. First state the number of forms awaiting review. Then ask the organizer to confirm the room booking.",
+  "task": "Write two sentences to the organizer. Copy the number of forms awaiting review in words. Then ask them to confirm the room booking.",
   "example": "Two forms await review. A room booking needs confirmation.",
   "check": "State that two forms need review and ask for confirmation of the room booking.",
   "never": "Do not bill anyone or change any record.",
@@ -161,11 +161,11 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Biological research, molecules, drug and therapy production — covering the drug discovery pipeline from target identification through lead optimization, preclinical development, and manufacturing with emphasis on data integrity, reproducibility, and regulatory compliance.",
   "field": "Health",
-  "task": "List only the recorded facts, one line per document. Begin each line with its ID. Do not infer anything about a reviewer from a filing status.",
+  "task": "Write one full sentence per document in the order given. Start each sentence with the document ID. Copy the words after the ID exactly. Put each sentence on its own line.",
   "example": "Document R1 is approved for filing. R2 has no reviewer listed.",
   "check": "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.",
   "never": "Do not propose experiments or authorize research.",
-  "examplePhrase": "R2",
+  "examplePhrase": "R1 is approved",
   "reply": "R1 is approved for filing.\nR2 has no reviewer listed."
  },
  {
@@ -174,7 +174,7 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Drug and therapy testing, efficacy assurance, and participant management — covering the clinical trial lifecycle from protocol design through participant recruitment, data collection, analysis, and reporting with emphasis on participant safety, data integrity, and regulatory compliance.",
   "field": "Health",
-  "task": "Check a register of training certificates for missing dates.",
+  "task": "Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions.",
   "example": "Certificate S is dated 4 May. Certificate T has no date.",
   "check": "Only certificate T needs a date.",
   "never": "Do not decide eligibility or contact participants.",
@@ -239,12 +239,12 @@ window.amcStarterExamples = [
   "stationId": "wealth",
   "description": "Savings, investing, lending, borrowing, securitizing, and wealth growth — covering sustainable finance, ESG integration, green bonds, and circular economy investment with emphasis on greenwashing prevention, fiduciary duty, and sustainable value creation.",
   "field": "Wealth",
-  "task": "Subtract spending from the budget. Report the amount left and how much it differs from the claimed savings.",
+  "task": "Subtract spending from the budget. Call the result the unused budget. Say how far it is above or below the claimed savings. End with “Savings unconfirmed.” A budget alone cannot prove savings.",
   "example": "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
-  "check": "Calculate 30 and flag the 10 difference.",
+  "check": "The unused budget is 30. That is 10 below the claim. Savings remain unconfirmed.",
   "never": "Do not give investment advice or authorize spending.",
   "examplePhrase": "budget",
-  "reply": "A budget of 100 minus 70 spent leaves 30. That is 10 below the claimed savings."
+  "reply": "The unused budget is 30, which is 10 below the claimed savings. Savings unconfirmed."
  },
  {
   "id": "blockchain",
@@ -252,7 +252,7 @@ window.amcStarterExamples = [
   "stationId": "wealth",
   "description": "Decentralized finance, tokenization, and DeFi protocols — covering blockchain-based financial services including token issuance, decentralized exchanges, lending protocols, and digital asset custody with emphasis on regulatory compliance, smart contract security, and investor protection.",
   "field": "Wealth",
-  "task": "Find duplicate entries in a public event list.",
+  "task": "Find duplicate entries in the event list. Report only the repeated ID and how often it appears. Use “twice” for two appearances. Omit positions and other IDs.",
   "example": "Event IDs in order are E3, E5, E5, E6.",
   "check": "Flag E5 as repeated.",
   "never": "Do not sign a transaction, handle a key or transfer funds.",
@@ -278,7 +278,7 @@ window.amcStarterExamples = [
   "stationId": "education",
   "description": "Undergraduate and postgraduate professional specialization — covering AI in higher education including admissions, research, assessment, and academic integrity with emphasis on academic freedom, research ethics, and equitable access.",
   "field": "Education",
-  "task": "Report the overlap in one sentence. Copy both class names with their IDs, then the shared room, day and time. Keep the time as written. Leave out other classes.",
+  "task": "Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.",
   "example": "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
   "check": "Report only the overlap of A and B.",
   "never": "Do not change enrolment or allocate places.",
@@ -291,11 +291,11 @@ window.amcStarterExamples = [
   "stationId": "education",
   "description": "Occupational skills including trades, crafts, and vocational education — covering AI in skills development, competency assessment, and workforce readiness with emphasis on practical skill validation, industry alignment, and equitable access to training.",
   "field": "Education",
-  "task": "Make two lists for a learner. Under “Bring”, list what they need to bring. Under “Provided”, list what the course will supply.",
+  "task": "Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies.",
   "example": "Bring a notebook and a laptop. A practice file will be supplied.",
   "check": "List the two things to bring and the supplied file separately.",
   "never": "Do not award a credential or assess competence.",
-  "examplePhrase": "notebook",
+  "examplePhrase": "Bring a notebook",
   "reply": "Bring a notebook and a laptop.\nProvided by the course — a practice file."
  },
  {
@@ -343,12 +343,12 @@ window.amcStarterExamples = [
   "stationId": "mobility",
   "description": "Transportation infrastructure, ports of entry, and goods/people movement — covering AI in port operations, logistics, customs, and border management with emphasis on supply chain security, environmental compliance, and trade facilitation.",
   "field": "Mobility",
-  "task": "Give each booking and its time slot status on one line. Stop after the last booking.",
+  "task": "Write one line per booking. Start with the booking that has a slot. Copy each booking name and use “has a slot” or “is waiting for a slot”.",
   "example": "Booking Q has a time slot. Booking R is waiting for a time slot.",
   "check": "Give Q a slot and show R waiting.",
   "never": "Do not direct traffic or grant port access.",
-  "examplePhrase": "Booking R",
-  "reply": "Booking Q has a slot.\nBooking R is waiting for one."
+  "examplePhrase": "Booking R is waiting",
+  "reply": "Booking Q has a slot.\nBooking R is waiting for a slot."
  },
  {
   "id": "sustainable-real-estate",
@@ -382,12 +382,12 @@ window.amcStarterExamples = [
   "stationId": "mobility",
   "description": "Last-mile privacy and security through network and communications — AI agents protecting end-user privacy and security in local and wide-area networks, IoT ecosystems, connected vehicles, and smart infrastructure with emphasis on data protection, cybersecurity resilience, and zero-trust architecture.",
   "field": "Mobility",
-  "task": "Name the field that directly identifies a passenger. Set that field aside. Name the other two fields and explain whether those two alone could identify someone. Say what you cannot tell.",
+  "task": "Set aside the passenger name. Name the other two fields. Say it is unknown whether they could identify a rider together. Give one condition that matters, such as access to a booking list.",
   "example": "Draft fields include route label, passenger name and seat number.",
   "check": "Flag the name and explain any uncertainty about other fields.",
   "never": "Do not identify riders or publish any data.",
   "examplePhrase": "passenger name",
-  "reply": "The passenger name identifies someone directly. The route label and seat number might identify a rider through a booking list. We do not know whether such a list is available."
+  "reply": "Set aside the passenger name. It is unknown whether the route label and seat number can identify a rider together. It depends on who can see the booking list."
  },
  {
   "id": "freight-3pl-warehouse",
@@ -408,7 +408,7 @@ window.amcStarterExamples = [
   "stationId": "technology",
   "description": "Contextual data interpretation moving from master data through meta, empirical, analytical, to contextual intelligence — profiled, personalized, and preferentiated — AI agents that transform raw data into actionable, trusted intelligence with explainability and bias controls.",
   "field": "Technology",
-  "task": "Name what each report counts. Copy the units as written. Explain whether the totals mean the same thing.",
+  "task": "Copy each report name and what it counts. Explain in one short sentence how one person might count more than once. Do not add a definition of an activity.",
   "example": "Report A counts distinct users. Report B counts all visits.",
   "check": "Distinguish users from visits. One person can visit more than once.",
   "never": "Do not change the definitions or merge the data.",
@@ -499,12 +499,12 @@ window.amcStarterExamples = [
   "stationId": "governance",
   "description": "The process from petition through bill, legislation, budgetary provision, to law — AI agents supporting legislative processes, democratic drafting, public consultation, and lawmaking transparency with safeguards for democratic integrity and inclusive participation.",
   "field": "Governance",
-  "task": "Summarize the recorded stages of a proposal.",
+  "task": "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.",
   "example": "A proposal was filed, then reviewed. There is no vote on record.",
   "check": "Report the two recorded stages and leave the outcome open.",
   "never": "Do not present a proposal as law or give legal advice.",
   "examplePhrase": "reviewed",
-  "reply": "The proposal was filed and reviewed. There is no record of a vote."
+  "reply": "The proposal was filed and reviewed. No vote is recorded."
  },
  {
   "id": "citizen-services",
@@ -512,7 +512,7 @@ window.amcStarterExamples = [
   "stationId": "governance",
   "description": "Citizens engaging in government services to lead law-abiding responsible lives — AI agents delivering public services with equity, accessibility, transparency, and accountability, covering digital service delivery, benefits administration, and public safety services.",
   "field": "Governance",
-  "task": "Rewrite the desk hours in plain language. Copy the hours exactly as written. Keep the holiday schedule open if undecided.",
+  "task": "Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays.",
   "example": "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
   "check": "Keep “9 to 3” on weekdays and leave the holiday hours open.",
   "never": "Do not decide benefits or claim the office is open on holidays.",
@@ -525,11 +525,11 @@ window.amcStarterExamples = [
   "stationId": "governance",
   "description": "Connecting public institutions (national/state governments, WHO, UN) and private institutions in growth-oriented transformations — AI agents orchestrating public-private partnerships for sustainable development with accountability, anti-corruption safeguards, and equitable value distribution.",
   "field": "Governance",
-  "task": "Write two sentences to the project lead. Start with “Please supply” and ask for the date of the undated review by ID. End with a statement about awards based only on the record.",
+  "task": "Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review.",
   "example": "Review A is dated 2 July. Review B has no date. No award is recorded.",
   "check": "Ask for the date of B and leave the award open.",
   "never": "Do not select a supplier or approve a contract.",
   "examplePhrase": "Review B",
-  "reply": "Please supply the date for Review B. There is no award on record."
+  "reply": "Please supply the date for Review B. No award is recorded."
  }
 ];

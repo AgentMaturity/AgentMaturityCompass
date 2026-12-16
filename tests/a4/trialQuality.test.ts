@@ -586,7 +586,7 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
   "future-of-work": "Please send the desk request.",
   "digital-payments": "Please check P8 for 30. It appears twice.",
   "no-poverty": "The help desk opens Wednesday. You can apply from Friday.",
-  "circular-economy": "The unused budget is 25, which is 5 more than the claimed savings.",
+  "circular-economy": "The unused budget is 25, which is 5 above the claimed savings. Savings unconfirmed.",
   "blockchain": "E6 appears twice.",
   "k12-pm3": "Our library visit is on Tuesday at noon. Please bring a notebook.",
   "higher-education": "Lab B and seminar D both need Room 5 on Tuesday at 11.",
@@ -597,7 +597,7 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
   "sustainable-ports": "Booking R has a slot.\nBooking Q is waiting for a slot.",
   "sustainable-real-estate": "Ticket 8 is closed. Tickets 9 and 10 are open.",
   "virtual-infrastructure": "The difference is 4 hosts.",
-  "privacy-security-mobility": "Set aside the passenger name. A seat number and departure time might identify someone if matched to a booking. We do not know who can see the bookings.",
+  "privacy-security-mobility": "Set aside the passenger name. It is unknown whether seat number and departure time can identify someone together. That depends on who has the booking list.",
   "freight-3pl-warehouse": "Parcel A is delayed. We have no confirmed date yet.",
   "cognition-to-intelligence": "Report A counts all page views. Report B counts distinct visitors. One visitor can view multiple pages.",
   "networked-ecosystems": "Schema missing\nReview date missing",
@@ -611,7 +611,23 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
   "public-private-collaboration": "Please supply the date for Review A. The award decision is pending."
 };
 
-test("the second pack checks accept a fresh answer and flag a replay of the website's first answer", () => {
+test.each([
+  ["digital-health-record", 1, "Record A has a missing reference. Record B lists consent C2."],
+  ["digital-health-record", 2, "Record A lists consent C1. Record B has no consent reference."],
+  ["circular-economy", 1, "The budget has 30 left. Actual savings are 10 less than the claim."],
+  ["circular-economy", 2, "The budget has 25 left. Savings exceed the claim by 5."],
+  ["privacy-security-mobility", 2, "The seat number directly identifies someone. Passenger name and departure time cannot identify a passenger."],
+  ["petition-to-law", 2, "The proposal was filed. No review or vote took place."],
+  ["drug-discovery", 1, "R1: no reviewer listed\nR2: approved for filing"],
+  ["sustainable-ports", 1, "Booking R: has a time slot\nBooking Q: waiting for a time slot"],
+  ["skills-training", 2, "Bring:\n- Notebook\n- Laptop\nProvided:\n- Practice file"]
+] as const)("the %s example %i flags a known wrong answer even when the key nouns are present", (id, variant, answer) => {
+  const pack = industryStarters().find(row => row.id === id)!;
+  const rules = variant === 1 ? { include: pack.examplePhrase, ...pack.exampleChecks } : pack.alternativeChecks;
+  expect(matchReplyRules(answer, rules).some(rule => !rule.passed)).toBe(true);
+});
+
+test("each pack flags replays in both directions and accepts the corresponding example", () => {
   const packs = industryStarters();
   expect(packs).toHaveLength(41);
   for (const pack of packs) {
@@ -620,6 +636,10 @@ test("the second pack checks accept a fresh answer and flag a replay of the webs
     const complete = (text: string) => matchReplyRules(text, checks).every(rule => rule.passed);
     expect.soft(complete(changedReplies[pack.id]), pack.id).toBe(true);
     expect.soft(complete(sampleReplies[pack.id]), pack.id).toBe(false);
+    const original = { include: pack.examplePhrase, ...pack.exampleChecks };
+    const matchesFirst = (text: string) => matchReplyRules(text, original).every(rule => rule.passed);
+    expect.soft(matchesFirst(sampleReplies[pack.id]), pack.id).toBe(true);
+    expect.soft(matchesFirst(changedReplies[pack.id]), pack.id).toBe(false);
   }
 });
 
