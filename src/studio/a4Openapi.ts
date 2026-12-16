@@ -236,11 +236,19 @@ export function a4Schemas(): Record<string, unknown> {
     startsWith: { ...phrase, description: "Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must end on a word boundary." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
-  const exampleOrPractice = { allOf: [{ oneOf: STUDIO_TRIAL_ROUTES.map(({ providers, connections, model }) => ({
-    properties: { connection: { type: "string", enum: connections }, provider: { type: "string", enum: providers },
-      ...(model ? { model: { type: "string", enum: [model] } } : {}) },
-    ...(providers.includes("stub") ? { not: { anyOf: [{ required: ["model"] }, { required: ["repeatOf"] }] } } : { required: ["model"] })
-  })) }], oneOf: [{ required: ["example"], not: { required: ["practice"] } },
+  // The station endpoint always uses a local model and takes no connection field.
+  const routesFor = (surface: "single" | "station" | "draft") => STUDIO_TRIAL_ROUTES
+    .filter(({ connections }) => surface === "single" || connections.includes("local") ||
+      (surface === "draft" && connections.includes("sample")))
+    .map(({ providers, connections, model }) => ({
+      properties: { provider: { type: "string", enum: providers },
+        ...(surface === "station" ? {} : { connection: { type: "string", enum: connections } }),
+        ...(model ? { model: { type: "string", enum: [model] } } : {}) },
+      ...(providers.includes("stub") ? { not: { anyOf: [{ required: ["model"] }, { required: ["repeatOf"] }] } } : { required: ["model"] })
+    }));
+  const stationRoutes = { oneOf: routesFor("station") };
+  const draftRoutes = { oneOf: routesFor("draft") };
+  const exampleOrPractice = { allOf: [{ oneOf: routesFor("single") }], oneOf: [{ required: ["example"], not: { required: ["practice"] } },
     { required: ["practice"], properties: { connection: { type: "string", enum: STUDIO_PRACTICE_CONNECTIONS },
         provider: { type: "string", enum: STUDIO_PRACTICE_PROVIDERS } },
       not: { anyOf: [{ required: ["example"] }, { required: ["checks"] }, { required: ["repeatOf"] }] } }] };
@@ -308,11 +316,11 @@ export function a4Schemas(): Record<string, unknown> {
     ] },
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
-    A4StationReview: object(station, Object.keys(station)),
-    A4StationRun: object(stationRun, Object.keys(stationRun)),
-    A4DraftReview: object(draft, draftFields),
-    A4DraftRun: object(draftRun, [...draftFields, "confirmed", "reviewDigest"]),
-    A4DraftMerge: object({ ...draftRun, mergeDigest: digest }, [...draftFields, "confirmed", "reviewDigest", "mergeDigest"]),
+    A4StationReview: { ...object(station, Object.keys(station)), ...stationRoutes },
+    A4StationRun: { ...object(stationRun, Object.keys(stationRun)), ...stationRoutes },
+    A4DraftReview: { ...object(draft, draftFields), ...draftRoutes },
+    A4DraftRun: { ...object(draftRun, [...draftFields, "confirmed", "reviewDigest"]), ...draftRoutes },
+    A4DraftMerge: { ...object({ ...draftRun, level: { type: "string", enum: ["review-merge"] }, mergeDigest: digest }, [...draftFields, "confirmed", "reviewDigest", "mergeDigest"]), ...draftRoutes },
     A4TrialReview: { ...object(trial, trialRequired), ...exampleOrPractice },
     A4SignedTrial: object({ ok: { type: "boolean", enum: [true] }, data: object({
       manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v2"] }, publicKeyPem: string,

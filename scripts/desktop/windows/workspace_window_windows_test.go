@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -26,10 +27,27 @@ func TestNativeWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assets := make(map[string][]byte)
+	for _, name := range []string{"a4Sources.js", "a4Updates.js", "a4Html.js", "checkSheet.mjs"} {
+		file := filepath.Join("..", "..", "..", "src", "console", "assets", name)
+		if name == "checkSheet.mjs" {
+			file = filepath.Join("testdata", name)
+		}
+		assets["/console/assets/"+name], err = os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	loaded := make(chan bool, 2)
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		if r.Host != studioHost() || r.Method != http.MethodGet {
 			http.NotFound(out, r)
+			return
+		}
+		if module, found := assets[r.URL.RequestURI()]; found {
+			out.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			out.Header().Set("Cache-Control", "no-store")
+			_, _ = out.Write(module)
 			return
 		}
 		switch r.URL.RequestURI() {
@@ -40,7 +58,21 @@ func TestNativeWorkspace(t *testing.T) {
 			out.Header().Set("Content-Type", "text/html; charset=utf-8")
 			out.Header().Set("Cache-Control", "no-store")
 			fmt.Fprint(out, `<!doctype html><title>AMC test workspace</title><h1>Test workspace</h1>
-<script>const fresh=!localStorage.getItem('seen');localStorage.setItem('seen','yes');window.onload=()=>fetch('/view-ready?isolated='+fresh)</script>`)
+<script type="module">
+try {
+  const { mountSources } = await import('./assets/a4Sources.js');
+  const { checkSheet } = await import('./assets/checkSheet.mjs');
+  checkSheet(mountSources);
+  const fresh = !localStorage.getItem('seen');
+  localStorage.setItem('seen','yes');
+  await fetch('/view-ready?isolated='+fresh);
+} catch {
+  await fetch('/sheet-failed');
+}
+</script>`)
+		case "/sheet-failed":
+			t.Error("native workspace could not produce a text review sheet with the source address")
+			out.WriteHeader(http.StatusNoContent)
 		case "/view-ready?isolated=true", "/view-ready?isolated=false":
 			select {
 			case loaded <- r.URL.Query().Get("isolated") == "true":

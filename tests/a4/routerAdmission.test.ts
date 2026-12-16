@@ -42,6 +42,31 @@ test.each(["A4TrialReview", "A4TrialRun"])("%s reserves practice for a compatibl
     { provider: "stub", connection: "sample" }]) expect.soft(validate({ ...single, ...extra })).toBe(false);
 });
 
+test.each(["A4StationReview", "A4StationRun", "A4DraftReview", "A4DraftRun", "A4DraftMerge"])(
+  "%s requires the exact bundled model and a compatible connection", name => {
+    const validate = new Ajv({ strict: false, validateFormats: false }).compile(a4Schemas()[name] as object);
+    const station = name.startsWith("A4Station");
+    const body = { clientRequestId: "11111111-1111-4111-8111-111111111111", expectedHeadSeq: 1,
+      ...(station ? { variant: 1 } : { level: "review-merge", connection: "local",
+        drafts: [{ file: "a.txt", example: "First." }, { file: "b.txt", example: "Second." }] }),
+      ...(!name.endsWith("Review") ? { confirmed: true, reviewDigest: "1".repeat(64) } : {}),
+      ...(name.endsWith("Merge") ? { mergeDigest: "2".repeat(64) } : {}) };
+    expect(validate({ ...body, provider: "ondevice", model: ON_DEVICE_MODEL })).toBe(true);
+    expect(validate({ ...body, provider: "ollama", model: "example" })).toBe(true);
+    expect.soft(validate({ ...body, provider: "ondevice", model: "example" })).toBe(false);
+    expect.soft(validate({ ...body, provider: "ollama" })).toBe(false);
+    expect.soft(validate({ ...body, provider: "codex", model: "codex-default" })).toBe(false);
+    expect.soft(validate({ ...body, provider: "stub", connection: "sample" })).toBe(!station);
+    if (name === "A4DraftMerge")
+      expect.soft(validate({ ...body, provider: "ollama", model: "example", level: "separate" })).toBe(false);
+    if (!station) {
+      expect.soft(validate({ ...body, provider: "stub" })).toBe(false);
+      expect.soft(validate({ ...body, provider: "stub", connection: "sample", model: "example" })).toBe(false);
+      expect.soft(validate({ ...body, provider: "ondevice", connection: "sample", model: ON_DEVICE_MODEL })).toBe(false);
+    }
+  }
+);
+
 const SAMPLE: Record<string, string> = {
   projectId: `a4p_${"0".repeat(32)}`, releaseId: `a4r_${"0".repeat(32)}`, gateId: `a4gate_${"0".repeat(32)}`, revisionNo: "1",
   stage: "aspire", gate: "direction", hypothesisId: "a4h_fixture", executionId: "exec_fixture", approvalRequestId: "apr_fixture", effectId: "release"

@@ -3,7 +3,7 @@ import { REGULATORY_REGISTER } from "../../src/compliance/regulatory/index.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { packGuidance } from "../../src/a4/packGuidance.js";
 import { esc, referenceLink } from "../../src/console/assets/a4Html.js";
-import { handoff } from "../../src/console/assets/a4TrialView.js";
+import { handoff, review } from "../../src/console/assets/a4TrialView.js";
 import { reviewSheet } from "../../src/console/assets/a4Sources.js";
 
 const date = "2026-12-15", starters = industryStarters();
@@ -110,6 +110,33 @@ it("uses inert text and direct HTTPS links in the local file", () => {
   expect(html).toContain("default-src 'none'");
   expect(html).toContain("form-action 'none'");
   expect(html).toContain("@media print");
+});
+
+it("a Windows owner can copy provider prices and both editions in a catalog review", async () => {
+  const previous = { controlId: "Example", citationKey: "A", url: "https://example.org/earlier", edition: "Earlier" };
+  const updated = { ...previous, url: "https://example.org/new", edition: "New" };
+  const root = { innerHTML: "", querySelector: () => ({ querySelectorAll: () => [] }) };
+  vi.stubGlobal("navigator", { userAgent: "AMCStudio/1 AMCWindows/1" });
+  vi.doMock("../../src/console/assets/a4Send.js", () => ({ API: "/api/v1/a4", root, notice: null }));
+  vi.doMock("../../src/console/assets/api.js", () => ({
+    apiNativeRequest: async () => ({ status: "NEW", required: 2, requirementCount: 1, changedControls: [], sourceChanges: [{ previous, updated }] })
+  }));
+  try {
+    const { showCatalogReview } = await import("../../src/console/assets/a4CatalogRefresh.js");
+    await showCatalogReview();
+    expect(root.innerHTML).toContain('value="https://example.org/earlier"');
+    expect(root.innerHTML).toContain('value="https://example.org/new"');
+    expect.soft(root.innerHTML).not.toMatch(/new tab|target="_blank"/);
+    const copy = review({ projectId: "example" }, { provider: "anthropic", connection: "key", prompt: "An example",
+      systemPrompt: "Enter a sentence", model: "example", pricing: { status: "listed", source: "https://example.org/prices",
+        rates: [{ inputPer1kTokens: 1, outputPer1kTokens: 2 }] } }, undefined);
+    expect.soft(copy).toContain('value="https://example.org/prices"');
+    expect.soft(copy).not.toContain('href="https://example.org/prices"');
+  } finally {
+    vi.doUnmock("../../src/console/assets/a4Send.js");
+    vi.doUnmock("../../src/console/assets/api.js");
+    vi.unstubAllGlobals();
+  }
 });
 
 it("Windows lets the owner copy a publisher address and open a chat app by hand", () => {

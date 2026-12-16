@@ -1,7 +1,7 @@
 import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
 import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
-import { esc, windowsPreview } from "./a4Html.js";
+import { desktopPreview, esc, referenceLink, windowsPreview } from "./a4Html.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
@@ -31,7 +31,7 @@ const privacy = "Use made-up details only. AMC keeps a record of this run. Leave
 
 export function frame(step, heading, content, project) {
   const steps = project?.approvedExample ? ["Project", "Plan", "Example", "Review", "Result"] : ["Choose", "Define", "Connect", "Review", "Result"];
-  return `<section class="try-forge" aria-labelledby="tryHeading">
+  return `<section class="try-forge" aria-labelledby="tryHeading"${desktopPreview() ? " data-desktop" : ""}>
     <div class="try-top"><a href="./a4">Agent projects</a>${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
     <ol class="try-progress" aria-label="Build and try">${steps.map((name, index) =>
       `<li ${index === step ? 'aria-current="step"' : ""} class="${index < step ? "past" : ""}"><span>${index + 1}</span>${name}</li>`).join("")}</ol>
@@ -122,6 +122,19 @@ const examples = new Map([
   ["gemini", "gemini-3.8-flash"], ["deepseek", "deepseek-flash"]
 ]);
 
+// Shortcuts only change the existing selection. The ordinary review and
+// confirmation actions still decide what, if anything, leaves the workspace.
+function desktopChoices(providers, selected) {
+  if (!desktopPreview()) return "";
+  const options = [
+    providers.some(item => item.id === "ondevice") ? ["ondevice", "On this Mac", "Built-in model"] : ["stub", "Free sample", "No AI needed"],
+    ["codex", "Codex", "Use my plan"], ["chatgpt", "ChatGPT", "Sign in"], ["handoff", "Claude", "Copy by hand"]
+  ];
+  const buttons = options.filter(([id]) => providers.some(item => item.id === id)).map(([id, name, detail]) =>
+    `<button type="button" data-quick-model="${id}" aria-pressed="${id === selected}"><span>${name}</span><small>${detail}</small></button>`);
+  return `<div class="try-fields try-connections" role="group" aria-label="Quick connections">${buttons.join("")}</div>`;
+}
+
 export function connectionOptions(provider, model, connection) {
   if (provider.id === "ondevice") return "<p><strong>Qwen3 4B</strong> runs on this Mac. No account, API key or download is needed. The model opens for this example and closes afterward.</p>";
   if (provider.id === "codex") return "<p>Use the ChatGPT sign-in in Codex on this Mac. Check which account is open before you send. Use fictional details only. No key to copy.</p>";
@@ -178,7 +191,8 @@ export function connect(project, config, selection, draft, previous, suggestion,
   const group = (label, items) => `<optgroup label="${label}">${items.map(item => option(item.id,
     item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
   return frame(2, "Choose where to run it", `<form id="trialConnect"><div class="try-columns"><div>
-    <label for="trialProvider">Connection</label><select id="trialProvider" name="provider">
+    ${desktopChoices(config.providers, provider.id)}
+    <label for="trialProvider">${desktopPreview() ? "All connections and API keys" : "Connection"}</label><select id="trialProvider" name="provider">
       ${config.providers.some(p => p.id === "ondevice") ? option("ondevice", "Built into this Mac app · Qwen3 4B", provider.id) : ""}
       ${option("stub", "Sample reply · free", provider.id)}
       ${config.providers.some(p => p.id === "codex") ? option("codex", "Use my Codex sign-in · ChatGPT plan", provider.id) : ""}
@@ -251,7 +265,7 @@ function apiPricing(pricing) {
     <p>For 1,000 tokens sent and 250 returned. Tokens are pieces of text. Your actual charge can differ.</p>
     <details><summary>See API rates</summary>${lines.join("")}
     <p>AMC requests up to 1,024 output tokens. Your provider counts usage and may charge extra.
-    ${pricing.source.startsWith("https://") ? `<a target="_blank" rel="noopener noreferrer" href="${esc(pricing.source)}">Provider prices</a>` : ""}
+    ${pricing.source.startsWith("https://") ? referenceLink("Provider prices", pricing.source) : ""}
     Checked ${esc(pricing.asOf)}.</p></details></div>`;
 }
 

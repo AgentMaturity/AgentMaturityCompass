@@ -4,6 +4,8 @@ export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+
+export const desktopPreview = () => !!globalThis.navigator?.userAgent?.includes("AMCStudio/1");
 // The Windows preview keeps external reading separate from its workspace.
 // This hint controls presentation only. The native host decides what may open.
 export const windowsPreview = () => !!globalThis.navigator?.userAgent?.includes("AMCWindows/1");

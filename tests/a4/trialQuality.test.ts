@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTerms.js";
@@ -8,9 +8,33 @@ import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/conso
 import { replyRuleFields, readReplyRules, previewReplyRules, replyResults, replySuggestion } from "../../src/console/assets/a4TrialChecks.js";
 import { changedExample, startingInput, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
-import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
+import { connect, draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
 import { invoiceRequest } from "./invoiceRequest.js";
+
+test("desktop connection shortcuts reflect only the available routes and never submit the job", () => {
+  const project = { name: "Letters", projectId: "a4p_example" };
+  const render = (ids: string[], selected: string, plan = {}) => connect({ ...project, ...plan },
+    { providers: ids.map(id => ({ id, local: id === "ondevice" })) },
+    { provider: selected, example: "A note" }, draftFor(general), [], {}, undefined);
+  const options = ["stub", "chatgpt", "handoff", "openai"];
+  expect(render(options, "stub")).not.toContain("data-quick-model");
+  vi.stubGlobal("navigator", { userAgent: "AMCStudio/1 AMCWindows/1" });
+  try {
+    const windows = render(options, "stub");
+    expect(windows).toContain('data-quick-model="stub" aria-pressed="true"');
+    expect(windows).not.toMatch(/data-quick-model="(?:ondevice|codex)"/);
+    expect(windows).toContain('value="openai"');
+    vi.stubGlobal("navigator", { userAgent: "AMCStudio/1" });
+    const desktop = [...options, "ondevice", "codex"];
+    const mac = render(desktop, "codex");
+    const quick = Array.from(mac.matchAll(/<button type="button" data-quick-model="([^"]+)" aria-pressed="(true|false)"/g), item => item.slice(1));
+    expect(quick).toEqual([["ondevice", "false"], ["codex", "true"], ["chatgpt", "false"], ["handoff", "false"]]);
+    expect(render(desktop, "ondevice", { approvedExample: { model: "local" } })).not.toContain("data-quick-model");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test.each([
   ["Please check invoice D42: a binder is listed twice.", true],
@@ -49,7 +73,7 @@ test.each([
 });
 
 test("an approved local example is optional, fixed to the reviewed model and visibly separate from a release", async () => {
-  const { connect, result } = await import("../../src/console/assets/a4TrialView.js");
+  const { result } = await import("../../src/console/assets/a4TrialView.js");
   const { firstStorageHtml, declaredStorageHtml } = await import("../../src/console/assets/a4LocalStorage.js");
   const model = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
   const setup = (onDevice: string | null, roles = ["OWNER"]) => firstStorageHtml({

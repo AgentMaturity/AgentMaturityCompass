@@ -94,7 +94,7 @@ function details(view) {
     ${controls.length ? `<ul class="a4-rows">${controls.map(row => `<li><code>${esc(row.id)}</code> ${esc(row.title)}</li>`).join("")}</ul>` : ""}
     <p>All ${esc(view.requirementCount)} decisions match. The catalog is experimental. A source may have changed meaning even if AMC reached the same decision.</p>
     ${view.sourceChanges.length ? `<h3>${view.sourceChanges.length} source changes across the catalog</h3>
-      <p>Expand a reference to compare editions. Links open the publisher’s site in a new tab.</p>
+      <p>Expand a reference to compare editions. Use the publisher’s address to check the original source.</p>
       ${view.sourceChanges.map(reference).join("")}` : "<p>The control citations are unchanged.</p>"}
     ${registerReview(view.registerChange)}
     <ul class="a4-rows">${hashes.map(([label, value]) => `<li>${label}<br><code>${esc(value)}</code></li>`).join("")}</ul></details>`;

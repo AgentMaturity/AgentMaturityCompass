@@ -580,6 +580,8 @@ export async function mountTrial(session) {
     if (event.target.id === "trialPack") choose(starters.find(item => item.id === event.target.value), "#trialPack");
     if (event.target.id === "trialProvider") {
       const selected = config.providers.find(item => item.id === event.target.value);
+      for (const shortcut of root.querySelectorAll("[data-quick-model]"))
+        shortcut.setAttribute("aria-pressed", String(shortcut.dataset.quickModel === selected.id));
       el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
       const submit = el("trialConnect").querySelector("button[type=submit]");
       if (!["pair", "station"].includes(el("trialMode").value)) submit.textContent = view.reviewLabel(selected);
@@ -602,6 +604,15 @@ export async function mountTrial(session) {
   root.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button || busy) return;
+    const shortcut = button.dataset.quickModel;
+    if (shortcut) {
+      const picker = el("trialProvider");
+      if (!picker || picker.disabled || picker.value === shortcut ||
+          !Array.from(picker.options).some(item => item.value === shortcut && !item.disabled)) return;
+      picker.value = shortcut;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     const station = button.dataset.trialStation;
     if (button.dataset.trialPack) {
       const match = starters.find(item => item.id === button.dataset.trialPack);

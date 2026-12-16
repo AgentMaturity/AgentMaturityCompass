@@ -38,6 +38,18 @@
 .try-fields button:is(:hover, [aria-pressed=true]) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .try-fields button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
 .try-fields svg { flex-shrink: 0; }
+.try-connections { margin-bottom: 16px; }
+.try-connections button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+.try-connections button span { font-weight: 660; }
+.try-connections button small { font-size: .82rem; line-height: 1.4; color: var(--muted); }
+@media (min-width: 760px) and (min-height: 540px) {
+  /* Keep the next step reachable on desktop. Final send stays beside the reviewed message. */
+  .try-forge[data-desktop] :is(#trialBrief, #trialConnect) > .try-actions {
+    position: sticky; bottom: 0; z-index: 1; padding-block: 12px;
+    background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .try-forge[data-desktop] :is(#trialBrief, #trialConnect) :is(button,input,textarea,select,summary,a) { scroll-margin-block-end: 94px; }
+}
 .try-forge label { display: block; margin: 16px 0 7px; font-weight: 610; }
 .try-forge label:first-child { margin-top: 0; }
 .try-forge :is(input, textarea, select) { width: 100%; min-width: 0; font: inherit; line-height: 1.45; padding: 10px 12px; min-height: 44px; }

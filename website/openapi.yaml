@@ -4709,6 +4709,28 @@ components:
           type: integer
           minimum: 1
           maximum: 256
+      oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ondevice
+            model:
+              type: string
+              enum:
+                - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+          required:
+            - model
     A4StationRun:
       type: object
       additionalProperties: false
@@ -4750,6 +4772,28 @@ components:
         reviewDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
+      oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ondevice
+            model:
+              type: string
+              enum:
+                - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+          required:
+            - model
     A4DraftReview:
       type: object
       additionalProperties: false
@@ -4846,6 +4890,51 @@ components:
                 type: string
                 pattern: ^[a-z][a-z0-9-]{0,35}\.txt$
                 description: Use a plain name. Device names are reserved.
+      oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - stub
+            connection:
+              type: string
+              enum:
+                - sample
+          not:
+            anyOf:
+              - required:
+                  - model
+              - required:
+                  - repeatOf
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ondevice
+            connection:
+              type: string
+              enum:
+                - local
+            model:
+              type: string
+              enum:
+                - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+            connection:
+              type: string
+              enum:
+                - local
+          required:
+            - model
     A4DraftRun:
       type: object
       additionalProperties: false
@@ -4951,6 +5040,51 @@ components:
         reviewDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
+      oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - stub
+            connection:
+              type: string
+              enum:
+                - sample
+          not:
+            anyOf:
+              - required:
+                  - model
+              - required:
+                  - repeatOf
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ondevice
+            connection:
+              type: string
+              enum:
+                - local
+            model:
+              type: string
+              enum:
+                - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+            connection:
+              type: string
+              enum:
+                - local
+          required:
+            - model
     A4DraftMerge:
       type: object
       additionalProperties: false
@@ -4992,7 +5126,6 @@ components:
         level:
           type: string
           enum:
-            - separate
             - review-merge
         drafts:
           type: array
@@ -5060,6 +5193,51 @@ components:
         mergeDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
+      oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - stub
+            connection:
+              type: string
+              enum:
+                - sample
+          not:
+            anyOf:
+              - required:
+                  - model
+              - required:
+                  - repeatOf
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ondevice
+            connection:
+              type: string
+              enum:
+                - local
+            model:
+              type: string
+              enum:
+                - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+            connection:
+              type: string
+              enum:
+                - local
+          required:
+            - model
     A4TrialReview:
       type: object
       additionalProperties: false
@@ -5165,14 +5343,14 @@ components:
       allOf:
         - oneOf:
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - sample
                 provider:
                   type: string
                   enum:
                     - stub
+                connection:
+                  type: string
+                  enum:
+                    - sample
               not:
                 anyOf:
                   - required:
@@ -5180,11 +5358,11 @@ components:
                   - required:
                       - repeatOf
             - properties:
-                connection:
+                provider:
                   type: string
                   enum:
                     - codex
-                provider:
+                connection:
                   type: string
                   enum:
                     - codex
@@ -5195,25 +5373,25 @@ components:
               required:
                 - model
             - properties:
-                connection:
+                provider:
                   type: string
                   enum:
                     - chatgpt
-                provider:
+                connection:
                   type: string
                   enum:
                     - chatgpt
               required:
                 - model
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - local
                 provider:
                   type: string
                   enum:
                     - ondevice
+                connection:
+                  type: string
+                  enum:
+                    - local
                 model:
                   type: string
                   enum:
@@ -5221,10 +5399,6 @@ components:
               required:
                 - model
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - local
                 provider:
                   type: string
                   enum:
@@ -5232,14 +5406,13 @@ components:
                     - lmstudio
                     - vllm
                     - llamacpp
-              required:
-                - model
-            - properties:
                 connection:
                   type: string
                   enum:
-                    - key
-                    - configured
+                    - local
+              required:
+                - model
+            - properties:
                 provider:
                   type: string
                   enum:
@@ -5255,6 +5428,11 @@ components:
                     - openrouter
                     - together
                     - fireworks
+                connection:
+                  type: string
+                  enum:
+                    - key
+                    - configured
               required:
                 - model
       oneOf:
@@ -5770,14 +5948,14 @@ components:
       allOf:
         - oneOf:
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - sample
                 provider:
                   type: string
                   enum:
                     - stub
+                connection:
+                  type: string
+                  enum:
+                    - sample
               not:
                 anyOf:
                   - required:
@@ -5785,11 +5963,11 @@ components:
                   - required:
                       - repeatOf
             - properties:
-                connection:
+                provider:
                   type: string
                   enum:
                     - codex
-                provider:
+                connection:
                   type: string
                   enum:
                     - codex
@@ -5800,25 +5978,25 @@ components:
               required:
                 - model
             - properties:
-                connection:
+                provider:
                   type: string
                   enum:
                     - chatgpt
-                provider:
+                connection:
                   type: string
                   enum:
                     - chatgpt
               required:
                 - model
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - local
                 provider:
                   type: string
                   enum:
                     - ondevice
+                connection:
+                  type: string
+                  enum:
+                    - local
                 model:
                   type: string
                   enum:
@@ -5826,10 +6004,6 @@ components:
               required:
                 - model
             - properties:
-                connection:
-                  type: string
-                  enum:
-                    - local
                 provider:
                   type: string
                   enum:
@@ -5837,14 +6011,13 @@ components:
                     - lmstudio
                     - vllm
                     - llamacpp
-              required:
-                - model
-            - properties:
                 connection:
                   type: string
                   enum:
-                    - key
-                    - configured
+                    - local
+              required:
+                - model
+            - properties:
                 provider:
                   type: string
                   enum:
@@ -5860,6 +6033,11 @@ components:
                     - openrouter
                     - together
                     - fireworks
+                connection:
+                  type: string
+                  enum:
+                    - key
+                    - configured
               required:
                 - model
       oneOf:

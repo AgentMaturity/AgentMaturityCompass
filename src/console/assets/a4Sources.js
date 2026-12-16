@@ -1,5 +1,5 @@
 import { mountUpdates } from "./a4Updates.js";
-import { esc, referenceLink } from "./a4Html.js";
+import { desktopPreview, esc, referenceLink } from "./a4Html.js";
 
 const regions = {
   BR: "Brazil", CN: "China", EU: "European Union", IN: "India", JP: "Japan", KR: "South Korea",
@@ -177,7 +177,7 @@ export function mountSources(panel, pack, directory, saveFile, read, check) {
     const name = [pack.id, select.value || "linked"].join("-").replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
     if (shownOn !== utcDay()) render();
     const sheet = reviewSheet(pack, directory, select.value, shownOn);
-    if (navigator.userAgent.includes("AMCStudio/1")) {
+    if (desktopPreview()) {
       saveFile(textCopy(sheet), `amc-review-${name}.txt`, "text/plain;charset=utf-8");
     } else {
       saveFile(sheet, `amc-review-${name}.html`, "text/html;charset=utf-8");
