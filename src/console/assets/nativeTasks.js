@@ -21,6 +21,8 @@ export const NATIVE_TASK_READ_FAILED = "AMC could not check this task's record, 
 export const NATIVE_TASK_SAMPLE_PROMPT = "Say hello and repeat this sentence back to me.";
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
+const stoppedExample = task => Boolean(task?.trial?.approvedPlan && !task.sessionId && !task.pendingExampleStart);
+
 function taskView(value) {
   if (!object(value) || typeof value.taskId !== "string" || typeof value.agentId !== "string" || !STATES.has(value.state)
     || !integer(value.revision) || !integer(value.nextCursor) || !integer(value.firstCursor) || !integer(value.droppedEvents)
@@ -283,9 +285,9 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskAgent").disabled = Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
     el("nativeTaskSetup").querySelector('button[type="submit"]').disabled = mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     for (const name of ["MaxSteps","MaxTokens"]) el(`nativeTask${name}`).disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
-    el("nativeTaskCancel").hidden = !task || (task.queue ? !queueActive(task) : !["starting","running","cancel-requested"].includes(task.state));
+    el("nativeTaskCancel").hidden = !task || (task.queue ? !queueActive(task) : !task.pendingExampleStart && !["starting","running","cancel-requested"].includes(task.state));
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
-    el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : "Stop task";
+    el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : task?.pendingExampleStart ? "Cancel pending start" : "Stop task";
     steerControls(task?.queue ? null : task, stale || mutation || reconciling || !navigator.onLine);
     el("nativeTaskRelease").hidden = !task || !!task.trial || !!task.queue || !["idle","failed"].includes(task.state) || !task.sessionId;
     el("nativeTaskResume").hidden = !task || !task.canResume;
@@ -315,6 +317,8 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : config ? "Setup available. This page has not submitted the current draft." : "Task setup unavailable. Check setup before submitting.";
     el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString()}. Task changes and provider activity may occur between reads.`;
     el("nativeTaskActionHelp").textContent = stale ? "Current controls are withheld until Refresh status succeeds. Disconnecting does not cancel server work."
+      : task?.pendingExampleStart ? "This approved example is waiting to open a session. Cancel its start here if the project changed or startup was interrupted."
+      : stoppedExample(task) ? "Startup stopped before a session opened. Find this request again under Show archived tasks. A new run needs a new review."
       : task?.queue ? queueWords(task.queue)
       : task?.state === "cancel-requested" ? "Cancellation is requested, not confirmed. Wait for a recorded turn ending; no rollback of earlier tool effects is implied."
       : task?.canResume ? "Resume reopens the same recorded session. It does not replay the last prompt; send a follow-up only after resume is acknowledged."
@@ -413,7 +417,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     const runEnded = Boolean(task) && ACTIVE.has(task.state) && !ACTIVE.has(next.state);
     task = next; selectedAgent = task.agentId; updateUrl(task.taskId);
     const index = tasks.findIndex(item=>item.taskId===task.taskId);
-    if (task.archived && !el("nativeTaskIncludeArchived").checked) {
+    if ((task.archived || stoppedExample(task)) && !el("nativeTaskIncludeArchived").checked) {
       if (index >= 0) tasks.splice(index,1);
     } else if (index < 0) tasks.unshift(task); else tasks[index] = task;
     confirmSubmission(task); project();

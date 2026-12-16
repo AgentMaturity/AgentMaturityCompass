@@ -580,23 +580,11 @@ test("the same approval admits one pending example across Studio restarts and re
   const who = { principalId: "session:LOCAL_USER:creator", agentId: "default", demo: false };
   const store = new NativeTaskDescriptors(root);
   const s = service();
-  const make = () => {
-    const request = { ...input(), provider: "ondevice" as const, model: "fixture-unavailable-on-this-host", maxSteps: 1, maxTokens: 1024 };
-    const digest = "2".repeat(64);
-    const dispatchSession = { digest: taskBodyHash(request.clientRequestId) };
-    const binding = trialReview(who, request, { contextDigest: trialContext(root, who.agentId, request.provider).contextDigest,
-      projectId: "a4p_" + "a".repeat(32), headDigest: digest, headSeq: 9, answersDigest: digest, packDigest: null, connection: "local",
-      approvedPlan: { approvalRequestId: "apprreq_" + "a".repeat(32), model: request.model, registrySha256: digest,
-        entrySha256: digest, planDigest: "sha256:" + digest, aspireRevision: 1 } }, dispatchSession);
-    const trial = { binding, dispatchSession, assertCurrent: vi.fn() };
-    return { request, trial, taskId: nativeTaskId(who.principalId, request.clientRequestId) };
-  };
-  const { request, trial, taskId } = make();
+  const { pendingApprovedExample } = await import("./helpers/pendingApprovedExample.js");
+  const make = () => pendingApprovedExample(root, who);
+  const { request, trial, taskId, descriptor } = make();
   const next = make();
-  store.lock(() => store.write({ ...who, taskId, kind: "amc/studio-native-task/v1", sessionId: null, provider: request.provider,
-    model: request.model, tools: "none", toolsDigest: null, maxSteps: 1, maxTokens: 1024, revision: 1, pendingTurn: true, closed: false,
-    createdAt: Date.now(), updatedAt: Date.now(), trial: trial.binding, dispatchSession: trial.dispatchSession,
-    submissions: [{ clientRequestId: request.clientRequestId, bodyHash: taskBodyHash(request), revision: 1 }] }));
+  store.lock(() => store.write(descriptor));
   const retry = await s.start(who, request, trial);
   expect(retry.taskId).toBe(taskId);
   expect(JSON.stringify(retry)).not.toContain(trial.dispatchSession.digest);
@@ -610,16 +598,45 @@ test("the same approval admits one pending example across Studio restarts and re
   expect(observer.cancel(who, taskId, 1)).toMatchObject({ state: "failed", sessionId: null });
   expect(store.read(taskId)).toMatchObject({ pendingTurn: false, sessionId: null });
   expect((await s.start(who, request, trial)).pendingExampleStart).toBeUndefined();
+  // Hold the SDK between admission and handing back a session. The real store and
+  // a second service race cancellation against the first service's signed write.
+  const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
+  let reached!: () => void, unblock!: () => void;
+  const entered = new Promise<void>(ready => { reached = ready; });
+  const waiting = new Promise<void>(resume => { unblock = resume; });
+  const release = vi.fn(async () => {}), close = vi.fn(async () => {});
+  const start = vi.spyOn(AMCNativeClient, "start").mockResolvedValueOnce({
+    capabilities: {}, newSession: async () => { reached(); await waiting; return { sessionId: "late-session", release }; }, close
+  } as unknown as import("../src/sdk/nativeAgentClient.js").AMCNativeClient);
   const raced = make();
   const starting = s.start(who, raced.request, raced.trial);
-  expect(observer.cancel(who, raced.taskId, 1).pendingExampleStart).toBeUndefined();
-  await starting;
+  try {
+    await Promise.race([entered, starting.then(task => { throw new Error(task.error ?? "did not reach session handoff"); })]);
+    expect(observer.cancel(who, raced.taskId, 1).pendingExampleStart).toBeUndefined();
+    unblock();
+    expect(await starting).toMatchObject({ state: "failed", sessionId: null, error: expect.stringContaining("cancelled before startup finished") });
+    expect(release).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } finally { unblock(); start.mockRestore(); await Promise.allSettled([starting]); }
   expect(store.read(raced.taskId)).toMatchObject({ pendingTurn: false, sessionId: null });
   expect(rows().filter(row => row.event_type === "request/header")).toHaveLength(0);
+
+  // Only signed metadata fills the other slots. No extra sessions or runs.
+  const template = store.read(taskId)!;
+  store.lock(() => {
+    for (let index = 0; index < 255; index++) {
+      const id = randomUUID();
+      store.write({ ...template, taskId: nativeTaskId(who.principalId, id), trial: undefined, dispatchSession: undefined,
+        provider: "stub", model: null, submissions: [{ clientRequestId: id, bodyHash: taskBodyHash(id), revision: 1 }] });
+    }
+  });
   await expect(s.start(who, next.request, { ...next.trial, dispatchSession: undefined })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
   next.trial.assertCurrent.mockImplementationOnce(() => undefined).mockImplementation(() => { throw new Error("cancel startup"); });
   expect((await s.start(who, next.request, next.trial)).state).toBe("failed");
   expect(store.read(next.taskId)?.pendingTurn).toBe(false);
+  expect(store.list()).toHaveLength(255);
+  expect(store.list(true)).toHaveLength(258);
+  expect((await s.start(who, request, trial)).taskId).toBe(taskId);
 }, 90_000);
 
 

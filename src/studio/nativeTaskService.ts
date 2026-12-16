@@ -32,7 +32,7 @@ import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, nativeTaskId, taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
@@ -254,7 +254,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
 
 
     const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
-      ...(d.trial?.approvedPlan && d.pendingTurn && !d.closed && !d.sessionId ? { pendingExampleStart: true } : {}),
+      ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...verificationNotice(entry, p?.storeHeadEventHash),
@@ -650,7 +650,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       const d = entry.descriptor;
-      if (d.trial?.approvedPlan && d.pendingTurn && !d.closed && !d.sessionId) {
+      if (pendingExampleStart(d)) {
         persist(entry, { pendingTurn: false }); // Also checks that no session was attached since control().
         entry.error = restingError(entry.descriptor);
       }

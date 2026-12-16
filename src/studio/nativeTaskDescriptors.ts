@@ -50,6 +50,12 @@ export const taskDescriptorSchema = z.object({
     || (value.demo && (value.provider !== "stub" || value.tools !== "none"))) ctx.addIssue({ code: "custom", message: "Descriptor identity or revision is inconsistent" });
 });
 export type NativeTaskDescriptor = z.infer<typeof taskDescriptorSchema>;
+function withoutExampleSession(task: NativeTaskDescriptor): boolean {
+  return Boolean(task.trial?.approvedPlan && !task.closed && task.sessionId === null);
+}
+export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
+  return withoutExampleSession(task) && task.pendingTurn;
+}
 export function nativeTaskId(principalId: string, requestId: string): string {
   return sha256Hex(canonicalize(["amc/studio-native-task-id/v1", principalId, requestId]));
 }
@@ -96,7 +102,12 @@ export class NativeTaskDescriptors {
   }
   list(includeArchived = false): NativeTaskDescriptor[] {
     const selected: NativeTaskDescriptor[] = [];
-    for (const descriptor of this.scan()) if (includeArchived || descriptor.archivedAt === undefined) selected.push(descriptor);
+    for (const descriptor of this.scan()) {
+      // A stopped pre-session admission can never be sealed or archived. Retain it for
+      // inspection and retry matching without charging an active slot for it forever.
+      const stopped = withoutExampleSession(descriptor) && !descriptor.pendingTurn;
+      if (includeArchived || (descriptor.archivedAt === undefined && !stopped)) selected.push(descriptor);
+    }
     return selected;
   }
   lock<T>(operation: () => T): T {

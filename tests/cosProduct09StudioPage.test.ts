@@ -230,3 +230,33 @@ integration("P09 original media picker follows real discovery, keeps ordering lo
     expect(writes).toHaveLength(0);
   });
 }, 180_000);
+
+integration("a creator can cancel an interrupted approved start from Your tasks without a current project page", async () => {
+  await withStudio(async ({ page, f, ui, check, writes }) => {
+    const { listVerifiedUsers } = await import("../src/auth/authApi.js");
+    const { NativeTaskDescriptors } = await import("../src/studio/nativeTaskDescriptors.js");
+    const { pendingApprovedExample } = await import("./helpers/pendingApprovedExample.js");
+    const user = listVerifiedUsers(f.workspace).users.find(row => row.username === f.identities.owner!.username)!;
+    const who = { principalId: "session:LOCAL_USER:" + user.userId, agentId: "default", demo: false };
+    const { descriptor, taskId } = pendingApprovedExample(f.workspace, who);
+    const store = new NativeTaskDescriptors(f.workspace);
+    store.lock(() => store.write(descriptor));
+    await page.reload();
+    await page.locator("#nativeTaskHistory > summary").click();
+    const item = page.locator(`[data-native-task-id="${taskId}"]`);
+    await item.click({ timeout: 15_000 });
+    const cancel = page.locator("#nativeTaskCancel");
+    await check(cancel).toBeVisible();
+    await check(cancel).toHaveText("Cancel pending start");
+    await check(page.locator("#nativeTaskResume")).toBeHidden();
+    expect(writes).toHaveLength(0);
+    const stopped = await ui.control("cancel");
+    expect(stopped).toMatchObject({ state: "failed", sessionId: null });
+    await check(cancel).toBeHidden();
+    await check(item).toHaveCount(0);
+    await page.locator("#nativeTaskIncludeArchived").check();
+    await check(item).toHaveCount(1);
+    expect(store.read(taskId)).toMatchObject({ pendingTurn: false, sessionId: null });
+    expect(writes.map(write => write.path)).toEqual([`/api/v1/native-tasks/${taskId}/cancel`]);
+  });
+}, 90_000);
