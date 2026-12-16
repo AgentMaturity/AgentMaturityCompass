@@ -42,6 +42,8 @@ The sentence speaks of "the newest public log anchor this workspace holds". Veri
 
 ## When verify fails with "Signed ledger checkpoints:"
 
+- If you moved a workspace, AMC can suggest its original folder when the signed checkpoints identify a different workspace ID. It checks whether the signer is trusted for that purpose before suggesting a location. A missing suggestion does not confirm the folder is correct. Compare the ID with your original records before recovery.
+
 - If a backup holds the missing rows, restore them. The default backup includes `.amc`, so it holds the checkpoint files too.
 - If the rows are lost, `amc verify --repair` shows a plan and `amc verify --repair --apply` carries it out: the ledger, its signed checkpoints and its public log anchors move together into `.amc/quarantine/<id>/`, and a signed receipt lists each file with its digest. Nothing is deleted. The next checkpoint starts a new chain at sequence 1.
 - Earlier repairs may have left checkpoints for an archived ledger. Preserve the original evidence and inspect the plan before accepting a new archive. Archiving starts a new chain. It cannot recover missing events.

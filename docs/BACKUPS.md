@@ -58,6 +58,8 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 - After restore, AMC runs ops/transparency verification checks.
 - Protected restore refuses publication if the staged ledger fails verification. For nonprotected restores, failures can still produce an untrusted workspace with warning artifacts.
 - A restore checks its copy under the workspace id of the restore target's real path. That id is the name of the folder after the last `workspaces` segment of the path when that name is a valid workspace id (2 to 63 lowercase letters, digits or hyphens, starting with a letter or digit), and the default id `default` otherwise.
+- `amc backup verify` resolves the original folder passed to `--checkpoint-workspace`, including relative paths and links. It checks the workspace ID at the resolved path. If a key revocation list is present but its workspace ID cannot be read, recovery verification stops. Keep the original backup intact and try a verified copy. A matching ID alone cannot establish trust.
+
 - A backup whose key records are bound to another workspace id than the target's real path names is refused. Nothing is written to the target, and the message names the id the key records carry, the target's real path and the folder ending to restore into.
 - Restore the backup of a workspace created at a path that ends in `workspaces/<id>` into a path that ends in `workspaces/<id>`, for example `--to /tmp/amc-restore/workspaces/<id>`.
 - Restore a backup whose key records carry the default id (a workspace created at a path that names no workspace id) into a path that is not under a folder named `workspaces`, or into one that ends in `workspaces/default`.

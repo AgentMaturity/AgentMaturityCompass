@@ -3,11 +3,12 @@
  * path names (the folder after the last `workspaces` segment, or the default id). The destination owns this ID,
  * independent of the operator folder. Offline inspection checks the original path supplied by the operator.
  */
-import { existsSync, statSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { verifyControlCheckpoints } from "../src/ops/backup/verifyBackupPayload.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { keyRevocationLocation } from "../src/keys/keyRevocations.js";
 import { nextRevocationList, publishRevocationList, readAnchoredRevocationList, revocationListSha256 } from "../src/keys/revocationList.js";
@@ -156,6 +157,21 @@ test("backup verify follows the same physical destination as restore for links a
   } finally {
     cwd.mockRestore();
   }
+});
+
+test("backup refuses a present key list with an unreadable workspace ID at creation and payload verification", () => {
+  const source = checkpointWorkspace(roots, folder("workspaces", "alpha"));
+  workspaces.push(source);
+  appendSession(source, "only", ["one"]);
+  const rel = keyRevocationLocation(source).rel;
+  const bytes = Buffer.from(JSON.stringify({ list: { listId: "keys:invalid/id" } }));
+  writeFileSync(join(source, rel), bytes);
+  expect(() => createBackup({ workspace: source, outFile: join(folder("out"), "unreadable.amcbackup") }))
+    .toThrow(/revocation-list/);
+  // Creation already stopped. Exercise the read boundary separately as it
+  // would see the bytes from an older archive with a valid outer manifest.
+  expect(verifyControlCheckpoints(new Map([[rel, { bytes, mode: 0o600 }]]), source))
+    .toEqual(["The workspace ID on the backup's key records could not be read."]);
 });
 
 test("a signed key list above 1 MiB still binds an archive without ledger checkpoints to its original workspace ID", () => {
