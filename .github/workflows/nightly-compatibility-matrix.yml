@@ -125,9 +125,7 @@ jobs:
           cache: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build
-        run: npm run build
-      - name: Check the packaged preview on Windows
+      - name: Build and check the packaged preview on Windows
         run: npm run qualify:windows-preview -- ${{ matrix.arch }}
       - name: Keep only the qualification report
         if: always()

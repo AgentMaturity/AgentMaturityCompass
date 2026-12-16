@@ -66,7 +66,7 @@ function buildEnvironment() {
 }
 
 // This part can also be exercised on a cross-build host. No native pass is issued here.
-export async function buildWindowsPreview({ arch, source, root = process.cwd() }) {
+export async function buildWindowsPreview({ arch, source, root = process.cwd(), expectedCommit = undefined }) {
   if (!["x64", "arm64"].includes(arch)) throw new Error("Choose x64 or arm64");
   const npm = process.env.npm_execpath;
   if (!npm || !isAbsolute(npm) || !/[/\\]npm-cli\.js$/i.test(npm)) throw new Error("Use npm run qualify:windows-preview");
@@ -77,6 +77,11 @@ export async function buildWindowsPreview({ arch, source, root = process.cwd() }
   const env = buildEnvironment();
   const clean = isolatedInstallEnvironment(env, home);
   for (const file of [clean.npm_config_userconfig, clean.npm_config_globalconfig]) writeFileSync(file, "", { flag: "wx" });
+  // Never attribute an ignored dist tree from another revision to this checkout.
+  // Use the package's clean prebuild even when the invoking npm disabled lifecycle scripts.
+  const candidate = windowsPreviewCommit(root, expectedCommit);
+  run(process.execPath, [npm, "run", "build", "--ignore-scripts=false"], root, clean);
+  windowsPreviewCommit(root, candidate);
   const pack = run(process.execPath, [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", scratch], root, clean);
   const packages = JSON.parse(pack);
   if (packages.length !== 1 || !/^agent-maturity-compass-[\w.-]+\.tgz$/.test(packages[0].filename)) throw new Error("Unexpected packed files");
@@ -109,14 +114,14 @@ export async function buildWindowsPreview({ arch, source, root = process.cwd() }
   return { payload, hashes: { package: scan.sha256, runtime, launcher } };
 }
 
-/** The launcher builder copies local Go sources, including files hidden by ignore rules. */
+/** The builders copy sources and packaged assets, including files hidden by ignore rules. */
 export function windowsPreviewCommit(root, expected) {
   const env = buildEnvironment();
   for (const key of Object.keys(env)) if (/^GIT_/i.test(key)) delete env[key];
   const commit = run("git", ["rev-parse", "HEAD"], root, env).trim();
   if (!/^[0-9a-f]{40}$/.test(commit) || (expected && expected !== commit) ||
       run("git", ["status", "--porcelain", "--untracked-files=all"], root, env).trim() ||
-      run("git", ["ls-files", "--others", "--", "scripts/desktop/windows"], root, env).trim()) {
+      run("git", ["ls-files", "--others", "--", "scripts", "src", "catalog", "deploy/apparmor"], root, env).trim()) {
     throw new Error("Build the clean candidate commit");
   }
   return commit;
@@ -138,7 +143,7 @@ async function qualify(arch) {
   const report = { schema: "amc.windows-preview/1", commit, platform: process.platform, arch, os: release(),
     node: process.version, go: tool.GOVERSION, status: "failed", interactiveWindow: "not-run", signedInstaller: "not-tested" };
   try {
-    const { hashes, payload } = await buildWindowsPreview({ arch, root });
+    const { hashes, payload } = await buildWindowsPreview({ arch, root, expectedCommit: commit });
     report.sha256 = hashes;
     const output = run("go", ["test", "-count=1", "-timeout", "15m", "-json", "./..."], dir,
       { ...env, AMC_TEST_WINDOWS_PAYLOAD: payload, AMC_TEST_WINDOWS_HASH: hashes.runtime });

@@ -301,7 +301,7 @@ describe("nightly platform coverage", () => {
     expect(preview["continue-on-error"]).not.toBe(true);
     const go = preview.steps.find(step => step.uses?.startsWith("actions/setup-go@"));
     expect(go?.with).toMatchObject({ "go-version-file": "scripts/desktop/windows/go.mod", architecture: "${{ matrix.arch }}" });
-    for (const command of ["pnpm install --frozen-lockfile", "npm run build", "npm run qualify:windows-preview -- ${{ matrix.arch }}"]) {
+    for (const command of ["pnpm install --frozen-lockfile", "npm run qualify:windows-preview -- ${{ matrix.arch }}"]) {
       expect(required(commandStep(preview, command)), command).toBe(true);
     }
     expect(scripts["qualify:windows-preview"]).toBe("node scripts/qualify-windows-preview.mjs");

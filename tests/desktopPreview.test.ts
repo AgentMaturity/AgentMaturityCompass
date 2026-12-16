@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { authenticatorCode } from "../src/auth/totp.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
@@ -29,7 +29,7 @@ test("the native preview receipt requires each Windows check on the right packag
 });
 
 test("qualification does not attribute an untracked launcher to the named source commit", async () => {
-  const { windowsPreviewCommit } = await import("../scripts/qualify-windows-preview.mjs");
+  const { windowsPreviewCommit, buildWindowsPreview } = await import("../scripts/qualify-windows-preview.mjs");
   const repo = testHome(), folder = join(repo, "scripts/desktop/windows");
   mkdirSync(folder, { recursive: true });
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
@@ -51,6 +51,28 @@ test("qualification does not attribute an untracked launcher to the named source
     expected = git("rev-parse", "HEAD");
     expect(windowsPreviewCommit(repo, expected)).toBe(expected);
   }
+  // Simulate the two npm commands through the real packaging entry point. An ignored runtime
+  // left over from an earlier commit must be replaced before pack sees the directory.
+  const npm = join(repo, "npm-cli.js");
+  writeFileSync(npm, `
+    const fs = require("node:fs");
+    if (process.argv[2] === "run" && process.argv[3] === "build" && process.argv.includes("--ignore-scripts=false")) {
+      fs.writeFileSync("dist/cli.js", fs.readFileSync("source.txt"));
+    } else if (process.argv[2] === "pack") {
+      fs.writeFileSync("dist/packed.txt", fs.readFileSync("dist/cli.js"));
+      console.log("[]");
+    } else process.exit(2);
+  `);
+  writeFileSync(join(repo, "source.txt"), "current");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "fresh source");
+  mkdirSync(join(repo, "dist"));
+  writeFileSync(join(repo, "dist/cli.js"), "stale");
+  vi.stubEnv("npm_execpath", npm);
+  try {
+    await expect(buildWindowsPreview({ arch: "x64", root: repo })).rejects.toThrow("Unexpected packed files");
+    expect(readFileSync(join(repo, "dist/packed.txt"), "utf8")).toBe("current");
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test("Windows qualification refuses an unsupported host before any packaging or network access", () => {
