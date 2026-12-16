@@ -3,6 +3,7 @@
     "core": [
       "a4",
       "a4 approve",
+      "a4 catalog-refresh",
       "a4 complete",
       "a4 deny",
       "a4 deploy",
