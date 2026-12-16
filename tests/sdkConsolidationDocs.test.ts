@@ -46,20 +46,11 @@ describe("SDK consolidation documentation", () => {
     expect(nodeExports).toContain("createReactNativeAMCFetch");
 
     expect(existsSync(resolve(workspace, "sdk/python/amc_client/py.typed"))).toBe(true);
-    // A SECOND copy of the tautology this doc published. It pinned
-    // `coverage: 1` and `missing: []` against a denominator that was a copy of
-    // the numerator, so it could not fail — and it asserted `/bridge/telemetry`
-    // as "covered" Bridge-endpoint coverage when the model router does not
-    // proxy it at all.
-    //
-    // What this file is actually for is the DOC matching the code, so that is
-    // what it checks now: whatever the measurement says, docs/SDK.md says the
-    // same. Pinning the number in two places was how the doc drifted from
-    // reality and stayed green.
+    // Use the model router as the denominator. Reporting routes have a separate handler.
     const coverage = validatePythonSdkCoverage();
-    expect(coverage.coverage).toBeLessThan(1);
+    expect(coverage.covered.length).toBeGreaterThan(0);
     expect(sdkDoc).toContain(
-      `Covers ${coverage.covered.length} of the ${coverage.covered.length + coverage.missing.length} model-proxy routes`
+      `Declares methods for ${coverage.covered.length} of the ${coverage.covered.length + coverage.missing.length} model routes`
     );
     for (const absent of coverage.missing) {
       const leaf = absent.split("/").slice(-1)[0];

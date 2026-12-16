@@ -56,6 +56,8 @@ class AMCBridgeResponse:
     sunset: Optional[str] = None
     warning: Optional[str] = None
     body_sha256: Optional[str] = None
+    content_type: Optional[str] = None
+    output_validation: Optional[str] = None
 
     @property
     def ok(self) -> bool:
@@ -265,15 +267,23 @@ class AMCClient:
             response = error
         with response:
             raw = response.read()
-            try:
-                body = json.loads(raw)
-            except ValueError:
-                body = raw.decode("utf-8", errors="replace")
             headers = response.headers or {}
+            content_type = headers.get("content-type")
+            mime = (content_type or "").split(";", 1)[0].strip().lower()
+            if (path == "/bridge/openai/v1/audio/speech" and 200 <= response.code < 300
+                    and (mime.startswith("audio/") or mime in {"", "application/octet-stream"})):
+                body = raw
+            else:
+                try:
+                    body = json.loads(raw)
+                except ValueError:
+                    body = raw.decode("utf-8", errors="replace")
             return AMCBridgeResponse(
                 status=response.code,
                 body=body,
                 body_sha256=hashlib.sha256(raw).hexdigest(),
+                content_type=content_type,
+                output_validation=headers.get("x-amc-output-validation"),
                 request_id=headers.get("x-amc-bridge-request-id"),
                 receipt=headers.get("x-amc-receipt"),
                 correlation_id=headers.get("x-amc-correlation-id"),
@@ -298,6 +308,21 @@ class AMCClient:
         """Send a request to the OpenAI batches endpoint."""
         _assert_no_self_scoring(payload)
         return self._call_bridge("/bridge/openai/v1/batches", payload, **kwargs)
+
+    def openai_embeddings(self, payload: dict, **kwargs) -> AMCBridgeResponse:
+        """Request a vector for text."""
+        _assert_no_self_scoring(payload)
+        return self._call_bridge("/bridge/openai/v1/embeddings", payload, **kwargs)
+
+    def openai_images(self, payload: dict, **kwargs) -> AMCBridgeResponse:
+        """Request one generated image."""
+        _assert_no_self_scoring(payload)
+        return self._call_bridge("/bridge/openai/v1/images/generations", payload, **kwargs)
+
+    def openai_audio_speech(self, payload: dict, **kwargs) -> AMCBridgeResponse:
+        """Request speech. Successful audio is returned as bytes."""
+        _assert_no_self_scoring(payload)
+        return self._call_bridge("/bridge/openai/v1/audio/speech", payload, **kwargs)
 
     def anthropic_messages(self, payload: dict, **kwargs) -> AMCBridgeResponse:
         """Send a messages request via Anthropic provider."""

@@ -19,7 +19,7 @@ import { issueAgentToken } from "../src/studio/studioState.js";
 import { addUser, createSession, initUsersConfig, usersConfigSigPath } from "../src/auth/authApi.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
-import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
+import { inspectLeaseToken, verifyLeaseToken } from "../src/leases/leaseVerifier.js";
 import { revokedLeaseIdSet } from "../src/leases/leaseStore.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 
@@ -152,6 +152,43 @@ it("matches the runtime and evidence access checks for stop, release and export"
 }, 30_000);
 
 const exact = { ttl: "5m", scopes: "gateway:inference", routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096 };
+it.each([
+  ["audio/speech", "audio", { input: "Test", voice: "fixture" }],
+  ["images/generations", "images", { prompt: "A pine tree" }],
+  ["embeddings", "embeddings", { input: "Pine tree" }]
+] as const)("grants one new OpenAI operation for %s, never via an older lease", async (suffix, operation, fields) => {
+  const routes = "/openai/v1/" + suffix, path = "/agents/default/lease";
+  const profile = { ...exact, routes };
+  const { lease, leaseId } = await fromContract(path, profile);
+  const input = () => ({ workspace, token: lease, expectedAgentId: "default", expectedWorkspaceId: workspaceIdFromDirectory(workspace),
+    revokedLeaseIds: revokedLeaseIdSet(workspace), requiredScope: "gateway:llm" as const, requestMethod: "POST",
+    routePath: routes, model: exact.models, textRequest: { target: routes, contentType: "application/json",
+      body: Buffer.from(JSON.stringify({ model: exact.models, ...fields })) } });
+  const granted = verifyLeaseToken(input());
+  expect(granted.ok, granted.error).toBe(true);
+  expect(granted.payload).toMatchObject({ inferenceOperation: operation, scopes: ["gateway:inference"] });
+  const { sign } = await import("node:crypto");
+  const { getSigningKey } = await import("../src/crypto/keys.js");
+  const { canonicalize } = await import("../src/utils/json.js");
+  // Model the signed form of an older, unsupported grant. It must stay unusable.
+  const legacy = Buffer.from(canonicalize({ ...granted.payload!, inferenceOperation: undefined }));
+  const signed = legacy.toString("base64url") + "." + sign(null, legacy, getSigningKey(workspace, "lease")).toString("base64url");
+  expect(inspectLeaseToken({ ...input(), token: signed, requiredScope: undefined }).ok).toBe(true);
+  expect(verifyLeaseToken({ ...input(), token: signed }).ok).toBe(false);
+  for (const change of [
+    { requestMethod: "GET" }, { model: "different" }, { model: null }, { routePath: "/openai/v1/chat/completions" },
+    { requiredScope: "bridge:report" as const }, { textRequest: { ...input().textRequest, target: routes + "?option=1" } },
+    { textRequest: { ...input().textRequest, body: Buffer.from(JSON.stringify({ model: "another", ...fields })) } },
+    { textRequest: { ...input().textRequest, body: Buffer.from(JSON.stringify({ model: exact.models, ...fields, stream: true })) } },
+    { textRequest: { ...input().textRequest, body: Buffer.from(JSON.stringify({ model: exact.models, ...fields, tools: [] })) } }
+  ]) expect(verifyLeaseToken({ ...input(), ...change }).ok).toBe(false);
+  for (const change of [{ scopes: "gateway:text", destinationSha256: "0".repeat(64) },
+    { scopes: "gateway:inference,bridge:report" }, { routes: routes + ",/openai/v1/chat/completions" }, { models: "*" }])
+    expect((await request(path, { ...profile, ...change })).status).toBe(400);
+  await fromContract("/leases/revoke", { leaseId });
+  expect(verifyLeaseToken(input()).ok).toBe(false);
+});
+
 it.each(["/leases/issue", "/agents/default/lease"])("only grants one model and returns a working revocation ID on %s", async path => {
   const input = path === "/leases/issue" ? { ...exact, agentId: "default" } : exact;
   expect((await request(path, input, false)).status).toBe(401);

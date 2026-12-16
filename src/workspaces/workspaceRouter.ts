@@ -1302,7 +1302,10 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         return;
       }
       if (lease.leaseToken) {
-        const leaseVerify = admitLease(urlWorkspaceId, lease.leaseToken, pathname, clientIp, { method: req.method, workspacePath });
+        const leaseVerify = admitLease(urlWorkspaceId, lease.leaseToken, pathname, clientIp, {
+          method: req.method, workspacePath, search: url.search,
+          contentType: req.headers["content-type"], contentEncoding: req.headers["content-encoding"]
+        });
         if (!leaseVerify.ok) {
           writeControlError(res, leaseVerify.status, leaseVerify.error ?? "lease verification failed");
           return;

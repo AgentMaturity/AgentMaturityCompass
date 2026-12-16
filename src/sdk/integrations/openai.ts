@@ -1,3 +1,4 @@
+import { bridgeFetchResponse } from "../bridgeResponse.js";
 import type { AMCClient } from "../amcClient.js";
 import { AMCSDKError } from "../errors.js";
 
@@ -18,8 +19,10 @@ async function routeToBridge(amc: AMCClient, route: OpenAIBridgeRoute, payload: 
       return (await amc.openaiEmbeddings(payload)).body;
     case "images_generations":
       return (await amc.openaiImages(payload)).body;
-    case "audio_speech":
-      return (await amc.openaiAudioSpeech(payload)).body;
+    case "audio_speech": {
+      const result = await amc.openaiAudioSpeech(payload);
+      return result.body instanceof Uint8Array ? bridgeFetchResponse(result) : result.body;
+    }
   }
 }
 
@@ -195,14 +198,6 @@ export function createOpenAIFetchTransport(amc: AMCClient): typeof fetch {
           return amc.openaiChat(payload);
       }
     })();
-    return new Response(JSON.stringify(out.body), {
-      status: out.status,
-      headers: {
-        "content-type": "application/json",
-        "x-amc-bridge-request-id": out.requestId ?? "",
-        "x-amc-correlation-id": out.correlationId ?? "",
-        "x-amc-receipt": out.receipt ?? ""
-      }
-    });
+    return bridgeFetchResponse(out);
   };
 }

@@ -1,5 +1,5 @@
 import { leaseScopeSchema } from "../leases/leaseSchema.js";
-import { inferenceModelPattern } from "../gateway/inferenceEndpoint.js";
+import { inferenceModelPattern, inferenceOperations } from "../gateway/inferenceEndpoint.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 // workspaceRouter accepts these legacy paths below /w/{workspaceId}/api.
@@ -58,7 +58,8 @@ const uniquePermissions = legacyPermissions.map(name => ({
 }));
 
 const modelList = { type: "string", description: "Comma-separated model IDs. Use one exact model ID with gateway:text or gateway:inference." };
-const routeList = { type: "string", description: "Comma-separated paths. With gateway:text or gateway:inference choose one exact inference endpoint. For Gemini use the same model ID in the route and the models field. The server checks this match." };
+const operationRoutes = inferenceOperations.map(item => item.route);
+const routeList = { type: "string", description: "Comma-separated paths. With gateway:text or gateway:inference choose one exact inference endpoint. An embeddings, images or speech grant requires gateway:inference alone. For Gemini use the same model ID in the route and the models field. The server checks this match." };
 const agent = { name: "agentId", in: "path", required: true, schema: { type: "string" } };
 const security: OpenApiOperation["security"] = [{ adminToken: [] }, { sessionCookie: [] }];
 const json = (schema: Record<string, unknown>) => ({ "application/json": { schema } });
@@ -89,13 +90,16 @@ function issueLease(byAgent: boolean): OpenApiOperation {
       then: { required: ["routes", "models"], properties: {
         models: { pattern: inferenceModelPattern.source },
         routes: { oneOf: [
-          { enum: ["/local/v1/chat/completions", "/openai/v1/chat/completions", "/anthropic/v1/messages"] },
+          { enum: ["/local/v1/chat/completions", "/openai/v1/chat/completions", "/anthropic/v1/messages", ...operationRoutes] },
           { pattern: "^/gemini/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,127}:generateContent$" }
         ] }
       } },
       allOf: [{ if: { properties: { scopes: { pattern: "(?:^|,)\\s*gateway:text\\s*(?:$|,)" } } },
         then: { required: ["destinationSha256"], properties: { scopes: { pattern: "^\\s*gateway:text\\s*$" } } },
-        else: { not: { required: ["destinationSha256"] } } }],
+        else: { not: { required: ["destinationSha256"] } } },
+        { if: { required: ["routes"], properties: {
+          routes: { enum: operationRoutes }, scopes: { pattern: "(?:^|,)\\s*gateway:(?:inference|text)\\s*(?:$|,)" }
+        } }, then: { properties: { scopes: { pattern: "^\\s*gateway:inference\\s*$" } } } }],
       example: { ...(byAgent ? {} : { agentId: "default" }), ttl: "5m", scopes: "gateway:text",
         routes: "/local/v1/chat/completions", models: "example-local-model", rpm: 2, tpm: 4096, destinationSha256: "a".repeat(64) }
     }) },

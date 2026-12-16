@@ -37,18 +37,25 @@ function workspaceFromLeaseToken(token: string): string | null {
 interface HostRequest {
   method: string | undefined;
   workspacePath: string;
+  search?: string;
+  contentType?: string;
+  contentEncoding?: string;
 }
 
 // The host authenticates the route before proxying the body. The inner Bridge
 // checks the exact model and lease again. Generic workspace access stays denied.
-function bridgeUse(request?: HostRequest): Pick<VerifyLeaseOptions, "requiredScope" | "requestMethod" | "routePath"> {
+function bridgeUse(request?: HostRequest): Pick<VerifyLeaseOptions, "requiredScope" | "requestMethod" | "routePath" | "textRequest"> {
   if (request?.method !== "POST") return {};
   const { workspacePath } = request;
   if (workspacePath === "/bridge/evidence" || workspacePath === "/bridge/telemetry") {
     return { requiredScope: "bridge:report", requestMethod: request.method };
   }
   const match = matchBridgeRoute(workspacePath);
-  return match ? { requiredScope: "gateway:llm", requestMethod: request.method, routePath: match.gatewayPath } : {};
+  return match ? {
+    requiredScope: "gateway:llm", requestMethod: request.method, routePath: match.gatewayPath,
+    textRequest: { target: match.gatewayPath + (request.search ?? ""), contentType: request.contentType,
+      contentEncoding: request.contentEncoding }
+  } : {};
 }
 
 function verifyWorkspaceLeaseToken(

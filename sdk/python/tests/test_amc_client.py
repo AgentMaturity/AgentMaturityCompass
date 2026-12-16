@@ -250,6 +250,41 @@ class TestBridgeTransport:
         with pytest.raises(ValueError, match="Extra headers"):
             AMCClient(token="lease").local_chat({}, extra_headers={header: "forbidden"})
 
+    def test_speech_bytes_and_json_errors_retain_wire_hashes(self):
+        audio = b"\x00\xff\xfe\x00A\x01\xcf."
+        failure = b' { "error": "bad voice" }\n'
+        replies = iter([(200, "audio/mpeg", audio), (400, "application/problem+json", failure),
+                        (200, "application/octet-stream", b"123")])
+
+        class Bridge(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["content-length"]))
+                status, mime, data = next(replies)
+                self.send_response(status)
+                self.send_header("Content-Type", mime)
+                self.send_header("x-amc-receipt", "signed")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Bridge) as bridge:
+            server = threading.Thread(target=bridge.serve_forever, kwargs={"poll_interval": 0.02})
+            server.start()
+            try:
+                client = AMCClient(f"http://127.0.0.1:{bridge.server_port}", token="lease")
+                sound = client.openai_audio_speech({"input": "hello"})
+                assert sound.ok and sound.receipt == "signed" and sound.content_type == "audio/mpeg"
+                assert sound.body == audio and sound.body_sha256 == hashlib.sha256(audio).hexdigest()
+                error = client.openai_audio_speech({"input": "test"})
+                assert error.status == 400 and error.body == {"error": "bad voice"}
+                assert error.body_sha256 == hashlib.sha256(failure).hexdigest()
+                assert client.openai_audio_speech({}).body == b"123"
+            finally:
+                bridge.shutdown()
+                server.join(timeout=2)
+
     def test_redirect_stays_at_the_original_bridge_and_hashes_exact_bytes(self):
         seen = []
         response = b'{ "error": "try again" }\n'

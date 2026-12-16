@@ -9,6 +9,7 @@ import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { bridgeConfigSchema } from "./bridgeConfigSchema.js";
 import { loadBridgeConfig, verifyBridgeConfigSignature } from "./bridgeConfigStore.js";
 import { verifyBridgeLease } from "./bridgeAuth.js";
+import { inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { resolveBridgeRoute, buildModelIntent } from "./bridgeRoutes.js";
 import { summarizeBridgeBody, bridgeSha256 } from "./bridgeRedaction.js";
 import { appendBridgeAudit, appendBridgeOutputValidated, appendBridgeRequestReceipt, appendBridgeResponseReceipt } from "./bridgeReceipts.js";
@@ -665,6 +666,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     requestUrl: options.url,
     headers: options.req.headers,
     routePath: route.gatewayPath,
+    requestBody,
     requestMethod: options.req.method,
     model: intent.model
   });
@@ -683,6 +685,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     return true;
   }
 
+  const operation = inferenceOperation(route.gatewayPath);
+  if (operation && (lease.payload.inferenceOperation !== operation || isStreamingBridgeRequest(options.req, bodyJson))) {
+    const reason = "Use a new inference grant for this exact operation and a non-streaming JSON request.";
+    auditDeniedBridgeCall({ workspace: options.workspace, requestId: randomUUID(), agentId: lease.payload.agentId,
+      auditType: "LEASE_ROUTE_DENIED", status: 403, reason, provider: route.provider });
+    writeControlError(options.res, 403, reason);
+    return true;
+  }
   const policy = enforceBridgePolicy({
     workspace: options.workspace,
     config: bridgeConfig,
@@ -783,7 +793,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
   promptPolicy = preparedPrompt.policy;
   promptBinding = preparedPrompt.binding;
   overrideMatches = preparedPrompt.overrideMatches;
-  appendTransparencyEntry({
+  if (!operation) appendTransparencyEntry({
     workspace: options.workspace,
     type: "PROMPT_PACK_ENFORCED",
     agentId: lease.payload.agentId,
@@ -1132,7 +1142,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     const responseModel = extractModel(responseJson) ?? intent.model;
     let finalStatus = response.status;
     let finalBody = responseBody;
-    if (promptPolicy) {
+    if (operation && finalStatus >= 200 && finalStatus < 300) {
+      appendBridgeAudit({
+        ledger, sessionId, auditType: "BRIDGE_NON_CHAT_OUTPUT_UNCHECKED", severity: "MEDIUM",
+        details: { requestId, agentId: lease.payload.agentId, operation, provider: route.provider, model: responseModel,
+          reason: "The signed policy allowed this non-chat operation. No system message or text output validation applied." }
+      });
+      options.res.setHeader("x-amc-output-validation", "unchecked");
+    } else if (!operation && promptPolicy) {
       const truthguard = validateBridgeResponseWithPromptPolicy({
         workspace: options.workspace,
         provider: promptProviderForBridge(route.provider),

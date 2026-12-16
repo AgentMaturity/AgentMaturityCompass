@@ -41,6 +41,44 @@ describe("AMCClient SDK ergonomics", () => {
     expect(client.token).toBe("override-token");
   });
 
+  test("speech keeps audio bytes through the client, instrumented method and fetch transport", async () => {
+    const bytes = new Uint8Array([0, 255, 254, 0, 65, 1, 207, 46]);
+    const payload = { model: "speech-fixture", input: "hello", voice: "fixture" };
+    const client = new AMCClient({ bridgeUrl: "http://localhost:3212", token: "fixture", fetchImpl: async (url, init) => {
+      expect(String(url)).toBe("http://localhost:3212/bridge/openai/v1/audio/speech");
+      expect(JSON.parse(String(init?.body))).toEqual(payload);
+      return new Response(bytes, { headers: { "content-type": "audio/mpeg", "x-amc-receipt": "signed" } });
+    } });
+    const reply = await client.openaiAudioSpeech(payload);
+    expect(reply.body).toEqual(bytes);
+    expect(reply.receipt).toBe("signed");
+    expect(reply.contentType).toBe("audio/mpeg");
+    const { createHash } = await import("node:crypto");
+    expect(reply.bodySha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    const proxy = instrumentOpenAIClient({ audio: { speech: { create: async (_body: unknown) => new Response() } } }, client);
+    const wrapped = await proxy.audio.speech.create(payload);
+    expect(new Uint8Array(await wrapped.arrayBuffer())).toEqual(bytes);
+    const response = await createOpenAIFetchTransport(client)("https://api.openai.com/v1/audio/speech", {
+      method: "POST", body: JSON.stringify(payload)
+    });
+    expect(response.headers.get("content-type")).toBe("audio/mpeg");
+    expect(response.headers.get("x-amc-receipt")).toBe("signed");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  test("speech keeps JSON errors readable and records the hash of the original bytes", async () => {
+    const failure = ' { "error": "bad voice" }\n';
+    const client = new AMCClient({ bridgeUrl: "http://localhost:3212", token: "fixture", fetchImpl: async () =>
+      new Response(failure, { status: 400, headers: { "content-type": "application/problem+json" } }) });
+    const reply = await client.openaiAudioSpeech({ input: "test" });
+    expect(reply).toMatchObject({ status: 400, body: { error: "bad voice" } });
+    const { createHash } = await import("node:crypto");
+    expect(reply.bodySha256).toBe(createHash("sha256").update(failure).digest("hex"));
+    const result = await createOpenAIFetchTransport(client)("https://api.openai.com/v1/audio/speech", { method: "POST", body: "{}" });
+    expect(result.status).toBe(400);
+    expect(await result.text()).toBe(failure);
+  });
+
   test("surfaces actionable network errors", async () => {
     const client = new AMCClient({
       bridgeUrl: "http://localhost:3212",

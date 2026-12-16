@@ -1272,7 +1272,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       if (forwardFloorRefused(appendEvidence, logger, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
         headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;
 
-      const outboundHeaders = leaseVerification.payload?.scopes.includes("gateway:text")
+      const outboundHeaders = leaseVerification.payload?.inferenceOperation || leaseVerification.payload?.scopes.includes("gateway:text")
         ? textRequestHeaders(incomingUrl.pathname) : normalizeResponseHeaders(req.headers);
       delete outboundHeaders.host;
       delete outboundHeaders["content-length"];
@@ -1306,6 +1306,26 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.writeHead(403, { "content-type": "application/json" }).end(dataFlowRefusalBody(dataFlow.refusal));
         return;
       }
+      // A scoped operation can reach the gateway directly or via Bridge. Reuse
+      // the same signed policy on the exact body about to be sent, then check
+      // that the grant is still current after waiting for the policy inputs.
+      const operation = leaseVerification.payload?.inferenceOperation;
+      if (operation) {
+        const { preparePromptForBridgeRequest } = await import("../prompt/promptBridge.js");
+        const policy = await preparePromptForBridgeRequest({
+          workspace: options.workspace, agentId: attributedAgentId, provider: "openai", requestKind: operation,
+          body: JSON.parse(requestBody.toString("utf8"))
+        }).catch(() => ({ ok: false as const, status: 503, code: "PROMPT_POLICY_UNTRUSTED" }));
+        if (!policy.ok || !verifyLease(requestInfo.model ?? null, requestBody).ok) {
+          const error = !policy.ok ? policy.code : "LEASE_INVALID_OR_MISSING";
+          const refused = { auditType: "GATEWAY_OPERATION_DENIED", severity: "HIGH", request_id: requestId,
+            agentId: attributedAgentId, operation, reason: error };
+          appendEvidence({ eventType: "audit", payload: JSON.stringify(refused), meta: refused });
+          res.writeHead(!policy.ok ? policy.status : 403, { "content-type": "application/json" }).end(JSON.stringify({ error }));
+          return;
+        }
+      }
+
       const authResult = applyUpstreamAuth(targetUrl, outboundHeaders, upstreamResolved.auth, credentials.resolve);
 
       if (!authResult.ok) {

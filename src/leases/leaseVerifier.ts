@@ -8,7 +8,7 @@ import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredenti
 import { chainLeaf, loadDelegationChain, verifyChain } from "../agent/delegationChain.js";
 import { loadWorkloadTrustConfig } from "../identity/workload/workloadTrust.js";
 import { revokedLeaseIdSet } from "./leaseStore.js";
-import { inferenceEndpoint } from "../gateway/inferenceEndpoint.js";
+import { inferenceEndpoint, inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { regulatedLeaseProfile } from "./regulatedProfile.js";
 
 function fromBase64Url(encoded: string): Buffer {
@@ -108,6 +108,16 @@ function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions):
   const [route] = payload.routeAllowlist, [model] = payload.modelAllowlist;
   if (!route || !model || payload.routeAllowlist.length !== 1 || payload.modelAllowlist.length !== 1 ||
       input.requestMethod !== "POST" || input.routePath !== route) return denied("lease route denied");
+  const operation = inferenceOperation(route);
+  if (payload.inferenceOperation !== operation) return denied("lease route denied: obtain a new grant for this operation");
+  if (operation) {
+    if (payload.v !== 1 || payload.scopes.length !== 1 || !hasScope(payload, "gateway:inference")
+      || !inferenceModelPattern.test(model)) return denied("lease scope denied: one direct inference grant required");
+    if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+    if (!permitsTextRequest(route, model, input.textRequest, input.model === undefined, operation))
+      return denied("lease scope denied: review the JSON fields permitted for this operation");
+    return { ok: true, payload };
+  }
   try {
     if (inferenceEndpoint(route.slice(0, route.indexOf("/", 1)), model) !== route) return denied("lease route denied");
   } catch { return denied("lease route denied"); }

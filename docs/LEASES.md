@@ -39,6 +39,23 @@ For a server with a model called `example-local-model`, this is a complete local
 
 Use this permission for small text requests up to 512 KiB of UTF-8 JSON. The gateway checks the allowed fields for each provider. It supplies upstream headers itself. Clients that add provider tools or other request options need a separate review. The `gateway:inference` permission used by [model-only adapters](ADAPTERS.md) allows additional provider options on a single model and path. It excludes AMC tools. The older `gateway:llm` permission can allow multiple paths or models.
 
+## Give an application one speech, image or embedding operation
+
+An owner first reviews the [signed operation policy](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). A separate, short-lived `gateway:inference` grant is required for each exact path and model in the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings). For example, an owner using the Studio API can submit this body to `POST /agents/default/lease` after replacing the example model ID.
+
+```json
+{
+  "ttl": "5m",
+  "scopes": "gateway:inference",
+  "routes": "/openai/v1/audio/speech",
+  "models": "reviewed-speech-model",
+  "rpm": 3,
+  "tpm": 4096
+}
+```
+
+Store the returned lease in a secret manager. Keep the lease ID separately for revocation. The signed `inferenceOperation` field distinguishes this grant from earlier tokens. The grant permits a bounded JSON POST through the configured gateway, directly or via the Bridge. It excludes streams, tools, reports and every other route. These grants do not bind a reviewed destination digest. Check the gateway configuration and provider before use. A broader `gateway:llm` credential allows other requests, so restrict which applications can obtain one.
+
 ## Token Format
 
 `<base64url(payload)>.<base64url(signature)>`

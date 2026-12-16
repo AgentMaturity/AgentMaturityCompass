@@ -1,3 +1,4 @@
+import { inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { randomUUID, sign } from "node:crypto";
 import { getSigningKey } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
@@ -51,7 +52,14 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
   const now = Date.now();
   const lifetime = leaseLifetimeRefusal(regulatedLeaseProfile(input.workspace), Math.max(60_000, input.ttlMs));
   if (lifetime !== null) throw new Error(`lease refused: ${lifetime}`);
+  const operation = input.scopes.includes("gateway:inference") && input.routeAllowlist.length === 1
+    ? inferenceOperation(input.routeAllowlist[0]) : undefined;
+  if (operation && (input.delegation || input.scopes.length !== 1 || input.modelAllowlist.length !== 1
+      || !inferenceModelPattern.test(input.modelAllowlist[0]!))) {
+    throw new Error("Issue a separate, direct inference grant for one operation and one model.");
+  }
   const payload = leasePayloadSchema.parse({
+    ...(operation ? { inferenceOperation: operation } : {}),
     v: input.delegation === undefined ? 1 : 2,
     leaseId: `lease_${randomUUID().replace(/-/g, "")}`,
     issuedTs: now,

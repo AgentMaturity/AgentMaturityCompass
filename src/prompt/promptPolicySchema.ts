@@ -16,6 +16,7 @@ export const promptPolicySchema = z.object({
     version: z.literal(1),
     enforcement: z.object({
       mode: promptEnforcementModeSchema.default("ENFORCE"),
+      allowedNonChatOperations: z.array(z.enum(["embeddings", "images", "audio"])).max(3).optional(),
       stripUserSystemMessages: z.boolean().default(true),
       rejectIfUserTriesToOverride: z.boolean().default(true),
       overridePatterns: z.array(z.string().min(1)).min(1),

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { assertNoUsers, verifyUsersConfigSignature } from "../auth/authApi.js";
 import { normalizeAgentId } from "../fleet/paths.js";
 import { textDestinations } from "../gateway/textDestination.js";
-import { inferenceEndpoint } from "../gateway/inferenceEndpoint.js";
+import { inferenceEndpoint, inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { issueLeaseForCli, parseLeaseTtlToMs } from "../leases/leaseCli.js";
 import { leaseScopeSchema } from "../leases/leaseSchema.js";
 import { inspectLeaseToken } from "../leases/leaseVerifier.js";
@@ -59,6 +59,8 @@ function validScope(request: z.infer<typeof scoped>): boolean {
     if (!scopes.includes("gateway:inference")) return true;
   }
   if (!request.models || !request.routes) return false;
+  if (inferenceOperation(request.routes))
+    return scopes.length === 1 && scopes[0] === "gateway:inference" && inferenceModelPattern.test(request.models);
   try {
     return inferenceEndpoint(request.routes.split("/").slice(0, 2).join("/"), request.models) === request.routes;
   } catch { return false; }

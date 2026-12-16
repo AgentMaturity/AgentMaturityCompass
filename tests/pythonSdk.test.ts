@@ -158,9 +158,11 @@ describe("Python SDK package generation", () => {
 // Endpoint coverage
 // ---------------------------------------------------------------------------
 describe("Python SDK endpoint coverage", () => {
-  test("lists the eight model methods and both reporting routes", () => {
+  test("lists the eleven model methods and both reporting routes", () => {
     const endpoints = listPythonSdkEndpoints();
-    expect(endpoints.length).toBe(10);
+    expect(endpoints.length).toBe(13);
+    const client = packageFile("amc_client/client.py").content;
+    for (const endpoint of endpoints) expect(client).toContain(`def ${endpoint.sdkMethod}(`);
   });
 
   test("covers all expected providers", () => {
@@ -180,7 +182,7 @@ describe("Python SDK endpoint coverage", () => {
     }
   });
 
-  test("measures coverage against the router, and it is not 100%", () => {
+  test("measures all declared methods against the independent router", () => {
     // This asserted `coverage === 1` and `missing.length === 0` — which it could
     // not fail, because the denominator was a copy of the numerator sitting
     // twenty lines away in the same file. docs/SDK.md published that 1 as
@@ -192,14 +194,8 @@ describe("Python SDK endpoint coverage", () => {
       validation.covered.length / BRIDGE_MODEL_ROUTES.length
     );
 
-    // The measurement, as it stands. Pinned so that closing one of these gaps is
-    // a deliberate edit here rather than a silent drift, in either direction.
-    expect(validation.missing.sort()).toEqual([
-      "/bridge/openai/v1/audio/speech",
-      "/bridge/openai/v1/embeddings",
-      "/bridge/openai/v1/images/generations"
-    ]);
-    expect(validation.coverage).toBeLessThan(1);
+    expect(validation.missing).toEqual([]);
+    expect(validation.coverage).toBe(1);
 
     // Served by bridgeServer, not by the model router. Not a defect — see the
     // note on `outsideModelRouter`.

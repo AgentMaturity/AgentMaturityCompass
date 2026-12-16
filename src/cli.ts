@@ -18704,12 +18704,12 @@ program
     }
     if (opts.coverage) {
       const cov = gen.validatePythonSdkCoverage();
-      console.log(chalk.bold(`\nPython SDK Coverage: ${(cov.coverage * 100).toFixed(0)}%`));
-      console.log(`  Covered: ${cov.covered.length} endpoints`);
+      console.log(chalk.bold(`\nPython SDK model route coverage ${(cov.coverage * 100).toFixed(0)}%`));
+      console.log(`  Methods declared for ${cov.covered.length} of ${cov.covered.length + cov.missing.length} Bridge model routes.`);
       if (cov.missing.length > 0) {
         console.log(chalk.red(`  Missing: ${cov.missing.join(", ")}`));
       } else {
-        console.log(chalk.green("  All endpoints covered!"));
+        console.log(chalk.green("  Model routes matched. Provider access, permissions and response handling require separate checks."));
       }
       return;
     }

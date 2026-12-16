@@ -22,7 +22,7 @@ Supply a short-lived AMC lease through `AMC_TOKEN` using your service's secret m
 | Record application metadata | `bridge:report` | The holder submitted a statement to AMC. It remains self-reported even after signing. |
 | Make an approved model request | `gateway:inference` scoped to the exact route and model | The Bridge can record the request and response. Check a receipt against a separately trusted monitor key and compare the response digest. |
 
-For the model call below, approve the gateway path `/openai/v1/chat/completions` and a single model ID. The SDK adds the `/bridge` prefix. The other model-specific routes are `/local/v1/chat/completions`, `/anthropic/v1/messages` and `/gemini/v1beta/models/{model}:generateContent`. Use the exact Gemini model name in the path. A method being present in the SDK does not grant access. The narrower `gateway:text` permission is for a direct gateway request using a reviewed destination.
+For the model call below, approve the gateway path `/openai/v1/chat/completions` and a single model ID. The SDK adds the `/bridge` prefix. The other chat routes are `/local/v1/chat/completions`, `/anthropic/v1/messages` and `/gemini/v1beta/models/{model}:generateContent`. Use the exact Gemini model name in the path. A method being present in the SDK does not grant access. The narrower `gateway:text` permission is for a direct gateway request using a reviewed destination.
 
 On a workspace host include the workspace, for example `https://amc.example.org/w/alpha`. The host checks the permission before proxying. Studio checks the reporting lease or the exact model again. Model calls require an available gateway.
 
@@ -61,6 +61,20 @@ print(reply.request_id, reply.correlation_id, reply.body_sha256)
 ```
 
 The digest covers the exact bytes received, including whitespace. `reply.receipt` holds the monitor's receipt when provided. A successful call alone proves neither a correct answer nor compliance. Avoid logging the body or the lease.
+
+## Speech, images and embeddings
+
+These calls are off by default. Each needs an explicit entry in the signed prompt policy and a fresh `gateway:inference` lease for exactly one path and model. Keep chat, application reports and each additional operation on separate leases. The workspace still checks the data policy before sending a request to a provider.
+
+| Task | Python method | Operation in the signed policy | Path to grant |
+| --- | --- | --- | --- |
+| Read text aloud | `openai_audio_speech` | `audio` | `/openai/v1/audio/speech` |
+| Create one image | `openai_images` | `images` | `/openai/v1/images/generations` |
+| Get vectors for text | `openai_embeddings` | `embeddings` | `/openai/v1/embeddings` |
+
+Use small, non-streaming JSON requests. Send text and a voice ID for speech, a text prompt for one image, or a string or list of strings for embeddings. Keep requests within 512 KiB. The speech client returns audio as `bytes` and keeps JSON errors readable. Compare `hashlib.sha256(reply.body).hexdigest()` with the verified receipt on a successful audio call.
+
+These operations do not take a chat system message. AMC records a successful response as `output_validation == "unchecked"`. Required text output validation blocks the request before the provider call. Review the actual output and its intended use separately.
 
 ## Optional application adapters
 

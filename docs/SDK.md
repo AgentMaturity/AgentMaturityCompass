@@ -7,7 +7,7 @@ Use the main Python SDK to drive a local agent. The Bridge clients route model c
 | Surface | Asset | Current scope |
 |---|---|---|
 | Node/TypeScript | `src/sdk/index.ts` exported through the root package | `AMCClient`, `createAMCClientFromEnv`, provider bridge methods, OpenAI/Anthropic/Gemini/Vercel/LangChain/LangGraph/OpenAI Agents instrumentation, mobile fetch wrapper, telemetry, redaction, and self-scoring guards |
-| Python SDK (`amc-sdk`) | `sdk/python/` and `amc python-sdk` | Run an agent with `AmcAgent` or connect an app using `AMCClient` and optional FastAPI, Flask or LangChain adapters. Both include `py.typed`. Covers 8 of the 11 model-proxy routes (`amc python-sdk --coverage`). There are no methods for `embeddings`, `images/generations` or `audio/speech`. |
+| Python SDK (`amc-sdk`) | `sdk/python/` and `amc python-sdk` | Run an agent with `AmcAgent` or connect an app using `AMCClient` and optional FastAPI, Flask or LangChain adapters. Both include `py.typed`. Declares methods for 11 of the 11 model routes and two reporting routes. `amc python-sdk --coverage` compares the method list with the Bridge router. A listed method still needs permission and a compatible provider. |
 | Go SDK | `src/sdk/go/` | `NewClientFromEnv`, provider bridge methods, telemetry/reporting helpers, response metadata, hashing, redaction, and tests |
 | OpenAPI contract | `website/openapi.yaml` | REST/API contract for clients, tools, and generated integrations |
 
@@ -152,6 +152,12 @@ const response = await openai.chat.completions.create({
   messages: [{ role: "user", content: "hello" }]
 });
 ```
+
+### Speech, image and embedding requests
+
+Use the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings) for Python methods, request limits and the exact route to grant. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). A grant for text or chat gives no access to these calls.
+
+A successful audio response in Node has a `Uint8Array` body. Use `reply.contentType` to identify the format. The OpenAI fetch transport and instrumented speech method return an audio `Response`. Errors can have a JSON body. Check the status before reading audio. The digest in `reply.bodySha256` covers the original bytes. Compare it with a verified monitor receipt. The digest cannot establish that the content is safe. `reply.outputValidation` is `unchecked` on these successful operations.
 
 ### Node ergonomic options
 

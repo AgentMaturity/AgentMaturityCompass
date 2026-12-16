@@ -160,6 +160,23 @@ describe("host router lease workspace mismatch", () => {
       }
       expect((await call("/bridge/openai/v1/responses", inference, chat)).status).toBe(403);
       expect((await call(modelPath, inference, { ...chat, model: "other" })).status).toBe(403);
+      const audioPath = "/bridge/openai/v1/audio/speech";
+      const audioGrant = issueLeaseForCli({ workspace: workspaceA, workspaceId: "ws-a", agentId: "default", ttl: "10m",
+        scopes: "gateway:inference", routes: audioPath.slice("/bridge".length), models: "gpt-fixture", rpm: 30, tpm: 10000 }).token;
+      const audio = { model: "gpt-fixture", input: "Read a title", voice: "fixture" };
+      expect((await call(audioPath, audioGrant, audio, "ws-b")).status).toBe(403);
+      expect((await call(audioPath, audioGrant, { ...audio, model: "other" })).status).toBe(403);
+      expect((await call(modelPath, audioGrant, chat)).status).toBe(403);
+      expect((await call("/api/status", audioGrant)).status).toBe(401);
+      expect(await call(audioPath, audioGrant, audio)).toMatchObject({ status: 403, body: { error: "NON_CHAT_OPERATION_NOT_APPROVED" } });
+      const { loadPromptPolicy } = await import("../src/prompt/promptPolicyStore.js");
+      const { promptPolicyApplyForApi } = await import("../src/prompt/promptPackApi.js");
+      const policy = loadPromptPolicy(workspaceA);
+      policy.promptPolicy.enforcement.allowedNonChatOperations = ["audio"];
+      await promptPolicyApplyForApi({ workspace: workspaceA, policy, actor: "test-owner", reason: "Review fixture speech." });
+      expect((await call(audioPath + "?option=1", audioGrant, audio)).status).toBe(403);
+      expect(await call(audioPath, audioGrant, audio)).toEqual({ status: 503, body: { error: "gateway unavailable" } });
+
       // A real host with no running model gateway must refuse after matching the model.
       expect(await call(modelPath, inference, chat)).toEqual({ status: 503, body: { error: "gateway unavailable" } });
     });

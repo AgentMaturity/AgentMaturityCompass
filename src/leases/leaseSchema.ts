@@ -45,6 +45,8 @@ export const leasePayloadSchema = z.object({
   // When present, toolhub:execute covers only these action classes (AMC-1546). Absent keeps the old meaning:
   // every class the signed action policy allows to execute.
   executeActionClasses: z.array(z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]])).optional(),
+  // Only newly signed, exact-route inference grants can authorize these operations.
+  inferenceOperation: z.enum(["audio", "embeddings", "images"]).optional(),
   destinationSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   routeAllowlist: z.array(z.string().startsWith("/")).min(1),
   modelAllowlist: z.array(z.string().min(1)).min(1),

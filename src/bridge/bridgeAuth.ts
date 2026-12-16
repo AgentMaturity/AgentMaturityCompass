@@ -186,6 +186,7 @@ export function verifyBridgeLease(params: {
   routePath?: string;
   requestMethod?: string;
   model?: string | null;
+  requestBody?: Buffer;
   requiredScope?: LeaseScope;
 }): BridgeLeaseAuthResult {
   const carrier = extractLeaseCarrier({
@@ -222,6 +223,11 @@ export function verifyBridgeLease(params: {
     routePath: params.routePath,
     requestMethod: params.requestMethod,
     model: params.model,
+    ...(params.requestBody && params.routePath ? { textRequest: {
+      target: params.routePath + params.requestUrl.search,
+      contentType: typeof params.headers["content-type"] === "string" ? params.headers["content-type"] : "",
+      contentEncoding: params.headers["content-encoding"]?.toString(), body: params.requestBody
+    } } : {}),
     revokedLeaseIds
   });
   if (!verification.ok || !verification.payload) {
