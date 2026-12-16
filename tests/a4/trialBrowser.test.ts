@@ -343,7 +343,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
   const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
-  const reply = repeatSuggestion ? "Please review the missing reference for Record B." : "Please check the missing code with a person.";
+  const reply = repeatSuggestion ? "Please review Record B for a missing consent reference." : "Please check the missing code with a person.";
   const server = scripted && model ? localTaskModel(model, prompt =>
     prompt.includes("Batch ") ? inboxReference("good", prompt) : reply) : null;
   try {
@@ -509,7 +509,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await see("brief");
     await click("Save and choose a model");
     await check(page.locator("#trialProvider")).toBeVisible({ timeout: 15_000 });
-    const suggested = page.getByRole("checkbox", { name: "Look for “Record B”" });
+    const suggested = page.getByRole("checkbox", { name: "Look for “consent reference”" });
     await check(suggested).not.toBeChecked();
     await page.locator("#replyRules summary").click();
     const terms = page.locator("#trialTerms");

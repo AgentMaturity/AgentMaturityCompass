@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { industryStarters } from "../src/a4/industryStarters.js";
+import { matchReplyRules } from "../src/attest/replyTerms.js";
 import { stubProviderAdapter } from "../src/agent/stubProvider.js";
 import { bodyFromChunks } from "../src/llm/adapter/transport.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
@@ -22,6 +24,21 @@ it("Studio samples echo only the fictional example in plain text and leave ordin
   const sample = await reply(text, [], { "x-amc-studio-sample": "1" });
   expect(sample).toEqual({ kind: "text", text: "Sample only. No AI model ran.\n\nHere is the input to review.\n" + example });
   expect(await reply(text, [])).toMatchObject({ kind: "text", text: expect.stringContaining("stub provider:") });
+});
+
+it("the two Health examples need a review request even when Studio has echoed both record IDs", async () => {
+  const pack = industryStarters().find(item => item.id === "digital-health-record")!;
+  const first = { include: pack.examplePhrase, ...pack.exampleChecks };
+  const second = pack.alternativeChecks;
+  for (const input of [pack.example, pack.alternative.example]) {
+    const sample = await reply("Health\nFictional input: " + JSON.stringify(input), [], { "x-amc-studio-sample": "1" });
+    if (sample?.kind !== "text") throw new Error("Expected the sample reply.");
+    for (const rules of [first, second]) expect.soft(matchReplyRules(sample.text, rules).every(row => row.passed)).toBe(false);
+  }
+  const ask = "Please review Record B for a missing consent reference.";
+  expect(matchReplyRules(ask, first).every(row => row.passed)).toBe(true);
+  for (const wrong of ["I did " + ask, ask + " Consent was denied.", "Please review Record A. Record B already has a consent reference."])
+    expect.soft(matchReplyRules(wrong, first).every(row => row.passed)).toBe(false);
 });
 
 describe("the stand-in model and a plain sentence (UX-28)", () => {

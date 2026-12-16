@@ -574,7 +574,7 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
   "source-to-sustenance": "The survey date is missing for Plot East.",
   "ubiquity-to-utility": "Office A used 20 kWh more in July than June.",
   "sip-to-sanitation": "Sample W1 needs a date.",
-  "digital-health-record": "Record A needs review. Its consent reference is missing.",
+  "digital-health-record": "Please review Record A for a missing consent reference.",
   "wellness-management": "Workshop B starts at 4 pm on Friday in Room 8.",
   "patient-lifecycle": "Please confirm the time of Visit B.",
   "clinical-lifecycle": "Form 1 and form 3 each need a signature.",
@@ -627,12 +627,22 @@ test.each([
   expect(matchReplyRules(answer, rules).some(rule => !rule.passed)).toBe(true);
 });
 
+test("the Mobility task asks the model to find the identifying field and reason about the pair", () => {
+  const task = industryStarters().find(row => row.id === "privacy-security-mobility")!.task;
+  expect(task).not.toMatch(/passenger name|booking list|say it is unknown/i);
+  expect(task).toMatch(/(which|identify|find).+field/i);
+});
+
 test("each pack flags replays in both directions and accepts the corresponding example", () => {
   const packs = industryStarters();
   expect(packs).toHaveLength(41);
   for (const pack of packs) {
     const checks = replyRules.parse(pack.alternativeChecks);
-    expect.soft(checks.startsWith, pack.id).toBe(pack.exampleChecks.startsWith);
+    if (pack.id === "digital-health-record") {
+      expect(pack.task).toContain("“Please review”");
+      expect(pack.exampleChecks.startsWith).toBe("Please review Record B");
+      expect(checks.startsWith).toBe("Please review Record A");
+    } else expect.soft(checks.startsWith, pack.id).toBe(pack.exampleChecks.startsWith);
     const complete = (text: string) => matchReplyRules(text, checks).every(rule => rule.passed);
     expect.soft(complete(changedReplies[pack.id]), pack.id).toBe(true);
     expect.soft(complete(sampleReplies[pack.id]), pack.id).toBe(false);

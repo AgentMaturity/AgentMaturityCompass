@@ -96,7 +96,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         if (checks === "first") {
           await click("Edit these checks");
           const secondRules = page.getByRole("group", { name: "Draft 2 checks" });
-          for (const label of ["Must include", "Must avoid", "Required words or numbers"])
+          for (const label of ["Must include", "Must avoid", "Required words or numbers", "First words"])
             await secondRules.getByLabel(label).fill("");
           await check(offered).toBeHidden();
         }
@@ -104,8 +104,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           await click("Edit these checks");
           const firstRules = page.getByRole("group", { name: "Draft 1 checks" });
           const secondRules = page.getByRole("group", { name: "Draft 2 checks" });
-          await check(firstRules.getByLabel("Must include")).toHaveValue("Record B");
-          await check(secondRules.getByLabel("Must include")).toHaveValue("Record A");
+          await check(firstRules.getByLabel("First words")).toHaveValue("Please review Record B");
+          await check(secondRules.getByLabel("First words")).toHaveValue("Please review Record A");
           await secondRules.getByLabel("Required words or numbers").fill("repeated\nRepeated");
           await click("Review both drafts");
           await check(page.locator("#trialAlert")).toContainText("Draft 2");
@@ -146,9 +146,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         await check(page.locator("#replyChecks1")).toContainText("A separate checker signed these results.");
         if (checks === "first") await check(page.locator("#replyChecks2")).toHaveCount(0);
         else await check(page.locator("#replyChecks2")).toContainText("A separate checker signed these results.");
-        if (!model) await check(page.locator("#replyChecks1")).toContainText("3 of 3 text rules passed");
+        if (!model) {
+          // The practice provider repeats the input with a label. It did not draft a request.
+          await check(page.locator("#replyChecks1")).toContainText("2 of 3 text rules passed");
+          if (checks === "pack") await check(page.locator("#replyChecks2")).toContainText("2 of 3 text rules passed");
+        }
         if (checks === "custom") {
-          await check(page.locator("#replyChecks2")).toContainText("2 of 3 text rules passed");
+          await check(page.locator("#replyChecks2")).toContainText("2 of 4 text rules passed");
           await check(page.locator("#replyChecks2")).toContainText("Wednesday");
           await check(page.locator(".try-forge img")).toHaveCount(0);
           await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");

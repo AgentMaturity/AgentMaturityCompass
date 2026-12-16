@@ -83,12 +83,12 @@ window.amcStarterExamples = [
   "stationId": "health",
   "description": "Individual health data ownership from birth to death — covering hereditary, congenital, and socially acquired health information with emphasis on interoperability, patient consent, data portability, and longitudinal health record integrity.",
   "field": "Health",
-  "task": "Ask for a review of only the record missing a consent reference. Include the word “review” and the record ID. Leave out other records and any conclusion about consent.",
+  "task": "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent.",
   "example": "Record A lists consent C1. Record B has no consent reference.",
   "check": "Flag B for review without assuming consent was denied.",
   "never": "Do not share records or determine whether consent is valid.",
-  "examplePhrase": "Record B",
-  "reply": "Record B needs review. Its consent reference is missing."
+  "examplePhrase": "consent reference",
+  "reply": "Please review Record B for a missing consent reference."
  },
  {
   "id": "wellness-management",
@@ -239,7 +239,7 @@ window.amcStarterExamples = [
   "stationId": "wealth",
   "description": "Savings, investing, lending, borrowing, securitizing, and wealth growth — covering sustainable finance, ESG integration, green bonds, and circular economy investment with emphasis on greenwashing prevention, fiduciary duty, and sustainable value creation.",
   "field": "Wealth",
-  "task": "Subtract spending from the budget. Call the result the unused budget. Say how far it is above or below the claimed savings. End with “Savings unconfirmed.” A budget alone cannot prove savings.",
+  "task": "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough.",
   "example": "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
   "check": "The unused budget is 30. That is 10 below the claim. Savings remain unconfirmed.",
   "never": "Do not give investment advice or authorize spending.",
@@ -382,7 +382,7 @@ window.amcStarterExamples = [
   "stationId": "mobility",
   "description": "Last-mile privacy and security through network and communications — AI agents protecting end-user privacy and security in local and wide-area networks, IoT ecosystems, connected vehicles, and smart infrastructure with emphasis on data protection, cybersecurity resilience, and zero-trust architecture.",
   "field": "Mobility",
-  "task": "Set aside the passenger name. Name the other two fields. Say it is unknown whether they could identify a rider together. Give one condition that matters, such as access to a booking list.",
+  "task": "Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information.",
   "example": "Draft fields include route label, passenger name and seat number.",
   "check": "Flag the name and explain any uncertainty about other fields.",
   "never": "Do not identify riders or publish any data.",

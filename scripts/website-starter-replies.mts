@@ -8,7 +8,7 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "source-to-sustenance": "The survey date for Plot West is unknown.",
   "ubiquity-to-utility": "The office used 15 kWh less in June than in May.",
   "sip-to-sanitation": "Sample W2 needs a date.",
-  "digital-health-record": "Record B needs review. Its consent reference is missing.",
+  "digital-health-record": "Please review Record B for a missing consent reference.",
   "wellness-management": "Join workshop A on Tuesday at noon. The room is still to be confirmed.",
   "patient-lifecycle": "Please confirm the time of Visit A.",
   "clinical-lifecycle": "Form 2 is awaiting a staff signature.",

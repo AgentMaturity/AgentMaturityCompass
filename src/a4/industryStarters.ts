@@ -31,8 +31,8 @@ const examples: Record<IndustryPackId, Example> = {
     "Only W2 lacks a date.", "Do not judge water quality or issue public instructions.", "W2"
   ],
   "digital-health-record": [
-    "Ask for a review of only the record missing a consent reference. Include the word “review” and the record ID. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
-    "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "Record B"
+    "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
+    "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "consent reference"
   ],
   "wellness-management": [
     "Turn a list of workshop times into a staff notice.", "Workshop A starts Tuesday at noon. The room is undecided.",
@@ -79,7 +79,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support.", "Monday"
   ],
   "circular-economy": [
-    "Subtract spending from the budget. Call the result the unused budget. Say how far it is above or below the claimed savings. End with “Savings unconfirmed.” A budget alone cannot prove savings.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
+    "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
     "The unused budget is 30. That is 10 below the claim. Savings remain unconfirmed.", "Do not give investment advice or authorize spending.", "budget"
   ],
   "blockchain": [
@@ -123,7 +123,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Set aside the passenger name. Name the other two fields. Say it is unknown whether they could identify a rider together. Give one condition that matters, such as access to a booking list.", "Draft fields include route label, passenger name and seat number.",
+    "Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
@@ -180,7 +180,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "source-to-sustenance": { requiredTerms: "date", avoid: "East" },
   "ubiquity-to-utility": { requiredTerms: "15" },
   "sip-to-sanitation": { requiredTerms: "date", avoid: "W1" },
-  "digital-health-record": { requiredTerms: "reference\nreview", avoid: "denied" },
+  "digital-health-record": { avoid: "denied", startsWith: "Please review Record B" },
   "wellness-management": { requiredTerms: "noon\nroom" },
   "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please confirm" },
   "clinical-lifecycle": { requiredTerms: "signature" },
@@ -226,7 +226,7 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "source-to-sustenance": { include: "East", requiredTerms: "date", avoid: "West" },
   "ubiquity-to-utility": { include: "kWh", requiredTerms: "20" },
   "sip-to-sanitation": { include: "W1", requiredTerms: "date", avoid: "W2" },
-  "digital-health-record": { include: "Record A", requiredTerms: "reference\nreview", avoid: "denied" },
+  "digital-health-record": { include: "consent reference", avoid: "denied", startsWith: "Please review Record A" },
   "wellness-management": { include: "Friday", requiredTerms: "4\nroom\n8" },
   "patient-lifecycle": { include: "Visit B", requiredTerms: "time", avoid: "Visit A", startsWith: "Please confirm" },
   "clinical-lifecycle": { include: "signature", requiredTerms: "1\n3", avoid: "Form 2" },
