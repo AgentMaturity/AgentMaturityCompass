@@ -304,7 +304,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
     const browser = await (web ? webkit : chromium).launch({ headless: true });
     try {
       const cookie = await fixtureSessionCookie(workspace, server.url, "alice", "p235-alice-password");
-      const page = await browser.newPage({ viewport: { width: web ? 320 : 1280, height: 800 }, serviceWorkers: "block" });
+      const page = await browser.newPage({ viewport: { width: web && process.env.AMC_DESKTOP_BROWSER !== "1" ? 320 : 1280, height: 800 }, serviceWorkers: "block" });
       page.setDefaultTimeout(12_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const actions: string[] = [], errors: string[] = [];
@@ -553,6 +553,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
       await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
       await check(voters).toHaveCount(0);
 
+      // The server refuses storage after a poll starts. The resulting read-only
+      // page must stay hidden until this account is confirmed again.
+      const visibility = (hidden: boolean) => page.evaluate(value => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+      await page.route(/\/events\?cursor=/, async route => {
+        await visibility(true);
+        await route.fulfill({ status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
+      }, { times: 1 });
+      const hold = page.locator("#a4StorageHold");
+      await check(hold).toHaveCount(1, { timeout: 18_000 });
+      await check(hold).toBeHidden();
+      await visibility(false);
+      await check(hold).toBeVisible();
+      await check(page.locator('[data-a4-action="complete"]')).toHaveCount(0);
+      await visibility(true);
+      const bob = await fixtureSessionCookie(workspace, server.url, "bob", "p235-bob-password");
+      await page.context().addCookies([{ name: "amc_session", value: bob.slice(bob.indexOf("=") + 1), url: server.url }]);
+      await visibility(false);
+      await check(page.locator("#app")).toContainText("Check your account");
+      await check(hold).toHaveCount(0);
       expect(activeControlPlan(workspace)).toBeNull();
     } finally { resumeEvents(); resumeAccount(); await browser.close(); }
   } finally { await server.close(); }

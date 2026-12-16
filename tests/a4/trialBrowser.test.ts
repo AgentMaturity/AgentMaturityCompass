@@ -69,6 +69,64 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 }
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in trial conceals edits on return and discards them across an account change, including a late response", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const f = await publicTaskHttpFixture("success", "sqlite");
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+  let finish!: () => void;
+  const release = new Promise<void>(resolve => { finish = resolve; });
+  try {
+    const page = await browser.newPage({ viewport: size(1360, 900), serviceWorkers: "block" });
+    page.setDefaultTimeout(12_000);
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const use = (name: string) => page.context().addCookies([{ name: "amc_session",
+      value: f.identities[name]!.cookie.substring("amc_session=".length), url: f.base }]);
+    const refocus = () => page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      return document.getElementById("app")!.hidden;
+    });
+    await use("owner");
+    await page.goto(f.base + "/console/a4?try=1");
+    await page.locator('[data-trial-station="health"]').click();
+    await page.getByRole("button", { name: "Use this example", exact: true }).click();
+    const name = page.locator("#trialName");
+    await name.fill("Private unsaved name");
+    expect(await refocus()).toBe(true);
+    await check(name).toBeVisible();
+    await check(name).toHaveValue("Private unsaved name");
+
+    // The old account is valid at the server when this request starts. Its late
+    // answer must never expose a draft after a newer check found another owner.
+    let held = false;
+    await page.route("**/auth/me", async route => {
+      const response = await route.fetch();
+      held = true;
+      await release;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    expect(await refocus()).toBe(true);
+    await check.poll(() => held).toBe(true);
+    await use("other");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const message = page.locator("#app");
+    await check(message).toContainText("Check your account");
+    await check(name).toHaveCount(0);
+    const delivered = page.waitForResponse("**/auth/me");
+    finish();
+    await (await delivered).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await check(message).toContainText("Check your account");
+    await check(name).toHaveCount(0);
+    await check(message).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    finish();
+    await browser.close();
+    await f.close();
+  }
+}, 60_000);
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Health example, reviews, runs, verifies and reopens the saved trial", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });

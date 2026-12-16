@@ -1,4 +1,4 @@
-import { apiNativeRequest } from "./api.js";
+import { apiNativeRequest as request } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
@@ -12,6 +12,12 @@ import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
 
 const native = "/api/v1/native-tasks";
+async function apiNativeRequest(path, options) {
+  if (!root.isConnected) throw new DOMException("Draft closed", "AbortError");
+  const result = await request(path, options);
+  if (!root.isConnected) throw new DOMException("Draft closed", "AbortError");
+  return result;
+}
 const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body });
 const split = value => value.split("\n").map(item => item.trim()).filter(Boolean);
 const join = value => Array.isArray(value) ? value.join("\n") : String(value ?? "");
@@ -37,14 +43,16 @@ export function answersFor(pack, draft, saved, prior) {
   return changes;
 }
 
-export async function mountTrial() {
+export async function mountTrial(session) {
   const catalog = await apiNativeRequest(API + "/starters");
+  if (!await session.current()) return;
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
   let suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
+  session.onDiscard = () => { ++pollGeneration; };
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
   window.addEventListener("pagehide", () => {
     for (const id of ["trialKey", "trialPaste"]) if (el(id)) el(id).value = "";
@@ -62,6 +70,7 @@ export async function mountTrial() {
     history.replaceState(null, "", url);
   };
   function draw(next, html, focus = true) {
+    if (!root.isConnected) return;
     step = next;
     root.innerHTML = html;
     mountSources(el("trialSources"), pack, catalog.guidance, saveFile,
@@ -78,6 +87,7 @@ export async function mountTrial() {
     }
   }
   function fail(error) {
+    if (!root.isConnected) return;
     const alert = el("trialAlert");
     if (!alert) throw error;
     alert.hidden = false;
@@ -86,7 +96,7 @@ export async function mountTrial() {
     alert.focus();
   }
   async function perform(operation) {
-    if (busy) return;
+    if (busy || !root.isConnected) return;
     busy = true;
     root.setAttribute("aria-busy", "true");
     const controls = [...root.querySelectorAll("form button, [data-trial], [data-trial-station]")].filter(node => !node.disabled);

@@ -3,7 +3,8 @@
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
-import { apiGet, apiNativeRequest, navigationPending, navigationVersion, onClaims, waitForPage, whoami } from "./api.js";
+import { apiGet, apiNativeRequest, navigationPending, onClaims, waitForPage, whoami } from "./api.js";
+import { watchA4Session } from "./a4Session.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { stageAction, stageCards } from "./a4Cards.js";
@@ -100,12 +101,13 @@ function placeHomeCard(card, { waiting, empty }) {
   });
 }
 
-function mountProject(projectId, options) {
+function mountProject(projectId, options, session) {
   const projectPath = (sub) => `${API}/projects/${encodeURIComponent(projectId)}${sub}`;
   const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options, laterRead: false };
   let stage = null, activeCard = params.get("card") || "specification", cursor = 0, timer = null;
   const invited = []; // what each Add a person answered on this page (first passwords included), never stored
-  let loading = null, loadAgain = false, holding = false, heartbeatTimer = null;
+  let loading = null, loadAgain = false, storageHeld = false, heartbeatTimer = null;
+  const stopped = () => storageHeld || !root.isConnected;
   let presence = [], presenceError = "", conflict = null, specBase = null;
   // The gate and readiness digest the approvals bar first showed. Polls re-render the bar, so a decision binds these,
   // never whatever the newest poll loaded; a change disables deciding until the user shows the new gate.
@@ -175,7 +177,7 @@ function mountProject(projectId, options) {
    * run once more, so every caller's await ends after a load that began after its call.
    */
   function load() {
-    if (holding) return Promise.resolve();
+    if (stopped()) return Promise.resolve();
     if (loading) {
       loadAgain = true;
       return loading;
@@ -185,7 +187,7 @@ function mountProject(projectId, options) {
         do {
           loadAgain = false;
           await loadOnce();
-        } while (loadAgain);
+        } while (loadAgain && !stopped());
       } finally {
         loading = null;
         setClaimSink(null);
@@ -194,33 +196,30 @@ function mountProject(projectId, options) {
     return loading;
   }
 
-  let accountEpoch = 0;
-  async function projectAccountCurrent() {
-    // Keep the render due until a canceled navigation settles. A status response
-    // obtained during unloading cannot vouch for the account that resumed.
-    while (!holding) {
-      if (navigationPending() && !await waitForPage()) return false;
-      if (holding) return false;
-      const version = navigationVersion(), epoch = accountEpoch;
-      const active = await apiGet("/auth/me").catch(() => null);
-      if (epoch !== accountEpoch || version !== navigationVersion() || navigationPending()) continue;
-      if (holding) return false;
-      if (active?.userId && active.userId === me.userId && active.nativeCsrfToken === me.nativeCsrfToken &&
-          Array.isArray(active.roles) && Array.isArray(me.roles) && JSON.stringify([...active.roles].sort()) === JSON.stringify([...me.roles].sort())) return true;
-      holding = true;
+  session.onPause = () => clearTimeout(timer);
+  session.onResume = () => { if (state.project) schedule(0); };
+  session.onDiscard = () => {
+    clearTimeout(timer);
+    clearInterval(heartbeatTimer);
+    drafts.clear();
+    invited.length = 0;
+    reflection = explanation = reviewed = null;
+  };
+
+  async function refreshFailure(error) {
+    if (stopped()) return;
+    if (isA4StorageHold(error)) {
+      storageHeld = true;
       clearTimeout(timer);
       clearInterval(heartbeatTimer);
-      drafts.clear();
-      invited.length = 0;
-      reflection = explanation = reviewed = null;
-      showClaims([]);
-      if (notice) notice.hidden = true;
-      root.hidden = false;
-      root.removeAttribute("aria-busy");
-      root.innerHTML = '<section class="card" role="alert"><h2>Check your account</h2><p>AMC could not confirm the same sign-in. Unsaved choices on this page were cleared.</p><a href="">Sign in again or reload this project</a></section>';
+      return showStorageHold(error, stage).catch(pageLoadError);
     }
-    return false;
+    if (navigationPending() && !await waitForPage()) return;
+    if (!stopped()) showError(error);
   }
+  // These callbacks run after a review or signature has already been accepted.
+  // An interrupted refresh must never retry the original write.
+  const backgroundReload = () => load().catch(refreshFailure);
 
   async function loadOnce() {
     // The reads are separate requests: a write landing between them (a new revision and its gate) would show one
@@ -245,19 +244,19 @@ function mountProject(projectId, options) {
     cursor = Math.max(cursor, state.project.headSeq + 1);
     const shown = shownReview();
     if (reviewed === null && pinnable(shown)) reviewed = shown;
-    if (!await projectAccountCurrent()) return;
+    if (!await session.current()) return;
     render(true);
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
     const details = await readLater(state.project);
     if (!details) {
       // A browser prompt can cancel the navigation. Re-check the account and reload the current revision.
-      if (await waitForPage() && await projectAccountCurrent()) loadAgain = true;
+      if (await waitForPage() && await session.current()) loadAgain = true;
       return;
     }
     Object.assign(state, details);
-    if (!await projectAccountCurrent()) return;
+    if (!await session.current()) return;
     render();
-    void startFromPack();
+    void startFromPack().catch(refreshFailure);
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
   }
 
@@ -316,7 +315,7 @@ function mountProject(projectId, options) {
   }
 
   function render(readingDetails = false) {
-    if (holding) return;
+    if (stopped()) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
     const active = root.contains(document.activeElement) ? document.activeElement : null;
     const storage = root.querySelector("[data-storage-draft]");
@@ -346,8 +345,8 @@ function mountProject(projectId, options) {
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople(root);
-    mountProjectReview(root, state, stage, load);
-    bindProjectSigners(root, project, me, message => { tell(message); void load(); });
+    mountProjectReview(root, state, stage, backgroundReload);
+    bindProjectSigners(root, project, me, message => { tell(message); void backgroundReload(); });
     renderPresenceChips();
     foldAway();
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
@@ -741,11 +740,11 @@ function mountProject(projectId, options) {
   }
   function schedule(ms) {
     clearTimeout(timer);
-    if (!holding && !document.hidden) timer = setTimeout(() => void poll(), ms);
+    if (!stopped() && !document.hidden) timer = setTimeout(() => void poll(), ms);
   }
 
   async function poll() {
-    if (holding || document.hidden || root.hidden) return;
+    if (stopped() || document.hidden || root.hidden) return;
     if (navigationPending()) return schedule(1500);
     try {
       const asked = { projectId, headSeq: state.project.headSeq, cursor };
@@ -756,19 +755,13 @@ function mountProject(projectId, options) {
       renderPresenceChips();
       if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root)) await load();
     } catch (error) {
-      if (isA4StorageHold(error)) {
-        holding = true;
-        clearInterval(heartbeatTimer);
-        await showStorageHold(error, stage).catch(pageLoadError);
-        return;
-      }
-      showError(error);
+      await refreshFailure(error);
     }
     schedule(buildRunning() ? 1000 : 4000);
   }
 
   async function heartbeat() {
-    if (holding || root.hidden || document.hidden || navigationPending()) return;
+    if (stopped() || root.hidden || document.hidden || navigationPending()) return;
     try {
       // The heartbeat's answer carries the presence too, so presence does not depend on the poll alone.
       const data = await apiNativeRequest(projectPath("/presence"), { method: "POST", body: { card: presenceCard() }, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
@@ -816,30 +809,9 @@ function mountProject(projectId, options) {
       render();
     }
   });
-  // A different tab can replace a session even with a fully loaded draft. Conceal it before
-  // yielding, and reveal it only when the most recent check still binds this user and session.
-  function pauseProject() {
-    accountEpoch++;
-    clearTimeout(timer);
-    if (!holding) root.hidden = true;
-  }
-  async function resumeProject() {
-    if (holding) return;
-    pauseProject();
-    const epoch = accountEpoch;
-    if (document.hidden || !await projectAccountCurrent() || epoch !== accountEpoch || document.hidden || holding) return;
-    root.hidden = false;
-    if (state.project) schedule(0);
-  }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseProject(); else void resumeProject(); });
-  window.addEventListener("beforeunload", () => void resumeProject());
-  window.addEventListener("pagehide", pauseProject);
-  window.addEventListener("pageshow", event => { if (event.persisted) void resumeProject(); });
-  window.addEventListener("focus", () => { if (!document.hidden) void resumeProject(); });
-
   return (async () => {
     await load();
-    if (holding) return;
+    if (stopped()) return;
     schedule(0);
     void heartbeat();
     heartbeatTimer = setInterval(() => void heartbeat(), 10_000);
@@ -864,7 +836,9 @@ async function main() {
     root.innerHTML = start.demoHtml();
     return;
   }
+  const session = watchA4Session();
   const options = await previewOptions();
+  if (!await session.current()) return;
   if (!options) {
     root.innerHTML = start.previewOffHtml();
     return;
@@ -884,14 +858,14 @@ async function main() {
   if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
   if (page === "a4" && params.has("try") && canCreate(me, options) && me.roles.includes("OWNER")) {
     const { mountTrial } = await import("./a4Trial.js");
-    return mountTrial();
+    return mountTrial(session);
   }
   if (page === "a4") return renderListPage(options);
   if (!projectIdFromUrl) {
     root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
     return;
   }
-  return mountProject(projectIdFromUrl, options);
+  return mountProject(projectIdFromUrl, options, session);
 }
 
 async function showStorageHold(error, stage = params.get("stage")) {
