@@ -69,6 +69,14 @@ function offeredTools(workspace: string, schemas: ReadonlyMap<string, EvidenceEv
 }
 
 /** Projection alone grants no authority. Issuance below always verifies the ledger and sealed session first. */
+/** A thinking block is not a reply. Several text blocks need a separate whole-text proof. */
+export function replyTextBlockOf(kinds: readonly unknown[]): number | undefined {
+  const text = kinds.indexOf("text");
+  if (text >= 0 && text === kinds.lastIndexOf("text") && kinds.every(kind => kind === "text" || kind === "thinking"))
+    return text;
+  return;
+}
+
 function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], agentId: string, monitor: string, studio?: StudioManifestContext) {
   const opened = rows[0];
   if (opened?.event_type !== "session/open") throw new Error("Missing session opening.");
@@ -77,12 +85,19 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
   const prompts = new Map<string, string>(), schemas = new Map<string, EvidenceEvent>();
   const endings = rows.filter(row => row.event_type === "turn/end").map(row => readTurnEndMeta(row.meta_json)?.reason ?? "unknown");
   const harnesses: Harness[] = [], requests = [], replies: string[] = [];
+  let trial = studio?.trial ?? null;
+  if (trial?.replyTextBlock !== undefined) throw new Error("The reply position must come from the signed session.");
+  const blockKinds: unknown[] = [];
   let sources: Meta[] = [];
   const records = new Map(harnessRowsOf(rows).map(row => [row.eventId, row]));
   for (const row of rows) {
     if (row.event_type === "request/tools") schemas.set(row.id, row);
     if (row.event_type === "system/prompt") prompts.set(row.id, row.payload_sha256);
-    if (row.event_type === "assistant/block") replies.push(row.payload_sha256);
+    if (row.event_type === "assistant/block") {
+      replies.push(row.payload_sha256);
+      // Practice scores bind the whole manifest and never offer a text file. Keep their original shape.
+      if (trial && !trial.check && !studio?.practice) blockKinds.push(object(JSON.parse(row.meta_json)).blockKind);
+    }
     if (row.event_type !== "audit" && row.event_type !== "request/header") continue;
     if (row.event_type === "audit") {
       const meta = object(JSON.parse(row.meta_json));
@@ -111,7 +126,9 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
   }
   if (studio?.trial && (schemas.size || rows.some(row => row.event_type === "tool/call")))
     throw new Error("This example included tools.");
-  return { endings, identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial: studio?.trial ?? null };
+  const replyTextBlock = replyTextBlockOf(blockKinds);
+  if (trial && replyTextBlock !== undefined) trial = { ...trial, replyTextBlock };
+  return { endings, identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial };
 }
 
 /** Before policy digest normalization, checked replies signed the same harness with a blank compiled field. */
@@ -146,7 +163,7 @@ function checkedProjection(body: RunManifest, fingerprint: string) {
 export function exportRunManifest(workspace: string, sessionId: string, trust: TrustContext, options: {
   expectedMonitor?: string;
   recordedManifest?: unknown;
-  studio?: { principalId: string; agentId: string; trial: NonNullable<RunManifest["trial"]>; provider: string; model: string | null };
+  studio?: { principalId: string; agentId: string; practice?: boolean; trial: NonNullable<RunManifest["trial"]>; provider: string; model: string | null };
 } = {}) {
   if (process.env.AMC_NO_SIGN === "1" || resolveSessionStoreBackend(workspace) !== "sqlite")
     throw new Error("A signed SQLite ledger is required.");
@@ -159,7 +176,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
   const projected = describeRecordedRun(workspace, rows.map(row => evidenceWithOpenedMetadata(workspace, row as EvidenceEvent)),
     descriptor.agentId, monitor, studio && {
       trigger: runTrigger(monitor, "studio", "LOCAL_USER", studio.principalId),
-      agentId: studio.agentId, trial: studio.trial, expectedProvider: studio.provider,
+      agentId: studio.agentId, trial: studio.trial, expectedProvider: studio.provider, practice: !!studio.practice,
       ...(studio.model ? { expectedModel: studio.model } : {})
     });
   const body = runManifestSchema.parse({

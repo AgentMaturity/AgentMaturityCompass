@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { replyCheck } from "./replyCheckSchema.js";
+import { replyCheck, type ReplyVerdict } from "./replyCheckSchema.js";
 export { REPLY_TYPE, checkReservation, checkVerdict, withoutReplyProof } from "./replyCheckSchema.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 
@@ -60,7 +60,9 @@ export const runManifestSchema = z.strictObject({
   trial: z.strictObject({ reviewDigest: hash, headDigest: hash, answersDigest: hash, packDigest: hash.nullable(),
     approval: z.strictObject({ planDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), entrySha256: hash, registrySha256: hash,
       approvalRequestSha256: hash }).optional(),
-    connection: z.enum(["sample", "key", "configured", "local", "chatgpt"]), check: replyCheck.optional() }).nullable(),
+    connection: z.enum(["sample", "key", "configured", "local", "chatgpt"]), check: replyCheck.optional(),
+    // Older files contain untyped block digests. Never infer the role of a block from its position alone.
+    replyTextBlock: z.number().int().nonnegative().optional() }).nullable(),
   replies: z.array(hash),
   endings: z.array(z.enum(["complete", "cancelled", "error", "interrupted", "max_steps", "max_tokens", "blocked", "unknown"]))
 }).refine(run => {
@@ -71,12 +73,27 @@ export const runManifestSchema = z.strictObject({
   run.endings.length === 1 && run.endings[0] === "complete" && run.replies.length > 0 &&
   run.requests.length === 1 && run.requests[0]?.toolSchemaSha256 === null &&
   run.harnesses.length === 1 && run.harnesses[0]?.tools?.length === 0
-), "A guided example must record one completed tool-free turn.").refine(run => !run.trial?.approval || (
+), "A guided example must record one completed tool-free turn.").refine(run =>
+  run.trial?.replyTextBlock === undefined || (!run.trial.check && run.trial.replyTextBlock < run.replies.length),
+  "A reply text position must identify a recorded block in a trial without reply checks.").refine(run => !run.trial?.approval || (
   run.trial.connection === "local" && run.requests[0]?.providerId === "ondevice" && run.harnesses[0]?.model.providerId === "ondevice" &&
   run.harnesses[0]?.model.model === run.requests[0].model && run.identity.trigger?.kind === "studio" &&
   run.identity.credential === "studio-session" && typeof run.harnesses[0].policy.compiled === "string"
 ), "An approved example requires the recorded local provider, signed-in Studio user and compiled policy.");
 export type RunManifest = z.infer<typeof runManifestSchema>;
+/** Call only after authenticating the record and any attached whole-text proof. */
+export function replyFileTarget(run: Pick<RunManifest, "trial" | "replies">, verdict?: Pick<ReplyVerdict, "textDigest"> | null) {
+  if (!run.trial || !run.replies.length || !!run.trial.check?.proof !== !!verdict) return;
+  const { replyTextBlock } = run.trial;
+  if (verdict) {
+    if (replyTextBlock !== undefined || (run.replies.length === 1 && run.replies[0] !== verdict.textDigest)) return;
+    return { source: "check" as const, digest: verdict.textDigest };
+  }
+  if (run.trial.check || replyTextBlock === undefined) return;
+  const digest = run.replies[replyTextBlock];
+  if (digest) return { source: "block" as const, digest };
+}
+
 export const fileSchema = z.strictObject({
   kind: z.literal("amc.signed-run/v2"), publicKeyPem: z.string().min(1).max(2048),
   envelope: z.strictObject({ payloadType: z.literal(MANIFEST_PAYLOAD), payload: z.string().max(4_000_000),

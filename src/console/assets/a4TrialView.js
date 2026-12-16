@@ -362,7 +362,7 @@ export function result(project, task, events, details) {
         ${btn("Save evidence", "evidence", true)}
         <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
         <div id="trialEvidence" hidden>
-          ${!task.trial?.practice && output ? '<button class="secondary" type="button" id="trialReplyFile">Save reply as text</button><small>Includes the entire reply. Check the text before sharing it.</small>' : ""}
+          ${!task.trial?.practice && output ? '<button class="secondary" type="button" id="trialReplyFile" hidden>Save reply as text</button><small id="trialReplyHint" role="status"></small>' : ""}
           <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
           <label for="trialCode">Run check code</label>
           <textarea id="trialCode" rows="4" readonly spellcheck="false" autocomplete="off"></textarea>

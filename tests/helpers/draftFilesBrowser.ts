@@ -25,6 +25,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     expect(reply.suggestedFilename()).toBe("AMC-draft-" + i + ".txt");
     const payload = JSON.parse(Buffer.from(JSON.parse(evidence.toString()).envelope.payload, "base64").toString());
     expect(payload.replies).toEqual([sha256Hex(text)]);
+    expect(payload.trial.replyTextBlock).toBe(0);
     saved.push({ code, evidence, text });
   }
   const [checker] = await Promise.all([page.waitForEvent("download"),
@@ -75,6 +76,35 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       await checkRun();
       await check(offline.locator("#status")).toContainText("do not match");
       await check(reply).toBeHidden();
+    }
+    // With a fresh test key, emulate a real older record and an invalid text index.
+    const { ed25519Signer, signDsse } = await import("../../src/attest/dsse.js");
+    const { runCheckCode, verifyRunCode } = await import("../../src/attest/runManifestVerification.js");
+    const { generateKeyPairSync } = await import("node:crypto");
+    const { default: jcs } = await import("canonicalize");
+    const signer = ed25519Signer(generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+    const file = JSON.parse(saved[0]!.evidence.toString());
+    const payload = JSON.parse(Buffer.from(file.envelope.payload, "base64").toString());
+    delete payload.trial.replyTextBlock;
+    for (const valid of [true, false]) {
+      if (!valid) payload.trial.replyTextBlock = payload.replies.length;
+      const envelope = signDsse(file.envelope.payloadType, Buffer.from(jcs(payload)!), signer);
+      const record = { ...file, envelope, publicKeyPem: signer.publicKeyPem };
+      const pin = runCheckCode(signer.keyid, envelope.payload);
+      await offline.getByLabel("Evidence file").setInputFiles({ name: "legacy.json", mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(record)) });
+      await code.fill(pin);
+      await checkRun();
+      if (valid) {
+        expect(verifyRunCode(record, pin).run.trial?.replyTextBlock).toBeUndefined();
+        await check(offline.locator("#status")).toContainText("Signature and run match");
+        await check(offline.locator("#replyLimit")).toBeVisible();
+      } else {
+        expect(() => verifyRunCode(record, pin)).toThrow();
+        await check(offline.locator("#status")).toContainText("could not be verified");
+      }
+      await check(offline.locator("#replyFile")).toBeHidden();
+      await check(result).toBeEmpty();
     }
     expect(errors).toEqual([]);
   } finally { await context.close(); }

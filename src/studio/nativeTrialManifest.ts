@@ -1,4 +1,5 @@
 import { sha256Hex } from "../utils/hash.js";
+import { replyFileTarget } from "../attest/runManifestSchema.js";
 import { exportRunManifest } from "../attest/runManifest.js";
 import { verifyRunWithReply, verifyRunManifest } from "../attest/runManifestVerification.js";
 import { readReplyCheck } from "../attest/replyLedger.js";
@@ -27,7 +28,7 @@ function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: s
     throw new NativeTaskServiceError("TRIAL_UNFINISHED", 409, "The original signed reply check is unavailable.");
   const check = stored && { ...stored.check, ...(proof ? { proof } : {}) };
   const exported = exportRunManifest(workspace, sessionId, trust, { recordedManifest: stored?.recordedManifest, studio: {
-    agentId: task.agentId, provider: task.provider, model: task.model, principalId: task.principalId,
+    agentId: task.agentId, provider: task.provider, model: task.model, principalId: task.principalId, practice: !!task.trial.practice,
     trial: { reviewDigest, headDigest, answersDigest, packDigest, connection, ...(approval ? { approval } : {}), ...(check ? { check } : {}) }
   } });
   return exported;
@@ -53,12 +54,12 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
 }
 
 export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, options: { recordedOnly?: boolean } = {}) {
-  const exported = trialRecord(workspace, task, sessionId, projectId, trust, options);
-  if (task.trial?.checksDigest) {
-    return { ...exported, replyCheck: verifyRunWithReply(exported.manifest, exported.keyFingerprint).verdict };
-  }
+  const record = trialRecord(workspace, task, sessionId, projectId, trust, options);
+  const { run, verdict } = verifyRunWithReply(record.manifest, record.keyFingerprint);
+  const replyTextSha256 = replyFileTarget(run, verdict)?.digest;
+  const exported = { ...record, ...(replyTextSha256 ? { replyTextSha256 } : {}) };
+  if (task.trial?.checksDigest) return { ...exported, replyCheck: verdict };
   if (!task.trial?.practice) return exported;
-  const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);
   if (Date.now() - run.startedAt > practiceWindow) return { ...exported, practiceStatus: "expired" as const };
   try {
     const { selection, observation } = observeStudioPractice(workspace, task, run, trust);

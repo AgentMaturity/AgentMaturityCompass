@@ -128,6 +128,9 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     expect(keyFingerprint).toBe(pin);
     const { verifyRunManifest } = await import("../../src/attest/runManifestVerification.js");
     const run = verifyRunManifest(manifest, pin);
+    const displayed = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
+    expect.soft(response.body.data.replyTextSha256).toBe(sha256Hex(displayed));
+    expect.soft(run.trial?.replyTextBlock).toBe(checked ? undefined : 0);
     if (checked) {
       const proof = run.trial?.check?.proof;
       expect(proof).toBeDefined();

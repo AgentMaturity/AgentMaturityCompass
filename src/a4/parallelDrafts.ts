@@ -1,6 +1,7 @@
 import YAML from "yaml";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
+import { redactSdkText } from "../sdk/amcEvidence.js";
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { assertActionPolicyWriterReady, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
@@ -13,7 +14,7 @@ import { matchesTrialConnection } from "../studio/nativeTrial.js";
 import { assertQueueText, draftChildId, taskQueue, type DraftDelivery } from "../studio/taskQueueStore.js";
 import { actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
 import { sha256Hex } from "../utils/hash.js";
-import { a4Fail, readJson, type A4Route } from "./a4Router.js";
+import { a4Fail, assertNoSecrets, readJson, type A4Route } from "./a4Router.js";
 import { headSeqSchema } from "./a4Schema.js";
 import { combineDrafts, draftName } from "./draftWorktrees.js";
 import { localOwner, modelName, prepareReview } from "./trialRouter.js";
@@ -80,9 +81,12 @@ async function reply(route: A4Route, projectId: string, child: Plan["pair"][numb
     if (!descriptor || descriptor.trial?.reviewDigest !== binding.reviewDigest) throw changed();
     const { textBlocks } = readTrialReply(route.workspace, descriptor, run);
     const text = textBlocks.join("");
-    if (!text.trim() || text.includes("\0") || Buffer.byteLength(text) > 65_536 || text !== Buffer.from(text).toString()) throw changed();
+    // This endpoint and the ZIP both contain the original bytes. Never return text hidden by Studio.
+    if (!text.trim() || /[\0\u202a-\u202e\u2066-\u2069]/u.test(text) || Buffer.byteLength(text) > 65_536 ||
+        text !== Buffer.from(text).toString() || redactSdkText(text) !== text) throw changed();
+    assertNoSecrets({ text }, "This draft");
     return { taskId, sessionId, file, text, replySha256: sha256Hex(text), sealEventHash: run.sealEventHash };
-  } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both replies. No files were combined."); }
+  } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined."); }
 }
 
 async function handle(route: A4Route, projectId: string, action: string) {

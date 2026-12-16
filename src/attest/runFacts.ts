@@ -13,6 +13,7 @@ type Trigger = NonNullable<Identity["trigger"]>;
 export interface StudioManifestContext {
   readonly trigger: Trigger;
   readonly trial: RunManifest["trial"];
+  readonly practice?: boolean;
   readonly agentId: string;
   readonly expectedModel?: string;
   readonly expectedProvider?: string;

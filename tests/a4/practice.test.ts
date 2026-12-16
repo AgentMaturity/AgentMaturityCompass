@@ -18,17 +18,37 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { inboxReference } from "../reference-agents/inbox.js";
 import { aspireAnswers } from "./a4Harness.js";
 
-test("a text file needs a single recorded reply block or a signed whole-text check", async () => {
-  const { readReplyText, replyFileTarget } = await import("../../src/attest/offlineChecker.js");
+test("Studio offers only exact reply bytes and keeps masked values hidden", async () => {
+  const { exactReplyBytes } = await import("../../src/console/assets/replyTextFile.js");
+  const { redactSdkText } = await import("../../src/sdk/amcEvidence.js");
+  const original = "sk-" + "X".repeat(46);
+  const masked = redactSdkText(original);
+  expect(masked).not.toBe(original);
+  expect(await exactReplyBytes(masked, sha256Hex(original))).toBeUndefined();
+  const text = "  Mão — reading B\r\n二\n";
+  expect(await exactReplyBytes(text, sha256Hex(text))).toEqual(new TextEncoder().encode(text));
+  expect(await exactReplyBytes(text.trim(), sha256Hex(text))).toBeUndefined();
+  for (const bad of ["\ufefftest", "a\0b", " \t", "x".repeat(65_537), "\ud800"])
+    expect(await exactReplyBytes(bad, sha256Hex(bad))).toBeUndefined();
+});
+
+test("a text file needs a single recorded text block or a signed whole-text check", async () => {
+  const { readReplyText } = await import("../../src/console/assets/replyTextFile.js");
+  const { replyFileTarget } = await import("../../src/attest/offlineChecker.js");
   const text = "  Mão — reading B\r\n二\n";
   const bytes = Buffer.from(text);
   const hash = sha256Hex(bytes);
   const trial = { connection: "sample" as const, reviewDigest: hash, answersDigest: hash, headDigest: hash, packDigest: null };
-  const row = { trial, replies: [hash] };
-  expect(replyFileTarget(row)).toEqual({ source: "block", digest: hash });
+  const row = { trial: { ...trial, replyTextBlock: 0 }, replies: [hash] };
+  expect.soft(replyFileTarget({ trial, replies: [hash] })).toBeUndefined();
+  expect.soft(replyFileTarget(row)).toEqual({ source: "block", digest: hash });
+  // A thinking block may precede the only text block. The signed position identifies the text.
+  expect.soft(replyFileTarget({ trial: { ...trial, replyTextBlock: 1 }, replies: ["0".repeat(64), hash] }))
+    .toEqual({ source: "block", digest: hash });
   expect(replyFileTarget({ ...row, trial: null })).toBeUndefined();
   expect(replyFileTarget({ ...row, replies: [] })).toBeUndefined();
-  expect(replyFileTarget({ ...row, replies: [hash, hash] })).toBeUndefined();
+  expect(replyFileTarget({ trial, replies: [hash, hash] })).toBeUndefined();
+  expect(replyFileTarget({ trial: { ...trial, replyTextBlock: 1 }, replies: [hash] })).toBeUndefined();
   expect(replyFileTarget(row, { textDigest: hash })).toBeUndefined();
   expect(readReplyText(bytes)).toBe(text);
   expect(readReplyText(Buffer.alloc(65_536, 65))).toHaveLength(65_536);
@@ -127,7 +147,10 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
         } finally { clock.mockRestore(); }
       }
       expect(response.body.data.practiceStatus).toBe("available");
-      const { practice } = response.body.data;
+      // Practice receipts commit to the complete manifest. Preserve their original signed shape.
+      const { practice, manifest, runCode } = response.body.data;
+      expect(verifyRunCode(manifest, runCode).run.trial?.replyTextBlock).toBeUndefined();
+      expect(response.body.data.replyTextSha256).toBeUndefined();
       expect(practice).toMatchObject({ attempts: i + 1, incomplete: 0, review: reviewDigest, source: "studio" });
       expect(practice.checks).toHaveLength(10);
       expect(JSON.stringify(practice)).not.toContain("Inbox helper");
@@ -179,6 +202,35 @@ if (process.env.AMC_TEST_CANCEL_CHECKER === "1") test("four cancelled examples l
     }
   } finally { server.closeAllConnections(); server.close(); await f.close(); }
 }, 180_000);
+
+if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a pair never offers a reply that Studio would mask", async () => {
+  const synthetic = "sk-" + "X".repeat(46);
+  const server = localTaskModel("inbox-fixture", () => "Fictional example " + synthetic);
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+  try {
+    server.listen(9931, "127.0.0.1");
+    await once(server, "listening");
+    const { path, body } = await draft(f);
+    const send = (name: string, input: object) => f.request(path + "/trial/drafts/" + name, { body: input });
+    const input = { ...body, practice: undefined, level: "separate", drafts: [
+      { file: "one.txt", example: "Draft an invitation for Tuesday." },
+      { file: "two.txt", example: "Draft an invitation for Friday." }
+    ] };
+    const preview = await send("review", input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const approved = { ...input, confirmed: true, reviewDigest: preview.body.data.reviewDigest };
+    const run = await send("run", approved);
+    expect(run.body.data?.state, JSON.stringify(run.body)).toBe("working");
+    await expect.poll(async () => {
+      const result = await send("read", approved);
+      return result.body.data?.state ?? result.body.code;
+    }, { timeout: 90_000, interval: 750 }).not.toBe("working");
+    const read = await send("read", approved);
+    expect.soft(JSON.stringify(read.body).includes(synthetic)).toBe(false);
+    expect(read.status).toBe(409);
+    expect(read.body.code).toBe("A4_EVIDENCE_UNAVAILABLE");
+  } finally { await f.close(); server.closeAllConnections(); server.close(); }
+}, 150_000);
 
 if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh example to an earlier signed configuration and reports a changed result", async () => {
   const sent: string[] = [];

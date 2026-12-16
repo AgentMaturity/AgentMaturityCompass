@@ -242,7 +242,6 @@ el("replyText").addEventListener("change", async () => {
 });
 
 function clearPair() {
-  clearReply();
   pairSequence++;
   el("pairResult").replaceChildren();
   el("compareButton").disabled = false;
@@ -252,6 +251,7 @@ function reset() {
   current = undefined;
   target = undefined;
   clearPair();
+  clearReply();
   el("replyFile").open = false;
   el("replyFile").hidden = true;
   el("replyLimit").hidden = true;

@@ -1,3 +1,4 @@
+import { exactReplyBytes } from "./replyTextFile.js";
 import { esc } from "./a4View.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -100,11 +101,9 @@ export function saveFile(bytes, name, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
 }
 
-/** The signed record omits the reply. Save its original UTF-8 bytes only on request. */
-export function saveReplyText(text, name) {
-  const bytes = new TextEncoder().encode(text);
-  if (!text.trim() || bytes.length > 65_536 || text.includes("\0") || new TextDecoder().decode(bytes) !== text)
-    throw new Error("This reply cannot be saved as an exact plain text file. Keep the signed record.");
+export async function saveReplyText(text, expected, name) {
+  const bytes = await exactReplyBytes(text, expected);
+  if (!bytes) throw new Error("This reply cannot be saved as an exact plain text file. Keep the signed record.");
   saveFile(bytes, name, "text/plain;charset=utf-8");
 }
 

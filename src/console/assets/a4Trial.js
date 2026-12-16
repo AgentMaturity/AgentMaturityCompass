@@ -7,6 +7,7 @@ import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
 import { changedExample, pairMessage, pairResult, reviewPair, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
+import { exactReplyBytes } from "./replyTextFile.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -69,6 +70,22 @@ export async function mountTrial(session) {
     url.search = new URLSearchParams({ try: "1", project: project.projectId, ...(id ? { task: id } : {}) });
     history.replaceState(null, "", url);
   };
+  // Only the reply displayed for this result can become a separate download.
+  const displayedReplies = new WeakMap();
+  async function prepareReplyFile(button, expected, runCode) {
+    button.hidden = true;
+    button.onclick = null;
+    const bytes = await exactReplyBytes(displayedReplies.get(button), expected).catch(() => undefined);
+    if (!editorActive() || button !== el("trialReplyFile")) return;
+    el("trialReplyHint").textContent = bytes ? "Includes the entire reply. Check the text before sharing it."
+      : "Studio could not match the displayed reply to the record. Some text may be hidden. Keep the signed record.";
+    if (!bytes) return;
+    button.hidden = false;
+    button.onclick = () => {
+      if (editorActive() && !busy && button === el("trialReplyFile") && !el("trialEvidence").hidden)
+        saveFile(bytes, "AMC-reply-" + runCode.slice(-12) + ".txt", "text/plain;charset=utf-8");
+    };
+  }
   function draw(next, html, focus = true) {
     if (!editorActive()) return;
     // A failed navigation leaves the current form and its selected checks usable.
@@ -341,7 +358,8 @@ export async function mountTrial(session) {
     if (action === "pair-save") return savePair(pairReceipt);
     if (action === "pair-text-0" || action === "pair-text-1") {
       const i = Number(action.at(-1));
-      return saveReplyText(pairResultData.children[i].text, "AMC-draft-" + (i + 1) + ".txt");
+      const { text, replySha256 } = pairResultData.children[i];
+      return saveReplyText(text, replySha256, "AMC-draft-" + (i + 1) + ".txt");
     }
     if (action.startsWith("pair-proof-")) {
       const i = Number(action.at(-1));
@@ -448,15 +466,8 @@ export async function mountTrial(session) {
         incomplete: poll.truncated || task.droppedEvents > 0, latest: currentProject, pack, draft, assessment, report,
         wording: task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined
       }));
-      // Capture the same raw events as the visible reply. Never export a formatted preview or another task.
       const button = el("trialReplyFile");
-      if (button) {
-        const text = view.replyText(poll.events);
-        button.addEventListener("click", () => {
-          if (!current() || button !== el("trialReplyFile") || el("trialEvidence").hidden) return;
-          void perform(() => saveReplyText(text, "AMC-reply-" + el("trialCode").value.slice(-12) + ".txt"));
-        });
-      }
+      if (button) displayedReplies.set(button, view.replyText(poll.events));
       mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
     } catch (error) {
       if (!current()) return;
@@ -608,13 +619,15 @@ export async function mountTrial(session) {
     else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);
     else if (action === "evidence") void perform(async () => {
       const { taskId, sessionId } = task;
-      const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
+      const { manifest, runCode, replyTextSha256 } = await post(path() + "/trial/manifest", { taskId, sessionId });
       if (task.taskId !== taskId || task.sessionId !== sessionId || !el("trialEvidence")) return;
       el("trialCode").value = runCode;
       el("trialEvidence").hidden = false;
       saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
       el("trialStatus").textContent = "Evidence file prepared. Keep your run check code separately.";
       el("trialCode").focus();
+      const button = el("trialReplyFile");
+      if (button) await prepareReplyFile(button, replyTextSha256, runCode);
     });
     else if (action === "copy" || action === "code") void perform(async () => {
       const prompt = el(action === "code" ? "trialCode" : "trialCopy");

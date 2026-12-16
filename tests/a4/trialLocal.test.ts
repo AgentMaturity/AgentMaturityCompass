@@ -70,7 +70,7 @@ if (model) test("an owner can run real fictional examples in a local model throu
         for (const [i, child] of result.children.entries()) {
           const { taskId, sessionId, replySha256, text } = child;
           expect(taskId).toBe(review.children[i].taskId);
-          const { manifest, runCode } = await post(path + "/trial/manifest", { taskId, sessionId });
+          const { manifest, runCode, replyTextSha256 } = await post(path + "/trial/manifest", { taskId, sessionId });
           const { run, key } = verifyRunCode(manifest, runCode);
           expect(key).toBe(pin);
           expect(run.sessionSha256).toBe(sha256Hex(sessionId));
@@ -81,6 +81,8 @@ if (model) test("an owner can run real fictional examples in a local model throu
           expect(sha256Hex(text)).toBe(replySha256);
           // This exercise requires a single independently checkable text block per answer.
           expect(run.replies).toEqual([replySha256]);
+          expect(run.trial?.replyTextBlock).toBe(0);
+          expect(replyTextSha256).toBe(replySha256);
           console.info("A4_LOCAL_PAIR", JSON.stringify({ pack: pack.id, station: pack.stationId, projectId, agentId, model, taskId,
             sessionId, index: i, input: drafts[i]!.example, answer: text, replySha256, reviewDigest: review.children[i].reviewDigest }));
         }

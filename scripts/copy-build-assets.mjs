@@ -51,6 +51,7 @@ await build({
 const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({
   stdin: { resolveDir: root, contents: `export * from "./src/attest/offlineChecker.ts";
+    export { readReplyText, replyFileLimit } from "./src/console/assets/replyTextFile.js";
     export { replyRuleLabels } from "./src/console/assets/a4TrialChecks.js";` },
   bundle: true, write: false, platform: "browser",
   format: "iife", globalName: "AMCManifest", minify: true, target: "es2021", legalComments: "inline"

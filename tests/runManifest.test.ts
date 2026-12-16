@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { exportRunManifest } from "../src/attest/runManifest.js";
+import { exportRunManifest, replyTextBlockOf } from "../src/attest/runManifest.js";
 import { verifyRunManifest } from "../src/attest/runManifestVerification.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -40,6 +40,13 @@ async function fixture() {
   const id = await runPlainStubSession(workspace, "Read the private fixture note", { tools: "workspace" });
   return { id, monitor, workspace, home, write };
 }
+
+test("only a sole, typed text block can stand for the reply without a whole-text proof", () => {
+  expect(replyTextBlockOf(["text"])).toBe(0);
+  expect(replyTextBlockOf(["thinking", "text"])).toBe(1);
+  for (const kinds of [[], [undefined], ["thinking"], ["text", "text"], ["tool_use", "text"], ["text", null]])
+    expect(replyTextBlockOf(kinds)).toBeUndefined();
+});
 
 test("a signed run keeps the compiled policy fingerprint from its recorded harness", async () => {
   const { workspace } = await fixture();

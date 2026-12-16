@@ -19,7 +19,7 @@ const repeatSuggestion = scripted && process.env.AMC_SUGGESTION_BROWSER === "1";
 const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
 
 type Downloaded = { file: string; code: string };
-async function compareOffline(browser: Browser, path: string, first: Downloaded, second: Downloaded) {
+async function compareOffline(browser: Browser, path: string, first: Downloaded, second: Downloaded & { reply: string }) {
   const { expect: check } = await import("@playwright/test");
   const context = await browser.newContext({ serviceWorkers: "block", viewport: size(360, 800) });
   try {
@@ -34,6 +34,10 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     await page.getByLabel("Evidence file").setInputFiles(second.file);
     await currentCode.fill(second.code);
     await page.getByRole("button", { name: "Check this run" }).click();
+    await page.getByText("Check a reply file", { exact: true }).click({ timeout: 8000 });
+    const match = page.locator("#replyResult");
+    await page.getByLabel("Reply text file").setInputFiles(second.reply);
+    await check(match).toContainText("This file matches the text AMC checked");
     await page.getByText("Compare with an earlier run", { exact: true }).click({ timeout: 8000 });
     const file = page.getByLabel("Earlier file"), code = page.getByLabel("Earlier code");
     await file.setInputFiles(first.file);
@@ -44,6 +48,7 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     await check(result).toBeEmpty();
     await compare();
     await check(result).toContainText("Both records verified");
+    await check(match).toContainText("This file matches the text AMC checked");
     await check(result).toContainText("Request bodyChanged");
     if (scripted) await check(result).toContainText("Reply textIdentical");
     await check(result).not.toContainText("asteroid lamp");
@@ -655,6 +660,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save evidence")]);
       return file;
     };
+    // A shortened or masked display must not be downloadable as the signed answer.
+    const [record] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/trial/manifest")), downloadEvidence()]);
+    const data = await record.json();
+    await check(page.locator("#trialReplyFile")).toBeVisible();
+    await page.route("**/trial/manifest", route => route.fulfill({
+      json: { ...data, data: { ...data.data, replyTextSha256: "1".repeat(64) } }
+    }), { times: 1 });
+    await downloadEvidence();
+    await check(page.locator("#trialReplyHint")).toContainText("could not match the displayed reply");
+    await check(page.locator("#trialReplyFile")).toBeHidden();
+    await check(page.getByLabel("Run check code")).toHaveValue(data.data.runCode);
     const file = await downloadEvidence();
     const [downloadedReply] = await Promise.all([page.waitForEvent("download"), click("Save reply as text")]);
     const replyText = await readFile(await downloadedReply.path());
@@ -926,7 +942,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       if (scripted) await check(page.locator("#trialComparison")).toContainText("The request changed. The reply stayed the same.");
       await see("repeat-result");
       const before = { file: await liveFile.path(), code: liveCode };
-      const after = { file: await (await downloadEvidence()).path(), code: await page.getByLabel("Run check code").inputValue() };
+      const afterFile = await downloadEvidence();
+      const [afterReply] = await Promise.all([page.waitForEvent("download"), click("Save reply as text")]);
+      const after = { file: await afterFile.path(), code: await page.getByLabel("Run check code").inputValue(), reply: await afterReply.path() };
       await compareOffline(browser, checkerPath, before, after);
       if (process.env.AMC_COMPARE_WEBKIT === "1") {
         const reader = await (await import("@playwright/test")).webkit.launch();
