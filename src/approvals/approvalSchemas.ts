@@ -127,6 +127,12 @@ export type ApprovalConsumedRecord = z.infer<typeof approvalConsumedSchema>;
 export type ApprovalRequestStatus = z.infer<typeof approvalRequestStatusSchema>;
 export type ApprovalDecisionKind = z.infer<typeof approvalDecisionKindSchema>;
 
+/** Legacy decisions omit the review digest. A recorded digest must always match the reviewed request. */
+export function decisionMatchesRequest(decision: ApprovalDecisionRecord, request: ApprovalRequestRecord | null): boolean {
+  return decision.requestDigestSha256 === undefined ||
+    (request !== null && decision.requestDigestSha256 === approvalRequestBindingDigest(request));
+}
+
 /**
  * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out
  * so every record digests the same under every AMC version, including verifiers that predate it (a4Verify recomputes this

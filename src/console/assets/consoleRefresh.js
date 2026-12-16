@@ -55,6 +55,7 @@ async function checkRestored(win) {
     return;
   }
   body.style.display = "";
+  watch.onResume?.();
 }
 
 /**

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addUser, authenticateUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
 
-import { approvalConsumptionPaths, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
 
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initBudgets } from "../src/budgets/budgets.js";
@@ -810,6 +810,35 @@ describe("the ToolHub approval in Studio", () => {
       expect((await detail(other, owner)).call?.approveHere).toBe(true);
     } finally { await api.close(); }
   });
+
+  it.each(["other request", "unreadable", "missing file"] as const)(
+    "holds both live commands after an unidentifiable vote (%s), even after repair", async fault => {
+      const { api, owner, signIn, request, detail, review } = await openReview();
+      try {
+        const url = await request(), other = await request();
+        const reviewer = signIn("reviewer");
+        const first = await detail(url, owner);
+        expect((await review(url, first.requestDigestSha256)).status).toBe(200);
+        expect((await detail(url, reviewer)).call?.approveHere).toBe(true);
+        expect((await detail(other, owner)).call?.approveHere).toBe(true);
+        const params = { workspace, agentId, approvalRequestId: url.slice(url.lastIndexOf("/") + 1) };
+        const [row] = listApprovalDecisions(params);
+        const path = join(approvalConsumptionPaths(params).decisions, row!.approvalDecisionId + ".json");
+        const original = readFileSync(path);
+        try {
+          if (fault === "missing file") rmSync(path);
+          else writeFileSync(path, fault === "unreadable" ? "{" :
+            JSON.stringify({ ...row, approvalRequestId: other.slice(other.lastIndexOf("/") + 1) }));
+          expect.soft(inspectApprovalChainIntegrity(params).valid).toBe(false);
+          const activity = await fetch(new URL(readPath("activity", url), api.url), { headers: owner });
+          expect(activity.status).toBe(200);
+          expect(await activity.text()).toContain(fault === "missing file" ? "DECISION_ARTIFACT_MISSING" : "DECISION_INTEGRITY_INVALID");
+        } finally { writeFileSync(path, original); }
+        expect.soft((await detail(url, reviewer)).call?.approveHere).not.toBe(true);
+        expect((await detail(other, owner)).call?.approveHere).not.toBe(true);
+      } finally { await api.close(); }
+    }
+  );
 
   it("hides private output in the execution journal response and history after ticketed dispatch", async () => {
     const { api, tickets, lease, request } = await openReview();

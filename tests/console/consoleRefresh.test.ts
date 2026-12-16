@@ -131,24 +131,33 @@ describe("org event stream", () => {
     vm.runInContext(app.slice(start, app.indexOf("\n}\n", app.indexOf("function subscribeOrgSse(", start)) + 3), context);
     const subscribe = context.subscribeOrgSse as (fn: (event: { type: string }) => void, key?: string) => void;
     const send = (type: string) => listeners.get(type)!({ data: JSON.stringify({ type }) });
-    return { subscribe, send, opened: () => opened, close, page };
+    return { subscribe, send, opened: () => opened, close, page, resumeOrgSse: context.resumeOrgSse as () => void };
   }
 
-  test("leaving closes live updates and a restored page gets one fresh connection", () => {
-    const { subscribe, send, opened, page, close } = stream();
-    const view = vi.fn(), count = vi.fn();
+  test.each([
+    ["industrypacks", true, true], ["home", true, false], ["approvals", true, false], ["industrypacks", false, false]
+  ] as const)("a restored %s page waits for the session (%s) before reconnecting (%s)", async (viewName, signedIn, resume) => {
+    const { subscribe, send, opened, page, close, resumeOrgSse } = stream();
+    const view = vi.fn(), count = vi.fn(), reload = vi.fn();
+    const win = Object.assign(page, { location: { reload }, document: { body: { style: { display: "" } } } });
+    reloadWhenRestored({ page: viewName, userId: "owner", currentUser: () => ({ userId: "owner" }),
+      signedIn: async () => signedIn, onResume: resumeOrgSse }, win as unknown as Window & typeof globalThis);
     subscribe(view);
-    page.dispatchEvent(new Event("pagehide"));
+    const show = () => page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
     expect(close).toHaveBeenCalledTimes(1);
     subscribe(count, "count");
     send("APPROVAL_DENIED");
     expect(view).not.toHaveBeenCalled();
+    show();
+    show();
     expect(opened()).toBe(1);
-    page.dispatchEvent(new Event("pageshow"));
-    page.dispatchEvent(new Event("pageshow"));
-    expect(opened()).toBe(2);
+    expect(win.document.body.style.display).toBe("none");
+    await Promise.resolve();
+    expect(reload).toHaveBeenCalledTimes(resume ? 0 : 1);
+    expect(opened()).toBe(resume ? 2 : 1);
     send("APPROVAL_DENIED");
-    for (const update of [view, count]) expect(update).toHaveBeenCalledTimes(1);
+    for (const update of [view, count]) expect(update).toHaveBeenCalledTimes(resume ? 1 : 0);
   });
 
   test("two subscribers on one page both receive an approval event, over one stream", () => {
@@ -340,7 +349,7 @@ describe("Your tasks on the task page", () => {
 
 describe("where app.js wires the refresh paths", () => {
   test("every signed-in page checks the session when restored from the back-forward cache", () => {
-    expect(bodyOf(app, "async function renderPage()")).toContain("reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser });");
+    expect(bodyOf(app, "async function renderPage()")).toContain("reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser, onResume: resumeOrgSse });");
   });
 
   test("Home subscribes its approvals tile to the org event stream only for a person who has a count", () => {

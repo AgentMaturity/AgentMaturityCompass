@@ -1,7 +1,7 @@
 import { isReportDisclosure } from "../audit/disclosureTools.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
-import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
+import { decisionMatchesRequest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { esignCountable } from "../esign/esignQuorum.js";
 
@@ -118,7 +118,7 @@ export function evaluateApprovalQuorum(params: {
     if (decision.approvalRequestId !== request.approvalRequestId) {
       continue;
     }
-    if (decision.requestDigestSha256 !== undefined && decision.requestDigestSha256 !== approvalRequestBindingDigest(request)) continue;
+    if (!decisionMatchesRequest(decision, request)) continue;
     if (!hasAllowedRole(decision.roles, allowedRoles)) {
       continue;
     }

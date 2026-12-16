@@ -2929,11 +2929,11 @@ window.addEventListener("pagehide", () => {
   orgEventStream?.close();
   orgEventStream = null;
 });
-window.addEventListener("pageshow", () => {
+function resumeOrgSse() {
   if (!orgPaused) return;
   orgPaused = false;
   if (orgSseHandlers.size) subscribeOrgSse();
-});
+}
 function subscribeOrgSse(onUpdate, key = "page") {
   if (typeof onUpdate === "function") orgSseHandlers.set(key, onUpdate);
   if (orgPaused || orgEventStream || typeof EventSource === "undefined") {
@@ -3955,7 +3955,7 @@ async function renderPage() {
   }
   decorateShell();
   document.getElementById("claimStrip")?.removeAttribute("hidden");
-  reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser });
+  reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser, onResume: resumeOrgSse });
 
   const me = getCurrentUser();
   if (me) {
