@@ -11,6 +11,14 @@ export function planDecision(readiness, ctx) {
     approved: step.status === "QUORUM_MET" && step.current && !step.needsReview };
 }
 
+// The approval engine can retain the same request status after a member loses a role.
+export function planReviewMatches(project, id) {
+  const storage = project?.planStorage;
+  return Boolean(id && storage?.matchesReview === true && storage.approvalRequestId === id &&
+    !storage.canRenew && !storage.needsNewVote && !project.residencyHeld &&
+    (!project.destinationRegistry || project.destinationRegistry === "verified"));
+}
+
 // The activation card and next-step guide must agree which signed request a person may decide.
 export function planStep(ctx) {
   const storage = ctx.project?.planStorage;
@@ -24,7 +32,7 @@ export function planStep(ctx) {
   const wrongLink = Boolean(!drifted && ctx.inboxReviewId && (ctx.inboxReviewId !== id || id !== storage?.approvalRequestId));
   const held = Boolean(ctx.project?.residencyHeld || (ctx.project?.destinationRegistry && ctx.project.destinationRegistry !== "verified")
     || drifted || ["PROFILE_REQUIRED", "SETTINGS_UNAVAILABLE"].includes(storage?.status));
-  const current = !held && !wrongLink && Boolean(id && storage?.matchesReview && storage.approvalRequestId === id);
+  const current = !held && !wrongLink && planReviewMatches(ctx.project, id);
   const denied = status === "DENIED" && !storage?.canRenew;
   const needsReview = !denied && (storage?.canRenew || storage?.needsNewVote || storage?.status === "REVIEW_CHANGED" || ["EXPIRED", "CANCELLED"].includes(status));
   const canRetry = Boolean(retry && current && !needsReview && status === "QUORUM_MET");
@@ -55,10 +63,10 @@ export function retryMove(ctx) {
 }
 
 // Approval decisions live outside the project event chain. Re-read the signed projection until the plan has been applied.
-export async function planVoteChanged(state, stillCurrent) {
+export async function planVoteChanged(state, stillCurrent, root) {
   const step = planStep(state);
   if (state.project?.hold || !step.current || step.needsReview || !["PENDING", "QUORUM_MET"].includes(step.status)) return false;
   const id = state.project.planStorage.approvalRequestId;
-  const current = await stillCurrent(state.project.projectId, id, step.status).catch(() => null);
+  const current = await stillCurrent(state.project.projectId, id, step.status, root).catch(() => null);
   return id === state.project.planStorage?.approvalRequestId && current === false;
 }

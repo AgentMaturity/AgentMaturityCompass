@@ -6,6 +6,7 @@ import { apiGet, apiNativeRequest, whoami } from "./api.js";
 import { actionButton, approveOffer, currentGates, esc, held } from "./a4View.js";
 import { decidedByMe, rememberDecided } from "./a4Who.js";
 import { bindSignButtons } from "./approvalSign.js";
+import { planReviewMatches } from "./a4PlanStep.js";
 
 const API = "/api/v1/a4/projects";
 
@@ -99,25 +100,34 @@ export { rememberDecided };
 
 // A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
 const secondPeople = new Map();
+function approvalStatus(detail) {
+  return typeof detail?.status === "string" ? detail.status : detail?.status?.status;
+}
+
+function showPlanPeople(holder, id, detail) {
+  if (!holder?.isConnected || holder.dataset.a4Second !== id || !holder.dataset.planStatus) return;
+  const status = approvalStatus(detail);
+  const binding = holder.dataset.planDigest;
+  // A vote changes the status and full record hash. Each signed decision binds the stable request.
+  const verified = binding && holder.dataset.planStatus === status && detail?.request?.approvalRequestId === id &&
+    detail.requestIntegrity?.valid === true && detail.chainIntegrity?.valid === true &&
+    Array.isArray(detail.decisions) && (status !== "QUORUM_MET" || detail.decisions.length > 0) &&
+    detail.decisions.every(row => row?.requestDigestSha256 === binding);
+  if (!verified) {
+    holder.innerHTML = '<span class="muted">Reviewer names are unavailable until AMC checks this request.</span>';
+    return;
+  }
+  holder.innerHTML = approvalPeopleHtml({ status, quorum: detail.quorum }, detail);
+}
+
 export function showSecondPeople(root) {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
   const plan = holder.dataset.planStatus;
   if (!plan && secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
   apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
-    const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
-    const html = approvalPeopleHtml({ status, quorum: detail?.quorum }, detail);
-    if (plan) {
-      // The full record's hash changes when a vote changes the status. The signed
-      // decisions bind the stable request, the same digest checked by A4 at completion.
-      const binding = holder.dataset.planDigest;
-      const verified = detail?.requestIntegrity?.valid && detail?.chainIntegrity?.valid &&
-        Array.isArray(detail.decisions) && (plan !== "QUORUM_MET" || detail.decisions.length > 0) &&
-        detail.decisions.every(row => row.requestDigestSha256 === binding);
-      if (verified && binding && holder.isConnected && plan === status &&
-        detail.request?.approvalRequestId === id) holder.innerHTML = html;
-      return;
-    }
+    if (plan) return showPlanPeople(holder, id, detail);
+    const html = approvalPeopleHtml({ status: approvalStatus(detail), quorum: detail?.quorum }, detail);
     secondPeople.set(id, html);
     const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
     if (now) now.innerHTML = html;
@@ -125,14 +135,16 @@ export function showSecondPeople(root) {
 }
 
 /** A signed settings edit can change the project review without adding a project event or an engine vote. */
-export async function planReviewCurrent(projectId, id, expectedStatus) {
+export async function planReviewCurrent(projectId, id, expectedStatus, root) {
+  const holder = root?.querySelector("[data-a4-second][data-plan-status]");
   const [project, detail] = await Promise.all([
     apiNativeRequest(API + "/" + encodeURIComponent(projectId)),
     apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`)
   ]);
-  const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
-  const review = project?.planStorage;
-  return status === expectedStatus && !project?.hold && review?.matchesReview === true && review.approvalRequestId === id;
+  const current = approvalStatus(detail) === expectedStatus && !project?.hold && planReviewMatches(project, id);
+  // A first vote may leave a pending request pending. Update only the names, preserving the open form.
+  showPlanPeople(holder, id, current ? detail : null);
+  return current;
 }
 
 /** Password-bearing decisions go straight to the reviewed project, never to the generic inbox or the retry cache. */
@@ -146,7 +158,7 @@ export function bindProjectSigners(root, project, me, done) {
   bindSignButtons(root, (message, id) => {
     rememberDecided(id, me?.username);
     done(message);
-  }, undefined, { pending: id => planStillPending(project.projectId, id), submit });
+  }, undefined, { pending: id => planReviewCurrent(project.projectId, id, "PENDING"), submit });
 }
 
 /**

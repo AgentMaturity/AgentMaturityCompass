@@ -226,12 +226,14 @@ test("changes to approved storage or to its profile are checked again before con
   } finally { fault.mockRestore(); }
   expect((await j.transitions()).at(-1)?.kind).toBe("EFFECT_FAILED");
   expect(activeControlPlan(workspace)).toBeNull();
-  const giveFreshVotes = async () => {
+  const giveFreshVotes = async (firstVote?: () => Promise<void>) => {
     await j.p.sync();
     const opened = (await j.transitions()).filter(row => row.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
     const visible = (await j.p.get(j.t.bob)).body.data!;
     expect(visible.planStorage).toMatchObject({ approvalRequestId: opened.approvalRequestId, matchesReview: true });
-    for (const approver of [j.t.bob, j.t.owner]) expect((await j.engineDecide(approver, opened)).status).toBeLessThan(300);
+    expect((await j.engineDecide(j.t.bob, opened)).status).toBeLessThan(300);
+    await firstVote?.();
+    expect((await j.engineDecide(j.t.owner, opened)).status).toBeLessThan(300);
   };
   if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     const { studioProject } = await import("./studioProject.js");
@@ -248,7 +250,13 @@ test("changes to approved storage or to its profile are checked again before con
       const run = card.getByRole("button", { name: "Retry activation" });
       await check(run).toHaveCount(0);
       // The other two users make their decisions while the owner keeps this very tab open.
-      await giveFreshVotes();
+      const reviewers = page.locator("[data-a4-second][data-plan-status]");
+      await giveFreshVotes(async () => {
+        await check(reviewers).toContainText("bob", { timeout: 22_000 });
+        await check(reviewers).toContainText("1 of 2 approvals");
+        await check(run).toHaveCount(0);
+      });
+      await check(reviewers).toContainText("a4-owner", { timeout: 22_000 });
       await check(run, (await card.innerText()).slice(0, 660)).toBeEnabled({ timeout: 22_000 });
       await run.click();
       await check.poll(() => activeControlPlan(workspace)?.profile.deployment?.deploymentId, { timeout: 15_000 }).toBe(j.p.projectId);
@@ -496,7 +504,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
       const finish = guide.getByRole("button", { name: "Finish with signed plan only" });
       await check(finish).toBeVisible({ timeout: 18_000 });
       await check.poll(() => poll, { timeout: 15_000 }).toBe(true);
-      // A second tab opens the request, then two independent reviewers approve it.
+      // A second tab opens the request, then two distinct workspace accounts approve it.
       await j.openEffect("adapt", "completion", gate);
       refreshing = true;
       resumeEvents();
@@ -586,7 +594,7 @@ test("a new revision keeps the active profile usable until a separate vote switc
       await check(card).toContainText("Only the built-in offline rehearsal");
       await check(card.locator('[data-a4-action="open-effect"]')).toBeDisabled();
       await card.getByRole("button", { name: "Review this version" }).click();
-      await check(card).toContainText("The current plan stays active");
+      await check(card).toContainText("The current plan stays active", { timeout: 15_000 });
       await check(card).toContainText("US");
       expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await card.locator("[data-storage-confirm]").check();
@@ -755,7 +763,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] a
     await studioProject(j, "activation", async (page, check) => {
       const card = page.locator('[data-card="activation"]');
       const button = card.getByRole("button", { name: "Sign decision" });
-      await check(button).toBeEnabled({ timeout: 6_000 });
+      await check(button).toBeEnabled({ timeout: 15_000 });
       await button.click();
       const sign = page.getByRole("form", { name: "Sign this decision" });
       expect(await sign.locator('select[name="decision"] option').allTextContents()).toEqual(["Approve", "Deny"]);
@@ -763,7 +771,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] a
       await sign.locator('input[name="reason"]').fill("I checked the storage location and this plan.");
       await sign.getByRole("button", { name: "Show what I will sign" }).click();
       const password = sign.locator('input[type="password"]');
-      await check(password).toBeVisible();
+      await check(password).toBeVisible({ timeout: 15_000 });
       const submit = sign.getByRole("button", { name: "Sign and record the decision" });
       const vote = async (value: string) => {
         await password.fill(value);

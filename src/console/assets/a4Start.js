@@ -460,7 +460,7 @@ export function renderStartHere(ctx) {
   const live = gate && (gate.status === "PENDING" || gate.status === "QUORUM_MET") ? gate : null;
   // Once the step's own approval has its quorum, the people shown are the second request's, never the first's again.
   const approved = stage === project.stage && live?.status === "QUORUM_MET";
-  const plan = approved && stage === "adapt" ? planStep(ctx) : null;
+  const plan = stage === "adapt" && (approved || project.planStorage?.retryGateId) ? planStep(ctx) : null;
   const planVoters = plan?.current && !plan.needsReview && ["PENDING", "QUORUM_MET"].includes(plan.status);
   const second = approved && !plan ? pendingSecondRequest(ctx) : "";
   // Stopped: on hold, or this Studio cannot make the release (deployment.same_host); never only because no button is offered.

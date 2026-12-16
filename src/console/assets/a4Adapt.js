@@ -140,7 +140,7 @@ function renderActivation(ctx) {
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
       `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
       ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",
-        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}"`) : ""}</div>
+        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}" data-completion-pin="${esc(view.completionPin(ctx, { gateId: step.retry }))}"`) : ""}</div>
     ${currentRequest ? `<details class="a4-record" data-a4-open="activation:request"><summary>Review request ID</summary><code>${esc(request[0])}</code></details><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}
@@ -278,9 +278,14 @@ export function register() {
     return { label: "Reopen Adapt", path: projectPath("/reopen"), body: { ...headBinding(), toStage: "adapt", reason },
       clears: ["activation:reopen-reason"] };
   });
-  registerStageAction("adapt", "retry-activation", ({ button, headBinding, projectPath }) => {
-    if (!button.dataset.gate) throw new Error("Refresh to see the earlier review before trying again.");
-    return { label: "Retry activation", path: projectPath("/stages/adapt/complete"), body: { gateId: button.dataset.gate, ...headBinding() } };
+  registerStageAction("adapt", "retry-activation", ({ button, headBinding, projectPath, state }) => {
+    const step = planStep(state);
+    const gateId = step.retry;
+    if (!step.canRetry || state.project.hold || gateId !== button.dataset.gate ||
+      button.dataset.completionPin !== view.completionPin(state, { gateId })) {
+      throw new Error("The project changed. Check the current plan review before trying again. Nothing was sent.");
+    }
+    return { label: "Retry activation", path: projectPath("/stages/adapt/complete"), body: { gateId, ...headBinding() } };
   });
   registerStageAction("adapt", "open-effect", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("No approved completion gate is shown. Refresh first. Nothing was sent.");

@@ -530,7 +530,8 @@ function mountProject(projectId, options) {
       default: {
         // A stage lane's own action (registerStageAction): only this project's routes or a native task route, or a local
         // one (`local: true`, e.g. a read the card shows) that sends nothing here and re-renders once its `pending` settles.
-        const custom = stageAction(stage, name)?.({ button, value, headBinding, uuid, projectPath, projectId, me });
+        const custom = stageAction(stage, name)?.({ button, value, headBinding, uuid, projectPath, projectId, me,
+          state: { project: state.project, readiness: state.readiness, inboxReviewId: params.get("review") } });
         if (!custom) throw new Error(`Unknown A4 action ${name}.`);
         if (custom.local === true) return custom;
         if (typeof custom.path !== "string" || !(custom.path.startsWith(`${projectPath("")}/`) || /^\/api\/v1\/native-tasks(?:\/|$)/.test(custom.path))) {
@@ -716,7 +717,7 @@ function mountProject(projectId, options) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent)) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root)) await load();
     } catch (error) {
       if (isA4StorageHold(error)) {
         holding = true;

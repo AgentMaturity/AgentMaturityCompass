@@ -4,7 +4,7 @@
  * fills from GET /approvals/requests/:id/view (the read that writes nothing), drawn as people like the Approvals page.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as start from "../../src/console/assets/a4Start.js";
 import { approvalPeopleHtml } from "../../src/console/assets/dailyView.js";
 
@@ -55,6 +55,66 @@ describe("a second request's people in the A4 panel", () => {
     expect(view(true)).not.toContain(">first<");
     expect(view(false)).not.toContain('data-a4-second="r9"');
     expect(view(false)).not.toContain(">first<");
+  });
+
+  test("a retry shows the current replacement approval even though the project moved on to Activate", () => {
+    const base = ctx("adapt", "plan_review_opened", "QUORUM_MET");
+    const retry = (canRenew: boolean) => ({ ...base, project: { ...base.project, stage: "activate", step: "asked",
+      planStorage: { ...base.project.planStorage, retryGateId: "g7", canRenew } } });
+    expect(start.renderStartHere(retry(false) as never)).toContain('data-a4-second="r9"');
+    expect(start.renderStartHere(retry(true) as never)).not.toContain("Plan and storage reviewers");
+  });
+
+  test("a retry cannot borrow a different vote or head while the old button is visible", async () => {
+    const { register } = await import("../../src/console/assets/a4Adapt.js");
+    const { stageAction } = await import("../../src/console/assets/a4Cards.js");
+    const { completionPin } = await import("../../src/console/assets/a4View.js");
+    register();
+    const base = ctx("adapt", "plan_review_opened", "QUORUM_MET");
+    const at = (headSeq: number, id: string, canRenew = false) => ({
+      ...base, project: { ...base.project, stage: "activate", step: "asked", headSeq,
+        planStorage: { matchesReview: true, approvalRequestId: id, retryGateId: "g7", canRenew } },
+      readiness: { ...base.readiness, items: [{ id: "plan_review_opened",
+        reasonCodes: ["APPROVAL_REQUEST:" + id + ":d1", "APPROVAL_STATUS:QUORUM_MET"] }] }
+    });
+    const pin = completionPin(at(10, "r9"), { gateId: "g7" });
+    const retry = stageAction("adapt", "retry-activation") as (input: unknown) => unknown;
+    const click = (state: ReturnType<typeof at>) => retry({ state,
+      button: { dataset: { gate: "g7", completionPin: pin } },
+      projectPath: (path: string) => path, headBinding: () => ({ expectedHeadSeq: state.project.headSeq })
+    });
+    expect(click(at(10, "r9"))).toMatchObject({ body: { gateId: "g7", expectedHeadSeq: 10 } });
+    expect(() => click(at(11, "r9"))).toThrow(/review/i);
+    expect(() => click(at(10, "r10"))).toThrow(/review/i);
+    expect(() => click(at(10, "r9", true))).toThrow(/review/i);
+  });
+
+  test("a partial vote refreshes verified names and a role withdrawal invalidates a matching request", async () => {
+    const api = await import("../../src/console/assets/api.js");
+    const { planReviewCurrent } = await import("../../src/console/assets/a4Approvals.js");
+    const storage = { matchesReview: true, approvalRequestId: "r9", canRenew: false };
+    const project = vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ planStorage: storage });
+    const decision = { username: "third", decision: "APPROVE_EXECUTE", authentication: "authenticated", requestDigestSha256: "d1" };
+    const detail = { status: "PENDING", decisions: [decision], requestIntegrity: { valid: true }, chainIntegrity: { valid: true },
+      request: { approvalRequestId: "r9", rolesAllowed: ["APPROVER"] }, quorum: { required: 2, received: 1 } };
+    const vote = vi.spyOn(api, "apiGet").mockResolvedValue(detail);
+    const holder = { isConnected: true, innerHTML: "", dataset: { a4Second: "r9", planDigest: "d1", planStatus: "PENDING" },
+      getAttribute: () => "r9" };
+    const read = () => (planReviewCurrent as (...args: unknown[]) => Promise<boolean>)("p", "r9", "PENDING", { querySelector: () => holder });
+    try {
+      expect(await read()).toBe(true);
+      expect(holder.innerHTML).toContain("third");
+      expect(holder.innerHTML).toContain("1 of 2 approvals");
+      decision.requestDigestSha256 = "wrong";
+      await read();
+      expect(holder.innerHTML).not.toContain("third");
+      decision.requestDigestSha256 = "d1";
+      storage.canRenew = true;
+      expect(await read()).toBe(false);
+    } finally {
+      project.mockRestore();
+      vote.mockRestore();
+    }
   });
 
   test("Activate shows the plan approval's people as the fallback; a failed read reveals it", () => {
