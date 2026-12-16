@@ -643,28 +643,40 @@ describe("the ToolHub approval in Studio", () => {
       if (!user) throw new Error("expected the test user");
       return { cookie: "amc_session=" + encodeURIComponent(createSession({ workspace, user }).token) };
     };
+    addUser({ workspace, username: "reviewer", password, roles: ["APPROVER"] });
     const owner = signIn("owner"), reader = signIn("reader");
-    const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent", routes: "/openai",
+    const tickets = new Map<string, { intentId: string; execTicket: string }>();
+    const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent,toolhub:execute", routes: "/openai",
       models: "*", rpm: 500, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
     const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
     try {
       const argv = ["--version", "review this", "", "review this"];
-      const request = async (extra: Record<string, unknown> = {}, toolName = "process.spawn") => {
+      const request = async (extra: Record<string, unknown> = {}, toolName = "process.spawn", withOrder = true) => {
+        const ticket = withOrder ? spawnTicket(toolName) : null;
         const response = await fetch(api.url + "/toolhub/intent", { method: "POST",
           headers: { "content-type": "application/json", "x-amc-lease": lease },
           body: JSON.stringify({ agentId, requestedMode: "EXECUTE", toolName,
-            workOrderId: spawnTicket(toolName).workOrderId, args: toolName === "process.spawn" ? { binary: "node", argv, ...extra } : extra }) });
+            workOrderId: ticket?.workOrderId, args: toolName === "process.spawn" ? { binary: "node", argv, ...extra } : extra }) });
         expect(response.status).toBe(200);
-        const reply = await response.json() as { approvalRequestId: string; effectiveMode: string };
+        const reply = await response.json() as { intentId: string; approvalRequestId: string; effectiveMode: string };
         expect(reply.approvalRequestId).toMatch(/^apprreq_/);
         expect(reply.effectiveMode).toBe("EXECUTE");
-        return api.url + "/approvals/requests/" + reply.approvalRequestId;
+        const url = api.url + "/approvals/requests/" + reply.approvalRequestId;
+        if (ticket) tickets.set(url, { intentId: reply.intentId, execTicket: ticket.execTicket });
+        return url;
       };
       const detail = async (url: string, headers: Record<string, string>) => {
         const response = await fetch(url, { headers });
         expect(response.status).toBe(200);
         expect(response.headers.get("cache-control")).toBe("no-store");
-        return await response.json() as { call?: { lines?: string[]; approveHere?: boolean }; request: { authorizationIntent: { argumentsDigest: string } } };
+        return await response.json() as { requestDigestSha256: string; call?: { lines?: string[]; approveHere?: boolean }; request: { authorizationIntent: { argumentsDigest: string } } };
+      };
+      const review = async (url: string, expectedRequestDigestSha256: string) => {
+        const who = await (await fetch(api.url + "/auth/me", { headers: owner })).json();
+        const response = await fetch(url + "/decide", { method: "POST", headers: {
+          ...owner, origin: api.url, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": (who.data ?? who).nativeCsrfToken,
+          "content-type": "application/json" }, body: JSON.stringify({ decision: "APPROVE_EXECUTE", expectedRequestDigestSha256, reason: "checked test" }) });
+        return { status: response.status, text: await response.text() };
       };
       const url = await request();
       for (const item of [await detail(url + "/view", owner), await detail(url, reader),
@@ -680,19 +692,105 @@ describe("the ToolHub approval in Studio", () => {
         expect(JSON.stringify(privateView)).not.toMatch(/fixture-private-value|review this/);
         expect(privateView.call).toMatchObject({ approveHere: false, withheld: expect.any(Array) });
       }
+      const why = view.call?.lines?.join("\n") ?? "";
+      expect.soft(why).toMatch(/Reason.+working folder fixture/i);
+      for (const fact of ["Impact", "Risk", "Recovery", "Expires"]) expect.soft(why).toContain(fact);
+      const voted = await review(url, view.requestDigestSha256);
+      expect(voted.status, voted.text.slice(0, 180)).toBe(200);
+      expect.soft((await detail(url, owner)).call?.approveHere).not.toBe(true);
+      expect((await detail(url, signIn("reviewer"))).call?.approveHere).toBe(true);
+      const incomplete = await request({}, "process.spawn", false);
+      const incompleteView = await detail(incomplete, owner);
+      expect.soft(incompleteView.call?.approveHere).not.toBe(true);
+      expect.soft((await review(incomplete, incompleteView.requestDigestSha256)).status).toBe(409);
+      for (const option of ["--api-key", "--access-token", "--password"]) {
+        const privateView = await detail(await request({ argv: ["--version", option, "example-value-only-123"] }), owner);
+        expect.soft(JSON.stringify(privateView)).not.toContain("example-value-only-123");
+        expect.soft(privateView.call?.approveHere).not.toBe(true);
+      }
+      const dispatched = await request();
+      const pending = await detail(dispatched, owner);
+      const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+      const ran = await fetch(api.url + "/toolhub/execute", { method: "POST",
+        headers: { "content-type": "application/json", "x-amc-lease": lease },
+        body: JSON.stringify(tickets.get(dispatched)) });
+      expect(await ran.json()).toMatchObject({ allowed: true });
+      expect(spawn).toHaveBeenCalledOnce();
+      expect.soft((await detail(dispatched, owner)).call?.approveHere).not.toBe(true);
+      expect.soft((await review(dispatched, pending.requestDigestSha256)).status).toBe(409);
       const unseen = await detail(await request({ argv: ["--version", "unseen\u202evalue"] }), owner);
       expect(unseen.call?.approveHere).not.toBe(true);
       expect(JSON.stringify(unseen)).not.toContain("unseen");
       const git = await request({ cwd: "workspace/inner" }, "git.commit");
       const original = await detail(git, owner);
       expect(original.call).toMatchObject({ approveHere: true, folder: "workspace/inner (from this workspace)",
-        lines: ["Program: git", 'Arguments: ["commit","-m","amc commit"]'] });
+        lines: expect.arrayContaining(["Program: git", 'Arguments: ["commit","-m","amc commit"]']) });
+      const file = toolsConfigPath(workspace), before = readFileSync(file);
       denyGitFlag("amc");
       const after = await detail(git, owner);
       expect(after.call?.approveHere).not.toBe(true);
       expect(JSON.stringify(after)).not.toContain("amc commit");
+      initToolsConfig(workspace, defaultToolsConfig());
+      expect(readFileSync(file).equals(before)).toBe(true);
+      expect.soft((await detail(git, owner)).call?.approveHere).not.toBe(true);
     } finally {
       await api.close();
     }
   });
 });
+
+it.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("a shared agent's ordinary command has no project approval shortcut in the browser", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const password = "fixture-tool-web-session";
+  initUsersConfig({ workspace, username: "owner", password });
+  const { user } = authenticateUser({ workspace, username: "owner", password });
+  if (!user) throw new Error("expected the owner");
+  const session = createSession({ workspace, user }).token;
+  const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent", routes: "/openai",
+    models: "*", rpm: 500, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
+  const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
+  try {
+    const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1320, height: 884 }, serviceWorkers: "block" });
+      page.setDefaultTimeout(12_000);
+      await page.context().addCookies([{ name: "amc_session", value: session, url: api.url }]);
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      // Only the project association is synthetic. Studio issues and decides the actual signed request.
+      const project = { agentId, projectId: "a4p_" + "8".repeat(32), stage: "assemble" };
+      const projectUrl = "**/api/v1/a4/projects";
+      await page.route(projectUrl, route => route.fulfill({ json: { ok: true, data: { projects: [project] } } }));
+      await page.route(projectUrl + "/" + project.projectId, route => route.fulfill({ json: { ok: true, data: { project } } }));
+      await page.route(projectUrl + "/" + project.projectId + "/readiness?*", route => route.fulfill({ json: { ok: true, data: { items: [] } } }));
+      const cwd = "workspace/two  spaces";
+      mkdirSync(join(workspace, cwd));
+      const created = await fetch(api.url + "/toolhub/intent", { method: "POST",
+        headers: { "content-type": "application/json", "x-amc-lease": lease },
+        body: JSON.stringify({ agentId, workOrderId: spawnTicket().workOrderId, toolName: "process.spawn", requestedMode: "EXECUTE",
+          args: { binary: "node", argv: ["--version", "sample", "", "sample"], cwd } }) });
+      const id = ((await created.json()) as { approvalRequestId: string }).approvalRequestId;
+      expect(id).toMatch(/^apprreq_/);
+      const card = page.locator(`[data-appr="${id}"]`);
+      await page.goto(api.url + "/console/approvals");
+      await check(card).toBeVisible({ timeout: 20_000 });
+      await check(card.locator("[data-approve], [data-sim]")).toHaveCount(0);
+      await card.getByRole("link", { name: "See the call to decide" }).click();
+      await check(card.locator("[data-approve]")).toBeVisible();
+      const folder = page.locator(".approval-folder");
+      await check(folder).toHaveCSS("white-space", "pre-wrap");
+      expect(await folder.innerText()).toContain(cwd);
+      const lines = page.locator(".approval-call-lines").first();
+      await check(lines).toContainText('["--version","sample","","sample"]');
+      await check(lines).toContainText("working folder fixture");
+      await check(lines).toContainText("Recovery");
+      await card.locator("[data-approve]").click();
+      const confirmed = page.waitForResponse(response => response.request().method() === "POST" && response.url().includes(id));
+      await card.getByRole("button", { name: "Record decision" }).click();
+      expect((await confirmed).status()).toBe(200);
+      await check(page.locator(".approval-call")).toContainText("Another reviewer needs to decide");
+      await check(card.locator("[data-approve], [data-sim]")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await api.close(); }
+}, 90_000);

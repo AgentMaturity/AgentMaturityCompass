@@ -8,7 +8,8 @@ import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
  * arguments hash to the digest the signed request binds (`callMatchesRequest`); otherwise it says why it is not shown.
  */
 import type { ToolHubService } from "../toolhub/toolhubServer.js";
-import { commandInputs } from "../toolhub/commandArguments.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { reviewedExport } from "../audit/externalShare.js";
@@ -324,6 +325,28 @@ function shareable(workspace: string, call: { title: string; lines: readonly str
 
 type CommandSource = Pick<ToolHubService, "pendingCommand">;
 
+const reviewDetails = {
+  "git.status": {
+    title: "Check Git status", impact: "Reads which files have changed in this repository.",
+    risk: "File names and changes may be private.", recovery: "No file edit is requested. Restrict any shared output."
+  },
+  "git.commit": {
+    title: "Save a Git commit", impact: "Can record changes in this repository and run its hooks.",
+    risk: "Unintended content may enter history. Check staged changes and the arguments.",
+    recovery: "Have the repository owner review a revert. Hook effects can require separate recovery."
+  },
+  "git.push": {
+    title: "Send commits to a Git remote", impact: "Can change a shared repository and start deployments.",
+    risk: "Others could receive private content or lose work.",
+    recovery: "Ask the remote owner to restore the intended revision. Published copies may remain."
+  },
+  "process.spawn": {
+    title: "Run a program", impact: "Runs with the permissions of the computer account running Studio.",
+    risk: "The program could change files or contact another service.",
+    recovery: "Check the backup and recovery steps for this program first. AMC cannot undo it automatically."
+  }
+} as const;
+
 function commandForReview(workspace: string, request: ApprovalRequestRecord, source: CommandSource): ReturnType<typeof approvalCallFor> {
   const unavailable = { unavailable: "AMC could not confirm the original command and its rules. Ask the agent for a fresh request.", approveHere: false } as const;
   try {
@@ -332,23 +355,25 @@ function commandForReview(workspace: string, request: ApprovalRequestRecord, sou
     const command = source.pendingCommand(request);
     if (!command) return unavailable;
     if ("withheld" in command) return { withheld: ["private command settings"], digest, approveHere: false };
-    const { binary, argv, cwd } = command;
+    const { binary, argv, cwd, reason, expires } = command;
+    if (privateCommandOption(argv)) return { withheld: ["private option"], digest, approveHere: false };
     const raw = JSON.stringify(command);
     if (raw.length > 4096) return { unavailable: "the command is too long to show here", approveHere: false };
-    const kinds = secretKinds(raw, request.toolName);
+    const kinds = secretKinds(JSON.stringify({ command, words: argv.join(" ") }), request.toolName);
     if (kinds.length) return { withheld: kinds, digest, approveHere: false };
-    const words = [binary, ...argv, cwd ?? ""];
+    const words = [binary, ...argv, cwd ?? "", reason];
     if (words.some(word => !visibleApprovalName(word))) return { unavailable: "the command contains hidden characters", approveHere: false };
     // Never shorten the words of a command. Even a prefix substitution could change their meaning.
     const roots = [workspace, realpathSync(workspace), homedir()].filter(root => root.length > 1);
     if (words.some(word => roots.some(root => word.includes(root)))) return { withheld: ["local paths"], digest, approveHere: false };
     const folder = cwd == null || cwd === "" ? "This workspace" : displayWord(cwd) + (isAbsolute(cwd) ? " (absolute path)" : " (from this workspace)");
-    const lines = ["Program: " + displayWord(binary), "Arguments: " + JSON.stringify(argv)];
+    const details = reviewDetails[request.toolName as keyof typeof reviewDetails];
+    const lines = ["Program: " + displayWord(binary), "Arguments: " + JSON.stringify(argv),
+      "Reason given in the signed work order: " + JSON.stringify(reason), "Impact: " + details.impact,
+      "Risk: " + details.risk, "Recovery: " + details.recovery, "Expires: " + new Date(expires).toISOString()];
     const derived = secretKinds(JSON.stringify({ lines, folder }), "");
     if (derived.length) return { withheld: derived, digest, approveHere: false };
-    const title = request.toolName === "git.push" ? "Send commits to a Git remote"
-      : request.toolName === "git.commit" ? "Save a Git commit" : request.toolName === "git.status" ? "Check Git status" : "Run a program";
-    return { title, lines, folder, complete: true, digest, approveHere: true };
+    return { title: details.title, lines, folder, complete: true, digest, approveHere: true };
   } catch {
     return unavailable;
   }
@@ -362,13 +387,12 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
  * request allows, or the admin token, as the decide route admits) or who raised it; everyone else gets nothing.
  */
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
-  viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly sessionAuthSource?: string },
+  viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
   source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor> } {
   const roles = [...viewer.roles];
   // A pending ToolHub command comes from memory. Only a local user who can
   // sign this request may open it. The list and admin views never carry it.
-  const liveCommand = source && status === "PENDING" && /^intent_[a-f0-9]{32}$/.test(request.intentId)
-    && Object.hasOwn(commandInputs, request.toolName) ? source : null;
+  const liveCommand = source && status === "PENDING" && isToolhubCommand(request) ? source : null;
   if (liveCommand || request.toolName === FULL_REPORT_EXPORT) {
     if (viewer.isAdmin || !viewer.userId || (liveCommand && viewer.sessionAuthSource !== "LOCAL_USER")) return {};
     const { policy } = loadVerifiedApprovalPolicy(workspace);
@@ -377,6 +401,14 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
     const eligible = request.rolesAllowed.some(role => DECIDING_ROLES.includes(role) &&
       roles.includes(role) && rule.rolesAllowed.includes(role));
     if (!eligible) return {};
+    if (liveCommand && (rule.requireDistinctUsers || request.requireDistinctUsers)) {
+      const user = { userId: viewer.userId, username: viewer.username ?? viewer.userId };
+      if (isApprovalInitiator(request, user)) return {};
+      const decisions = listApprovalDecisions({ workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId });
+      if (decisions.some(entry => entry.decision !== "DENY" && (entry.userId === user.userId || entry.username === user.username))) {
+        return { call: { unavailable: "You already voted. Another reviewer needs to decide.", approveHere: false } };
+      }
+    }
     return { call: liveCommand ? commandForReview(workspace, request, liveCommand) : approvalCallFor(workspace, request, status) };
   }
   // The decide route's rule (approvalStudioService.ts, inline there): the CURRENT signed policy's rolesAllowed for this

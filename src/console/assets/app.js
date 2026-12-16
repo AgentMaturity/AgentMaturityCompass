@@ -1770,6 +1770,8 @@ async function renderApprovals(fromEvent = false) {
     : [...(activity.requests || []), ...a4Rows];
   const integrityValid = selectedApprovalId || activity?.integrity?.valid === true;
   const planLinks = integrityValid ? await a4.planReviewLinks(rows, a4Projects, agentId) : new Map();
+  const projectRequests = integrityValid && approvalActorAllowed
+    ? await a4.projectApprovalRequests(rows.filter(row => !planLinks.has(row.approvalRequestId)), a4Projects, agentId) : new Map();
   const statusOptions = ["", "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED"];
   const actionClasses = ["", "READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
   const showing = approvalActivityState.status;
@@ -1850,11 +1852,12 @@ async function renderApprovals(fromEvent = false) {
       row.contextIntegrity?.valid === true;
     if (canDecide && planLinks.has(row.approvalRequestId)) return planLinks.get(row.approvalRequestId);
     if (canDecide) {
+      const projectRequest = projectRequests.get(row.approvalRequestId);
       return `<div class="row" data-agent="${htmlEscape(row.agentId || agentId)}" data-intent="${htmlEscape(row.intentId || "")}" data-digest="${htmlEscape(row.requestDigestSha256 || "")}">
-            ${approveControlsHtml(row, { isProjectRequest: a4Rows.includes(row) || Boolean(a4.a4ProjectOf(row.intentId)) || row.approvalRequestId.startsWith("a4gate_"), adminToken: Boolean(getAdminToken()) })
+            ${approveControlsHtml(row, { isProjectRequest: Boolean(projectRequest), adminToken: Boolean(getAdminToken()) })
               ?? (selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`)}
             <button class="danger" data-deny="${htmlEscape(row.approvalRequestId)}">Deny</button>
-            ${getAdminToken() || a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
+            ${getAdminToken() || projectRequest || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
           </div><p class="action-error status-bad" data-appr-decision-error role="alert" hidden></p>`;
     }
     return approvalActorAllowed && row.status === "PENDING"
@@ -1960,8 +1963,13 @@ async function renderApprovals(fromEvent = false) {
           const intentProject = a4.a4ProjectOf(holder?.getAttribute("data-intent"));
           const candidates = intentProject ? [intentProject]
             : a4Projects.filter((project) => project.agentId === holder?.getAttribute("data-agent")).map((project) => project.projectId);
-          const found = candidates.length > 0 && decision !== "APPROVE_SIMULATE" ? await a4.a4EngineRequest(candidates, id) : null;
-          if (found) {
+          const reviewed = projectRequests.get(id);
+          if (reviewed) {
+            const found = await a4.a4EngineRequest([reviewed.projectId], id);
+            if (!found || reviewed.digest !== found.digest || reviewed.digest !== holder?.getAttribute("data-digest")) {
+              showError("This request changed. Reopen the project to review it. No decision was saved.");
+              return;
+            }
             await a4.decideA4EngineRequest(found, id, decision === "DENY" ? "deny" : "approve", reason);
             await renderApprovals();
             return;

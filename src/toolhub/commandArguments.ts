@@ -23,6 +23,10 @@ export const commandInputs = {
   "process.spawn": spawn
 };
 
+export function isToolhubCommand(request: { intentId: string; toolName: string }): boolean {
+  return /^intent_[a-f0-9]{32}$/.test(request.intentId) && Object.hasOwn(commandInputs, request.toolName);
+}
+
 // Studio exposes one fixed status operation. The native Git tool accepts its own list.
 export const statusInput = git.extend({ args: z.tuple([z.literal("--porcelain")]).default(["--porcelain"]) });
 
@@ -35,6 +39,27 @@ export function toolhubGitWords(tool: "git.status" | "git.commit" | "git.push", 
   if (tool === "git.status") return statusInput.parse(input).args;
   if (tool === "git.commit") return commitWords(commandInputs[tool].parse(input), ["-m", "amc commit"]);
   return commandInputs[tool].parse(input).args;
+}
+
+/** Secret scanners also need word boundaries. A short value after a
+ * credential option need not look like a token when seen on its own. */
+export function privateCommandOption(argv: readonly string[]): boolean {
+  const option = /^(?:--?(?:[a-z0-9]+[-_])*(?:api[-_]?key|auth(?:orization)?|bearer|cookie|credential|header|key|pass(?:word|phrase)?|secret|token|user)|-[pHu])(?:$|[=:\s])/i;
+  return argv.some(word => option.test(word) || /^(?:[a-z0-9]+_)*(?:PASSWORD|PASSPHRASE|AUTHORIZATION|COOKIE|TOKEN|SECRET|API_?KEY)=/i.test(word));
+}
+
+/** The effective program and ordered words for both approval and evidence.
+ * A rejected input can have a refusal record but never an invented command. */
+export function toolhubProgram(tool: string, input: Record<string, unknown>) {
+  if (commandArgumentError(tool, input, "toolhub")) return null;
+  if (tool === "process.spawn") {
+    const { binary, argv, cwd } = commandInputs[tool].parse(input);
+    return { binary, argv, cwd };
+  }
+  if (tool === "git.status" || tool === "git.commit" || tool === "git.push") {
+    return { binary: "git", argv: [tool.slice(4), ...toolhubGitWords(tool, input)], cwd: commandInputs[tool].parse(input).cwd };
+  }
+  return null;
 }
 
 /** Validate built-ins separately from optional policy checks. Vendor tools keep their own schema. */

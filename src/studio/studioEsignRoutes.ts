@@ -36,6 +36,7 @@ import type { AuthContext } from "./toolhubIntentAuthority.js";
  * or echoed; the password field is blanked on every object this module holds once the decision returns.
  */
 interface StudioEsignContext {
+  toolhub?: Parameters<typeof decideApprovalInStudio>[0]["toolhub"];
   req: IncomingMessage;
   res: ServerResponse;
   pathname: string;
@@ -229,7 +230,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
       workspace: ctx.workspace, agentId: found.agentId, approvalRequestId: approvalId,
       actor: { isAdmin: ctx.auth.isAdmin, username: ctx.auth.username ?? "admin-token", userId: ctx.auth.userId ?? "bootstrap-admin",
         roles: [...ctx.auth.roles], authSource: ctx.auth.sessionAuthSource },
-      input, requireExplicitDecision: explicit, reviewBasePath: ctx.reviewBasePath,
+      input, toolhub: ctx.toolhub, requireExplicitDecision: explicit, reviewBasePath: ctx.reviewBasePath,
       writeAudit: (entry) => writeStudioAuditEvent({ workspace: ctx.workspace, ...entry }),
       ...(sign === undefined ? {} : { sign })
     });

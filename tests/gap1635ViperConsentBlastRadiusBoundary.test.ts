@@ -239,6 +239,18 @@ describe("what the ToolHub reviewer and the receipt can distinguish", () => {
     expect(command([""])).not.toBe(command([]));
   });
 
+  test("records the actual Git words supplied by ToolHub, even when it fills a default", () => {
+    const scope = (toolName: string, args: Record<string, unknown>) =>
+      buildToolExecutedScope({ toolName, args, actionClass: "WRITE_HIGH", effectiveMode: "EXECUTE" });
+    expect(scope("git.status", {}).command).toBe("git status --porcelain");
+    expect(scope("git.commit", {}).command).toBe('git commit -m "amc commit"');
+    expect(scope("git.commit", { message: "two  spaces" }).command).toBe('git commit -m "two  spaces"');
+    expect(scope("git.push", { args: ["one", "two", "", "two"] }).command).toBe('git push one two "" two');
+    expect(scope("process.spawn", { binary: "node", argv: ["--api-key", "fixture-private-value"] }).command).toBeNull();
+    expect(() => scope("git.commit", { args: [[]] })).not.toThrow();
+    expect(scope("git.commit", { args: [[]] }).command).toBeNull();
+  });
+
   test("the scope keeps exact resources and the prompt makes separators and hidden characters visible", () => {
     const cwd = "inner, binary: demo \u202e\n ";
     const call = { ...request, args: { binary: "node", cwd, argv: ["private phrase"] } };

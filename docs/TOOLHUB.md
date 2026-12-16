@@ -126,6 +126,10 @@ Open **Approvals**, then choose a request. For a Git or process command, a signe
 
 AMC checks the live request against the signed record and current rules. The preview needs the original Studio process. It cannot survive a restart. A long command, hidden characters, private fields, a supplied environment or a detected secret can prevent the preview. Refuse a request you cannot check and ask for a new one. Keep credentials out of command arguments and paths. Detection cannot identify every secret.
 
+For Studio to offer approval of a live command, attach a signed work order that allows the action. Use its description to say why you need the command. The reviewer sees that reason, potential impact, risk, recovery advice and the earliest expiry. The person still needs to check what the program will actually do and whether recovery is possible.
+
+Studio stops offering a vote after dispatch starts or the reviewer has already voted under a two-person rule. If AMC observes an invalid signature or conflicting settings during review or execution, create a new request after the repair. A separate execution ticket may authorize an action where the rules permit it. A pending approval alone does not tell you whether a command ran. Check the execution record before trying again.
+
 An approval gives permission for the specific request. AMC checks it again at execution. A signed receipt can show which words AMC recorded. Review the actual result before relying on it.
 
 ## Default Safety Controls

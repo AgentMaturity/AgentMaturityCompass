@@ -6093,6 +6093,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           agentId: found.agentId,
           approvalRequestId: approvalId
         });
+        if (inbox.requestIntegrity.valid && !inbox.contextIntegrity.valid) toolhub.holdChangedCommand(inbox.request);
         res.setHeader("Cache-Control", "no-store"); json(res, 200, { // the call shown to a decider is not kept by a browser or proxy
           request: inbox.request, requestDigestSha256: inbox.requestDigestSha256,
           // A list or an unverified record must never carry a live command.
@@ -6111,7 +6112,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       // HP-40 (design 5.2): the approve/decide routes, with optional signing, and the signing-statement route.
-      if (await handleStudioEsignRoutes({ req, res, pathname, method, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
+      if (await handleStudioEsignRoutes({ req, res, pathname, method, toolhub, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
         readBody: () => readBody(req, options.maxRequestBytes ?? 1_048_576), json, pickAgentApproval, reviewBasePath: options.publicConsoleBasePath,
         onDecided: (event, agentId) => emitOrgEvent(event, orgNodeIdsForAgent(agentId)), signingThrottle, clientIp, addressTrusted, trustForwarded })) return;
 

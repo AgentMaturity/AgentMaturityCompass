@@ -1,3 +1,4 @@
+import { privateCommandOption, toolhubProgram } from "./commandArguments.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -86,13 +87,6 @@ function cleanList(values: Array<string | null | undefined>): string[] {
 export function displayWord(value: string): string {
   if (/^[a-zA-Z0-9._+:@%/=-]+$/.test(value)) return value;
   return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-}
-
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(String);
 }
 
 function urlHost(value: unknown): string | null {
@@ -264,9 +258,8 @@ export function buildToolExecutedScope(params: {
     actionClass: params.actionClass,
     args: params.args
   });
-  const argv = asStringArray(params.args.argv);
-  const binary = String(params.args.binary ?? "");
-  const command = binary.length > 0 ? [binary, ...argv].map(displayWord).join(" ") : null;
+  const program = toolhubProgram(params.toolName, params.args);
+  const command = program && !privateCommandOption(program.argv) ? [program.binary, ...program.argv].map(displayWord).join(" ") : null;
   const method = params.toolName === "http.fetch" ? String(params.args.method ?? "GET").toUpperCase() : null;
 
   return {

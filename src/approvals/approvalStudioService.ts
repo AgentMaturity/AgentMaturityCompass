@@ -12,6 +12,8 @@ import {
 } from "./approvalChainStore.js";
 import { deliverApprovalLifecycle, type ApprovalDeliverySummary } from "./approvalDelivery.js";
 import { approvalStatusPayload, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
+import type { ToolHubService } from "../toolhub/toolhubServer.js";
+import { isToolhubCommand } from "../toolhub/commandArguments.js";
 import { getApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
 import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKind, type ApprovalRequestRecord } from "./approvalSchemas.js";
@@ -146,13 +148,17 @@ export async function observeApprovalStatusInStudio(params: {
   });
 }
 
+type CommandSource = Pick<ToolHubService, "pendingCommand" | "holdChangedCommand">;
+
 function requireTrustedPendingApproval(params: {
+  toolhub?: CommandSource;
   workspace: string;
   agentId: string;
   approvalRequestId: string;
 }) {
   const inbox = getApprovalInboxItem(params);
-  if (!inbox.chainIntegrity.valid || !inbox.contextIntegrity.valid) {
+  if (inbox.requestIntegrity.valid && !inbox.contextIntegrity.valid) params.toolhub?.holdChangedCommand(inbox.request);
+  if (!inbox.requestIntegrity.valid || !inbox.chainIntegrity.valid || !inbox.contextIntegrity.valid) {
     throw new ApprovalStudioError(409, "approval request context is not trusted");
   }
   if (inbox.status !== "PENDING") {
@@ -162,6 +168,7 @@ function requireTrustedPendingApproval(params: {
 }
 
 export async function decideApprovalInStudio(params: {
+  toolhub?: CommandSource;
   workspace: string;
   agentId: string;
   approvalRequestId: string;
@@ -232,6 +239,7 @@ export async function decideApprovalInStudio(params: {
   }
 
   const inbox = requireTrustedPendingApproval({
+    toolhub: params.toolhub,
     workspace: params.workspace,
     agentId: params.agentId,
     approvalRequestId: params.approvalRequestId
@@ -277,11 +285,23 @@ export async function decideApprovalInStudio(params: {
     if (error instanceof EsignRequiredError) throw new ApprovalStudioError(409, error.message);
     throw error;
   }
+  let recheckCommand: (() => void) | undefined;
+  if (decision !== "DENY" && isToolhubCommand(inbox.request)) {
+    const { approvalCallField } = await import("../evidence/sessionAudit.js");
+    recheckCommand = () => {
+      if (!bound || !params.toolhub || !approvalCallField(params.workspace, inbox.request, inbox.status,
+        { ...params.actor, sessionAuthSource: params.actor.authSource, userId: params.actor.userId ?? null }, params.toolhub).call?.approveHere) {
+        throw new ApprovalStudioError(409, "This command is no longer available for your approval. Check its work order and current rules, or request a fresh command.");
+      }
+    };
+    recheckCommand();
+  }
   const reason = studioDecisionReason(decision, params.input.reason);
   const signed = params.sign ? await params.sign({
     request: loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true }),
     decision, reason
   }) : undefined;
+  if (signed) recheckCommand?.();
   recordApprovalDecisionMetric(decision, inbox.request.actionClass);
   const audit = params.writeAudit({
     auditType: "APPROVAL_DECISION_RECORDED",

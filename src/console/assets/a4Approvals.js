@@ -18,11 +18,48 @@ export function publishedDigest(readiness, approvalRequestId) {
   for (const item of readiness?.items ?? []) {
     for (const code of item.reasonCodes ?? []) {
       const parts = String(code).split(":");
-      const at = parts.indexOf(approvalRequestId);
-      if (at > 0 && /^[0-9a-f]{64}$/.test(parts[at + 1] ?? "")) return parts[at + 1];
+      const at = parts[0] === "APPROVAL_REQUEST" ? 1 : parts[0] === "RESOLUTION_REQUESTED" ? 2 : -1;
+      if (at > 0 && parts[at] === approvalRequestId && /^[0-9a-f]{64}$/.test(parts[at + 1] ?? "")) return parts[at + 1];
     }
   }
   return null;
+}
+
+/** A project can share its agent with unrelated tools. Check the project’s
+ * published request and digest, including on a summary row without an intent. */
+export function publishedProjectRequest(row, project, readiness) {
+  if (row.status !== "PENDING" || row.agentId !== project.agentId || !row.requestDigestSha256) return false;
+  if (row.intentId && !row.intentId.startsWith("resolve:") && a4ProjectOf(row.intentId) !== project.projectId) return false;
+  return publishedDigest(readiness, row.approvalRequestId) === row.requestDigestSha256;
+}
+
+async function approvalReadiness(projectId) {
+  const path = API + "/" + encodeURIComponent(projectId);
+  const data = await apiNativeRequest(path);
+  const stage = data?.project?.stage ?? data?.stage;
+  if (!stage) throw new Error("Open this project to check the current step.");
+  const result = await apiNativeRequest(path + "/readiness?stage=" + encodeURIComponent(stage));
+  return { stage, readiness: result?.readiness ?? result, planId: data?.planStorage?.approvalRequestId };
+}
+
+export async function projectApprovalRequests(rows, projects, defaultAgent) {
+  const verified = new Map();
+  const pending = rows.filter(row => row.status === "PENDING" && row.requestDigestSha256 &&
+    (!row.intentId || a4ProjectOf(row.intentId) || row.intentId.startsWith("resolve:")));
+  for (const project of projects) {
+    const related = pending.filter(row => (row.agentId || defaultAgent) === project.agentId);
+    if (!related.length) continue;
+    const current = await approvalReadiness(project.projectId).catch(() => null);
+    if (!current) continue;
+    for (const row of related) {
+      const id = row.approvalRequestId;
+      if (id !== current.planId && publishedProjectRequest({ ...row, agentId: row.agentId || defaultAgent }, project, current.readiness)) {
+        // Two different projects claiming the same approval require a visit to the project itself.
+        verified.set(id, verified.has(id) ? null : { projectId: project.projectId, digest: row.requestDigestSha256 });
+      }
+    }
+  }
+  return verified;
 }
 
 /** The project route and body that decide one engine request bound to `digest`. */
@@ -37,13 +74,11 @@ export const engineDecision = (projectId, approvalRequestId, verb, reason, diges
  */
 export async function a4EngineRequest(projectIds, approvalRequestId) {
   for (const projectId of projectIds) {
-    const project = await apiNativeRequest(`${API}/${encodeURIComponent(projectId)}`);
-    if (project?.planStorage?.approvalRequestId === approvalRequestId) {
+    const { stage, readiness, planId } = await approvalReadiness(projectId);
+    if (planId === approvalRequestId) {
       throw new Error("Review the plan and storage on the project’s Plan activation card before deciding.");
     }
-    const stage = project?.project?.stage ?? project?.stage;
-    const readiness = await apiNativeRequest(`${API}/${encodeURIComponent(projectId)}/readiness?stage=${encodeURIComponent(stage)}`);
-    const digest = publishedDigest(readiness?.readiness ?? readiness, approvalRequestId);
+    const digest = publishedDigest(readiness, approvalRequestId);
     if (digest !== null) return { projectId, stage, digest };
   }
   return null;

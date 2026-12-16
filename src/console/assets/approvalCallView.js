@@ -42,7 +42,7 @@ export function approveControlsHtml(row, { isProjectRequest = false, adminToken 
   if (!offersApprove(row, isProjectRequest)) return null;
   const id = esc(row.approvalRequestId);
   return `<button data-approve="${id}">Approve</button>
-            <button class="secondary" data-sim="${id}" title="Records a simulation-only decision. It does not start a preview or count toward approval to run.">Dry run only</button>`;
+            ${isProjectRequest ? "" : `<button class="secondary" data-sim="${id}" title="Records a simulation-only decision. It does not start a preview or count toward approval to run.">Dry run only</button>`}`;
 }
 
 const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
@@ -60,7 +60,7 @@ export function approvalCallHtml(row) {
   const guidance = pending ? " Decide it at the terminal where the agent is running, where you see the whole call, or refuse it here." : "";
   if (Array.isArray(call.withheld)) return `<section class="card approval-call"><h3>${heading}</h3>${facts()}<p class="status-bad">This call contains something that looks like a secret (${esc(call.withheld.join(", "))}), so AMC does not show it here.${guidance}</p>${moreInfo("What an approval covers", covers)}</section>`;
   if (call.unavailable) return `<section class="card approval-call"><h3>${heading}</h3>${facts()}<p class="status-bad">The call cannot be shown: ${esc(call.unavailable)}.</p></section>`;
-  const folder = call.folder === "." ? "this workspace (the folder AMC runs in); paths below are inside it" : esc(call.folder);
+  const folder = call.folder === "." ? "this workspace (the folder AMC runs in); paths below are inside it" : `<code class="approval-folder">${esc(call.folder)}</code>`;
   return `<section class="card approval-call"><h3>${heading}: ${esc(call.title)}</h3>${facts(fact("Working folder", folder))}
     ${call.adjusted ? `<p class="muted">${esc(call.adjusted)}</p>` : ""}
     ${linesHtml(Array.isArray(call.lines) ? call.lines : [])}
