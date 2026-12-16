@@ -17,7 +17,7 @@ const SCRIPT = "scripts/check-regulatory-currency.mjs";
 const REGISTER_PATH = "src/compliance/regulatory/register.json";
 // Pinned so these tests do not change verdict with the wall clock; the script
 // itself (no --as-of) is the dated gate. Use the last source review for a deterministic fixture.
-const AS_OF = "2026-12-15";
+const AS_OF = "2026-12-16";
 const register = () => JSON.parse(readFileSync(REGISTER_PATH, "utf8"));
 const dir = mkdtempSync(join(tmpdir(), "amc-regcurrency-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

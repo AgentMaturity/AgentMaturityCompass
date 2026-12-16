@@ -122,6 +122,20 @@ describe("round-2 refuter fixes are applied", () => {
     expect(keyDate("eu-mdr-ivdr", "mdrApplication")).toMatchObject({ date: "2021-05-26", verified: true });
   });
 
+  it("separates the two Singapore frameworks and distinguishes publication from a US grant priority taking effect", () => {
+    const sg = getRegisterEntry("sg-mgf-genai-agentic")!;
+    expect(sg.bindingForce).toBe("voluntary");
+    expect(sg.keyDates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: "2024-05-30", verified: true, url: expect.stringContaining("www.pmo.gov.sg/") }),
+      expect.objectContaining({ date: "2026-01-22", verified: true, url: expect.stringContaining("www.mddi.gov.sg/") })
+    ]));
+    expect(sg.agentObligations.some(o => /human approval/i.test(o.summary))).toBe(true);
+    const education = getRegisterEntry("us-ed-ai-guidance-2025")!;
+    expect(education.keyDates.map(row => row.date)).toEqual(expect.arrayContaining(["2026-04-13", "2026-05-13"]));
+    expect(education.agentObligations[1]).toMatchObject({ verified: true, summary: expect.stringMatching(/applicable/i) });
+    expect(education.agentObligations[2]?.summary).toMatch(/competition/i);
+  });
+
   it("rejects aiverifyfoundation.sg as a source host", () => {
     expect(REGULATORY_REGISTER.policy.officialHosts).not.toContain("aiverifyfoundation.sg");
   });

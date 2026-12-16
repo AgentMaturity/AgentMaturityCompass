@@ -387,14 +387,14 @@ The 4 October 2026 review covered 176 entries. Seven US entries joined the regis
 
 <!-- register-table:begin -->
 
-The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 116 entries. Another 68 entries have open questions or unconfirmed details.
+The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 118 entries. Another 66 entries have open questions or unconfirmed details.
 
 The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the source register](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.
 
 | Jurisdiction | Entries | Verified |
 |---|---|---|
 | EU | 61 | 46 |
-| US | 65 | 56 |
+| US | 65 | 57 |
 | International (ISO) | 22 | 0 |
 | US-CO | 3 | 3 |
 | CN | 3 | 0 |
@@ -405,7 +405,7 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | International (OECD) | 2 | 1 |
 | UK | 1 | 0 |
 | KR | 1 | 0 |
-| SG | 1 | 0 |
+| SG | 1 | 1 |
 | US-CA | 9 | 4 |
 | US-TX | 2 | 2 |
 | US-IL | 2 | 0 |
@@ -495,7 +495,7 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | Data (Use and Access) Act 2025 — Data (Use and Access) Act 2025 c. 18 | UK | partially-applicable | 2025-06-19, 2026-02-05, 2026-06-19, 2026 (unconfirmed) | [UK Government](https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement) | 2026-10-03 | no | `uk-duaa-2025` |
 | Act on Promotion of Research, Development and Utilisation of AI-Related Technologies (AI Act) — 人工知能関連技術の研究開発及び活用の推進に関する法律 (令和7年, law number not read) | JP | in-force | 2025-06-04, 2025-09-01, 2026-07-14 (unconfirmed) | [Cabinet Office, Japan](https://www8.cao.go.jp/cstp/ai/ai_act/ai_act.html) | 2026-10-04 | no | `jp-ai-promotion-act` |
 | Framework Act on the Development of Artificial Intelligence and Establishment of a Foundation for Trust (AI Basic Act) — 법률 제20676호 (2025-01-21), as amended by 법률 제21311호 | KR | in-force | 2025-01-21, 2026-01-20, 2026-01-22, 2026-07-21 | [Ministry of Government Legislation (Korea)](https://www.law.go.kr/lsInfoP.do?lsiSeq=268543) | 2026-10-04 | no | `kr-ai-basic-act` |
-| Model AI Governance Framework for Agentic AI — MDDI / IMDA, MGF for Agentic AI (22 January 2026) | SG | published | 2026-01-22 | [MDDI Singapore](https://www.mddi.gov.sg/newsroom/singapore-launches-new-model-ai-governance-framework-for-agentic-ai--/) | 2026-10-04 | no | `sg-mgf-genai-agentic` |
+| Model AI Governance Frameworks for Agentic AI and Generative AI — Singapore MGF for Agentic AI (2026) and MGF for Generative AI (2024) | SG | published | 2026-01-22, 2024-05-30 | [Singapore Ministry of Digital Development and Information](https://www.mddi.gov.sg/newsroom/singapore-launches-new-model-ai-governance-framework-for-agentic-ai--/) | 2026-12-16 | yes | `sg-mgf-genai-agentic` |
 | 人工智能生成合成内容标识办法 (Measures for Labeling AI-Generated Synthetic Content) — CAC, MIIT, MPS, NRTA notice of 2025-03-07 | CN | in-force | 2025-03-07, 2025-03-14, 2025-09-01, 2025 (unconfirmed) | [Cyberspace Administration of China](https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm) | 2026-10-03 | no | `cn-ai-content-labeling-measures` |
 | Requirements for bodies providing audit and certification of AI management systems — ISO/IEC 42006:2025 | International (ISO) | published | 2025-07-07 (unconfirmed) | [ISO](https://www.iso.org/standard/42006) (unavailable) | 2026-10-04 | no | `intl-iso-iec-42006` |
 | Information technology — Artificial intelligence — Guidance on risk management — ISO/IEC 23894:2023 | International (ISO) | published | 2023-02-06 (unconfirmed) | [ISO](https://www.iso.org/standard/77304.html) (unavailable) | 2026-10-04 | no | `intl-iso-iec-23894` |
@@ -558,7 +558,7 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | Illinois HB 1806: AI use by licensed professionals in therapy — Illinois HB 1806, Public Act 104-0054 | US-IL | in-force | 2025-08-01 (unconfirmed) | [Illinois IDFPR](https://idfpr.illinois.gov/news/2025/gov-pritzker-signs-state-leg-prohibiting-ai-therapy-in-il.html) | 2026-10-03 | no | `us-il-pa-104-0054` |
 | Children's Online Privacy Protection Rule (as amended 2025) — 15 U.S.C. 6501-6506; 16 CFR Part 312 (amended 90 FR 16918, FR Doc 2025-05904) | US | in-force | 2025-04-22, 2025-06-23, 2026-02-25, 2026-04-22 | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/FR-2025-04-22/html/2025-05904.htm) | 2026-10-03 | yes | `us-coppa` |
 | Protection of Pupil Rights Amendment — 20 U.S.C. 1232h; 34 CFR Part 98 | US | in-force | 1984-09-06 | [eCFR (NARA/GPO)](https://www.ecfr.gov/current/title-34/subtitle-A/part-98) | 2026-10-03 | yes | `us-ppra` |
-| Department of Education AI guidance and Supplemental Priority on Advancing AI in Education; EO 14277 — ED Dear Colleague Letter (2025-07-22); final priority FR Doc 2026-07087 (34 CFR Part 75); Executive Order 14277 (90 FR 17519) | US | in-force | 2025-04-23, 2025-07-22, 2025-08-20, 2026-04-13 | [Office of the Federal Register (NARA/GPO)](https://www.federalregister.gov/documents/full_text/text/2025/04/28/2025-07368.txt) | 2026-10-04 | no | `us-ed-ai-guidance-2025` |
+| Department of Education AI guidance and Supplemental Priority on Advancing AI in Education; EO 14277 — ED Dear Colleague Letter (2025-07-22); final priority FR Doc 2026-07087 (34 CFR Part 75); Executive Order 14277 (90 FR 17519) | US | in-force | 2025-04-23, 2025-07-22, 2025-08-20, 2026-04-13, 2026-05-13 | [US Government Publishing Office](https://www.govinfo.gov/content/pkg/DCPD-202500511/html/DCPD-202500511.htm) | 2026-12-16 | yes | `us-ed-ai-guidance-2025` |
 | ED OCR 'Avoiding the Discriminatory Use of AI' and ED OET 'Designing for Education with AI' — ED OCR resource (Nov 2024); ED OET developer guide (Jul 2024) | US | published | 2024-07 (unconfirmed), 2024-11 (unconfirmed) | [US Department of Education](https://eric.ed.gov/?id=ED661949) (unavailable) | 2026-10-03 | no | `us-ed-ai-resources-2024` |
 | Section 508 ICT Standards and Guidelines (Revised 508 Standards) — 29 U.S.C. 794d; 36 CFR Part 1194 (82 FR 5790) | US | in-force | 2017-01-18 | [eCFR (NARA/GPO)](https://www.ecfr.gov/current/title-36/chapter-XI/part-1194) | 2026-10-03 | yes | `us-section-508` |
 | ADA Title II web and mobile app accessibility rule — 28 CFR Part 35 Subpart H (89 FR 31320); IFR FR Doc 2026-07663 | US | in-force | 2024-04-24, 2026-04-20, 2026-06-22, 2027-04-26, 2028-04-26 | [eCFR (NARA/GPO)](https://www.ecfr.gov/current/title-28/chapter-I/part-35/subpart-H/section-35.200) | 2026-10-03 | yes | `us-ada-title-ii-web` |
