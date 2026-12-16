@@ -1,3 +1,4 @@
+import { driftResult } from "./driftView.js";
 import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } from "./experimentComparison.js";
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
@@ -19,7 +20,7 @@ import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { showOwnerCheck } from "./ownerCheck.js";
-import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
 import { renderBars, renderLine } from "./charts.js";
@@ -1413,6 +1414,7 @@ async function renderHome() {
   const waitingApprovals = document.getElementById("homeWaitingApprovals");
   if (waitingApprovals) {
     const firstCount = await pendingApprovalCount();
+    if (navigationPending() && !await waitForPage()) return;
     waitingApprovals.innerHTML = approvalsTileHtml(firstCount);
     syncWaiting(document);
     if (firstCount !== null) subscribeOrgSse(approvalTileRefresher({ forget: forgetPendingCount, count: pendingApprovalCount, draw: (count) => {
@@ -4091,16 +4093,27 @@ async function renderPage() {
       const agentId = currentAgent();
       const status = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`);
       root.innerHTML = card("Drift", `
-        <p class="muted">Drift compares the agent's latest run with the run before it and flags behaviour that changed.</p>
+        <p class="muted">Compare the latest full score with earlier scores. AMC checks your alert rules and can pause actions if the rules require it.</p>
         ${jsonDetails(runStateSummary(agentId, status.latestRun), status)}
         ${runStateWarning(status.latestRun)}
         <button id="driftCheck" data-roles="OWNER,OPERATOR">Check for drift now</button>
         <div id="driftOut" aria-live="polite"></div>
       `);
-      onAction(document.getElementById("driftCheck"), "click", async () => {
-        const out = await apiPost(`/agents/${encodeURIComponent(agentId)}/drift/check`, { against: "previous" });
-        document.getElementById("driftOut").innerHTML = `<p>Checked at ${htmlEscape(new Date().toLocaleTimeString())}.</p>${recordRows(out)}`;
-        await refreshUnifiedBanner();
+      const check = document.getElementById("driftCheck");
+      const output = document.getElementById("driftOut");
+      onAction(check, "click", async () => {
+        check.disabled = true;
+        output.textContent = "Checking the score history…";
+        try {
+          const out = await apiPost(`/agents/${encodeURIComponent(agentId)}/drift/check`, { against: "previous" });
+          output.innerHTML = driftResult(agentId, out);
+        } catch (error) {
+          output.textContent = "The drift result is unavailable. Review the current status before trying again.";
+          throw error;
+        } finally {
+          check.disabled = false;
+          await refreshUnifiedBanner();
+        }
       });
       return;
     }

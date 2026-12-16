@@ -61,6 +61,36 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
   } finally { vi.useRealTimers(); }
 });
 
+test("Home defers follow-up reads while leaving and resumes only if the page stays", async () => {
+  vi.useFakeTimers();
+  try {
+    const page = new EventTarget();
+    const request = vi.fn().mockResolvedValue({ data: { ok: true } });
+    const context = vm.createContext({ window: page, setTimeout, clearTimeout, request, Date, DOMException });
+    vm.runInContext(api.slice(api.indexOf("let leaving ="), api.indexOf("const state =")) +
+      bodyOf(api, "function navigationPending(") + bodyOf(api, "async function waitForPage(") +
+      bodyOf(api, "async function apiGet("), context);
+    page.dispatchEvent(new Event("beforeunload"));
+    const follow = context.apiGet("/agents/default/status");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(request).not.toHaveBeenCalled();
+    // The browser stayed on this page.
+    await vi.advanceTimersByTimeAsync(1200);
+    await expect(follow).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenCalledTimes(1);
+    page.dispatchEvent(new Event("beforeunload"));
+    const stopped = expect(context.apiGet("/api/v1/evidence/sessions")).rejects.toMatchObject({ name: "AbortError" });
+    page.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(2100);
+    await stopped;
+    expect(request).toHaveBeenCalledTimes(1);
+    page.dispatchEvent(new Event("pageshow"));
+    await expect(context.apiGet("/status")).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+
 describe("org event stream", () => {
   function stream() {
     const listeners = new Map<string, (event: { data: string }) => void>();
@@ -240,7 +270,9 @@ describe("Your tasks on the task page", () => {
       ACTIVE: new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]), taskView: (view: unknown) => view,
       updateUrl: () => {}, el: () => ({ checked: false }), confirmSubmission: () => {}, project: () => {}, list, showError: () => {}
     });
-    vm.runInContext(bodyOf(native, "function receive(view) {", "  "), context);
+    const predicate = native.split("\n").find(line => line.startsWith("const stoppedExample ="));
+    expect(predicate).toBeDefined();
+    vm.runInContext(predicate + "\n" + bodyOf(native, "function receive(view) {", "  "), context);
     const receive = context.receive as (view: unknown) => void;
     receive({ taskId: "task-1", agentId: "default", state: "running", archived: false });
     expect(list).not.toHaveBeenCalled();
@@ -248,6 +280,14 @@ describe("Your tasks on the task page", () => {
     expect(list).toHaveBeenCalledTimes(1);
     receive({ taskId: "task-1", agentId: "default", state: "idle", archived: false });
     expect(list).toHaveBeenCalledTimes(1);
+    // The user opened another task. A late update for the old selection must not change the new one.
+    context.task = null;
+    const pending = { taskId: "task-2", agentId: "default", state: "starting", archived: false, trial: { approvedPlan: {} } };
+    receive({ ...pending, pendingExampleStart: true });
+    expect(() => receive({ ...pending, taskId: "task-1" })).toThrow(/identity changed/);
+    expect(context.tasks.map((row: { taskId: string }) => row.taskId)).toContain("task-2");
+    receive({ ...pending, pendingExampleStart: false, state: "closed" });
+    expect(context.tasks.map((row: { taskId: string }) => row.taskId)).not.toContain("task-2");
   });
 });
 

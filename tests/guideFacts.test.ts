@@ -85,6 +85,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
         const words = await labels.allTextContents();
         return words.some(text => text.trim().replace(/\s+/g, " ").startsWith(label));
       }, { message: route + " needs " + label, timeout: 12_000 }).toBe(true);
+      if (route === "drift") {
+        const request = page.waitForResponse(res => res.request().method() === "POST" && res.url().endsWith("/agents/default/drift/check"));
+        await page.locator("#driftCheck").click();
+        const checked = await request;
+        expect(checked.status()).toBe(200);
+        expect(await checked.json()).toMatchObject({ triggered: false, previousRunId: null, currentRunId: null });
+        const out = page.locator("#driftOut");
+        await expect.poll(() => out.innerText()).toContain("Two full scores are needed");
+        expect(await out.innerText()).not.toContain("No drift");
+        await out.getByRole("link", { name: "Open My agent" }).click();
+        expect(new URL(page.url()).searchParams.get("agent")).toBe("default");
+        await page.locator("#agentRunScore").waitFor({ state: "visible" });
+      }
     }
   });
 }, 250_000);

@@ -47,6 +47,15 @@ export function navigationPending() {
   return leaving || Date.now() < unloadingUntil;
 }
 
+// A page can finish one read and start another after the browser cancels the first.
+// Wait out a possible navigation cancellation before starting more background work.
+export async function waitForPage() {
+  while (!leaving && Date.now() < unloadingUntil) {
+    await new Promise(resolve => setTimeout(resolve, Math.max(1, unloadingUntil - Date.now())));
+  }
+  return !leaving;
+}
+
 export function setAdminToken(token) {
   state.adminToken = token && token.length > 0 ? token : null;
 }
@@ -356,6 +365,7 @@ async function countPending(agent) {
 }
 
 export async function apiGet(path, options) {
+  if (navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const result = await request(path, { signal: options?.signal });
   return result.data;
 }

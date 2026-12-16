@@ -7,7 +7,7 @@
  * Since T-002 the button calls the typed route POST /agents/:id/full-score, which runs `amc --json --agent <id>`; the
  * CLI bridge is no longer involved (tests/cliBridgeLeastPrivilege.test.ts covers the route).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import { HOST_MODE_SCORE_NOTE, replaceInHostMode } from "../../src/console/assets/hostModeActions.js";
 
@@ -71,7 +71,7 @@ describe("Run the full score and Run baseline in host mode", () => {
   });
 });
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the full score from Studio without the CLI bridge", async () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the full score and compare two scores from Studio without the CLI bridge", async () => {
   const { chromium, expect: check } = await import("@playwright/test");
   const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
   const { addUser } = await import("../../src/auth/authApi.js");
@@ -80,6 +80,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
   const browser = await chromium.launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
   try {
+    // An established workspace with a signed local comparison rule and no outgoing delivery.
+    const { defaultAlertsConfig, signAlertsConfig } = await import("../../src/drift/alerts.js");
+    const { join } = await import("node:path");
+    const cfg = defaultAlertsConfig();
+    cfg.alerts.channels = [];
+    const rule = cfg.alerts.rules[0]!;
+    rule.when.assuranceDropBelow = {};
+    rule.when.correlationDropBelow = 0;
+    rule.actions = ["CREATE_INCIDENT"];
+    rule.freezeActionClasses = [];
+    const path = join(f.workspace, ".amc", "alerts.yaml");
+    writeFileSync(path, JSON.stringify(cfg), { flag: "wx", mode: 0o600 });
+    signAlertsConfig(f.workspace);
     const credentials = { username: "fixture-operator", password: "fixture-" + crypto.randomUUID() };
     addUser({ workspace: f.workspace, ...credentials, roles: ["OPERATOR"] });
     const page = await browser.newPage({ serviceWorkers: "block" });
@@ -105,6 +118,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
     const result = await response.json();
     expect({ status: response.status(), ok: result.ok }).toEqual({ status: 200, ok: true });
     await check(page.locator("#status")).toContainText("Full score generated", { timeout: 5000 });
+    const drift = async () => {
+      await page.goto(f.base + "/console/drift?agent=default");
+      const [checked] = await Promise.all([
+        page.waitForResponse(res => res.url().endsWith("/agents/default/drift/check") && res.request().method() === "POST", { timeout: 60_000 }),
+        page.locator("#driftCheck").click()
+      ]);
+      expect(checked.status()).toBe(200);
+      return checked.json();
+    };
+    const out = page.locator("#driftOut");
+    const first = await drift();
+    // The fixture includes a signed baseline used by the action policy.
+    expect(first).toMatchObject({ previousRunId: "run_action_policy_fixture", currentRunId: expect.any(String), triggered: false });
+    // A baseline made for a policy decision lacks the full diagnostic layers.
+    expect(first.reasons).toContainEqual(expect.stringMatching(/^INSUFFICIENT_EVIDENCE/));
+    await check(out).toContainText("AMC could not verify enough evidence");
+    await check(out).not.toContainText("No drift rule fired");
+    await page.goto(f.base + "/console/agent?agent=default");
+    const [another] = await Promise.all([
+      page.waitForResponse(res => res.url().endsWith("/agents/default/full-score") && res.request().method() === "POST", { timeout: 90_000 }),
+      page.locator("#agentRunScore").click()
+    ]);
+    expect(another.status()).toBe(200);
+    await check(page.locator("#status")).toContainText("Full score generated");
+    const next = await drift();
+    expect(next).toMatchObject({ previousRunId: first.currentRunId, currentRunId: expect.any(String) });
+    expect(next.currentRunId).not.toBe(first.currentRunId);
+    await check(out, JSON.stringify(next.reasons)).toContainText(next.triggered ? "A drift rule fired" : "No drift rule fired");
+    await check(out).not.toContainText("Two full scores are needed");
     expect(bridge).toEqual([]);
   } finally {
     await browser.close();

@@ -378,3 +378,38 @@ describe("Tools page on a phone", () => {
     expect(css).toContain(".stack-table td::before { content: attr(data-label);");
   });
 });
+
+describe("drift results in Studio", () => {
+  const run = { agentId: "health-a", triggered: false, ruleId: null, reasons: [] as string[], previousRunId: "one", currentRunId: "two", incidentId: null };
+
+  test("show a limited comparison only for an evaluated pair from this agent", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const clean = driftResult("health-a", run);
+    expect(clean).toContain("No drift rule fired");
+    expect(clean).toContain("configured rules");
+    for (const unreadable of [null, { ...run, agentId: "other" }, { ...run, previousRunId: "two" }, { ...run, reasons: undefined },
+      { ...run, triggered: "false" }, { ...run, reasons: ["unknown outcome"] }, { ...run, reasons: ["alerts config invalid: missing"] },
+      { ...run, reasons: ["INSUFFICIENT_EVIDENCE: report missing"] }]) {
+      const text = driftResult("health-a", unreadable);
+      expect(text).toContain("No comparison");
+      expect(text).not.toContain("No drift rule fired");
+    }
+  });
+
+  test("name the next step for empty history, uncertain results and alerts", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const few = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] });
+    expect(few).toContain("Two full scores are needed");
+    expect(few).toContain('href="./agent?agent=health-a"');
+    const flagged = driftResult("health-a", { ...run, ruleId: "<risk>", triggered: true, incidentId: "event-a", reasons: [
+      "unconfirmed: comparison needs more history", "overall drop 3 >= 1"] });
+    expect(flagged).toContain("A drift rule fired");
+    expect(flagged).toContain("unconfirmed");
+    expect(flagged).toContain("event-a");
+    expect(flagged).toContain("overall drop 3");
+    expect(flagged).not.toContain("<risk>");
+    const excluded = driftResult("health-a", { ...run, reasons: ["UNVERIFIED: other agent excluded from drift"] });
+    expect(excluded).toContain("excluded");
+    expect(excluded).not.toContain("No drift rule fired");
+  });
+});
