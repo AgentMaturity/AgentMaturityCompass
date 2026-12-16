@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { z } from "zod";
 import { detokenize } from "../../dataflow/detokenizeGate.js";
 import { executeGit } from "../../toolhub/toolhubExecutors/git.js";
@@ -74,7 +75,7 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
           return processOutcome(executeGit({
             subcommand,
             args: args.args,
-            cwd: args.cwd ?? execution.workspace,
+            cwd: resolve(execution.workspace, args.cwd ?? execution.workspace),
             simulate: simulated(execution),
             timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
           }));
@@ -113,7 +114,7 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
         return processOutcome(executeProcessSpawn({
           binary: args.binary,
           argv: args.argv,
-          cwd: args.cwd ?? execution.workspace,
+          cwd: resolve(execution.workspace, args.cwd ?? execution.workspace),
           ...(args.env ? { env: args.env } : {}),
           simulate: simulated(execution),
           timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS

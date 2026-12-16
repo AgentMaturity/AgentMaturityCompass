@@ -4,7 +4,8 @@
  * inside the readers through two wrapped modules; they go through a second SQLite connection, as another process would.
  */
 import Database from "better-sqlite3";
-import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -121,4 +122,29 @@ test("rows removed while the checkpoint writer reads the ledger are not signed o
   freshHome(roots);
   const errors = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) }).errors.join("\n");
   expect(errors).toMatch(/the ledger no longer holds the head of signed checkpoint 2/);
+});
+
+test("a reader during the next checkpoint write never sees a partial numbered file", async () => {
+  const root = await checkpointedWorkspace(roots);
+  appendSession(root, "later", ["five"]);
+  const trust = workspaceKeyTrust(root);
+  const original = fs.writeSync;
+  let seen: string[] | undefined;
+  // Pause with the temporary file open, before the first byte is written.
+  fs.writeSync = ((...args: unknown[]) => {
+    const data = args[1];
+    if (seen === undefined && Buffer.isBuffer(data) && data.includes("amc.ledger-checkpoint")) {
+      seen = verifyLedgerIntegrity(root, { trust }).errors;
+    }
+    return Reflect.apply(original, fs, args);
+  }) as typeof fs.writeSync;
+  syncBuiltinESMExports();
+  try {
+    expect(await checkpointLedger(root)).toMatchObject({ sequence: 2, status: "pending" });
+  } finally {
+    fs.writeSync = original;
+    syncBuiltinESMExports();
+  }
+  expect(seen).toEqual([]);
+  expect(readdirSync(checkpointsDir(root)).sort()).toEqual(["1.json", "2.json"]);
 });

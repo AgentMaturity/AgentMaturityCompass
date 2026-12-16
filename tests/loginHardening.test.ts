@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 // Pass-through spies, so one case can make the users loader or the host password login fail its own way (LIVE-RUNTIME-06).
-const spies = vi.hoisted(() => ({ authenticateUser: vi.fn(), localPasswordLogin: vi.fn(), throttleFails: [] as unknown[][] }));
+const spies = vi.hoisted(() => ({ authenticateUser: vi.fn(), authenticateHostUser: vi.fn(), localPasswordLogin: vi.fn(), throttleFails: [] as unknown[][] }));
 vi.mock("../src/auth/authApi.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/auth/authApi.js")>();
   spies.authenticateUser.mockImplementation(actual.authenticateUser);
@@ -21,6 +21,12 @@ vi.mock("../src/studio/loginThrottle.js", async (importOriginal) => {
   };
   return { ...actual, createLoginThrottle };
 });
+// Records every host password check, so a refusal by the identity policy can be shown to happen before any password is verified.
+vi.mock("../src/workspaces/hostDb.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/workspaces/hostDb.js")>();
+  spies.authenticateHostUser.mockImplementation(actual.authenticateHostUser);
+  return { ...actual, authenticateHostUser: spies.authenticateHostUser };
+});
 vi.mock("../src/identity/identityApi.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/identity/identityApi.js")>();
   spies.localPasswordLogin.mockImplementation(actual.localPasswordLogin);
@@ -30,9 +36,12 @@ vi.mock("../src/identity/identityApi.js", async (importOriginal) => {
 const { initWorkspace } = await import("../src/workspace.js");
 const { addUser, initUsersConfig, revokeUser } = await import("../src/auth/authApi.js");
 const { startStudioApiServer } = await import("../src/studio/studioServer.js");
-const { createHostUser, createWorkspaceRecord, disableHostUser, grantMembership, initHostDb } = await import("../src/workspaces/hostDb.js");
+const { createHostUser, createWorkspaceRecord, disableHostUser, grantMembership, initHostDb, openHostDb } = await import("../src/workspaces/hostDb.js");
+const { loadIdentityConfig, saveIdentityConfig } = await import("../src/identity/identityConfig.js");
 const { hostWorkspaceDir } = await import("../src/workspaces/workspacePaths.js");
+const { issueLeaseForCli } = await import("../src/leases/leaseCli.js");
 const { startWorkspaceRouter } = await import("../src/workspaces/workspaceRouter.js");
+const { readsAsAnotherPath } = await import("../src/workspaces/workspaceStudioProxy.js");
 
 const roots: string[] = [];
 const closers: Array<() => Promise<void>> = [];
@@ -289,4 +298,218 @@ describe("the session cookie is Secure only behind a trusted hop (formerly LIVE-
     expect(login.status).toBe(200);
     expect(String(login.headers["set-cookie"] ?? "")).not.toContain("Secure");
   }, 60_000);
+});
+
+describe("the workspace login route honours the host setting that turns password sign-in off", () => {
+  const refusedText = "local password login disabled by identity policy";
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  function setPasswordLogin(hostDir: string, passwordLoginEnabled: boolean): void {
+    vi.stubEnv("AMC_HOST_VAULT_PASSPHRASE", "login-hardening-host-passphrase");
+    const config = loadIdentityConfig(hostDir);
+    saveIdentityConfig(hostDir, { ...config, identity: { ...config.identity, localAuth: { ...config.identity.localAuth, passwordLoginEnabled } } });
+  }
+
+  function failedLoginRows(hostDir: string): number {
+    const handle = openHostDb(hostDir);
+    try {
+      return (handle.db.prepare("SELECT COUNT(*) AS n FROM host_audit WHERE event_type = 'HUMAN_LOGIN_FAILED'").get() as { n: number }).n;
+    } finally {
+      handle.close();
+    }
+  }
+
+  function cookiePairs(setCookie: string | string[] | undefined): string {
+    return (Array.isArray(setCookie) ? setCookie : [String(setCookie ?? "")]).map((cookie) => cookie.split(";")[0]).join("; ");
+  }
+
+  test("with password sign-in off, every workspace login alias answers 403 like the host route, for a right and a wrong password, and sets no cookie", async () => {
+    const { url, hostDir } = await hostRouter();
+    setPasswordLogin(hostDir, false);
+    const host = await post(`${url}/host/api/login`, { username: "member", password: "member-pass-123" });
+    expect(host.status).toBe(403);
+    expect(JSON.parse(host.body)).toEqual({ error: refusedText });
+    const throttleFailsBefore = spies.throttleFails.length;
+    spies.authenticateHostUser.mockClear();
+    for (const path of ["/w/ws-a/login", "/w/ws-a/api/login", "/w/ws-a/auth/login"]) {
+      for (const password of ["member-pass-123", "wrong-password"]) {
+        const refused = await post(`${url}${path}`, { username: "member", password });
+        expect(refused.status, `${path} ${password}`).toBe(403);
+        expect(JSON.parse(refused.body), `${path} ${password}`).toEqual({ error: refusedText });
+        expect(refused.headers["set-cookie"], `${path} ${password}`).toBeUndefined();
+      }
+    }
+    expect(spies.authenticateHostUser, "the policy refused before any host password was verified").not.toHaveBeenCalled();
+    expect(spies.throttleFails.length, "no password was checked, so none counted as a failure").toBe(throttleFailsBefore);
+    expect(failedLoginRows(hostDir), "no password was checked, so no failed sign-in was recorded").toBe(0);
+  }, 60_000);
+
+  test("with local sign-in turned off as a whole, the host and workspace login routes answer 403 and check no password", async () => {
+    const { url, hostDir } = await hostRouter();
+    vi.stubEnv("AMC_HOST_VAULT_PASSPHRASE", "login-hardening-host-passphrase");
+    const config = loadIdentityConfig(hostDir);
+    saveIdentityConfig(hostDir, { ...config, identity: { ...config.identity, localAuth: { ...config.identity.localAuth, enabled: false } } });
+    spies.authenticateHostUser.mockClear();
+    for (const path of ["/host/api/login", "/w/ws-a/login"]) {
+      const refused = await post(`${url}${path}`, { username: "member", password: "member-pass-123" });
+      expect(refused.status, path).toBe(403);
+      expect(JSON.parse(refused.body), path).toEqual({ error: refusedText });
+      expect(refused.headers["set-cookie"], path).toBeUndefined();
+    }
+    expect(spies.authenticateHostUser, "the policy refused before any host password was verified").not.toHaveBeenCalled();
+  }, 60_000);
+
+  test("a host with no identity config file still signs in to a workspace with a password", async () => {
+    const { url } = await hostRouter();
+    const login = await post(`${url}/w/ws-a/login`, { username: "member", password: "member-pass-123" });
+    expect(login.status).toBe(200);
+    expect(String(login.headers["set-cookie"] ?? "")).toContain("amc_session");
+  }, 60_000);
+
+  test("with password sign-in off, a caller who holds a host session still gets a workspace session", async () => {
+    const { url, hostDir } = await hostRouter();
+    setPasswordLogin(hostDir, true);
+    const host = await post(`${url}/host/api/login`, { username: "member", password: "member-pass-123" });
+    expect(host.status).toBe(200);
+    setPasswordLogin(hostDir, false);
+    const login = await post(`${url}/w/ws-a/login`, {}, { cookie: cookiePairs(host.headers["set-cookie"]) });
+    expect(login.status).toBe(200);
+    expect(String(login.headers["set-cookie"] ?? "")).toContain("amc_session");
+  }, 60_000);
+
+  describe("an address that Studio would read as another path than the router checked", () => {
+    const slash = "/";
+    const backslash = "\\";
+    const dot = ".";
+    // Leads the router passes on as a path that Studio reads differently, with and without the prefix the router strips.
+    const oddPrefixes = ["", "/api"].flatMap((api) => [api + slash + slash + "x" + slash, api + slash + backslash + "x" + slash,
+      api + slash + dot + "a" + slash + dot + dot + slash, api + slash + dot + "login" + slash + dot + dot + slash]);
+    const notFound = JSON.stringify({ error: "not found" });
+
+    // The path option is sent as written; a URL string would be normalised by the client first.
+    function send(port: number, method: string, path: string, body: unknown, headers: Record<string, string>): Promise<{ status: number; body: string; setCookie: string[] }> {
+      const raw = body === undefined ? "" : JSON.stringify(body);
+      const bodyHeaders: Record<string, string> = body === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(raw)) };
+      return new Promise((resolvePromise, rejectPromise) => {
+        const req = httpRequest({ host: "127.0.0.1", port, method, path, headers: { connection: "close", ...bodyHeaders, ...headers } }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => resolvePromise({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), setCookie: ([] as string[]).concat(res.headers["set-cookie"] ?? []) }));
+        });
+        req.on("error", rejectPromise);
+        req.end(raw);
+      });
+    }
+
+    // A bootstrapped host's default workspace has its own users file with an owner; the caller holds a lease or a host session.
+    async function workspaceWithOwnerFile(): Promise<{ port: number; lease: string; hostCookie: string }> {
+      const { url, hostDir } = await hostRouter();
+      const workspace = hostWorkspaceDir(hostDir, "ws-a");
+      initUsersConfig({ workspace, username: "workspace-owner", password: "workspace-owner-pass-123" });
+      const lease = issueLeaseForCli({ workspace, workspaceId: "ws-a", agentId: "default", ttl: "1h", scopes: "gateway:llm", routes: "/openai",
+        models: "*", rpm: 1000, tpm: 1000000, maxCostUsdPerDay: null }).token;
+      setPasswordLogin(hostDir, true);
+      const host = await post(`${url}/host/api/login`, { username: "member", password: "member-pass-123" });
+      expect(host.status).toBe(200);
+      setPasswordLogin(hostDir, false);
+      return { port: Number(new URL(url).port), lease, hostCookie: cookiePairs(host.headers["set-cookie"]) };
+    }
+
+    test("with password sign-in off, a workspace owner's password sent there is refused by the router with 404 and gives no session", async () => {
+      const { port, lease, hostCookie } = await workspaceWithOwnerFile();
+      spies.authenticateUser.mockClear();
+      const answers: string[] = [];
+      for (const [caller, headers] of [["lease", { "x-amc-lease": lease }], ["host session", { cookie: hostCookie }]] as Array<[string, Record<string, string>]>) {
+        for (const prefix of oddPrefixes) {
+          const answer = await send(port, "POST", `/w/ws-a${prefix}auth/login`, { username: "workspace-owner", password: "workspace-owner-pass-123" }, headers);
+          const session = answer.setCookie.some((cookie) => cookie.startsWith("amc_session="));
+          answers.push(`${caller} ${JSON.stringify(prefix)}: ${answer.status} ${answer.body} session=${session}`);
+        }
+      }
+      expect(answers).toEqual(answers.map((line) => `${line.slice(0, line.indexOf(":"))}: 404 ${notFound} session=false`));
+      expect(spies.authenticateUser, "no workspace users-file password was checked").not.toHaveBeenCalled();
+    }, 120_000);
+
+    test("a workspace page asked for there is answered 404 by the router, with or without a path after it", async () => {
+      const { port, lease } = await workspaceWithOwnerFile();
+      const answers: string[] = [];
+      for (const path of [`/w/ws-a${slash}${slash}x/users`, `/w/ws-a/api${slash}${slash}x/users`, `/w/ws-a${slash}${slash}`,
+        `/w/ws-a${slash}${dot}a${slash}${dot}${dot}${slash}users`]) {
+        const answer = await send(port, "GET", path, undefined, { "x-amc-lease": lease });
+        answers.push(`${JSON.stringify(path)}: ${answer.status} ${answer.body}`);
+      }
+      expect(answers).toEqual(answers.map((line) => `${line.slice(0, line.indexOf(":"))}: 404 ${notFound}`));
+    }, 120_000);
+
+    test("ordinary sign-in, sign-out, health, an /api/v1 read, a console asset and an ordinary address the guard lets through answer as before", async () => {
+      const { url } = await hostRouter();
+      const port = Number(new URL(url).port);
+      const login = await post(`${url}/w/ws-a/login`, { username: "member", password: "member-pass-123" });
+      expect(login.status).toBe(200);
+      const cookie = cookiePairs(login.headers["set-cookie"]);
+      expect(cookie).toContain("amc_session=");
+      const read = await send(port, "GET", "/w/ws-a/api/v1/adapters/list", undefined, { cookie });
+      expect(read.status, read.body).toBe(200);
+      expect((await send(port, "GET", "/w/ws-a/healthz", undefined, {})).status).toBe(200);
+      expect((await send(port, "GET", "/w/ws-a/console/assets/app.js", undefined, {})).status).toBe(200);
+      const later = await send(port, "GET", `/w/ws-a/x${slash}${slash}y`, undefined, {});
+      expect(`${later.status} ${later.body}`).toBe(`401 ${JSON.stringify({ error: "missing workspace session" })}`);
+      const logout = await send(port, "POST", "/w/ws-a/logout", {}, { cookie });
+      expect(logout.status).toBe(200);
+      expect(JSON.parse(logout.body)).toEqual({ ok: true });
+    }, 120_000);
+  });
+});
+
+// The host router cuts the workspace path from the once-parsed address and Studio parses that string again. The router's
+// address guard must refuse exactly the cut workspace paths that the second parse reads differently, whatever the URL
+// parser of the running Node does with them.
+describe("the router's address guard refuses exactly the cut workspace paths that a second parse reads differently", () => {
+  function cutLikeTheRouter(address: string): string | undefined {
+    const match = /^\/w\/([^/]+)(\/.*)?$/.exec(new URL(address, "http://router.internal").pathname);
+    if (!match) return undefined;
+    const rest = match[2] ?? "/";
+    if (rest === "/api/v1" || rest.startsWith("/api/v1/")) return rest;
+    return rest.startsWith("/api/") ? rest.slice("/api".length) : rest;
+  }
+
+  function secondParse(path: string): string | undefined {
+    try {
+      return new URL(path, "http://workspace.internal").pathname;
+    } catch {
+      return undefined;
+    }
+  }
+
+  test("for a set of request addresses built in code", () => {
+    const slash = "/";
+    const backslash = "\\";
+    const tab = "\t";
+    const dot = ".";
+    const prefixes = ["", "/api", "/api/v1", "/x/..", "/."];
+    const leads = [slash, slash + slash, slash + backslash, slash + backslash + backslash, slash + tab + slash, slash + "%2F", slash + "%5C"];
+    const tails = ["x/auth/login", "", "auth" + slash + slash + "login", "@x/y", ":x/y", "%2e%2e" + slash + slash + "y",
+      dot + "a" + slash + dot + dot + slash + "auth" + slash + "login", dot + "a" + slash + dot + slash + "auth" + slash + "login",
+      dot + "login" + slash + dot + dot + slash + "auth" + slash + "login", "auth" + slash + "login"];
+    let refused = 0;
+    let allowed = 0;
+    for (const prefix of prefixes) {
+      for (const lead of leads) {
+        for (const tail of tails) {
+          const address = `/w/ws-a${prefix}${lead}${tail}`;
+          const cut = cutLikeTheRouter(address);
+          if (cut === undefined) continue;
+          const differs = secondParse(cut) !== cut;
+          const refuses = readsAsAnotherPath(cut);
+          if (refuses) refused += 1;
+          else allowed += 1;
+          expect(refuses, JSON.stringify({ address, cut })).toBe(differs);
+        }
+      }
+    }
+    expect(refused, "some addresses are cut to a path the guard refuses").toBeGreaterThan(0);
+    expect(allowed, "some addresses are cut to a path the guard lets through").toBeGreaterThan(0);
+    expect(readsAsAnotherPath(`/${dot}a/${dot}${dot}/auth/login`)).toBe(true);
+    expect(readsAsAnotherPath("/auth/login")).toBe(false);
+  });
 });

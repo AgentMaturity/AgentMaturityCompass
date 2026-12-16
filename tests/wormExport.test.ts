@@ -146,6 +146,30 @@ describe("WORM export (P2-09b)", () => {
     expect(absent.errors).toEqual(present.errors);
   });
 
+  it("never follows a link inside the objects folder to a file outside it, whether or not that file is there", async () => {
+    const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
+    const copy = join(roots[0]!, "copy");
+    cpSync(bucket, copy, { recursive: true });
+    const signed = JSON.parse(readFileSync(join(copy, receipt.indexKey), "utf8"));
+    const key = (signed.index.objects[0] as { key: string }).key;
+    const scratch = join(roots[0]!, "outside-object");
+    mkdirSync(scratch);
+    const outside = join(scratch, "object.bin");
+    writeFileSync(outside, readFileSync(join(copy, key)));
+    rmSync(join(copy, key));
+    symlinkSync(outside, join(copy, key));
+    const offline = { indexFile: join(copy, receipt.indexKey), objectsDir: copy, trustList: trustList() };
+
+    const present = verifyWormExport(offline);
+    rmSync(outside);
+    const absent = verifyWormExport(offline);
+
+    expect(present.ok).toBe(false);
+    expect(present.errors).toContain(`object read refused inside the objects folder: ${key}`);
+    expect(present.errors).not.toContain(`object missing: ${key}`);
+    expect(absent.errors).toEqual(present.errors);
+  });
+
   it("fails offline verification when the index is signed by a key the trust list does not pin", async () => {
     const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
     const stranger = generateKeyPairSync("ed25519");

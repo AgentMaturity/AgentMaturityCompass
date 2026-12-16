@@ -968,7 +968,7 @@ export function registerLateStageCliCommands({
     .description("Test a local pack directory; defaults to cwd and auto-detects one child pack")
     .option("--agent <agentId>", "agent ID to run the pack against")
     .option("--json", "JSON output", false)
-    .option("--unsafe-unconfined-pack", "where no sandbox backend is available (macOS, Windows, Linux without Bubblewrap), run it anyway with your full user rights and network access; its environment stays limited", false)
+    .option("--unsafe-unconfined-pack", "where no sandbox backend can confine the pack (macOS, Windows, Linux without Bubblewrap), run it anyway with your full user rights and network access; its environment stays limited", false)
     .action(async (dir: string | undefined, opts: { agent?: string; json?: boolean; unsafeUnconfinedPack?: boolean }) => {
       let packDir = dir ? resolve(dir) : process.cwd();
       let autoDetected = false;

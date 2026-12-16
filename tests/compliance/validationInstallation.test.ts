@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { checkInstalledRelease, installationObservations } from "../../src/compliance/validationInstallation.js";
 import { verifyReleaseBundle } from "../../src/release/releaseVerifier.js";
 import { amcVersion } from "../../src/version.js";
-import type { ReleaseManifest } from "../../src/release/releaseSchema.js";
+import { releaseManifestSchema, type ReleaseManifest } from "../../src/release/releaseSchema.js";
 import { signReleaseManifest } from "../../src/release/releaseSigner.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { pinnedTrust } from "../helpers/trustContext.js";
@@ -235,9 +235,17 @@ describe("a release version that would lead out of the bundle", () => {
     expect(record.release!.releaseTreeSha256).toBeNull();
     expect(record.release!.integrityErrors).toEqual(["the bundle could not be read or parsed"]);
   });
+
+  it.each(["a\\b", "a\u0000b", ".", ".."])("refuses the version %j at parse, on every platform", (version) => {
+    expect(releaseManifestSchema.shape.package.shape.version.safeParse(version).success).toBe(false);
+  });
 });
 
 describe("release versions that stay one path piece", () => {
+  it("accepts a version with a build part at parse", () => {
+    expect(releaseManifestSchema.shape.package.shape.version.safeParse("1.0.0+build.5").success).toBe(true);
+  });
+
   it.each(["1.0.0-rc.1", "1.0.0+build.5"])("a release at %s is created and verifies with that version", (version) => {
     const root = join(dir, `piece-${version}`);
     mkdirSync(root);

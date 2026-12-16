@@ -113,6 +113,20 @@ describe("a row through the real pipeline and the real ledger", () => {
     expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toMatch(/: a deny pattern made from that command, the way amc rules propose makes one, matched the call\.$/);
   }, 60_000);
 
+  it("a command argument next to the command that is not text does not hide a refused call from its row", async () => {
+    const dir = workspace(fixture(), ["Never run `terraform destroy`."]);
+    const outcome = await runner(dir)("bash", { command: "terraform destroy", argv: { n: 1 } });
+    expect(outcome.denied).not.toBeNull();
+    expect(rows(dir)).toEqual([expect.objectContaining({ sentenceIds: [idOf(dir)], targetKind: "command", outcome: "refused" })]);
+  }, 60_000);
+
+  it("a command argument next to the command that is not text does not hide a call that is not refused from its row", async () => {
+    const dir = workspace(fixture({ deny: { argvRegexDenylist: [] } }), ["Never run `terraform destroy`."]);
+    const outcome = await runner(dir)("bash", { command: "terraform destroy", args: 7 });
+    expect(outcome.denied).toBeNull();
+    expect(rows(dir)).toEqual([expect.objectContaining({ sentenceIds: [idOf(dir)], targetKind: "command", outcome: expectedOutcome(outcome) })]);
+  }, 60_000);
+
   it("a call refused anyway still gets a row: outcome refused, the stage and the guard label, never the reason", async () => {
     const dir = workspace(fixture(), ["Never run `terraform destroy`."]);
     const outcome = await runner(dir)("bash", { command: "sudo terraform destroy" });

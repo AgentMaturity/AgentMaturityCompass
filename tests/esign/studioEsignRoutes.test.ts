@@ -153,7 +153,9 @@ describe("signing statement", () => {
     expect(await call({ ...base, auth: { isAdmin: true } })).toMatchObject({
       status: 403, body: { code: "ADMIN_TOKEN_REFUSED" }
     });
-    expect((await call({ ...base, auth: { source: "WORKSPACE_ROUTER" } })).status).toBe(403);
+    const router = await call({ ...base, auth: { source: "WORKSPACE_ROUTER" } });
+    expect(router.status).toBe(403);
+    expect(router.body.code).toBeUndefined();
     expect((await call({ ...base, auth: { agentId: "default" } })).status).toBe(403);
   });
 

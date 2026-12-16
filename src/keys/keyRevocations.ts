@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { verifyKeyHistoryEnvelope } from "../crypto/keyHistoryEnvelope.js";
 import { containedExists, readContainedOrNull, statStamp } from "../utils/containedFs.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { isWorkspaceId, workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNeverAnchored } from "./anchors.js";
 import { highWaterPath } from "./highWater.js";
 import { assertBoundPublicKey, boundProviderKey, keysetPaths } from "./keyset.js";
@@ -40,9 +40,12 @@ function trustedRevocationKeys(workspace: string): string[] {
   return [...new Set([...history, current])];
 }
 
-/** Where the list lives; `trusted` overrides the keys read from the public files (a writer that holds them already). */
-export function keyRevocationLocation(workspace: string, trusted?: readonly string[]): AnchoredListLocation {
-  return { workspace, rel: LIST_REL, listId: `keys:${workspaceIdFromDirectory(workspace)}`, trustedPublicKeyPems: trusted ?? trustedRevocationKeys(workspace) };
+/**
+ * Where the list lives; `trusted` overrides the keys read from the public files (a writer that holds them already).
+ * `workspaceId` is the id the list is read under, the one the folder path names unless a reader verifies a moved folder.
+ */
+export function keyRevocationLocation(workspace: string, trusted?: readonly string[], workspaceId = workspaceIdFromDirectory(workspace)): AnchoredListLocation {
+  return { workspace, rel: LIST_REL, listId: `keys:${workspaceId}`, trustedPublicKeyPems: trusted ?? trustedRevocationKeys(workspace) };
 }
 
 const memo = new Map<string, { stamp: string; rows: KeyRevocation[] }>();
@@ -51,19 +54,20 @@ const memo = new Map<string, { stamp: string; rows: KeyRevocation[] }>();
  * The workspace's key revocations from one verified, rollback-checked read. `required` (the workspace has a key set):
  * a missing list is refused. Throws whenever the list cannot be read or proven current.
  */
-export const readKeyRevocations = inCheckPass((workspace: string, required: boolean): KeyRevocation[] => {
+export const readKeyRevocations = inCheckPass((workspace: string, required: boolean, workspaceId: string = workspaceIdFromDirectory(workspace)): KeyRevocation[] => {
   const path = join(keysDir(workspace), "revocations.signed.json");
   const keyset = keysetPaths(workspace);
   const now = statStamp([path, `${path}.pending`, keyset.keyset, keyset.pending, join(keysDir(workspace), "revocation-list-provider.pub"), highWaterPath()]);
-  const cached = memo.get(workspace);
+  const memoKey = `${workspace}\n${workspaceId}`;
+  const cached = memo.get(memoKey);
   if (cached && cached.stamp === now) return cached.rows;
   if (!containedExists(workspace, LIST_REL)) {
     if (required) throw new Error(`the workspace key revocation list ${path} is missing; refusing every key until it is restored`);
     // No key set either: a list is absent only if neither anchor ever recorded one.
-    assertNeverAnchored(workspace, "REVOCATION_LIST", `keys:${workspaceIdFromDirectory(workspace)}`);
+    assertNeverAnchored(workspace, "REVOCATION_LIST", `keys:${workspaceId}`);
     return [];
   }
-  const location = keyRevocationLocation(workspace);
+  const location = keyRevocationLocation(workspace, undefined, workspaceId);
   const signed = readAnchoredRevocationList(location)!;
   // A staged next list (a write in progress, or one a crash interrupted) must verify, and its rows count too: in the
   // conservative direction, any revocation observed is enforced until the next writer completes or discards it.
@@ -72,7 +76,7 @@ export const readKeyRevocations = inCheckPass((workspace: string, required: bool
     keyId: row.id, revokedAt: row.revokedAt,
     reason: KEY_REVOCATION_REASONS.find(reason => row.reason.startsWith(`${reason}:`)) ?? "unspecified"
   }));
-  memo.set(workspace, { stamp: now, rows });
+  memo.set(memoKey, { stamp: now, rows });
   return rows;
 });
 
@@ -89,4 +93,19 @@ export class KeyRevokedError extends Error {
 export function assertKeyNotRevoked(workspace: string, required: boolean, keyId: string, purpose: string): void {
   const revoked = readKeyRevocations(workspace, required).find(row => row.keyId === keyId);
   if (revoked) throw new KeyRevokedError(purpose, keyId, revoked);
+}
+
+/**
+ * The workspace id the list file names, when it is a valid id. Nothing is verified here: a restore uses the id only to
+ * refuse a copy whose list is bound to another id than the restore target's path names, and to say where it belongs.
+ */
+export function keyRevocationListWorkspaceId(bytes: Uint8Array | undefined): string | null {
+  if (!bytes || bytes.length > 1024 * 1024) return null;
+  try {
+    const listId = (JSON.parse(Buffer.from(bytes).toString("utf8")) as { list?: { listId?: unknown } } | null)?.list?.listId;
+    const id = typeof listId === "string" && listId.startsWith("keys:") ? listId.slice("keys:".length) : "";
+    return isWorkspaceId(id) ? id : null;
+  } catch {
+    return null;
+  }
 }

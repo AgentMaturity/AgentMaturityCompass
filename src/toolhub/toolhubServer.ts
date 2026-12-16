@@ -885,7 +885,7 @@ export class ToolHubService {
     checked: CheckedFile | undefined, key?: { idempotencyKey: string; header: string | null }): Promise<Record<string, unknown>> {
     const cwd = resolve(this.workspace, typeof args.cwd === "string" ? args.cwd : this.workspace);
     if (toolName === "fs.read" || toolName === "fs.write") {
-      const path = resolve(this.workspace, String(args.path ?? ""));
+      const path = resolve(this.workspace, typeof args.path === "string" ? args.path : "");
       if (!simulate && !checked) throw new Error("Missing checked ToolHub file path.");
       const file = { path, checkedPath: checked?.path ?? path, simulate };
       return toolName === "fs.read"
@@ -899,19 +899,19 @@ export class ToolHubService {
     }
 
     if (toolName === "git.commit") {
-      const commitArgs = Array.isArray(args.args) ? args.args.map(String) : ["-m", String(args.message ?? "amc commit")];
+      const commitArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === "string") : ["-m", String(args.message ?? "amc commit")];
       const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.push") {
-      const pushArgs = Array.isArray(args.args) ? args.args.map(String) : [];
+      const pushArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === "string") : [];
       const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "http.fetch") {
-      const url = String(args.url ?? "");
+      const url = typeof args.url === "string" ? args.url : "";
       const method = args.method ? String(args.method) : "GET";
       const headers: Record<string, string> = {};
       if (args.headers && typeof args.headers === "object") {
@@ -933,8 +933,8 @@ export class ToolHubService {
     }
 
     if (toolName === "process.spawn") {
-      const binary = String(args.binary ?? "");
-      const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
+      const binary = typeof args.binary === "string" ? args.binary : "";
+      const argv = Array.isArray(args.argv) ? args.argv.filter((item): item is string => typeof item === "string") : [];
       const env = args.env && typeof args.env === "object" ? Object.fromEntries(Object.entries(args.env as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : {};
       const out = executeProcessSpawn({
         binary,
@@ -954,7 +954,7 @@ export class ToolHubService {
     { ok: boolean; reason?: string; file?: CheckedFile } {
     const verdict = validateToolRequest({ workspace: this.workspace, tool, args });
     if (!verdict.ok || simulate || (tool.name !== "fs.read" && tool.name !== "fs.write")) return verdict;
-    return checkFsTarget(this.workspace, resolve(this.workspace, String(args.path ?? "")), tool);
+    return checkFsTarget(this.workspace, resolve(this.workspace, typeof args.path === "string" ? args.path : ""), tool);
   }
 
   private auditDenied(

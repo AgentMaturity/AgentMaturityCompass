@@ -184,9 +184,8 @@ export function listEpisodeRecords(input: { workspace: string; agentId?: string;
 }
 
 export function loadEpisodeRecord(input: { workspace: string; selector: string; agentId?: string }): EpisodeRecord {
-  const dir = episodeRecordsDir(input.workspace, input.agentId);
   const directRunId = input.selector.startsWith("episode-") ? input.selector.slice("episode-".length) : input.selector;
-  const directPath = containedPath(dir, "the episode records folder", `${directRunId}.json`);
+  const directPath = episodeRecordPath(input.workspace, input.agentId, directRunId);
   if (existsSync(directPath)) {
     return JSON.parse(readUtf8(directPath)) as EpisodeRecord;
   }

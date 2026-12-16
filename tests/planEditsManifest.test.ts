@@ -99,6 +99,10 @@ describe("committed plan-edits manifest (D-15)", () => {
     expect(validatePlanEdits(manifest([cli2]))).toEqual([cli2]);
     const pages = entry({ issue: "L-CONSOLE-PAGES-1115", archivePath: "unused-code/plan-edits/L-CONSOLE-PAGES-1115/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([pages]))).toEqual([pages]);
+    const recordIds = entry({ issue: "L-RECORD-IDS-1213", archivePath: "unused-code/plan-edits/L-RECORD-IDS-1213/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([recordIds]))).toEqual([recordIds]);
+    const runIds = entry({ issue: "L-RUN-IDS-1213", archivePath: "unused-code/plan-edits/L-RUN-IDS-1213/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([runIds]))).toEqual([runIds]);
     const harness = entry({ issue: "HP-41", archivePath: "unused-code/plan-edits/HP-41/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([harness]))).toEqual([harness]);
     const bad: Array<[unknown, string]> = [
@@ -118,6 +122,7 @@ describe("committed plan-edits manifest (D-15)", () => {
       [manifest([entry({ issue: "HP-4", archivePath: "unused-code/plan-edits/HP-4/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "LIVE-VAULT-7",archivePath: "unused-code/plan-edits/LIVE-VAULT-7/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "LIVE-OTHER-01", archivePath: "unused-code/plan-edits/LIVE-OTHER-01/src/a.ts.landed" })]), "issue"],
+      [manifest([entry({ issue: "L-OTHER-1213", archivePath: "unused-code/plan-edits/L-OTHER-1213/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ path: "../outside.ts", archivePath: "unused-code/plan-edits/P0-06/../outside.ts.landed" })]), "path"],
       [manifest([entry({ path: "src\\a.ts", archivePath: "unused-code/plan-edits/P0-06/src\\a.ts.landed" })]), "path"],
     ];

@@ -229,6 +229,8 @@ describe("R4-05 FedRAMP Cloud Integration", () => {
     expect(ia2?.evidence).not.toContain("no second factor of its own");
     expect(ia2?.evidence).toContain("provider that enforces a second factor");
     expect(ia2?.evidence).toContain("with local password sign-in turned off (identity.localAuth.passwordLoginEnabled: false)");
+    expect(ia2?.evidence).toContain("disable alternate sign-in paths, including compact sign-in");
+    expect(ia2?.evidence).not.toMatch(/does not yet cover|workaround is not complete|still accepts|\/w\/<id>\/login/);
     expect(ia2?.evidence).not.toMatch(/MFA support/);
   });
 

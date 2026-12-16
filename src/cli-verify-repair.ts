@@ -16,7 +16,6 @@ import {
   type HoldState, type RepairPlan
 } from "./ledger/verifyRepair.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
-import { CHECKPOINT_WORKSPACE_ID_MISMATCH } from "./ledger/sealRefusals.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 
 /** All workspace data kinds and sessions; registry uncertainty remains unknown. */
@@ -87,23 +86,27 @@ function printPlan(plan: RepairPlan): void {
   console.log(`  ${plan.files.length} file(s), ${total} bytes, to ${QUARANTINE_DIR}/<id>/ with a signed receipt. .amc/reports and every other file stay in place.`);
   const records = ledgerRecordsSentence(plan.files, "move");
   if (records) console.log(`  ${records}`);
-  if (onlyWorkspaceIdMismatch(plan)) {
-    console.log(chalk.yellow("  AMC cannot tell whether any records are missing. This folder's workspace ID differs from the ID on the checkpoints."
-      + " Confirm the original ID from a trusted record. Verify a copy at the original path with the original monitor key."
-      + " Keep both copies while investigating. Archiving ends the current checkpoint chain."));
-
-    return;
-  }
   if (plan.errorCounts.checkpoint_contradiction) {
-    console.log(chalk.yellow("  The ledger contradicts its own signed checkpoint. If a backup holds the missing rows, restore them instead; archive only when they are lost."));
+    const movedFrom = onlyCheckpointAndGovernance(plan) ? plan.checkpointsMovedFrom : undefined;
+    if (movedFrom !== undefined) {
+      const id = oneLineText(movedFrom, 64);
+      console.log(chalk.yellow(`  The signed checkpoints verify under workspace ID ${id}. The newest checkpoint matches the event hash and row count at that point.`
+        + ` This folder's path names another ID. Check the original location ending in workspaces/${id}.`));
+    }
+    console.log(chalk.yellow("  AMC cannot tell whether any records are missing after the last point you can verify."
+      + " Verify a copy at the original path with the original monitor key."
+      + " Keep both copies while investigating. Archiving ends the current checkpoint chain."));
+    if (movedFrom !== undefined) return;
+    console.log(chalk.yellow("  If this folder was moved or copied from a path that ends in workspaces/<id>, verify it there first."
+      + " If a backup holds the missing rows, restore them instead. Archive only when recovery is impossible."));
   }
   console.log(chalk.gray("  A ledger with holes cannot verify, so the whole store moves. Every original byte stays in the quarantine folder."));
 }
 
-/** The chain verifies and the one checkpoint finding is the workspace id: configuration signatures may fail too, rows do not. */
-function onlyWorkspaceIdMismatch(plan: RepairPlan): boolean {
+/** Show workspace-specific advice only if the ledger verifies and no other chain error competes with it. */
+function onlyCheckpointAndGovernance(plan: RepairPlan): boolean {
   return Object.keys(plan.errorCounts).every(kind => kind === "checkpoint_contradiction" || kind === "governance")
-    && plan.errorCounts.checkpoint_contradiction === 1 && plan.errors.includes(CHECKPOINT_WORKSPACE_ID_MISMATCH);
+    && plan.errorCounts.checkpoint_contradiction === 1;
 }
 
 async function confirmTyped(word: "archive" | "seal", question: string, yes: boolean): Promise<boolean> {

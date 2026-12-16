@@ -57,6 +57,11 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 - Use an initialized operator workspace outside the restore target and on the same filesystem. Restore stages there and records scratch deletion decisions in its ledger under evidence and blob holds. A gate or verification refusal does not publish the staged copy. Over an existing workspace, replaced entries (normally `.amc`) are kept in `<target>/.amc-pre-restore-*`; handle those entries under the workspace's retention and legal-hold rules.
 - After restore, AMC runs ops/transparency verification checks.
 - Protected restore refuses publication if the staged ledger fails verification. For nonprotected restores, failures can still produce an untrusted workspace with warning artifacts.
+- A restore checks its copy under the workspace id of the restore target's real path. That id is the name of the folder after the last `workspaces` segment of the path when that name is a valid workspace id (2 to 63 lowercase letters, digits or hyphens, starting with a letter or digit), and the default id `default` otherwise.
+- A backup whose key records are bound to another workspace id than the target's real path names is refused. Nothing is written to the target, and the message names the id the key records carry, the target's real path and the folder ending to restore into.
+- Restore the backup of a workspace created at a path that ends in `workspaces/<id>` into a path that ends in `workspaces/<id>`, for example `--to /tmp/amc-restore/workspaces/<id>`.
+- Restore a backup whose key records carry the default id (a workspace created at a path that names no workspace id) into a path that is not under a folder named `workspaces`, or into one that ends in `workspaces/default`.
+- A target typed through a link is judged by its real path, which the message prints.
 
 ## Transparency
 - `BACKUP_CREATED` and `BACKUP_RESTORED` entries are appended to the transparency log.

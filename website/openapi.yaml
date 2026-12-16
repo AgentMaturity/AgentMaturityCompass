@@ -8158,7 +8158,7 @@ paths:
           description: Decision and bounded non-authoritative delivery summary
         '400': { description: Invalid decision }
         '401': { description: Unauthorized }
-        '403': { description: 'Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision' }
+        '403': { description: 'Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or the admin token sent an approving decision (code ADMIN_TOKEN_REFUSED)' }
         '409': { description: Request is no longer pending }
 
   /approvals/requests/{id}/cancel:

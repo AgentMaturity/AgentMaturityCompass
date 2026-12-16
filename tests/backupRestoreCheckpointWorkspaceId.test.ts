@@ -3,7 +3,7 @@
  * path names (the folder after the last `workspaces` segment, or the default id). The destination owns this ID,
  * independent of the operator folder. Offline inspection checks the original path supplied by the operator.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -131,6 +131,52 @@ test("allowing unpinned material does not create a trusted local reference point
   expect(restore.report.trusted).toBe(false);
   expect(readPathIdentity(target)).toBeNull();
   expect(otherAnchoredPaths(target)).toEqual([]);
+});
+
+test("a restore into a path that names another id than the checkpoints is refused and says which path to restore into", async () => {
+  const source = await checkpointedWorkspace(roots, folder("workspaces", "alpha"));
+  const operator = operatorAt(folder("workspaces", "beta"));
+  const target = join(folder("workspaces"), "delta");
+  await expect(backUpAndRestore(source, operator, target)).rejects.toThrow(
+    /^backup verify failed: restore refused: this backup's key records are bound to workspace id alpha, and the restore target .+[\\/]workspaces[\\/]delta names delta\. Restore into a folder whose real path ends in workspaces\/alpha$/);
+  expect(existsSync(target)).toBe(false);
+  expect(readdirSync(operator).filter(name => name.startsWith(".amc-backup-scratch-"))).toEqual([]);
+});
+
+test("a workspace with no checkpoint restored into a plain folder from a path that names its id is refused the same way", async () => {
+  const source = checkpointWorkspace(roots, folder("workspaces", "alpha"));
+  appendSession(source, "only", ["one"]);
+  const target = join(folder("restored"), "copy");
+  await expect(backUpAndRestore(source, source, target)).rejects.toThrow(
+    /^backup verify failed: restore refused: this backup's key records are bound to workspace id alpha, and the restore target .+[\\/]restored[\\/]copy names default\. Restore into a folder whose real path ends in workspaces\/alpha$/);
+  expect(existsSync(target)).toBe(false);
+});
+
+test("a workspace made through a link restores into a path that names the id its key records carry", async () => {
+  const link = join(folder("workspaces"), "proj");
+  symlinkSync(folder("volume", "data"), link, process.platform === "win32" ? "junction" : "dir");
+  const source = await checkpointedWorkspace(roots, link);
+  workspaces.push(source);
+  const operator = operatorAt(folder("operator"));
+  const trust = workspaceKeyTrust(source);
+  // The manifest records the real path, which names the default id. The key records name the id of the link's path.
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "linked.amcbackup"), operatorWorkspace: operator });
+  freshHome(roots);
+  const target = join(folder("workspaces"), "proj");
+  const restored = await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: target, passphrase: BACKUP_PASS, trust });
+  expect(restored.ledger).toEqual({ ok: true, status: "verified", errors: [] });
+  expect(verifyLedgerIntegrity(target).errors).toEqual([]);
+  const plain = join(folder("restored"), "copy");
+  await expect(restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: plain, passphrase: BACKUP_PASS, trust })).rejects.toThrow(
+    /^backup verify failed: restore refused: this backup's key records are bound to workspace id proj, and the restore target .+[\\/]restored[\\/]copy names default\. Restore into a folder whose real path ends in workspaces\/proj$/);
+  expect(existsSync(plain)).toBe(false);
+  // A target typed under a link named workspaces: its real path names the default id, and the message shows that path.
+  const typed = join(folder("typed"), "workspaces");
+  symlinkSync(folder("store"), typed, process.platform === "win32" ? "junction" : "dir");
+  await expect(restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: join(typed, "proj"), passphrase: BACKUP_PASS, trust })).rejects.toThrow(
+    /^backup verify failed: restore refused: this backup's key records are bound to workspace id proj, and the restore target .+[\\/]store[\\/]proj names default\. Restore into a folder whose real path ends in workspaces\/proj$/);
+  expect(existsSync(join(typed, "proj"))).toBe(false);
+  expect(readdirSync(operator).filter(name => name.startsWith(".amc-backup-scratch-"))).toEqual([]);
 });
 
 test("a signed checkpoint from another workspace ID stops publication even if the operator's ID matches", async () => {

@@ -11,11 +11,16 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { issueExecTicket } from "../src/tickets/execTicketVerify.js";
+import * as fsExecutor from "../src/toolhub/toolhubExecutors/fs.js";
 import * as gitExecutor from "../src/toolhub/toolhubExecutors/git.js";
+import * as httpExecutor from "../src/toolhub/toolhubExecutors/http.js";
 import * as processExecutor from "../src/toolhub/toolhubExecutors/process.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
 import * as validators from "../src/toolhub/toolhubValidators.js";
-import { findToolDefinition, loadToolsConfig, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
+import { findToolDefinition, initToolsConfig, loadToolsConfig, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
+import { toolhubAllowlistGuard } from "../src/tools/guards/policyGuards.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createWorkOrder } from "../src/workorders/workorderEngine.js";
@@ -70,10 +75,11 @@ async function run(toolName: string, args: Record<string, unknown>, ticketed?: {
   return { request, execution: await service.executeIntent({ intentId: request.intentId, ...(ticketed ? { execTicket: ticketed.execTicket } : {}) }) };
 }
 
-function spawnTicket() {
+function spawnTicket(toolName = "process.spawn") {
+  const actionClass = findToolDefinition(loadToolsConfig(workspace), toolName)!.actionClass;
   const { workOrderId } = createWorkOrder({ workspace, agentId, title: "spawn fixture", description: "working folder fixture",
-    riskTier: "low", requestedMode: "EXECUTE", allowedActionClasses: ["WRITE_HIGH"] }).workOrder;
-  const execTicket = issueExecTicket({ workspace, agentId, workOrderId, actionClass: "WRITE_HIGH", toolName: "process.spawn", ttlMs: 600_000 }).ticket;
+    riskTier: "low", requestedMode: "EXECUTE", allowedActionClasses: [actionClass] }).workOrder;
+  const execTicket = issueExecTicket({ workspace, agentId, workOrderId, actionClass, toolName, ttlMs: 600_000 }).ticket;
   return { workOrderId, execTicket };
 }
 
@@ -175,7 +181,276 @@ describe("the ToolHub request validator", () => {
     expect(validateToolRequest({ workspace, tool: tool(), args: { cwd } })).toEqual({ ok: false, reason: NOT_A_STRING });
   });
 
+  it("checks a string working folder against the allowed folders exactly as given", () => {
+    expect(validateToolRequest({ workspace, tool: tool(), args: { cwd: "workspace/inner " } })).toEqual({ ok: true });
+    const refused = validateToolRequest({ workspace, tool: tool(), args: { cwd: `${outside} ` } });
+    expect(refused.ok).toBe(false);
+    expect(refused.reason).toMatch(/^working directory not allowed/);
+  });
+
   it.each([undefined, null, "", "workspace/inner"])("accepts a working folder of %j", cwd => {
     expect(validateToolRequest({ workspace, tool: tool(), args: cwd === undefined ? {} : { cwd } })).toEqual({ ok: true });
+  });
+});
+
+const SPAWNED = { code: 0, stdout: "fixture output", stderr: "", signal: null, errorCode: null };
+const nested = (value: unknown) => [[value]];
+const notText = (name: string) => `${name} must be a string or a list of strings`;
+
+/** Signs a tools config whose git.commit and git.push entries refuse `flag` in their command arguments. */
+function denyGitFlag(flag: string): void {
+  const config = defaultToolsConfig();
+  const pattern = `(^|\\s)${flag}(\\s|$)`;
+  const allowedTools = config.tools.allowedTools.map(tool => tool.name === "git.commit" || tool.name === "git.push"
+    ? { ...tool, deny: { ...tool.deny, argvRegexDenylist: [pattern] } } : tool);
+  initToolsConfig(workspace, { ...config, tools: { ...config.tools, allowedTools } });
+}
+
+/** Creates the intent and executes it through the Studio routes with an agent lease, as an agent would. */
+async function throughRoutes(toolName: string, args: Record<string, unknown>, ticketed?: { workOrderId: string; execTicket: string }) {
+  const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent,toolhub:execute", routes: "/openai",
+    models: "*", rpm: 500, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
+  const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
+  try {
+    const post = async (path: string, body: Record<string, unknown>) => {
+      const response = await fetch(`${api.url}${path}`, { method: "POST", body: JSON.stringify(body),
+        headers: { "content-type": "application/json", "x-amc-lease": lease } });
+      return { status: response.status, body: await response.text() };
+    };
+    const created = await post("/toolhub/intent", { agentId, toolName, requestedMode: "EXECUTE", args,
+      ...(ticketed ? { workOrderId: ticketed.workOrderId } : {}) });
+    expect(created.status).toBe(200);
+    const { intentId } = JSON.parse(created.body) as { intentId: string };
+    const executed = await post("/toolhub/execute", { intentId, ...(ticketed ? { execTicket: ticketed.execTicket } : {}) });
+    return { intentId, body: executed.body, execution: JSON.parse(executed.body) as Record<string, unknown> };
+  } finally {
+    await api.close();
+  }
+}
+
+/** Whether the validator refuses the same request when every value is given as plain text. */
+function refusedAsText(toolName: string, args: Record<string, unknown>): boolean {
+  return !validateToolRequest({ workspace, tool: findToolDefinition(loadToolsConfig(workspace), toolName)!, args }).ok;
+}
+
+function expectArgumentRefused(result: Awaited<ReturnType<typeof throughRoutes>>, name: string) {
+  expect(result.execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
+  expect(result.body).toContain(notText(name));
+  expect(result.execution.resultReceipt).toBeUndefined();
+  expect(successfulResultEvents(result.intentId)).toBe(0);
+}
+
+describe("a ToolHub request argument that a check reads, through the Studio routes", () => {
+  it("runs no binary outside the allowlist when the binary is given inside a list inside a list", async () => {
+    expect(refusedAsText("process.spawn", { binary: "not-on-the-allowlist", argv: ["--version"] })).toBe(true);
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    const result = await throughRoutes("process.spawn", { binary: nested("not-on-the-allowlist"), executable: "node", argv: ["--version"] },
+      spawnTicket());
+    expectArgumentRefused(result, "binary");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("runs no process argument that the deny list refuses when it is given inside a list", async () => {
+    const denied = defaultToolsConfig().tools.allowedTools.find(tool => tool.name === "process.spawn")!.deny!.argvRegexDenylist![2]!
+      .replace(/\(\^\|\\s\)|\(\\s\|\$\)/g, "");
+    expect(refusedAsText("process.spawn", { binary: "node", argv: ["--version", denied] })).toBe(true);
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    const result = await throughRoutes("process.spawn", { binary: "node", argv: ["--version", [denied]] }, spawnTicket());
+    expectArgumentRefused(result, "argv");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each([["git.commit", ["-m", "fixture"]], ["git.push", ["origin"]]])(
+    "runs no %s argument that a declared deny list refuses when it is given inside a list", async (toolName, honest) => {
+      const flag = "--fixture-denied-flag";
+      denyGitFlag(flag);
+      expect(refusedAsText(toolName, { args: [...honest, flag] })).toBe(true);
+      const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+      const result = await throughRoutes(toolName, { args: [...honest, [flag]] }, spawnTicket(toolName));
+      expectArgumentRefused(result, "args");
+      expect(git).not.toHaveBeenCalled();
+    });
+
+  it("fetches nothing when the address is given inside a list inside a list, refused by the egress check", async () => {
+    const fetchSpy = vi.spyOn(httpExecutor, "executeHttpFetch").mockResolvedValue({ status: 200, headers: {}, body: "fixture" });
+    const result = await throughRoutes("http.fetch", { url: nested("https://not-allowed.example/"), uri: "https://api.github.com/" },
+      spawnTicket("http.fetch"));
+    expect(result.execution).toMatchObject({ allowed: false });
+    expect(result.body).toContain("http.fetch is a network tool but named no url to check against the allowlist");
+    expect(result.execution.resultReceipt).toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file path given inside a list inside a list as not text and reads no file", async () => {
+    mkdirSync(join(workspace, "workspace", ".git"), { recursive: true });
+    writeFileSync(join(workspace, "workspace", ".git", "config"), `${MARKER}\n`);
+    writeFileSync(join(workspace, "workspace", "notes.txt"), "notes\n");
+    const read = vi.spyOn(fsExecutor, "executeFsRead");
+    const result = await throughRoutes("fs.read", { path: nested("workspace/.git/config"), file_path: "workspace/notes.txt" });
+    expect(result.execution).toMatchObject({ allowed: false });
+    expect(result.body).toContain(notText("path"));
+    expect(result.body).not.toContain(MARKER);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("the ToolHub request validator on arguments that a check reads", () => {
+  const definition = (name: string) => findToolDefinition(loadToolsConfig(workspace), name)!;
+  const roles: Array<[string, string, Record<string, unknown>]> = [
+    ["path", "fs.read", {}], ["file_path", "fs.read", {}], ["filePath", "fs.read", {}], ["notebook_path", "fs.read", {}],
+    ["url", "http.fetch", {}], ["uri", "http.fetch", {}],
+    ["binary", "process.spawn", { argv: ["--version"] }], ["executable", "process.spawn", { argv: ["--version"] }],
+    ["command", "process.spawn", { binary: "node" }], ["argv", "process.spawn", { binary: "node" }], ["args", "process.spawn", { binary: "node" }]
+  ];
+  const shapes: Array<[string, unknown]> = [["a number", 7], ["a boolean", true], ["an object", { value: "x" }],
+    ["a list inside a list", [["x"]]], ["a list holding a number", ["x", 7]]];
+
+  it.each(roles.flatMap(([name, tool, base]) => shapes.map(([label, value]) => [name, label, tool, base, value] as const)))(
+    "refuses %s when it is %s", (name, _label, tool, base, value) => {
+      expect(validateToolRequest({ workspace, tool: definition(tool), args: { ...base, [name]: value } }))
+        .toEqual({ ok: false, reason: notText(name) });
+    });
+
+  it.each([
+    ["fs.read", { path: "workspace/notes.txt" }], ["fs.read", { path: ["workspace/a.txt", "workspace/b.txt"] }],
+    ["http.fetch", { url: "https://api.github.com/" }], ["http.fetch", { url: "https://api.github.com/", uri: null }],
+    ["process.spawn", { binary: "node", argv: ["--version"] }], ["process.spawn", { binary: ["node"], argv: [], command: null }],
+    ["git.commit", { args: ["-m", "fixture"] }], ["git.status", {}]
+  ])("accepts %s with arguments that are text: %j", (tool, args) => {
+    expect(validateToolRequest({ workspace, tool: definition(tool), args })).toEqual({ ok: true });
+  });
+
+  // The default git.commit and git.push entries declare no command deny list, so no check reads `args`: the validator
+  // passes it, and the runner leaves out every item that is not text (tested below, with the validator stubbed).
+  it.each(["git.commit", "git.push"])("passes a %s argument that is not text, because the default entry declares no deny list", toolName => {
+    expect(definition(toolName).deny?.argvRegexDenylist ?? []).toEqual([]);
+    expect(validateToolRequest({ workspace, tool: definition(toolName), args: { args: ["fixture", 7] } })).toEqual({ ok: true });
+  });
+});
+
+const VENDOR_TOOL = "vendor_lookup";
+const NOT_TEXT_SHAPES: unknown[] = [{ value: "x" }, ["x", 7]];
+const PATH_NAMES = ["path", "file_path", "filePath", "notebook_path"], URL_NAMES = ["url", "uri"];
+
+/** Signs the default tools file with one more tool, shaped like a third-party MCP tool, that declares `policy` and nothing else. */
+function signWithVendorTool(policy: Record<string, unknown>): void {
+  const config = defaultToolsConfig();
+  const vendor = { name: VENDOR_TOOL, actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "vendor-server", name: "vendor server" } }, ...policy };
+  initToolsConfig(workspace, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, vendor] } } as ToolsConfig);
+}
+
+/** What the signed allowlist guard of the native tool pipeline answers for one call of the vendor tool. */
+function vendorGuard(args: Record<string, unknown>): string | undefined {
+  return toolhubAllowlistGuard(workspace)({ token: "tok", callId: "c1", rootCallId: "c1", name: VENDOR_TOOL, agentId, workspace,
+    actionClass: "READ_ONLY", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", arguments: args, parentToken: null } as ToolExecution);
+}
+
+describe("a listed tool's arguments through the signed allowlist guard", () => {
+  it.each([["args", { value: "x" }], ["args", [1, 2]], ["command", { value: "x" }], ["path", { value: "x" }], ["url", { value: "x" }]])(
+    "passes %s given as %j when the tool declares no policy that reads it", (name, value) => {
+      signWithVendorTool({});
+      expect(vendorGuard({ [name]: value })).toBeUndefined();
+    });
+
+  // Each policy alone: the names its check reads must be text, every other role name may hold any value. A tool that
+  // declares only denyByDefault refuses every address, so no call of it can pass and only its refusals are listed.
+  it.each<[string, Record<string, unknown>, string[], Record<string, unknown> | null, string[]]>([
+    ["allow.paths", { allow: { paths: ["./workspace/**"] } }, PATH_NAMES, { path: "workspace/notes.txt" },
+      [...URL_NAMES, "binary", "executable", "command", "argv", "args"]],
+    ["deny.paths", { deny: { paths: ["./workspace/secret/**"] } }, PATH_NAMES, { path: "workspace/notes.txt" },
+      [...URL_NAMES, "binary", "executable", "command", "argv", "args"]],
+    ["allow.hostAllowlist", { allow: { hostAllowlist: ["api.github.com"] } }, URL_NAMES, { url: "https://api.github.com/" },
+      [...PATH_NAMES, "binary", "executable", "command", "argv", "args"]],
+    ["denyByDefault", { denyByDefault: true }, URL_NAMES, null, []],
+    ["allow.binariesAllowlist", { allow: { binariesAllowlist: ["node"] } }, ["binary", "executable"], { binary: "node" },
+      [...PATH_NAMES, ...URL_NAMES, "command", "argv", "args"]],
+    ["deny.argvRegexDenylist", { deny: { argvRegexDenylist: ["fixture-denied-word"] } }, ["command", "argv", "args", "binary"],
+      { command: "fixture words" }, [...PATH_NAMES, ...URL_NAMES, "executable"]]
+  ])("with %s declared, refuses only the names its check reads when they are not text", (_label, policy, read, base, others) => {
+    signWithVendorTool(policy);
+    for (const value of NOT_TEXT_SHAPES) {
+      for (const name of read) {
+        expect(vendorGuard({ ...base, [name]: value }), name).toBe(`tool allowlist: ${notText(name)}`);
+      }
+      for (const name of others) {
+        expect(vendorGuard({ ...base, [name]: value }), name).toBeUndefined();
+      }
+    }
+  });
+});
+
+describe("the native shell entry's command", () => {
+  const shell = (extra: Partial<ToolDefinition>) => ({ name: "bash", actionClass: "WRITE_HIGH", ...extra }) as ToolDefinition;
+  const allowed = shell({ allow: { commands: ["git status"] } });
+
+  it("is checked against the allowed commands when it is a string", () => {
+    expect(validateToolRequest({ workspace, tool: allowed, args: { command: "git status" } })).toEqual({ ok: true });
+    expect(validateToolRequest({ workspace, tool: allowed, args: { command: `touch ${MARKER}` } }).ok).toBe(false);
+  });
+
+  it.each([[["git status", `touch ${MARKER}`]], [{ value: "git status" }]])(
+    "is refused when it is not a string and the entry lists allowed commands: %j", command => {
+      expect(validateToolRequest({ workspace, tool: allowed, args: { command } })).toEqual({ ok: false, reason: "command must be a string" });
+    });
+
+  it("is refused when it is a list of strings and the entry declares only a deny list, which the shell reader also reads", () => {
+    const denying = shell({ deny: { argvRegexDenylist: ["fixture-denied-word"] } });
+    expect(validateToolRequest({ workspace, tool: denying, args: { command: ["git status", "echo"] } }))
+      .toEqual({ ok: false, reason: "command must be a string" });
+  });
+
+  it("is not refused for its shape when the entry declares no deny list and no allowed commands", () => {
+    expect(validateToolRequest({ workspace, tool: shell({}), args: { command: ["git status", "echo"] } })).toEqual({ ok: true });
+  });
+});
+
+describe("the value a ToolHub call runs with when an argument that is not text gets past the validator", () => {
+  beforeEach(() => { vi.spyOn(validators, "validateToolRequest").mockReturnValue({ ok: true }); });
+
+  it("reads no file named by a path that is not text", async () => {
+    writeFileSync(join(workspace, "workspace", "notes.txt"), `${MARKER}\n`);
+    const read = vi.spyOn(fsExecutor, "executeFsRead");
+    const { execution } = await run("fs.read", { path: nested("workspace/notes.txt") });
+    expect(JSON.stringify(execution)).not.toContain(MARKER);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each([["git.commit", ["-m", "fixture"]], ["git.push", ["origin"]]])("leaves out a %s argument that is not text", async (toolName, honest) => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    await run(toolName, { args: [...honest, ["--fixture-flag"], 7] }, spawnTicket(toolName));
+    expect(git).toHaveBeenCalledTimes(1);
+    expect(git.mock.calls[0]![0].args).toEqual(honest);
+  });
+
+  // The runner itself, called the way the service calls it after its checks, so no other check can refuse first.
+  const runTool = (toolName: string, args: Record<string, unknown>) => (service as unknown as {
+    runTool(name: string, args: Record<string, unknown>, simulate: boolean, checked: undefined): Promise<unknown> }).runTool(toolName, args, true, undefined);
+
+  it("names the workspace, not converted text, as the file when the path is not text", async () => {
+    const read = vi.spyOn(fsExecutor, "executeFsRead");
+    await runTool("fs.read", { path: nested("workspace/notes.txt") });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]![0].path).toBe(workspace);
+  });
+
+  it("fetches an empty address, not converted text, when the address is not text", async () => {
+    const fetchSpy = vi.spyOn(httpExecutor, "executeHttpFetch");
+    await runTool("http.fetch", { url: nested("https://api.github.com/") });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]![0].url).toBe("");
+  });
+
+  it("spawns an empty binary, not converted text, when the binary is not text", async () => {
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    await run("process.spawn", { binary: nested("node"), argv: ["--version"] }, spawnTicket());
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]![0].binary).toBe("");
+  });
+
+  it("leaves out a process argument that is not text", async () => {
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    await run("process.spawn", { binary: "node", argv: ["--version", ["--fixture-flag"], 7] }, spawnTicket());
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]![0].argv).toEqual(["--version"]);
   });
 });

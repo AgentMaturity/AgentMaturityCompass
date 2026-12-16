@@ -19,6 +19,7 @@ import { revokeKey, rotateMonitorKeyInVault } from "../src/keys/purposeKeys.js";
 import { ed25519KeyId } from "../src/trust/index.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { checkpointWorkspaceIdMismatch } from "../src/ledger/sealRefusals.js";
 import { checkpointSealRefusals } from "../src/ledger/sealRefusals.js";
 import { applyVerifyRepair, planVerifyRepair } from "../src/ledger/verifyRepair.js";
 import { snapshotReleasedSession } from "../src/session/sessionCompactionWorkflow.js";
@@ -301,7 +302,7 @@ test("a host-mode workspace read from a copy whose path no longer names its work
   // Such a copy already failed verify before the checkpoint comparison existed: its configuration signatures name the
   // workspace id too. The comparison adds one chain error that says why.
   expect(result.governance.errors.length).toBeGreaterThan(0);
-  expect(result.chain.errors).toEqual(["Signed ledger checkpoints: the checkpoint files name another workspace id; this folder's path no longer names the workspace id they were written under"]);
+  expect(result.chain.errors).toEqual([checkpointWorkspaceIdMismatch("acme")]);
   expect(existsSync(join(copy, ".amc", "time", "checkpoints", "1.json"))).toBe(true);
 });
 

@@ -12,8 +12,9 @@
  * operator confirms by typing.
  */
 import type Database from "better-sqlite3";
-import { checkpointSequences, readCheckpointChain } from "../time/checkpoint.js";
+import { checkpointSequences, diagnoseMovedCheckpoints, readCheckpointChain } from "../time/checkpoint.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import type { Ledger } from "./ledger.js";
 
 /** Where the ledger holds an event: its one-based position, its rowid, and how many events the ledger holds. */
@@ -33,12 +34,18 @@ export function ledgerHeadPosition(db: Database.Database, eventHash: string): Le
  */
 export interface CheckpointComparison {
   unverifiable?: string;
+  /** Diagnostic only. A different ID is always a failed comparison. */
+  movedFrom?: string;
   problems: string[];
   newest?: { sequence: number; claimedAt: string; head: LedgerHeadPosition | null };
 }
 
 /** The checkpoint files as one read saw them: the newest verified checkpoint, or why the files do not verify. */
-export interface CheckpointFilesRead { latest?: ReturnType<typeof readCheckpointChain>[number]; unverifiable?: string }
+export interface CheckpointFilesRead {
+  latest?: ReturnType<typeof readCheckpointChain>[number];
+  unverifiable?: string;
+  otherWorkspace?: NonNullable<ReturnType<typeof diagnoseMovedCheckpoints>>;
+}
 
 /** Reads the checkpoint files under `trust` (the workspace's own keys when it gives none); never throws. */
 export function readCheckpointFilesForComparison(workspace: string, trust: TrustContext | undefined): CheckpointFilesRead {
@@ -46,7 +53,8 @@ export function readCheckpointFilesForComparison(workspace: string, trust: Trust
     // Without a caller's trust the rows were verified against the workspace's own keys, so the checkpoints are too.
     return { latest: readCheckpointChain(workspace, trust ?? workspaceSelfTrust(workspace)).at(-1) };
   } catch (error) {
-    return { unverifiable: error instanceof Error ? error.message : String(error) };
+    const otherWorkspace = diagnoseMovedCheckpoints(workspace, trust);
+    return { unverifiable: error instanceof Error ? error.message : String(error), ...(otherWorkspace ? { otherWorkspace } : {}) };
   }
 }
 
@@ -64,9 +72,17 @@ export function readCheckpointFilesForComparison(workspace: string, trust: Trust
  */
 export function compareLedgerWithCheckpoints(workspace: string, db: Database.Database, trust: TrustContext | undefined,
   before: CheckpointFilesRead = readCheckpointFilesForComparison(workspace, trust)): CheckpointComparison {
-  if (before.unverifiable !== undefined) return { unverifiable: before.unverifiable, problems: [] };
+  if (before.unverifiable !== undefined && !before.otherWorkspace) return { unverifiable: before.unverifiable, problems: [] };
   const stamped = (db.prepare(`SELECT MAX(CAST(json_extract(meta_json, '$.checkpointSequence') AS INTEGER)) AS n
     FROM evidence_events WHERE event_type = 'time/checkpoint'`).get() as { n: number | null }).n ?? 0;
+  if (before.unverifiable !== undefined) {
+    // The observed files must account for every timestamp row and the latest
+    // signed hash must occur at its signed position. Give no hint on a race.
+    const checkpoint = before.otherWorkspace?.checkpoint;
+    const matches = checkpoint && stamped <= checkpoint.sequence
+      && ledgerHeadPosition(db, checkpoint.ledger.headEventHash)?.position === checkpoint.ledger.eventCount;
+    return { unverifiable: before.unverifiable, problems: [], ...(matches ? { movedFrom: checkpoint.workspaceId } : {}) };
+  }
   // A `time/checkpoint` row is appended after its file is written, so the files are read again after the rows: a row
   // this view holds names a file that this later read holds, unless the file was removed.
   const after = stamped > (before.latest?.checkpoint.sequence ?? 0) ? readCheckpointFilesForComparison(workspace, trust) : before;
@@ -83,13 +99,15 @@ export function compareLedgerWithCheckpoints(workspace: string, db: Database.Dat
   return { problems, newest: { sequence, claimedAt, head } };
 }
 
-/** The finding for checkpoint files written under another workspace id than this folder's path names: no row is missing. */
-export const CHECKPOINT_WORKSPACE_ID_MISMATCH = "Signed ledger checkpoints: the checkpoint files name another workspace id; this folder's path no longer names the workspace id they were written under";
+/** The ID names a chain whose signatures and latest position were actually checked. */
+export function checkpointWorkspaceIdMismatch(workspaceId: string): string {
+  const id = oneLineText(workspaceId, 64);
+  return `Signed ledger checkpoints: the signed files verify under workspace ID ${id} and the newest checkpoint matches the ledger at its recorded position. This path names another ID. Verify a copy under workspaces/${id}.`;
+}
 
 /** What a verify command reports for a comparison: fixed reasons for files that do not verify (no path or raw error text). */
 export function checkpointComparisonErrors(comparison: CheckpointComparison): string[] {
-  // Under the workspace's own keys a moved workspace is first refused by its key revocation list, which names the id too.
-  if (comparison.unverifiable !== undefined && /: workspace mismatch$|^revocation list is keys:[^,]*, not keys:/.test(comparison.unverifiable)) return [CHECKPOINT_WORKSPACE_ID_MISMATCH];
+  if (comparison.movedFrom !== undefined) return [checkpointWorkspaceIdMismatch(comparison.movedFrom)];
   const reasons = comparison.unverifiable === undefined ? comparison.problems
     : ["the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"];
   return reasons.map((reason) => `Signed ledger checkpoints: ${reason}`);

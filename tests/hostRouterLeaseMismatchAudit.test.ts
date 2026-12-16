@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { issueLeaseForCli } from "../src/leases/leaseCli.js";
+import { issueLeaseForCli, revokeLeaseForCli } from "../src/leases/leaseCli.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createHostUser, createWorkspaceRecord, initHostDb, setWorkspaceStatus } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
@@ -276,6 +276,20 @@ describe("host router lease workspace mismatch", () => {
       expect(lines.some((line) => line.includes(token) || line.includes(token.split(".")[1]!))).toBe(false);
     }
   }, 60_000);
+
+  test("a correctly signed but revoked lease of another workspace is refused and writes no ledger row", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const lease = issueLeaseOfA(workspaceA);
+    const { leaseId } = JSON.parse(Buffer.from(lease.split(".")[0]!, "base64url").toString("utf8")) as { leaseId: string };
+    revokeLeaseForCli({ workspace: workspaceA, leaseId, reason: "revoked-fixture", token: lease });
+    const beforeA = ledgerCounts(workspaceA);
+    const beforeB = ledgerCounts(workspaceB);
+    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", lease));
+    expect(denied.status).toBe(403);
+    expect(denied.body).toContain("lease workspace mismatch");
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+    expect(ledgerCounts(workspaceA)).toEqual(beforeA);
+  }, 40_000);
 
   test("a genuine lease of another workspace is audited once in the requested workspace with the same answer", async () => {
     const { hostDir, workspaceA, workspaceB } = setupHost();

@@ -87,6 +87,8 @@ amc scim token create --host-dir /path/to/host --name idp-scim --out /secure/sci
 
 ## 6) Backup / Restore Drill (required before prod cutover)
 
+If the workspace's key records carry a named workspace id, as they do for a workspace created at a path that ends in `workspaces/<id>`, a restore into a plain folder such as `/tmp/amc-restore` is refused before anything is written there, and the message names the id. Restore into a path that ends in `workspaces/<id>` instead, for example `/tmp/amc-restore/workspaces/<id>`, and use that path in place of `/tmp/amc-restore` in the commands below. See `docs/BACKUPS.md`, Restore Behavior.
+
 ```bash
 amc backup create --out .amc/backups/drill.amcbackup
 amc backup verify .amc/backups/drill.amcbackup --pubkey <recorded-auditor.pub>

@@ -74,11 +74,13 @@ amc backup verify .amc/backups/pre-migration-<ts>.amcbackup --pubkey <recorded-a
 
 Restore to isolated path and verify:
 
+If the workspace's key records carry a named workspace id, as they do for a workspace created at a path that ends in `workspaces/<id>`, a restore into a plain folder such as `/tmp/amc-restore-<ts>` is refused before anything is written there, and the message names the id. Restore into a path that ends in `workspaces/<id>` instead, for example `/tmp/amc-restore-<ts>/workspaces/<id>`, and use that path in place of `/tmp/amc-restore-<ts>` in the commands below. See `docs/BACKUPS.md`, Restore Behavior.
+
 ```bash
 amc backup restore .amc/backups/pre-migration-<ts>.amcbackup --to /tmp/amc-restore-<ts> --pubkey <recorded-auditor.pub>
 ```
 
-Expected: restore succeeds and key files exist in `/tmp/amc-restore-<ts>`.
+Expected: restore succeeds and key files exist under the restore path.
 
 ---
 

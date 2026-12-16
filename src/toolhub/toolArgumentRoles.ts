@@ -65,3 +65,18 @@ export function argumentStrings(args: Record<string, unknown>, names: readonly s
   }
   return out;
 }
+
+/**
+ * `argumentStrings` for a check about to read `names`, or its refusal when one of them is present and not null but is
+ * neither a string nor a list of strings. The check would not see such a value, while a runner might still use it, so a
+ * check that reads these names refuses it. Names no declared check reads are not tested: their values are the tool's own.
+ */
+export function checkedArgumentStrings(args: Record<string, unknown>, names: readonly string[]): string[] | { readonly reason: string } {
+  for (const name of names) {
+    const value = args[name];
+    if (value === undefined || value === null || typeof value === "string") continue;
+    if (Array.isArray(value) && [...value].every(item => typeof item === "string")) continue;
+    return { reason: `${name} must be a string or a list of strings` };
+  }
+  return argumentStrings(args, names);
+}

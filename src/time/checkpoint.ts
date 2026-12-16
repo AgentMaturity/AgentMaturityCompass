@@ -47,7 +47,7 @@ import type { EvidenceEvent } from "../types.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { isWorkspaceId, workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { evaluateTime, type AttestedTime, type TimeEvidence, type TimeFinding } from "./timeEvidence.js";
 import { loadTimeConfig, timestampDigest, type TimeConfig } from "./tsaClient.js";
 import { TIMESTAMP_TOKEN_MAX_BYTES, verifyTimestampToken } from "./verifyTimestamp.js";
@@ -87,7 +87,7 @@ interface VerifiedCheckpoint { checkpoint: LedgerCheckpointV1; sha256: string }
  * Every checkpoint, verified whole: contiguous sequences, digests, monitor signatures and previous links. Throws when
  * broken. ponytail: O(checkpoints) signature checks per call; cache the verified prefix if years of checkpoints pile up.
  */
-function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; authority: DelegationCheckpoint[] } {
+function readCheckpointFiles(workspace: string, workspaceId = workspaceIdFromDirectory(workspace)): { chain: VerifiedCheckpoint[]; authority: DelegationCheckpoint[] } {
   const dir = checkpointsDir(workspace);
   const sequences = checkpointSequences(workspace);
   const authority: DelegationCheckpoint[] = [];
@@ -96,7 +96,7 @@ function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; 
     const file = checkpointFileSchema.parse(JSON.parse(boundedFile(join(dir, `${sequence}.json`), 64 * 1024).toString("utf8")) as unknown);
     const digest = sha256Hex(canonicalize(file.checkpoint));
     const broken = sequence !== index + 1 || file.checkpoint.sequence !== sequence ? "sequence gap or mismatch"
-      : file.checkpoint.workspaceId !== workspaceIdFromDirectory(workspace) ? "workspace mismatch"
+      : file.checkpoint.workspaceId !== workspaceId ? "workspace mismatch"
         : digest !== file.sha256 ? "digest invalid"
         : file.checkpoint.previousCheckpointSha256 !== (chain[index - 1]?.sha256 ?? null) ? "previous checkpoint link broken" : null;
     if (broken) throw new Error(`ledger checkpoint ${sequence}: ${broken}`);
@@ -108,8 +108,26 @@ function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; 
 }
 
 export function readCheckpointChain(workspace: string, trust?: TrustContext): VerifiedCheckpoint[] {
-  const state = readOperationalDelegationState(workspace);
-  const { chain, authority } = readCheckpointFiles(workspace);
+  return readBoundChain(workspace, trust, workspaceIdFromDirectory(workspace));
+}
+
+/** A different binding is useful only for a refusal message. Never accept it for the current path. */
+export function diagnoseMovedCheckpoints(workspace: string, trust?: TrustContext): VerifiedCheckpoint | undefined {
+  try {
+    const bytes = readContainedOrNull(workspace, CHECKPOINT_DIR + "/1.json", 64 * 1024);
+    if (!bytes) return;
+    const named = checkpointFileSchema.parse(JSON.parse(bytes.toString("utf8"))).checkpoint.workspaceId;
+    if (named === workspaceIdFromDirectory(workspace) || !isWorkspaceId(named)) return;
+    // A file can suggest a name, never its own trust roots. Preserve a caller's pins.
+    return readBoundChain(workspace, trust ?? workspaceSelfTrust(workspace, new Date(), named), named).at(-1);
+  } catch {
+    return;
+  }
+}
+
+function readBoundChain(workspace: string, trust: TrustContext | undefined, workspaceId: string): VerifiedCheckpoint[] {
+  const state = readOperationalDelegationState(workspace, workspaceId);
+  const { chain, authority } = readCheckpointFiles(workspace, workspaceId);
   if (chain.length === 0 && state === null) return [];
   const errors = verifyOperationalCheckpoints(state?.chain ?? [], authority,
     localLedgerRowKeys(workspace), trust ?? loadTrustContext({}));

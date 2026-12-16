@@ -24,7 +24,7 @@ export function operationalIssuerCandidates(workspace: string): string[] {
 }
 
 /** Current pointer is only usable when this exact immutable statement is named by the committed binding. */
-export function readOperationalDelegationState(workspace: string): OperationalDelegationState | null {
+export function readOperationalDelegationState(workspace: string, workspaceId = workspaceIdFromDirectory(workspace)): OperationalDelegationState | null {
   const bound = boundProviderKey(workspace, "ledger-row");
   if (bound === null) return null;
   const keyset = assertKeysetComplete(workspace)!;
@@ -41,7 +41,7 @@ export function readOperationalDelegationState(workspace: string): OperationalDe
   const current = archive(sha256)!;
   const pointer = readContainedOrNull(workspace, keysetFileRel("keys/delegations/ledger-row.json"), 64 * 1024);
   if (pointer === null || sha256Hex(pointer) !== sha256) return fail("current delegation copy does not match the committed binding");
-  const chain = operationalDelegationChain(current, archive, operationalIssuerCandidates(workspace), workspaceIdFromDirectory(workspace));
+  const chain = operationalDelegationChain(current, archive, operationalIssuerCandidates(workspace), workspaceId);
   const latest = chain.at(-1)!;
   if (latest.statement.issuerKeyId !== bound.binding.keyId) return fail("current delegation issuer is not the committed provider key");
   return { current: latest, chain, provider: bound.binding.provider };

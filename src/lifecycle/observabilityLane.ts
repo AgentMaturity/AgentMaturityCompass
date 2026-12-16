@@ -408,9 +408,8 @@ export function loadObservabilityLaneRecord(input: {
   selector: string;
   agentId?: string;
 }): ObservabilityLaneRecord {
-  const dir = observabilityLaneDir(input.workspace, input.agentId);
   const directRunId = input.selector.startsWith("observability-") ? input.selector.slice("observability-".length) : input.selector;
-  const directPath = containedPath(dir, "the observability records folder", `${directRunId}.json`);
+  const directPath = observabilityLanePath(input.workspace, input.agentId, directRunId);
   if (existsSync(directPath)) {
     return JSON.parse(readUtf8(directPath)) as ObservabilityLaneRecord;
   }

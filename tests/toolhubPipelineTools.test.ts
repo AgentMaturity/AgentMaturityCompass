@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initToolsConfig, loadToolsConfig, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
@@ -20,6 +20,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { executeProcessSpawn } from "../src/toolhub/toolhubExecutors/process.js";
 import { executeGit } from "../src/toolhub/toolhubExecutors/git.js";
+import * as gitExecutor from "../src/toolhub/toolhubExecutors/git.js";
 import { spawnSync } from "node:child_process";
 
 /**
@@ -152,6 +153,29 @@ describe("ported toolhub executors keep their allowlist", () => {
       );
       expect(outcome.ok, "the binary is allowed; the arguments are not").toBe(false);
       expect(outcome.denied?.reason).toContain("deny pattern");
+    });
+  });
+
+  it("spawns a process in a relative working folder resolved against the workspace, as the guard checked it", async () => {
+    await withWorkspace(async (workspace) => {
+      expect(realpathSync(process.cwd())).not.toBe(realpathSync(workspace));
+      const outcome = await pipelineFor(workspace).execute(call("process.spawn", { binary: "node",
+        argv: ["-e", "process.stdout.write(process.cwd())"], cwd: "workspace/output" }));
+      expect(outcome.denied).toBeNull();
+      expect(outcome.output).toBe(realpathSync(join(workspace, "workspace", "output")));
+    });
+  });
+
+  it("runs git in a relative working folder resolved against the workspace, as the guard checked it", async () => {
+    await withWorkspace(async (workspace) => {
+      const git = vi.spyOn(gitExecutor, "executeGit");
+      try {
+        await pipelineFor(workspace).execute(call("git.status", { cwd: "workspace/output" }));
+        expect(git).toHaveBeenCalledTimes(1);
+        expect(git.mock.calls[0]![0].cwd).toBe(resolve(workspace, "workspace/output"));
+      } finally {
+        git.mockRestore();
+      }
     });
   });
 

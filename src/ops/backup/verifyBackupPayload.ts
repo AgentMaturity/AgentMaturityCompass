@@ -1,7 +1,9 @@
 import { verifyArchivedJournal, type SignedControlKind } from "../../lifecycle/signedControlJournal.js";
 import type { readTarGzipFiles } from "../../security/safeTarArchive.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
+import { keyRevocationListWorkspaceId } from "../../keys/keyRevocations.js";
+import { oneLineText } from "../../utils/terminalEscape.js";
+import { DEFAULT_WORKSPACE_ID, workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
 import type { BackupManifest } from "./backupSchema.js";
 
 export function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {
@@ -37,6 +39,17 @@ const journals = new Map<string, SignedControlKind>([
 export function verifyControlCheckpoints(files: ReturnType<typeof readTarGzipFiles>, workspace?: string): string[] {
   const groups = new Map<SignedControlKind, Map<number, Uint8Array>>();
   const destinationId = workspace && workspaceIdFromDirectory(workspace);
+  // The list can only veto this path. A matching ID authorizes nothing. A staged
+  // restore still checks the signed records and the local evidence position.
+  if (workspace && destinationId) {
+    const bound = keyRevocationListWorkspaceId(files.get(".amc/keys/revocations.signed.json")?.bytes);
+    if (bound && bound !== destinationId) {
+      const id = oneLineText(bound, 64);
+      return [`restore refused: this backup's key records are bound to workspace id ${id}, and the restore target ${oneLineText(workspace, 1024)}`
+        + ` names ${oneLineText(destinationId, 64)}. Restore into a folder whose real path ends in workspaces/${id}`
+        + (bound === DEFAULT_WORKSPACE_ID ? " or is outside a folder named workspaces" : "")];
+    }
+  }
   for (const [path, file] of files) {
     // The manifest has authenticated these bytes. Check their address before a restore can publish anything.
     // The ledger verifier still checks signatures, sequence, links and evidence on the staged database.

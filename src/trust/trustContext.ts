@@ -156,7 +156,8 @@ export function operatorDistrust(now: Date): DistrustEntry[] {
  * another (wrong-purpose); a workspace not yet migrated pins its role histories as before. The operator's distrust and
  * the workspace's own signed key revocations (`amc keys revoke`) still apply.
  */
-export function workspaceSelfTrust(workspace: string, now: Date = new Date()): TrustContext {
+/** `workspaceId` reads the revocation list under another id than the folder path names (a reader verifying a moved folder). */
+export function workspaceSelfTrust(workspace: string, now: Date = new Date(), workspaceId?: string): TrustContext {
   // A workspace with a key set pins purposes only; a missing purpose file then fails closed, never widens to roles.
   const migrated = keysetDeclared(workspace);
   const explicitPins = migrated
@@ -172,7 +173,7 @@ export function workspaceSelfTrust(workspace: string, now: Date = new Date()): T
         return keyId ? [{ keyId, purposes: ROLE_PURPOSES[role], origin: `workspace-self:${role}` }] : [];
       });
     });
-  const revoked = readKeyRevocations(workspace, migrated).map((row): DistrustEntry => ({
+  const revoked = readKeyRevocations(workspace, migrated, workspaceId).map((row): DistrustEntry => ({
     keyId: row.keyId, distrustedFrom: row.reason === "key-compromise" ? null : row.revokedAt, reason: row.reason,
     note: `revoked by amc keys revoke at ${row.revokedAt}`, source: "workspace-key-revocations"
   }));

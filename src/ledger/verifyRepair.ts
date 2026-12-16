@@ -39,6 +39,8 @@ export interface RepairPlan {
   sessions?: InterruptedSession[];
   /** SR-I1: why every failure was a missing seal and still none is sealed (a signed ledger checkpoint forbids it). */
   sealRefused?: string[];
+  /** Verified under this ID, with a matching checkpoint position. Still fails here. */
+  checkpointsMovedFrom?: string;
   /** CLI-03: payloads whose key a locked vault (or an unreachable key provider) holds; while any exist, nothing is proposed. */
   payloadsNotEvaluated?: number;
   /** Entries the archive cannot safely read or move. A person must review them before applying the plan. */
@@ -160,7 +162,7 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
   }
   // A chain that verifies while the ledger contradicts its own signed checkpoints: every verify command fails on it, and
   // the archive, which carries those checkpoints, is the signed way out when the missing rows cannot be restored.
-  const contradictions = result.chain.ok ? checkpointContradictions(workspace) : [];
+  const { errors: contradictions, movedFrom } = result.chain.ok ? checkpointContradictions(workspace) : { errors: [] };
   if (contradictions.length > 0) errorCounts.checkpoint_contradiction = contradictions.length;
   const errors = [...contradictions, ...result.errors];
   const chainOk = result.chain.ok && contradictions.length === 0;
@@ -176,15 +178,19 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
     action: archive ? "archive_evidence_store" : "none",
     files,
     ...(byHand.length ? { byHand: byHand.sort() } : {}),
-    ...(interrupted ? { sealRefused: interrupted.refused } : {})
+    ...(interrupted ? { sealRefused: interrupted.refused } : {}),
+    ...(movedFrom === undefined ? {} : { checkpointsMovedFrom: movedFrom })
   };
 }
 
 /** What the checkpoint comparison every verify command runs reports here, under the workspace's own keys as the seal refusals use. */
-function checkpointContradictions(workspace: string): string[] {
-  if (!fs.existsSync(join(workspace, ".amc", "evidence.sqlite"))) return checkpointsWithoutLedger(workspace);
+function checkpointContradictions(workspace: string): { errors: string[]; movedFrom?: string } {
+  if (!fs.existsSync(join(workspace, ".amc", "evidence.sqlite"))) return { errors: checkpointsWithoutLedger(workspace) };
   const ledger = openLedger(workspace, { readonly: true });
-  try { return checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, undefined)); } finally { ledger.close(); }
+  try {
+    const checked = compareLedgerWithCheckpoints(workspace, ledger.db, undefined);
+    return { errors: checkpointComparisonErrors(checked), ...(checked.movedFrom ? { movedFrom: checked.movedFrom } : {}) };
+  } finally { ledger.close(); }
 }
 
 /** The SQLite ledger only: a JSONL or Postgres session store keeps its session lifecycle elsewhere. */

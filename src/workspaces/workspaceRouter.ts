@@ -23,7 +23,7 @@ import { HostSseHub, serveHostConsole } from "./hostConsole.js";
 import { WorkspaceManager } from "./workspaceManager.js";
 import { directLocalOtlp } from "../studio/otlpIngress.js";
 import { isOtlpPath } from "../watch/otlpReceiver.js";
-import { proxyStudioWorkspaceRequest } from "./workspaceStudioProxy.js";
+import { proxyStudioWorkspaceRequest, readsAsAnotherPath } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
 import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
@@ -1189,6 +1189,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         : rest.startsWith("/api/")
           ? rest.slice("/api".length)
           : rest;
+      // Studio parses the forwarded address again and would read this one as another path than the one checked here.
+      if (readsAsAnotherPath(workspacePath)) return writeControlError(res, 404, "not found");
 
       if (isOtlpPath(workspacePath) && !directLocalOtlp(req, options)) {
         writeControlError(res, 403, "Workspace OTLP export requires a local connection");
