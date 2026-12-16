@@ -1,4 +1,5 @@
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
+import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
@@ -156,7 +157,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
           entrySha256: digest, registrySha256: digest, planDigest: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" },
           model: { type: "string", minLength: 1, maxLength: 200 }, aspireRevision: { type: "integer", minimum: 1 } }),
         checksDigest: digest, priceDigest: digest, practice: { type: "string", pattern: "^[a-f0-9]{24}$" }, repeatOf: digest,
-        connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt", "codex"] } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
+        connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },

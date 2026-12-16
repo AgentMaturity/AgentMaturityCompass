@@ -3,6 +3,7 @@ import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
+import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
@@ -10,7 +11,7 @@ import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const trialConnection = z.enum(["sample", "local", "key", "configured", "chatgpt", "codex"]);
+export const trialConnection = z.enum(STUDIO_TRIAL_CONNECTIONS);
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
   answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,

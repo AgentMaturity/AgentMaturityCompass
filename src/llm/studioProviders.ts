@@ -3,6 +3,7 @@ export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", 
   "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
 export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
 export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] as const;
+export const STUDIO_TRIAL_CONNECTIONS = ["sample", "local", "configured", "key", "chatgpt", "codex"] as const;
 const interactive = ["chatgpt", "ondevice", "codex"] as const;
 export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, ...interactive] as const;
 export function isTrialOnlyProvider(provider: typeof STUDIO_TRIAL_PROVIDERS[number]): boolean {

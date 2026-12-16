@@ -30,7 +30,7 @@ const transcript = z.tuple([
   z.strictObject({ type: z.literal("thread.started"), thread_id: z.string().min(1) }),
   z.strictObject({ type: z.literal("turn.started") }),
   z.strictObject({ type: z.literal("item.completed"),
-    item: z.strictObject({ type: z.literal("agent_message"), id: z.string().min(1), text: z.string().min(1) }) }),
+    item: z.strictObject({ type: z.literal("agent_message"), phase: z.literal("final_answer").optional(), id: z.string().min(1), text: z.string().min(1) }) }),
   z.strictObject({ type: z.literal("turn.completed"), usage: z.strictObject({
     input_tokens: count.positive(), cached_input_tokens: count, cache_write_input_tokens: z.literal(0).optional(),
     output_tokens: count.positive(), reasoning_output_tokens: count.optional()

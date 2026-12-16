@@ -154,6 +154,8 @@ export async function handleTrialManifest(route: A4Route, projectId: string): Pr
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
   localOwner(route);
   const { body } = run ? await readJson(route, runBody) : await readJson(route, reviewBody);
+  if (body.practice && body.connection === "codex")
+    throw a4Fail(400, "INPUT_INVALID", "Use one fictional example with Codex. For practice, choose another connection.");
   if (body.practice ? body.example !== undefined || body.checks !== undefined || body.connection === "sample" : !body.example)
     throw a4Fail(400, "INPUT_INVALID", "Use either one example or the practice checks. Practice needs a connected model.");
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))

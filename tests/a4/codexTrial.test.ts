@@ -4,7 +4,7 @@ import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { checkEgress } from "../../src/residency/checkEgress.js";
 import { CODEX_REQUEST, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
 import { codexInstalled, codexReady, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
-import { connectionOptions, review } from "../../src/console/assets/a4TrialView.js";
+import { connectionOptions, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
 import { paramsFor } from "../../src/cli-agent-options.js";
@@ -81,6 +81,9 @@ test("Codex can finish only with one plain answer and valid usage, without tool 
   };
   const valid: unknown[] = [];
   await collect(frames, valid);
+  const marked: unknown[] = [];
+  await collect([start, turn, { ...answer, item: { ...answer.item, phase: "final_answer" } }, complete], marked);
+  expect(marked).toEqual(valid);
   expect(valid.at(-1)).toEqual({ type: "finish", reason: { kind: "stop" } });
   expect(valid).toContainEqual(expect.objectContaining({ type: "usage", usage: expect.objectContaining({
     inputTokens: 110, cacheReadTokens: 120, outputTokens: 15 }) }));
@@ -89,6 +92,8 @@ test("Codex can finish only with one plain answer and valid usage, without tool 
     [start, turn, answer, { ...complete, usage: { ...usage, cached_input_tokens: 231 } }],
     [start, turn, answer, { ...complete, usage: { ...usage, output_tokens: -1 } }],
     [start, turn, { ...answer, item: { ...answer.item, text: " " } }, complete],
+    [start, turn, { ...answer, item: { ...answer.item, phase: "commentary" } }, complete],
+    [start, turn, { ...answer, item: { ...answer.item, phase: "unknown" } }, complete],
     [...frames, answer], [...frames, { type: "error" }],
     ...["command_execution", "web_search", "mcp_tool_call", "file_change", "error", "unknown"].map(type =>
       [start, turn, { type: "item.completed", item: { type } }, answer, complete])]) {
@@ -126,6 +131,24 @@ test("the owner can identify the Codex allowance and evidence limits before send
   expect(screen).toContain("plan allowance");
   expect(screen).toContain("Codex chooses the model");
   expect(screen).toContain("AMC provides no tools");
+  expect(screen).toContain("AMC submits the task once");
   expect(screen).not.toContain("No automatic retries");
   expect(screen).not.toContain("trialKey");
+});
+
+test("a failed Codex turn cannot earn a tool check even if no tool events reached Studio", () => {
+  const project = { name: "Records", agentId: "a" };
+  const task = { provider: "codex", model, tools: "none", revision: 1, maxSteps: 1, history: { status: "authenticated" },
+    verification: "anchored-prefix", state: "closed", sessionId: "s", taskId: "t", trial: { connection: "codex" } };
+  for (const state of [null, { ...task, state: "running" }])
+    expect(waiting(project, state, "Waiting")).not.toContain("It cannot use tools");
+  const events = [{ kind: "user", text: "Fictional note" }];
+  const details = { draft: { check: "Review the missing field." } };
+  for (const turnEndReason of ["error", "cancelled", "interrupted", "blocked"]) {
+    const screen = result(project, { ...task, turnEndReason }, events, details);
+    expect(screen).toContain('aria-label="Unconfirmed">–</span> One turn with no reported tools');
+    expect(screen).not.toContain("Save evidence");
+  }
+  expect(result(project, { ...task, turnEndReason: "complete" }, [...events, { kind: "assistant", text: "OK" }], details))
+    .toContain('aria-label="Passed">✓</span> One turn with no reported tools');
 });

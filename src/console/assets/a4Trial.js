@@ -292,7 +292,7 @@ export async function mountTrial(session) {
   }
   function practiceFields() {
     const provider = config.providers.find(p => p.id === el("trialProvider").value);
-    const allowed = !["stub", "handoff"].includes(provider.id);
+    const allowed = !["stub", "handoff", "codex"].includes(provider.id);
     const local = provider.id === "stub" || provider.local === true;
     const modes = el("trialMode");
     const stationAllowed = !!pack.id && provider.local === true && provider.id !== "stub";

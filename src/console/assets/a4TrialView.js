@@ -26,7 +26,7 @@ const actions = (label, previous = "Back") => `<div class="try-actions">${back(p
 const field = (id, label, value, rows = 0, extra = "") => `<label for="trial${id}">${label}</label>${rows
   ? `<textarea id="trial${id}" name="${id}" rows="${rows}" maxlength="${id === "Example" ? 6000 : 1200}" required ${extra}>${esc(value)}</textarea>`
   : `<input id="trial${id}" name="${id}" maxlength="${id === "Name" ? 100 : 200}" value="${esc(value)}" required autocomplete="off" ${extra}>`}`;
-const limit = "This run can only return text. It cannot use tools, change files or contact anyone.";
+const limit = "AMC asks for text only. It gives this run no tools or permission to act for you.";
 const privacy = "Use made-up details only. AMC keeps a record of this run. Leave out passwords, real names and private data.";
 
 export function frame(step, heading, content, project) {
@@ -92,7 +92,7 @@ export function choose(starters, pack, job = "") {
         <strong>Example input</strong><p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p></div>
       ${pack.id ? `<div class="try-refs">${references(pack, false)}</div>` : ""}</div>
 
-    <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
+    <p class="try-foot">Start with a free sample or choose your own model. AMC requests one reply and provides no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
     <details class="try-existing"><summary>Check a saved file</summary>
       <p>Open the checker in a browser, choose a saved run or exercise and paste the code you kept separately. You can also compare two model runs with the same text checks. You can disconnect first. The files stay on your device.</p>
       <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>
@@ -264,11 +264,11 @@ export function review(project, data, checks) {
     ${data.model && !["ondevice", "codex"].includes(data.provider) ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a copy of the input. No AI model will read this example." :
       data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
-      data.connection === "codex" ? "Codex will send this task to OpenAI using its current ChatGPT sign-in and your plan allowance. Codex chooses the model and adds its own instructions. AMC records the task handed to Codex and the reply. Use fictional details only." :
+      data.connection === "codex" ? "Codex will send this task to OpenAI using its current ChatGPT sign-in and your plan allowance. Codex chooses the model and may add its own instructions or account context. AMC records the task handed to Codex and the reply. Use fictional details only." :
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
     <p>${data.connection === "codex" ? "AMC provides no tools. It accepts one text answer and rejects reported tool use. AMC cannot inspect how Codex processes the task upstream." : limit}</p>
-    <p>${data.connection === "codex" ? "AMC starts Codex once." : "One turn. No automatic retries."} ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
+    <p>${data.connection === "codex" ? "AMC submits the task once." : "One turn. No automatic retries."} ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
     ${apiPricing(data.pricing)}
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
       <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
@@ -320,7 +320,7 @@ export function result(project, task, events, details) {
     current.approvalRequestId === approval.approvalRequestId && current.model === task.model : latest?.stage === "aspire";
   const matched = latest && !latest.hold && sameStage && task.trial?.projectId === latest.projectId &&
     task.trial?.answersDigest === latest.aspireAnswersDigest && task.trial?.packDigest === (latest.industryPack?.digest ?? null);
-  const tools = !!task.sessionId && task.history?.status === "authenticated" && !!task.turnEndReason &&
+  const tools = !!task.sessionId && task.history?.status === "authenticated" && answered &&
     task.tools === "none" && task.revision === 1 && task.maxSteps === 1 && !incomplete &&
     events.some(event => event.kind === "user") && !events.some(event => event.kind.startsWith("tool"));
   const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, task.provider === "codex" ? "One turn with no reported tools" : "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];

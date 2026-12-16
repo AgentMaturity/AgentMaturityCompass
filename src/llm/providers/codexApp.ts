@@ -39,7 +39,7 @@ const options = [
   "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config",
   ...["apps", "plugins", "remote_plugin", "hooks", "memories", "shell_snapshot", "shell_tool", "unified_exec", "multi_agent"]
     .flatMap(name => ["--disable", name]),
-  "--enable", "skip_host_skill_discovery", "-c", "hide_under_development_feature_warnings=true",
+  "--enable", "skip_host_skill_discovery", "-c", "suppress_unstable_features_warning=true",
   "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0", "-"
 ];
 
