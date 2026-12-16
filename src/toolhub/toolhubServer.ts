@@ -1,4 +1,5 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { commandArgumentError, commitArguments, gitArguments, spawnArguments } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadTargetProfile } from "../targets/targetProfile.js";
@@ -122,6 +123,7 @@ interface IntentRecord {
 }
 
 interface IntentContext {
+  malformedCommand: boolean;
   tool: NonNullable<ReturnType<typeof findToolDefinition>>;
   configTrusted: boolean;
   decision: GovernorDecision;
@@ -413,6 +415,7 @@ export class ToolHubService {
     }
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
+    const invalid = commandArgumentError(tool.name, input.args);
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -431,9 +434,9 @@ export class ToolHubService {
       budgetStatus: evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) }),
       policy: loadActionPolicy(this.workspace),
       policySignatureValid: actionPolicySig.valid
-    }), governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
+    }), invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
       arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES));
-    return { tool, configTrusted, decision, workOrderContext };
+    return { tool, configTrusted, decision, workOrderContext, malformedCommand: invalid !== null };
   }
 
   private prepareIntent(input: ToolIntentRequest, context: IntentContext) {
@@ -446,7 +449,7 @@ export class ToolHubService {
       const approvalRule = approvalPolicy.approvalPolicy.actionClasses[normalizeActionClass(tool.actionClass)];
       manualApprovalsRequired = approvalRule?.requiredApprovals ?? 0;
     }
-    const approvalRequired =
+    const approvalRequired = !context.malformedCommand &&
       normalizeMode(input.requestedMode) === "EXECUTE" &&
       (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
@@ -673,6 +676,10 @@ export class ToolHubService {
       );
     }
 
+    // Refuse malformed saved intents as well, before considering an approval or ticket.
+    const invalid = commandArgumentError(tool.name, intent.request.args);
+    if (invalid) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", invalid,
+      { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
       arguments: intent.request.args, requestedMode }, TOOLHUB_DECIDES); // AXR-01, re-read at execution
     if (governed !== null) return this.auditDenied(intent, "TOOLHUB_GOVERNED_CALL_DENIED", `${governed.label}: ${governed.reason}`,
@@ -899,13 +906,14 @@ export class ToolHubService {
     }
 
     if (toolName === "git.commit") {
-      const commitArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === "string") : ["-m", String(args.message ?? "amc commit")];
+      const request = commitArguments.parse(args);
+      const commitArgs = request.args ?? ["-m", request.message ?? "amc commit"];
       const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.push") {
-      const pushArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === "string") : [];
+      const pushArgs = gitArguments.parse(args).args;
       const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
@@ -933,9 +941,7 @@ export class ToolHubService {
     }
 
     if (toolName === "process.spawn") {
-      const binary = typeof args.binary === "string" ? args.binary : "";
-      const argv = Array.isArray(args.argv) ? args.argv.filter((item): item is string => typeof item === "string") : [];
-      const env = args.env && typeof args.env === "object" ? Object.fromEntries(Object.entries(args.env as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : {};
+      const { binary, argv, env } = spawnArguments.parse(args);
       const out = executeProcessSpawn({
         binary,
         argv,

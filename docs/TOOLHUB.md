@@ -126,7 +126,9 @@ Both action/result events include receipts.
 - no access to `.amc/**` or vault paths
 - argv denylist for dangerous patterns (`rm`, `sudo`, `chmod`, `chown`)
 - host allowlist for external HTTP fetches
-- request arguments that a check reads must be text: the working folder (`cwd`) must be a string for every tool, and an argument that a declared check of the tool reads (a file under `allow.paths` or `deny.paths`, an address under `allow.hostAllowlist` or `denyByDefault`, a binary under `allow.binariesAllowlist`, command arguments under `deny.argvRegexDenylist`) must be a string or a list of strings; ToolHub refuses any other value; the native shell tool's command must be a string when that tool declares a deny list or allowed commands (`allow.commands` or `allow.exactCommands`); a tool that declares none of these policies may take any value for those arguments
+- Set `cwd` to a string or omit it. ToolHub uses the workspace when `cwd` is missing, null or empty. A relative folder starts at the workspace.
+- Use a string or a list of strings for arguments checked by path, host, binary or command rules. The native shell requires a text command when command rules apply. Other tools can still define their own fields.
+- For `git.commit` and `git.push`, send `args` as a list of strings. For `process.spawn`, supply one binary name, text arguments in `argv` and only text values in `env`. These built-in checks apply even if the tool has no command deny list. Invalid requests receive a refusal without an approval request. Valid arrays keep their order, repeated items and empty strings.
 - optional per-tool execution ticket requirement
 
 ### Filesystem calls

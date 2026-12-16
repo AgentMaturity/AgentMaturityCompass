@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { z } from "zod";
+import { gitArguments, spawnArguments } from "../../toolhub/commandArguments.js";
 import { detokenize } from "../../dataflow/detokenizeGate.js";
 import { executeGit } from "../../toolhub/toolhubExecutors/git.js";
 import { executeHttpFetch } from "../../toolhub/toolhubExecutors/http.js";
@@ -28,19 +29,14 @@ import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from ".
  * and reporting it as a denial would credit policy with catching a typo.
  */
 
-const gitArgs = z.object({ args: z.array(z.string()).default([]), cwd: z.string().optional() });
+const gitArgs = gitArguments.extend({ cwd: z.string().optional() });
 const httpArgs = z.object({
   url: z.string().url(),
   method: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   body: z.string().optional()
 });
-const spawnArgs = z.object({
-  binary: z.string().min(1),
-  argv: z.array(z.string()).default([]),
-  cwd: z.string().optional(),
-  env: z.record(z.string(), z.string()).optional()
-});
+const spawnArgs = spawnArguments.extend({ cwd: z.string().optional() });
 
 const simulated = (execution: ToolExecution): boolean => execution.effectiveMode === "SIMULATE";
 

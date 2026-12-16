@@ -11,6 +11,7 @@ import {
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
+import { commandArgumentError } from "./commandArguments.js";
 import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { controlNoteFields } from "../governor/controlNote.js";
@@ -600,7 +601,9 @@ export function validateToolRequest(input: {
   }
 
   const verdict = commandVerdict(input.tool, input.args);
-  return verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason };
+  if (!verdict.ok) return { ok: false, reason: verdict.reason };
+  const reason = commandArgumentError(input.tool.name, input.args);
+  return reason ? { ok: false, reason } : { ok: true };
 }
 
 /**

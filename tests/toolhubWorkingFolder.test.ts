@@ -222,7 +222,7 @@ async function throughRoutes(toolName: string, args: Record<string, unknown>, ti
     expect(created.status).toBe(200);
     const { intentId } = JSON.parse(created.body) as { intentId: string };
     const executed = await post("/toolhub/execute", { intentId, ...(ticketed ? { execTicket: ticketed.execTicket } : {}) });
-    return { intentId, body: executed.body, execution: JSON.parse(executed.body) as Record<string, unknown> };
+    return { intentId, request: JSON.parse(created.body) as Record<string, unknown>, body: executed.body, execution: JSON.parse(executed.body) as Record<string, unknown> };
   } finally {
     await api.close();
   }
@@ -235,7 +235,9 @@ function refusedAsText(toolName: string, args: Record<string, unknown>): boolean
 
 function expectArgumentRefused(result: Awaited<ReturnType<typeof throughRoutes>>, name: string) {
   expect(result.execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
-  expect(result.body).toContain(notText(name));
+  expect(result.request).toMatchObject({ allowed: false, approvalRequired: false });
+  expect(result.request.approvalRequestId).toBeUndefined();
+  expect(result.body).toContain(name === "binary" ? "binary must be a non-empty string" : name + " must be a list of strings");
   expect(result.execution.resultReceipt).toBeUndefined();
   expect(successfulResultEvents(result.intentId)).toBe(0);
 }
@@ -314,17 +316,34 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
   it.each([
     ["fs.read", { path: "workspace/notes.txt" }], ["fs.read", { path: ["workspace/a.txt", "workspace/b.txt"] }],
     ["http.fetch", { url: "https://api.github.com/" }], ["http.fetch", { url: "https://api.github.com/", uri: null }],
-    ["process.spawn", { binary: "node", argv: ["--version"] }], ["process.spawn", { binary: ["node"], argv: [], command: null }],
+    ["process.spawn", { binary: "node", argv: ["--version"] }], ["process.spawn", { binary: "node", argv: [], command: null }],
     ["git.commit", { args: ["-m", "fixture"] }], ["git.status", {}]
   ])("accepts %s with arguments that are text: %j", (tool, args) => {
     expect(validateToolRequest({ workspace, tool: definition(tool), args })).toEqual({ ok: true });
   });
 
-  // The default git.commit and git.push entries declare no command deny list, so no check reads `args`: the validator
-  // passes it, and the runner leaves out every item that is not text (tested below, with the validator stubbed).
-  it.each(["git.commit", "git.push"])("passes a %s argument that is not text, because the default entry declares no deny list", toolName => {
-    expect(definition(toolName).deny?.argvRegexDenylist ?? []).toEqual([]);
-    expect(validateToolRequest({ workspace, tool: definition(toolName), args: { args: ["fixture", 7] } })).toEqual({ ok: true });
+  it.each(["git.commit", "git.push"])("rejects malformed %s input even without a command deny list", toolName => {
+    const tool = definition(toolName);
+    expect(tool.deny?.argvRegexDenylist ?? []).toEqual([]);
+    for (const args of [["fixture", 7], null, "origin", { value: "fixture" }, [true], [["fixture"]]]) {
+      expect(validateToolRequest({ workspace, tool, args: { args } }))
+        .toEqual({ ok: false, reason: "args must be a list of strings" });
+    }
+  });
+
+  it("does not authorize or invoke a default Git push when an argument is malformed", async () => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const result = await throughRoutes("git.push", { args: ["origin", 7] }, spawnTicket("git.push"));
+    expectArgumentRefused(result, "args");
+    expect(git).not.toHaveBeenCalled();
+  });
+
+  it("preserves the order, whitespace, empty arguments and duplicates of a valid argument list", async () => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const args = ["-m", "two  words", "-m", "", "-m", "two  words"];
+    await run("git.commit", { args }, spawnTicket("git.commit"));
+    expect(git).toHaveBeenCalledTimes(1);
+    expect(git.mock.calls[0]![0].args).toEqual(args);
   });
 });
 
@@ -415,11 +434,10 @@ describe("the value a ToolHub call runs with when an argument that is not text g
     expect(read).not.toHaveBeenCalled();
   });
 
-  it.each([["git.commit", ["-m", "fixture"]], ["git.push", ["origin"]]])("leaves out a %s argument that is not text", async (toolName, honest) => {
+  it.each(["git.commit", "git.push"])("refuses a malformed %s argument even at dispatch", async toolName => {
     const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
-    await run(toolName, { args: [...honest, ["--fixture-flag"], 7] }, spawnTicket(toolName));
-    expect(git).toHaveBeenCalledTimes(1);
-    expect(git.mock.calls[0]![0].args).toEqual(honest);
+    await expect(runTool(toolName, { args: ["fixture", ["--fixture-flag"], 7] })).rejects.toThrow();
+    expect(git).not.toHaveBeenCalled();
   });
 
   // The runner itself, called the way the service calls it after its checks, so no other check can refuse first.
@@ -440,17 +458,16 @@ describe("the value a ToolHub call runs with when an argument that is not text g
     expect(fetchSpy.mock.calls[0]![0].url).toBe("");
   });
 
-  it("spawns an empty binary, not converted text, when the binary is not text", async () => {
+  it("refuses a malformed executable, argument or environment at dispatch", async () => {
     const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
-    await run("process.spawn", { binary: nested("node"), argv: ["--version"] }, spawnTicket());
-    expect(spawn).toHaveBeenCalledTimes(1);
-    expect(spawn.mock.calls[0]![0].binary).toBe("");
-  });
-
-  it("leaves out a process argument that is not text", async () => {
-    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
-    await run("process.spawn", { binary: "node", argv: ["--version", ["--fixture-flag"], 7] }, spawnTicket());
-    expect(spawn).toHaveBeenCalledTimes(1);
-    expect(spawn.mock.calls[0]![0].argv).toEqual(["--version"]);
+    for (const input of [
+      { binary: nested("node"), argv: ["--version"] },
+      { binary: "node", argv: ["--version", ["--fixture-flag"], 7] },
+      { binary: "node", argv: "--version" },
+      { binary: "node", argv: [], env: { X: 4 } }
+    ]) {
+      await expect(runTool("process.spawn", input)).rejects.toThrow();
+    }
+    expect(spawn).not.toHaveBeenCalled();
   });
 });
