@@ -479,6 +479,31 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
   } finally { await server.close(); }
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal during Retry retires every write while keeping the original request unconfirmed", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const j = await financeProject();
+  await studioProject(j, "activation", async (page, check) => {
+    const submissions: string[] = [];
+    await page.route("**/comments", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      submissions.push(route.request().postDataJSON().clientRequestId);
+      if (submissions.length === 1) return route.fulfill({ status: 503, json: { error: "Lost acknowledgement" } });
+      await route.fulfill({ status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
+    });
+    const discussion = page.locator('[data-card="activation"] .a4-comments');
+    await discussion.locator("summary").click();
+    await discussion.locator('textarea[name="comment"]').fill("Please check the example.");
+    await discussion.locator('[data-a4-action="comment"]').click();
+    await page.locator("#a4Retry").click({ timeout: 12_000 });
+    await check(page.locator("#a4StorageHold")).toBeVisible({ timeout: 10_000 });
+    await check(page.locator("#app")).toContainText("Studio did not confirm");
+    await check(page.locator("[data-a4-action], #a4Retry")).toHaveCount(0);
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]).toBe(submissions[0]);
+    expect(submissions[0]).toBeTruthy();
+  });
+}, 120_000);
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal from details or presence retires project actions before the next poll", async () => {
   const { studioProject } = await import("./studioProject.js");
   const j = await financeProject();
@@ -751,6 +776,34 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for
     expect(activeControlPlan(workspace)).toBeNull();
   });
 }, 180_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a slow navigation cannot start account reads on the departing project", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const j = await Journey.start();
+  await studioProject(j, "conversation", async page => {
+    const observations: string[] = [];
+    page.on("console", line => { if (line.text().startsWith("departure:")) observations.push(line.text()); });
+    await page.evaluate(() => {
+      const request = window.fetch.bind(window);
+      let departing = false;
+      window.addEventListener("beforeunload", () => {
+        departing = true;
+        console.info("departure:started");
+      });
+      window.fetch = (input, init) => {
+        if (departing && String(input).includes("/auth/me")) console.info("departure:account read");
+        return request(input, init);
+      };
+    });
+    await page.route("**/console/slow-destination", async route => {
+      // A normal link can leave the old context alive while the next response is being built.
+      await new Promise(resolve => setTimeout(resolve, 3200));
+      await route.fulfill({ contentType: "text/html", body: "<h1>Next page</h1>" });
+    });
+    await page.goto(new URL("/console/slow-destination", page.url()).href);
+    expect(observations).toEqual(["departure:started"]);
+  });
+}, 90_000);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("leaving the project cancels the four optional reads and a cancelled navigation recovers", async () => {
   const { studioProject } = await import("./studioProject.js");

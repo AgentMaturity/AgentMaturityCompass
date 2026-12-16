@@ -112,6 +112,7 @@ export interface ToolExecutionResponse {
 
 interface IntentRecord {
   intentId: string;
+  commandRefusal?: string;
   createdTs: number;
   expiresTs: number;
   request: ToolIntentRequest;
@@ -123,7 +124,7 @@ interface IntentRecord {
 }
 
 interface IntentContext {
-  malformedCommand: boolean;
+  commandRefusal: string | null;
   tool: NonNullable<ReturnType<typeof findToolDefinition>>;
   configTrusted: boolean;
   decision: GovernorDecision;
@@ -415,7 +416,7 @@ export class ToolHubService {
     }
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
-    const invalid = commandArgumentError(tool.name, input.args, "toolhub");
+    const invalid = this.commandRefusal(tool, input.args, configTrusted);
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -436,7 +437,7 @@ export class ToolHubService {
       policySignatureValid: actionPolicySig.valid
     }), invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
       arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES));
-    return { tool, configTrusted, decision, workOrderContext, malformedCommand: invalid !== null };
+    return { tool, configTrusted, decision, workOrderContext, commandRefusal: invalid };
   }
 
   private prepareIntent(input: ToolIntentRequest, context: IntentContext) {
@@ -449,7 +450,7 @@ export class ToolHubService {
       const approvalRule = approvalPolicy.approvalPolicy.actionClasses[normalizeActionClass(tool.actionClass)];
       manualApprovalsRequired = approvalRule?.requiredApprovals ?? 0;
     }
-    const approvalRequired = !context.malformedCommand &&
+    const approvalRequired = !context.commandRefusal &&
       normalizeMode(input.requestedMode) === "EXECUTE" &&
       (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
@@ -464,6 +465,7 @@ export class ToolHubService {
     });
     const record: IntentRecord = {
       intentId,
+      ...(context.commandRefusal ? { commandRefusal: context.commandRefusal } : {}),
       createdTs: Date.now(),
       expiresTs: Date.now() + 10 * 60_000,
       request: {
@@ -676,8 +678,9 @@ export class ToolHubService {
       );
     }
 
-    // Refuse malformed saved intents as well, before considering an approval or ticket.
-    const invalid = commandArgumentError(tool.name, intent.request.args, "toolhub");
+    // An invalid intent cannot become executable after the rules change. A new
+    // restriction must also take effect before checking an approval or ticket.
+    const invalid = intent.commandRefusal ?? this.commandRefusal(tool, intent.request.args, configTrusted);
     if (invalid) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", invalid,
       { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
@@ -953,6 +956,20 @@ export class ToolHubService {
     }
 
     throw new Error(`Unsupported tool implementation: ${toolName}`);
+  }
+
+  private commandRefusal(tool: IntentContext["tool"], args: Record<string, unknown>, trusted: boolean): string | null {
+    if (!Object.hasOwn(commandInputs, tool.name)) return null;
+    const shape = commandArgumentError(tool.name, args, "toolhub");
+    if (shape) return shape;
+    if (!trusted) return "Signed tool or action settings could not be verified";
+    const checked = validateToolRequest({ workspace: this.workspace, tool, args });
+    if (checked.ok) return null;
+    // The intent's visible reasons must not quote a path, private argument or configured pattern.
+    const reason = checked.reason ?? "";
+    if (reason.startsWith("working directory not allowed")) return "working directory not allowed";
+    if (reason.startsWith("binary not allowed")) return "binary not allowed";
+    return "The command is outside the signed tool rules";
   }
 
   private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>, simulate: boolean):

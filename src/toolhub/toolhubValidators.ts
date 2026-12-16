@@ -11,7 +11,7 @@ import {
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
-import { commandArgumentError, commandInputs } from "./commandArguments.js";
+import { commandArgumentError, commandInputs, commitWords } from "./commandArguments.js";
 import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { controlNoteFields } from "../governor/controlNote.js";
@@ -636,7 +636,10 @@ export function commandVerdict(tool: ToolDefinition, args: Record<string, unknow
     // Every string the call carries under a command-ish role, joined. A deny
     // pattern cares what the process is being asked to do, not whether the
     // caller spelled it as `argv: [...]` or `command: "..."`.
-    const commandText = checkedArgumentStrings(args, COMMAND_ARGUMENTS);
+    const commit = tool.name === "git.commit" ? commandInputs["git.commit"].safeParse(args) : undefined;
+    const commandText = commit?.success && commit.data.message !== undefined
+      ? commitWords(commit.data, [])
+      : checkedArgumentStrings(args, COMMAND_ARGUMENTS);
     if (!Array.isArray(commandText)) return { ok: false, reason: commandText.reason, kind: "required" };
     if (commandText.length === 0) {
       return { ok: false, reason: "a command is required", kind: "required" };
@@ -644,7 +647,14 @@ export function commandVerdict(tool: ToolDefinition, args: Record<string, unknow
     const argvCheck = argvAllowed(tool, commandText);
     if (!argvCheck.ok) return argvCheck;
     // Preserve existing denials and also check the text in execution order.
-    // The generic command roles collect argv before the binary.
+    // The generic roles drop empty words and collect argv before the binary.
+    if (tool.name === "git.push" || tool.name === "git.commit" || tool.name === "git.status") {
+      const git = commandInputs[tool.name].safeParse(args);
+      if (git.success && git.data.args?.some(word => word === "")) {
+        const exact = argvAllowed(tool, git.data.args);
+        if (!exact.ok) return exact;
+      }
+    }
     if (tool.name === "process.spawn") {
       const spawn = commandInputs["process.spawn"].safeParse(args);
       if (spawn.success) {

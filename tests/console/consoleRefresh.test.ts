@@ -89,6 +89,25 @@ test("Home defers follow-up reads while leaving and resumes only if the page sta
     page.dispatchEvent(new Event("pageshow"));
     await expect(context.apiGet("/status")).resolves.toEqual({ ok: true, data: "ready" });
     expect(request).toHaveBeenCalledTimes(3);
+
+    // A slow destination is still loading after the old 1.5s deadline.
+    page.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const checking = context.apiGet("/auth/me");
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(context.navigationPending()).toBe(true);
+    page.dispatchEvent(new Event("focus"));
+    await expect(checking).resolves.toEqual({ ok: true, data: "ready" });
+    expect(request).toHaveBeenCalledTimes(4);
+
+    // A browser prompt may leave this page active without a focus change.
+    const canceled = new Event("beforeunload", { cancelable: true });
+    page.addEventListener("beforeunload", event => event.preventDefault(), { once: true });
+    page.dispatchEvent(canceled);
+    const resumed = context.apiGet("/auth/me");
+    await vi.advanceTimersByTimeAsync(1600);
+    await expect(resumed).resolves.toEqual({ ok: true, data: "ready" });
+    expect(request).toHaveBeenCalledTimes(5);
   } finally { vi.useRealTimers(); }
 });
 

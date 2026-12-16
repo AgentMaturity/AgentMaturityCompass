@@ -10,12 +10,30 @@ import { plainErrorText } from "./plainError.js";
 // A cancelled WebKit request can reject just before pagehide. Wait for that event
 // before checking connectivity and group simultaneous failures into one health read.
 let leaving = false, healthProbe, unloadingUntil = 0, departures = 0;
+let departure;
+function settleDeparture() {
+  const previous = departure;
+  departure = undefined;
+  previous?.resolve();
+}
 if (typeof window !== "undefined") {
-  // A reload can cancel pending fetches long before pagehide while the next
-  // document is still loading. A cancelled navigation may never hide this page.
-  window.addEventListener?.("beforeunload", () => {
+  // A slow destination can outlive any timer. After a cancellable departure,
+  // wait for pagehide, cancellation or activity on this document. A canceled
+  // prompt and a non-cancellable notice retain the short settling delay.
+  window.addEventListener?.("beforeunload", event => {
     departures++;
     unloadingUntil = Date.now() + 1500;
+    settleDeparture();
+    if (event.cancelable) {
+      let resolve;
+      const done = new Promise(complete => { resolve = complete; });
+      const pending = { done, resolve };
+      departure = pending;
+      setTimeout(() => {
+        if (departure === pending && (event.defaultPrevented ||
+            (typeof event.returnValue === "string" && event.returnValue !== ""))) settleDeparture();
+      }, 0);
+    }
     if (healthProbe !== undefined) {
       clearTimeout(healthProbe);
       healthProbe = undefined;
@@ -25,16 +43,19 @@ if (typeof window !== "undefined") {
   window.addEventListener?.("pagehide", () => {
     departures++;
     leaving = true;
+    settleDeparture();
     clearTimeout(healthProbe);
     healthProbe = undefined;
   });
-  window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; });
+  window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; settleDeparture(); });
+  for (const type of ["focus", "keydown", "pointerdown"]) window.addEventListener?.(type, settleDeparture);
+  window.navigation?.addEventListener?.("navigateerror", settleDeparture);
 }
 function checkConnectivity() {
   if (leaving || healthProbe !== undefined) return;
   healthProbe = setTimeout(() => {
     healthProbe = undefined;
-    if (!leaving) void reportNoAnswer();
+    if (!leaving && !departure) void reportNoAnswer();
   }, Math.max(150, unloadingUntil - Date.now()));
 }
 
@@ -50,14 +71,15 @@ const state = {
 export function navigationVersion() { return departures; }
 
 export function navigationPending() {
-  return leaving || Date.now() < unloadingUntil;
+  return leaving || !!departure || Date.now() < unloadingUntil;
 }
 
 // A page can finish one read and start another after the browser cancels the first.
 // Wait out a possible navigation cancellation before starting more background work.
 export async function waitForPage() {
-  while (!leaving && Date.now() < unloadingUntil) {
-    await new Promise(resolve => setTimeout(resolve, Math.max(1, unloadingUntil - Date.now())));
+  while (!leaving && navigationPending()) {
+    if (departure) await departure.done;
+    else await new Promise(resolve => setTimeout(resolve, Math.max(1, unloadingUntil - Date.now())));
   }
   return !leaving;
 }
@@ -227,6 +249,13 @@ async function requestOnce(path, options) {
   };
 }
 
+// A secondary project request can retire the whole editor even if its panel
+// normally treats an unavailable response as optional.
+let projectFailure;
+export function onProjectRequestFailure(listener) {
+  projectFailure = listener;
+}
+
 // P0-23: result routes carry claim fields beside a result or a `claim` on each list item.
 const claimListeners = new Set();
 
@@ -394,7 +423,11 @@ export async function apiNativeRequest(path, options = {}) {
     headers["x-amc-native-intent"] = "task-workspace-v1";
     if (options.nativeCsrfToken) headers["x-amc-native-csrf"] = options.nativeCsrfToken;
   }
-  const result = await request(path, { method, headers, body: options.body, signal: options.signal, cache: "no-store" });
+  const result = await request(path, { method, headers, body: options.body, signal: options.signal, cache: "no-store" })
+    .catch(error => {
+      if (path.startsWith("/api/v1/a4/projects/")) projectFailure?.(path, error);
+      throw error;
+    });
   if (result.data?.ok !== true || !Object.prototype.hasOwnProperty.call(result.data, "data")) {
     throw new ConsoleApiError("Studio returned an unsupported task response. Refresh status before another action.", result.status, "INVALID_RESPONSE");
   }

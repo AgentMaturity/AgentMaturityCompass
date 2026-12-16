@@ -359,6 +359,61 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["git.push", () => ({ cwd: outside, args: ["origin", "fixture"] })],
+    ["git.commit", () => ({ cwd: outside, message: "fixture message" })],
+    ["git.commit", () => ({ args: ["-m", "other"], message: "fixture" })],
+    ["git.commit", () => ({ message: "needs-review" })],
+    ["git.commit", () => ({ args: ["-m", "needs-review"] })],
+    ["process.spawn", () => ({ binary: "not-an-approved-binary", argv: ["--version"] })]
+  ] as const)("does not ask for approval when the signed command rules refuse %s case %#", async (tool, fields) => {
+    denyGitFlag("needs-review");
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    const reply = await throughRoutes(tool, fields(), spawnTicket(tool));
+    expect(reply.request).toMatchObject({ allowed: false, approvalRequired: false });
+    expect(reply.request.approvalRequestId).toBeUndefined();
+    expect(reply.execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
+    expect(successfulResultEvents(reply.intentId)).toBe(0);
+    expect(git).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("checks a text commit message as the exact Git arguments through Studio, command rule = %s", async enabled => {
+    if (enabled) denyGitFlag("needs-review");
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const message = "A  short example";
+    const reply = await throughRoutes("git.commit", { message }, spawnTicket("git.commit"));
+    expect(reply.execution.allowed).toBe(true);
+    expect(git.mock.calls.map(([call]) => call.args)).toEqual([["-m", message]]);
+  });
+
+  it.each([true, false])("denies an intent if the signed command policy refused it at either step, blocked first = %s", async blockedFirst => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const { workOrderId, execTicket } = spawnTicket("git.commit");
+    denyGitFlag(blockedFirst ? "review" : "other");
+    const intent = service.createIntent({ initiator: "fixture-operator", agentId, toolName: "git.commit",
+      args: { message: "review" }, requestedMode: "EXECUTE", workOrderId });
+    if (blockedFirst) {
+      expect(intent.approvalRequestId).toBeUndefined();
+      expect(intent.approvalRequired).toBe(false);
+    }
+    denyGitFlag(blockedFirst ? "other" : "review");
+    const execution = await service.executeIntent({ intentId: intent.intentId, execTicket });
+    expect(execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
+    expect(git).not.toHaveBeenCalled();
+    expect(successfulResultEvents(intent.intentId)).toBe(0);
+  });
+
+  it("also checks empty Git arguments in their execution order", async () => {
+    denyGitFlag("check  example");
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const refused = await run("git.commit", { args: ["-m", "check", "", "example"] }, spawnTicket("git.commit"));
+    expect(refused.request).toMatchObject({ allowed: false, approvalRequired: false });
+    expect(refused.execution.allowed).toBe(false);
+    expect(git).not.toHaveBeenCalled();
+  });
+
   it("preserves the order, whitespace, empty arguments and duplicates of a valid argument list", async () => {
     const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
     const args = ["-m", "two  words", "-m", "", "-m", "two  words"];

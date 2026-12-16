@@ -4,7 +4,7 @@
 
 ToolHub checks the working folder and the input a tool uses before it runs. Omit `cwd` to use the workspace. ToolHub also treats a null or empty working folder as the workspace. A supplied folder must otherwise be a string. Native Git and process tools resolve a relative folder under the workspace.
 
-For Git commit and push, send `args` as an array of strings. For a process, send one binary name, an array of strings in `argv` and text values in `env`. AMC refuses malformed commands before asking for approval. It preserves empty and repeated arguments.
+For Git commit and push, send `args` as an array of strings. For a process, send one binary name, an array of strings in `argv` and text values in `env`. AMC checks built-in Git and process commands against signed tool rules before asking for approval and again before running them. Request a new action if an earlier request was refused. It preserves empty and repeated arguments.
 
 For a Git commit, use a text `message` or an `args` list. Omit an unused message. Remove null or numeric messages and extra fields from built-in commands. Omit `args` for the fixed ToolHub Git status check. AMC also checks process rules in execution order, starting with the binary.
 

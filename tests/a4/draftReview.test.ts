@@ -246,7 +246,7 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
       const projectId = path.split("/").pop()!;
       const errors: string[] = [];
       async function signIn(person: string, url: string) {
-        const page = await browser.newPage({ viewport: { width: person === "ada" ? 375 : 1080, height: 840 }, serviceWorkers: "block" });
+        const page = await browser.newPage({ viewport: { width: process.env.AMC_DESKTOP_BROWSER === "1" ? 1280 : person === "ada" ? 375 : 1080, height: 840 }, serviceWorkers: "block" });
         page.setDefaultTimeout(40_000);
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", route => new URL(route.request().url()).origin === f.base
@@ -306,6 +306,14 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
       await owner.reload();
       await check(share).toContainText("asked for changes", { timeout: 30_000 });
       await picture(owner, "feedback");
+      for (const target of [ada, owner]) {
+        await target.route("**/trial/handoff/inbox", route => route.fulfill({ status: 403,
+          json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Review storage before opening feedback." } }));
+        await target.reload();
+        await check(target.locator("#a4StorageHold")).toBeVisible({ timeout: 12_000 });
+        await check(target.locator("[data-a4-action], .a4-draft-review, [data-review-draft]")).toHaveCount(0);
+        await check(target.locator("#app")).not.toContainText(answer);
+      }
       expect(model.calls()).toBe(1);
       expect(errors).toEqual([]);
     } finally { await browser.close(); await f.close(); }

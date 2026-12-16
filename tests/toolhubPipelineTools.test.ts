@@ -166,6 +166,31 @@ describe("ported toolhub executors keep their allowlist", () => {
     });
   });
 
+  it.each([true, false])("checks a text commit message as the exact Git arguments in the pipeline, command rule = %s", async enabled => {
+    await withWorkspace(async workspace => {
+      if (enabled) {
+        const config = loadToolsConfig(workspace);
+        const entry = config.tools.allowedTools.find(tool => tool.name === "git.commit")!;
+        entry.deny = { ...entry.deny, argvRegexDenylist: ["^-m needs-review$"] };
+        initToolsConfig(workspace, config);
+      }
+      const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue({ code: 0, stdout: "", stderr: "", signal: null, errorCode: null });
+      try {
+        const pipeline = pipelineFor(workspace);
+        const message = "A  short example";
+        expect((await pipeline.execute(call("git.commit", { message }))).ok).toBe(true);
+        const denied = async (input: Record<string, unknown>) =>
+          expect((await pipeline.execute(call("git.commit", input))).denied?.guardLabel).toBe("tool-allowlist");
+        await denied({ message, args: ["-m", "other"] });
+        if (enabled) {
+          await denied({ message: "needs-review" });
+          await denied({ args: ["-m", "needs-review"] });
+        }
+        expect(git.mock.calls.map(([input]) => input.args)).toEqual([["-m", message]]);
+      } finally { git.mockRestore(); }
+    });
+  });
+
   it("runs git in a relative working folder resolved against the workspace, as the guard checked it", async () => {
     await withWorkspace(async (workspace) => {
       const git = vi.spyOn(gitExecutor, "executeGit");

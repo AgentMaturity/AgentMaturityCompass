@@ -24,9 +24,20 @@ export const setShowClaims = (show) => { showClaims = show; };
 let pending = null; // the unconfirmed mutation; a retry repeats its clientRequestId so Studio returns the recorded result
 let busy = false; // one write in flight at a time, so a double click cannot mint a second, non-deduplicable request id
 
+let retired = false;
+export const editorActive = () => !retired && root.isConnected;
+
+export function retireEditor() {
+  retired = true;
+  const unconfirmed = pending !== null;
+  pending = null;
+  notice?.replaceChildren();
+  return unconfirmed;
+}
+
 /** Runs one user-started write; a click or submit while another is in flight is ignored. */
 export async function guarded(work) {
-  if (busy) return undefined;
+  if (busy || retired) return undefined;
   busy = true;
   root?.setAttribute("aria-busy", "true"); // a4.css dims the actions until the write and the reload after it end
   try {
@@ -69,6 +80,7 @@ export function tell(message) {
  * action is unconfirmed no other is sent, so a second lost acknowledgement can never go unreported.
  */
 export async function send(action, retry = false) {
+  if (retired) throw new DOMException("Editor closed", "AbortError");
   if (pending !== null && pending !== action) throw new Error("Nothing was sent.");
   try {
     const data = await apiNativeRequest(action.path, { method: "POST", body: action.body, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
@@ -77,7 +89,7 @@ export async function send(action, retry = false) {
     return data;
   } catch (error) {
     const refused = (error?.code === "NATIVE_CSRF_REQUIRED" && !retry) || definiteNativeSubmissionRefusal(error, retry);
-    pending = refused ? null : action;
+    pending = retired || refused ? null : action;
     throw error;
   }
 }

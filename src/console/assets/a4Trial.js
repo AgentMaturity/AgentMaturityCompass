@@ -1,5 +1,5 @@
 import { apiNativeRequest as request } from "./api.js";
-import { API, me, params, root, uuid } from "./a4Send.js";
+import { API, editorActive, me, params, root, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
@@ -13,9 +13,9 @@ import { mountDraftReview } from "./a4DraftReview.js";
 
 const native = "/api/v1/native-tasks";
 async function apiNativeRequest(path, options) {
-  if (!root.isConnected) throw new DOMException("Draft closed", "AbortError");
+  if (!editorActive()) throw new DOMException("Draft closed", "AbortError");
   const result = await request(path, options);
-  if (!root.isConnected) throw new DOMException("Draft closed", "AbortError");
+  if (!editorActive()) throw new DOMException("Draft closed", "AbortError");
   return result;
 }
 const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body });
@@ -70,7 +70,7 @@ export async function mountTrial(session) {
     history.replaceState(null, "", url);
   };
   function draw(next, html, focus = true) {
-    if (!root.isConnected) return;
+    if (!editorActive()) return;
     step = next;
     root.innerHTML = html;
     mountSources(el("trialSources"), pack, catalog.guidance, saveFile,
@@ -87,7 +87,7 @@ export async function mountTrial(session) {
     }
   }
   function fail(error) {
-    if (!root.isConnected) return;
+    if (!editorActive()) return;
     const alert = el("trialAlert");
     if (!alert) throw error;
     alert.hidden = false;
@@ -96,7 +96,7 @@ export async function mountTrial(session) {
     alert.focus();
   }
   async function perform(operation) {
-    if (busy || !root.isConnected) return;
+    if (busy || !editorActive()) return;
     busy = true;
     root.setAttribute("aria-busy", "true");
     const controls = [...root.querySelectorAll("form button, [data-trial], [data-trial-station]")].filter(node => !node.disabled);
@@ -397,7 +397,7 @@ export async function mountTrial(session) {
   }
   async function follow(id, verify) {
     const generation = ++pollGeneration;
-    const current = () => generation === pollGeneration && root.isConnected;
+    const current = () => generation === pollGeneration && editorActive();
     draw(4, view.waiting(project, null, "Checking the recorded task…"));
     const deadline = Date.now() + 155_000;
     try {

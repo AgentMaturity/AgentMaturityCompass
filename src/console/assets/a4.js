@@ -3,7 +3,7 @@
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
-import { apiGet, apiNativeRequest, navigationPending, onClaims, waitForPage, whoami } from "./api.js";
+import { apiGet, apiNativeRequest, navigationPending, onClaims, onProjectRequestFailure, waitForPage, whoami } from "./api.js";
 import { watchA4Session } from "./a4Session.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
@@ -16,7 +16,7 @@ import { register as registerAspire } from "./a4Aspire.js";
 import { register as registerAssemble } from "./a4Assemble.js";
 import { register as registerAdapt } from "./a4Adapt.js";
 import { register as registerActivate } from "./a4Activate.js";
-import { API, claimSink, errorText, guarded, listOf, me, notice, one, params, previewOptions, root, send, setClaimSink, setMe, setShowClaims,
+import { API, claimSink, editorActive, errorText, guarded, listOf, me, notice, one, params, previewOptions, retireEditor, root, send, setClaimSink, setMe, setShowClaims,
   showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
 import { bindCreateForm, renderListPage, showApprovalSetup } from "./a4ListPage.js";
 import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
@@ -199,6 +199,7 @@ function mountProject(projectId, options, session) {
     return loading;
   }
 
+  watchStorage(() => projectId, refreshFailure);
   session.onPause = () => clearTimeout(timer);
   session.onResume = () => { if (state.project) schedule(0); };
   session.onDiscard = () => {
@@ -870,6 +871,10 @@ async function main() {
   if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
   if (page === "a4" && params.has("try") && canCreate(me, options) && me.roles.includes("OWNER")) {
     const { mountTrial } = await import("./a4Trial.js");
+    watchStorage(() => new URLSearchParams(location.search).get("project"), (error, projectId) => {
+      session.onDiscard?.();
+      return showStorageHold(error, undefined, projectId);
+    });
     return mountTrial(session);
   }
   if (page === "a4") return renderListPage(options);
@@ -880,13 +885,36 @@ async function main() {
   return mountProject(projectIdFromUrl, options, session);
 }
 
-async function showStorageHold(error, stage = params.get("stage")) {
+function watchStorage(currentProject, handle) {
+  onProjectRequestFailure((path, error) => {
+    if (!editorActive() || !isA4StorageHold(error)) return;
+    const id = currentProject();
+    if (!id) return;
+    const project = API + "/projects/" + encodeURIComponent(id);
+    if (path !== project && !path.startsWith(project + "/") && !path.startsWith(project + "?")) return;
+    void handle(error, id).catch(pageLoadError);
+  });
+}
+
+async function showStorageHold(error, stage = params.get("stage"), projectId = projectIdFromUrl) {
+  if (!editorActive()) return;
+  const unconfirmed = retireEditor();
   if (notice) notice.hidden = true;
   root.setAttribute("aria-busy", "true");
   root.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
   try {
-    root.innerHTML = await readA4StorageHold(apiNativeRequest, projectIdFromUrl, stage, error);
+    const details = await readA4StorageHold(apiNativeRequest, projectId, stage, error);
+    if (root.isConnected) root.innerHTML = details;
+  } catch {
+    if (root.isConnected) root.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
+      '<p>Studio could not load the storage details. Ask a workspace owner to check the storage rules before you try again.</p></section>';
   } finally {
+    if (unconfirmed && root.isConnected) {
+      const warning = document.createElement("p");
+      warning.setAttribute("role", "alert");
+      warning.textContent = "Studio did not confirm your last change. When access returns, check the project before submitting it again.";
+      root.prepend(warning);
+    }
     root.removeAttribute("aria-busy");
   }
 }
