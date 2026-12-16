@@ -31,7 +31,7 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
     <div class="card auth-card">
       <img class="auth-logo" src="./assets/icons/compass.svg" alt="" width="56" height="56" />
       <h2>${first || command ? "Create the first owner account" : "Sign in to Compass Console"}</h2>
-      ${first ? '<p>Enter the private code printed by <code>amc up</code> in the last 10 minutes. Choose a password with at least 12 characters. Have an authenticator app ready for the next step.</p>' :
+      ${first ? '<p>Enter the private setup code from the AMC window or the terminal where you ran <code>amc up</code>. It expires in 10 minutes. Choose a password with at least 12 characters. Have an authenticator app ready for the next step.</p>' :
         command ? '<p>Keep Studio running. In another terminal in this workspace, run <code>amc user init --username owner</code>, choose your password and run <code>amc user protect owner</code>. Sign in below and use the setup code when asked.</p>' :
         '<p class="auth-lead">Build, run and check AI agents for regulated work.</p>'}
       ${demoMode ? DEMO_BANNER : ""}

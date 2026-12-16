@@ -335,6 +335,7 @@ export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPor
 
 export async function runStudioForeground(params: {
   firstOwnerTerminal?: (code: string) => void;
+  consumeFirstOwnerPermit?: () => true;
   workspace: string;
   hostDir?: string;
   defaultWorkspaceId?: string;
@@ -544,7 +545,8 @@ export async function runStudioForeground(params: {
   const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
-      firstOwnerTerminal: params.firstOwnerTerminal, gatewayListenerUrl: gateway.listenerUrl,
+      firstOwnerTerminal: params.firstOwnerTerminal, consumeFirstOwnerPermit: params.consumeFirstOwnerPermit,
+      gatewayListenerUrl: gateway.listenerUrl,
       trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
   started.push(() => api.close());
 

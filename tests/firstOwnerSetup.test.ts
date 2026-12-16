@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -10,7 +10,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { authenticatorCode } from "../src/auth/totp.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
-async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string }) => Promise<void>, terminal = true) {
+async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string }) => Promise<void>, terminal = true, consumeFirstOwnerPermit?: () => true) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-owner-")));
   const workspace = join(dir, "ws"), token = randomUUID();
   let code = "";
@@ -21,7 +21,7 @@ async function fresh(run: (ctx: { workspace: string; base: string; code: string;
   try {
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     pinWorkspaceMonitor(workspace);
-    server = await startStudioApiServer({ workspace, token, host: "127.0.0.1", port: 0,
+    server = await startStudioApiServer({ workspace, token, consumeFirstOwnerPermit, host: "127.0.0.1", port: 0,
       ...(terminal ? { firstOwnerTerminal: (value: string) => { code = value; } } : {}) });
     await run({ workspace, base: server.url, code, token });
   } finally {
@@ -35,6 +35,19 @@ const status = (base: string) => fetch(base + "/auth/first-owner").then(r => r.j
 const claim = (base: string, code: string, username = "first", headers = {}) => fetch(base + "/auth/first-owner", {
   method: "POST", headers: { origin: base, "content-type": "application/json", ...headers },
   body: JSON.stringify({ code, username, password: randomUUID() })
+});
+
+test("a desktop owner must consume the local setup permission before the account can be written", async () => {
+  const consume = vi.fn(() => { throw new Error("Local setup permission unavailable"); });
+  await fresh(async ({ workspace, base, code }) => {
+    expect((await claim(base, code + "x")).status).toBe(403);
+    expect(consume).not.toHaveBeenCalled();
+    expect((await claim(base, code)).status).toBe(403);
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(existsSync(join(workspace, ".amc", "users.yaml"))).toBe(false);
+    expect((await claim(base, code)).status).toBe(403);
+    expect(consume).toHaveBeenCalledTimes(1);
+  }, true, consume);
 });
 
 test("only a local first owner can consume the terminal code, once", async () => {

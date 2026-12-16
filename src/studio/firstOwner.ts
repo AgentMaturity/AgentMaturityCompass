@@ -11,12 +11,13 @@ import { sha256Hex } from "../utils/hash.js";
 const claim = z.object({ code: z.string().max(256), username: z.string().trim().min(1).max(128),
   password: z.string().min(1).max(1024) }).strict();
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const refused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the terminal that started Studio." } };
+const refused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the window that started Studio." } };
 const invalid = { status: 400, body: { error: "Check the setup code, username and password. Use a password of at least 12 characters." } };
 
-/** Scoped to one listening Studio instance. The only output for the raw code is its parent's terminal. */
+/** Scoped to one listening Studio instance. Only the local parent receives the raw code, never an HTTP response. */
 export function firstOwnerSetup(options: {
   workspace: string; address: string; port: number; terminal?: (code: string) => void; allowed: () => boolean;
+  consumeFirstOwnerPermit?: () => true;
 }) {
   const { workspace, address, port, allowed } = options;
   let closed = false;
@@ -59,6 +60,12 @@ export function firstOwnerSetup(options: {
       if (!available() || Date.now() >= deadline) throw new Error("First account setup closed");
     };
     try {
+      // A desktop launcher can require a single persistent setup permit across restarts.
+      // The permit callback receives no credentials. Fail closed before writing an account.
+      if (options.consumeFirstOwnerPermit) {
+        assertAuthorized();
+        if (options.consumeFirstOwnerPermit() !== true) return refused;
+      }
       const { owner } = await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
       issueOwnerLink({ root: workspace, kind: "workspace", userId: owner.userId, username: owner.username }, code);
       closed = true;
