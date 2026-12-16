@@ -29,17 +29,14 @@ written to `.amc/fix-plan/<runId>/`:
   watch-metrics.yaml
 ```
 
-Because the plan is generated right after the score, `amc run --fix` pairs
-naturally with the CI gate: when a run fails `--fail-below`, you also get the
-exact plan to get back above the bar.
+## Use a plan with the CI check
+
+Compare signed question levels and request a fix plan in one full assessment. Shield can contact the configured model. Check its destination and cost first.
 
 ```bash
-amc run --fail-below C+ --fix
+amc run --ci --fail-below regression --fix
 ```
 
-The plan is a deterministic, signed artifact: the same score always produces
-the same plan and the same receipt, so plans are diffable and verifiable.
+A lower question level blocks the comparison. Check the command output for a saved plan and review its recommendations before applying any of them. An incomplete assessment cannot produce this plan. A valid plan signature identifies the signer and protects the recorded content. Test any proposed changes and score the agent again to see their effect.
 
-> This is the first step of "AMC steers agents, not just scores them." The
-> generated artifacts are staged for review rather than force-applied, so you
-> stay in control of what changes; apply each with its one-command.
+For a local comparison that needs no model request, use `amc run --score-only --ci --fail-below regression`. See [baseline requirements and limits](GITHUB_ACTION.md).

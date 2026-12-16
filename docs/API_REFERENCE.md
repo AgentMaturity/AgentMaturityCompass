@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-12-15
+> Auto-generated from source on 2026-12-16
 
 ## Table of Contents
 
@@ -10855,6 +10855,7 @@ Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + 
 | `--require-observability-evaluation-proof` | - |
 | `--window <window>` | - |
 | `--fail-below <grade>` | - |
+| `--baseline-sha256 <digest>` | - |
 | `--ci` | - |
 | `--score-only` | - |
 | `--question-set <version>` | - |

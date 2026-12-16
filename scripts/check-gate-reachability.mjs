@@ -171,8 +171,9 @@ const { referenceCeiling } = await import(dist("unified/gradeReach.js"));
 const { listAssurancePacks } = await import(dist("assurance/packs/index.js"));
 const ceiling = referenceCeiling(getQuestionSet().questions, listAssurancePacks());
 const gate = parse(readFileSync(join(root, "action.yml"), "utf8")).inputs["fail-below"].default;
-console.log(`Action reference ceiling ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring.`);
-if (gate !== ceiling.grade) fail(`action.yml defaults to ${gate}. Review the reach table and set fail-below to ${ceiling.grade}.`);
+console.log(`Calculated upper bound ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This assumes six perfect modules.`);
+const { REGRESSION_GATE } = await import(dist("unified/grades.js"));
+if (gate !== REGRESSION_GATE) fail("The root action must check signed question regressions by default.");
 table("Lifecycle set (amc-lifecycle-2026-v1)", lifecycle);
 console.log(`\n${EVIDENCE_EMITTERS.length} registered emitters, ${EVIDENCE_MAPS.length} evidence maps, ${auditLiterals} literal audit emissions classified, ${requirements} evaluated gate requirements checked.`);
 

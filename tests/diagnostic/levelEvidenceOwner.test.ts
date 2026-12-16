@@ -303,6 +303,46 @@ describe("writer signatures for level evidence", () => {
 });
 
 describe("owner rule through the real toolset and runner", () => {
+  test("rerunning a drop cannot lower the signed regression baseline", async () => {
+    const fixture = workspaceFixture();
+    const { workspace } = fixture, agentId = "default";
+    const { getQuestionSet } = await import("../../src/diagnostic/questionSets.js");
+    const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+    await recordSessions(fixture, agentId, 4);
+    const ledger = openLedger(workspace), sessionId = "reference-coverage";
+    try {
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "test" });
+      for (const eventType of ["stdout", "artifact"] as const) ledger.appendEvidence({
+        sessionId, runtime: "unknown", eventType, payload: "reference input", inline: true,
+        meta: { agentId, trustTier: "OBSERVED", questionIds: getQuestionSet().questions.map(q => q.id) }
+      });
+      ledger.sealSession(sessionId);
+    } finally { ledger.close(); }
+    const run = () => runDiagnostic({ workspace, agentId, window: "4d", targetName: "default", claimMode: "auto" });
+    const gate = (report: DiagnosticReport, baselineSha256?: string) =>
+      diagnosticRegression({ workspace, agentId, runId: report.runId, baselineSha256, failedChecks: false });
+    const first = await run();
+    expect(first.status).toBe("VALID");
+    expect(levels(first)["AMC-5.29"]).toBe(3);
+    expect(gate(first)).toMatchObject({ passed: false, reason: expect.stringMatching(/baseline/i) });
+    // Let the four days of actual tool sessions age out while the L1 observations remain.
+    const day = Date.now() + 3.75 * DAY;
+    const time = vi.spyOn(Date, "now").mockReturnValue(day);
+    try {
+      const lower = await run();
+      expect(levels(lower)["AMC-5.29"]).toBe(1);
+      const drop = { passed: false, losses: expect.arrayContaining([{ id: "AMC-5.29", previous: 3, level: 1 }]) };
+      expect(gate(lower)).toMatchObject(drop);
+      time.mockReturnValue(day + 5000);
+      const retry = await run();
+      expect(gate(retry)).toMatchObject(drop);
+      expect(gate(retry, first.reportJsonSha256)).toMatchObject(drop);
+      expect(gate(retry, lower.reportJsonSha256)).toMatchObject({ passed: true, baselines: 1 });
+      expect(gate(lower).passed).toBe(false);
+    } finally { time.mockRestore(); }
+  }, 120_000);
+
+
   test("a single-agent first run keeps its levels and every level-shaped row names the scored agent", async () => {
     const fixture = workspaceFixture();
     const agentId = resolveAgentId(fixture.workspace);

@@ -57,3 +57,8 @@ export function referenceCeiling(questions: readonly DiagnosticQuestion[], packs
   const score = weightedScore(Object.keys(MODULE_WEIGHTS).map(name => ({ name, score: limits[name] ?? 100 })));
   return { score, grade: scoreToGrade(score), questions: questions.length, diagnostic, shield, unscored, scenarios };
 }
+
+export function referenceCeilingLine(ceiling: ReturnType<typeof referenceCeiling>, ci: boolean): string {
+  const title = ci ? "::notice title=AMC Reference ceiling::" : "AMC reference ceiling ";
+  return title + `${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This arithmetic upper bound assumes six perfect modules. A workspace may never reach it.`;
+}

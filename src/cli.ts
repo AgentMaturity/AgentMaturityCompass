@@ -150,6 +150,7 @@ import {
 } from "./fleet/registry.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
 import { gradeContext } from "./diagnostic/questionApplicability.js";
+import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
 import { surveyScope } from "./diagnostic/surveyScope.js";
 import { printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
 import { printNoAgentInstructionFile, printTopGaps, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
@@ -5322,7 +5323,8 @@ program
   .description("Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command")
   .option("--require-observability-evaluation-proof", "Require signed trace evaluation artifacts for the overall metric", false)
   .option("--window <window>", "evidence window", "14d")
-  .option("--fail-below <grade>", "exit non-zero if overall grade is below this (A+/A/A-/B+/B/B-/C+/C/C-/D+/D/D-/F)")
+  .option("--fail-below <grade>", "block question-level regressions or require an overall letter grade (regression/A+/A/A-/B+/B/B-/C+/C/C-/D+/D/D-/F)")
+  .option("--baseline-sha256 <digest>", "compare with this prior signed diagnostic instead of the highest prior levels")
   .option("--ci", "output GitHub Actions annotations", false)
   .option("--score-only", "run only the maturity diagnostic (legacy mode)", false)
   .option("--question-set <version>", "assessment question set: legacy or lifecycle")
@@ -5333,6 +5335,7 @@ program
     async (opts: {
       window: string;
       failBelow?: string;
+      baselineSha256?: string;
       ci: boolean;
       scoreOnly: boolean;
       requireObservabilityEvaluationProof: boolean;
@@ -5346,6 +5349,21 @@ program
       }
       const workspace = process.cwd();
       const agentId = resolveAgentId(workspace, activeAgent(program));
+      const regression = opts.failBelow === REGRESSION_GATE;
+      if (opts.baselineSha256 !== undefined && (!regression || !/^[a-f0-9]{64}$/.test(opts.baselineSha256))) {
+        throw new Error("Use --baseline-sha256 with --fail-below regression and a full lowercase SHA-256 digest.");
+      }
+      if (opts.failBelow !== undefined && !regression && !Object.hasOwn(GRADE_MINIMUM, opts.failBelow))
+        throw new Error("Choose regression or a minimum letter grade.");
+      if (opts.scoreOnly && opts.fix) throw new Error("A fix plan requires the full assessment. Remove --score-only or --fix.");
+      const compare = async (runId: string | undefined, failedChecks: boolean) => {
+        if (!regression) return undefined;
+        const { diagnosticRegression, renderRegression } = await import("./unified/regressionGate.js");
+        const gate = diagnosticRegression({ workspace, agentId, runId, failedChecks, baselineSha256: opts.baselineSha256 });
+        if (!gate.passed) process.exitCode = 1;
+        if (!opts.json) console.log(renderRegression(gate, opts.ci, opts.scoreOnly));
+        return gate;
+      };
       const previousNoSign = process.env.AMC_NO_SIGN;
       const state = ensureInstantWorkspace(workspace, agentId);
       if (state.vault.noSign) {
@@ -5373,8 +5391,8 @@ program
         );
         const proof = opts.requireObservabilityEvaluationProof ? observabilityProofVerdict(report.metricValidation) : undefined;
         const context = gradeContext(report);
-        if (context.incomplete && opts.failBelow) process.exitCode = 1;
-        if (proof && !proof.passed) process.exitCode = 1;
+        const gradeUnavailable = opts.failBelow !== undefined && !regression;
+        if (gradeUnavailable || (proof && !proof.passed)) process.exitCode = 1;
         const statusExplanation = explainDiagnosticReportStatus(report);
         const claimEligible = statusExplanation.strongClaimsAllowed && (!proof || proof.passed);
         const claim = runClaimEnvelope(report, workspace);
@@ -5436,8 +5454,13 @@ program
           observabilityRecords: [observability.ref],
           resourceManifests: [resourceRef]
         });
+        const gate = gradeUnavailable
+          ? { mode: "grade", passed: false, reason: "An overall grade requires the full assessment. Remove --score-only or choose --fail-below regression." }
+          : await compare(report.runId, Boolean(context.incomplete || (proof && !proof.passed)));
+        if (gradeUnavailable && !opts.json) console.error(gate?.reason);
         if (opts.json) {
           console.log(JSON.stringify(withClaimFields({
+            ...(gate ? { gate } : {}), reportJsonSha256: report.reportJsonSha256,
             status: report.status,
             artifactStatus: report.status,
             evidenceStatus: statusExplanation.evidenceStatus,
@@ -5499,13 +5522,16 @@ program
       });
 
       const proof = result.observabilityEvaluationProof;
+      const gate = await compare(result.diagnosticRunId, Boolean(result.incomplete || result.nothingToAssess ||
+        result.surfaceCoverage.failed.length > 0 || (proof && !proof.passed)));
       if (proof && !proof.passed) process.exitCode = 1;
       if (proof && !opts.json) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
       // Render output. The grade combines workspace inspections AMC does not verify, so it is self-reported.
       const claim = unverifiedClaim("unified:run", result.surfaceCoverage.evaluated);
       if (opts.json) {
         // S-01: with nothing to assess there is no grade, in JSON too (nothingToAssess says why).
-        console.log(JSON.stringify(withClaimFields(result.nothingToAssess ? { ...result, overallGrade: null, overallScore: null } : result, claim), null, 2));
+        const output = result.nothingToAssess ? { ...result, overallGrade: null, overallScore: null } : result;
+        console.log(JSON.stringify(withClaimFields(gate ? { ...output, gate } : output, claim), null, 2));
       } else {
         if (opts.ci) console.log(renderCIAnnotations(result));
         printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli") }));
@@ -5529,7 +5555,7 @@ program
       }
 
       // CI gate: exit non-zero if below threshold
-      if (opts.failBelow) {
+      if (opts.failBelow && !regression) {
         checkUnifiedGrade(result, opts.failBelow, opts.json);
       }
       } finally {

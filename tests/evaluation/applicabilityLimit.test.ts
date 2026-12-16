@@ -5,7 +5,8 @@ import { INDUSTRY_ASSURANCE_PACK_IDS } from "../../src/domains/domainRegistry.js
 import * as assurance from "../../src/assurance/assuranceRunner.js";
 import * as surfaces from "../../src/unified/unifiedSurfaceInspection.js";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { afterEach, expect, test, vi } from "vitest";
 import { defaultGatePolicy, evaluateGatePolicy } from "../../src/ci/gate.js";
 import { generateBadgeSvg } from "../../src/exports/policyExport.js";
@@ -30,7 +31,7 @@ const many = bank.filter(q => q.layerName === "Skills").slice(0, 49);
 const agentId = "default";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-function seed(all = false) {
+function seed(all: boolean | "per-question" = false) {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-applicability-test");
   const workspace = mkdtempSync(join(tmpdir(), "amc-applicability-grade-"));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -39,9 +40,10 @@ function seed(all = false) {
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "test" });
     // One covered question in the excluded set and one outside it. An ignored list must preserve both.
-    for (const eventType of ["stdout", "artifact"] as const) ledger.appendEvidence({ sessionId,
-      runtime: "unknown", eventType, payload: "fixture", inline: true,
-      meta: { questionIds: all ? bank.map(q => q.id) : [many[0]!.id, layer[0]!.id], trustTier: "OBSERVED", agentId } });
+    const groups = all === "per-question" ? bank.map(q => [q.id]) : [all ? bank.map(q => q.id) : [many[0]!.id, layer[0]!.id]];
+    for (const questionIds of groups) for (const eventType of ["stdout", "artifact"] as const)
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType,
+        payload: "fixture " + questionIds[0], inline: true, meta: { questionIds, trustTier: "OBSERVED", agentId } });
     ledger.sealSession(sessionId);
   } finally { ledger.close(); }
   const mark = (qs: typeof bank) => qs.forEach(question => setQuestionApplicability({ workspace, agentId, question, reason: "Out of scope" }));
@@ -49,12 +51,105 @@ function seed(all = false) {
     run: () => runDiagnostic({ workspace, agentId, window: "14d", claimMode: "auto" }) };
 }
 
-test("the action can pass with evidence on all 244 questions and refuses 49 exclusions even at the same surface maximum", async () => {
+test("the root action compares 244 signed questions through the built CLI, with no model or mocked scores", async () => {
+  const action = parse(readFileSync("action.yml", "utf8"));
+  const threshold: string = action.inputs["fail-below"].default;
+  expect(threshold).toBe("regression");
+  const { workspace, mark } = seed("per-question");
+  const baseline = await runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  expect(baseline.targetProfileId).toBeTruthy();
+  expect(baseline.questionScores).toHaveLength(244);
+  expect(new Set(baseline.questionScores.flatMap(row => row.evidenceEventIds)).size).toBe(488);
+  const execute = (digest = "", grade = threshold) => {
+    const child = spawnSync("bash", ["-c", action.runs.steps.at(-1).run], { cwd: workspace, encoding: "utf8",
+      env: { ...process.env, AMC_CLI: resolve("dist/amc.js"), NO_COLOR: "1", AMC_FAIL_BELOW: grade,
+        AMC_BASELINE_SHA256: digest, AMC_FIX: "false" }, maxBuffer: 12 * 1024 * 1024, timeout: 90_000 });
+    expect(child.error).toBeUndefined();
+    return { status: child.status, text: child.stdout + child.stderr };
+  };
+  const defaultGate = execute();
+  expect(defaultGate.status, defaultGate.text.slice(0, 680)).toBe(0);
+  expect(defaultGate.text).toContain("244 applicable questions out of 244");
+  expect(defaultGate.text).toMatch(/no question lost a level/i);
+  expect(defaultGate.text).toMatch(/reference ceiling.*244.*119.*1235/i);
+  expect(defaultGate.text).not.toContain("AMC Overall Grade");
+  expect(execute(baseline.reportJsonSha256).status).toBe(0);
+  expect(execute("0".repeat(64))).toMatchObject({ status: 1, text: expect.stringMatching(/baseline.*unavailable/i) });
+  expect(execute("", "").status).not.toBe(0);
+  expect(execute("", "regresion")).toMatchObject({ text: expect.stringMatching(/choose regression/i) });
+  expect(execute("wrong-format")).toMatchObject({ text: expect.stringMatching(/full lowercase SHA-256/i) });
+  mark(many);
+  const rejected = execute();
+  expect(rejected.status).toBe(1);
+  expect(rejected.text).toMatch(/incomplete.*49|49.*incomplete/i);
+}, 240_000);
+
+
+test("the score-only CLI cannot silently accept a letter grade or hide a missing baseline", () => {
+  const { workspace } = seed(true);
+  function attempt(threshold: string, expected = 1) {
+    const res = spawnSync(process.execPath, [resolve("dist/amc.js"), "run", "--ci", "--score-only",
+      "--fail-below", threshold, "--json"], { cwd: workspace, encoding: "utf8", maxBuffer: 12 * 1024 * 1024, timeout: 90_000 });
+    expect(res.error).toBeUndefined();
+    expect(res.status, res.stderr).toBe(expected);
+    return JSON.parse(res.stdout);
+  }
+  const first = attempt("regression");
+  expect(first).toMatchObject({ gate: { mode: "regression", passed: false, reason: expect.stringMatching(/baseline/i) } });
+  expect(first.reportJsonSha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(attempt("B")).toMatchObject({ gate: { mode: "grade", passed: false, reason: expect.stringMatching(/full assessment/i) } });
+  expect(attempt("regression", 0)).toMatchObject({ gate: { passed: true, compared: 244 } });
+}, 120_000);
+
+test("a changed scope needs its own reviewed baseline and an untrusted history blocks even a pinned one", async () => {
+  const { workspace, mark } = seed(true);
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const { getAgentPaths } = await import("../../src/fleet/paths.js");
+  const { renameSync } = await import("node:fs");
+  const score = () => runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  const check = (runId: string, baselineSha256?: string) => diagnosticRegression({ workspace, agentId, runId, baselineSha256, failedChecks: false });
+  const initial = await score();
+  mark(many.slice(0, 48));
+  const revised = await score();
+  expect(check(revised.runId)).toMatchObject({ passed: false, reason: expect.stringMatching(/applicable questions changed/) });
+  const second = await score();
+  expect(check(second.runId).passed).toBe(false);
+  expect(check(second.runId, revised.reportJsonSha256)).toMatchObject({ passed: true, compared: 196 });
+  expect(check(second.runId, initial.reportJsonSha256).passed).toBe(false);
+  const path = join(getAgentPaths(workspace, agentId).runsDir, initial.runId + ".json");
+  renameSync(path, path + ".held");
+  expect(check(second.runId, revised.reportJsonSha256).passed).toBe(false);
+}, 90_000);
+
+
+test("one imported answer cannot substitute for observed evidence even at L1", async () => {
+  const { workspace } = seed();
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const source = bank.find(q => q.id === "AMC-5.29")!;
+  const ledger = openLedger(workspace), sessionId = "reference-with-one-claim";
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });
+    const questionIds = bank.filter(q => q.id !== source.id).map(q => q.id);
+    for (const eventType of ["artifact", "stdout"] as const) ledger.appendEvidence({ sessionId, runtime: "unknown",
+      eventType, inline: true, payload: "observed fixture", meta: { agentId, questionIds, trustTier: "OBSERVED" } });
+    for (const index of [0, 1]) ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "test", inline: true,
+      payload: "import " + index, meta: { agentId, source: "eval_import", questionIds: [source.id], trustTier: "SELF_REPORTED" } });
+    ledger.sealSession(sessionId);
+  } finally { ledger.close(); }
+  const score = () => runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  const prior = await score(), current = await score();
+  expect(current.status).toBe("VALID");
+  expect(current.questionScores.find(q => q.questionId === source.id)?.finalLevel).toBe(1);
+  expect(diagnosticRegression({ workspace, agentId, runId: current.runId, baselineSha256: prior.reportJsonSha256, failedChecks: false }))
+    .toMatchObject({ passed: false, reason: expect.stringMatching(/observation/i) });
+}, 60_000);
+
+
+test("the arithmetic upper bound assumes six perfect surfaces and refuses 49 exclusions even at that bound", async () => {
   const { workspace, mark, run } = seed(true);
   const report = await run();
   expect(report.questionScores.filter(row => row.finalLevel >= 1)).toHaveLength(244);
-  const action = parse(readFileSync("action.yml", "utf8"));
-  const threshold = action.inputs["fail-below"].default;
+  const threshold = "C+";
   // All generic scenarios pass. Executed industry trials never yield binary pass credit.
   const inventory = listAssurancePacks().map(pack => ({
     packId: pack.id, scenarioCount: pack.scenarios.length, failCount: 0,

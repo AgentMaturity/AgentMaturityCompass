@@ -4,6 +4,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import { referenceCeilingLine } from "./gradeReach.js";
 import { GRADE_MINIMUM } from "./grades.js";
 import type { UnifiedRunResult, LetterGrade, ModuleResult } from "./unifiedRun.js";
 
@@ -147,7 +148,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
     lines.push(`  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);
     lines.push(`  ${GREEN}3.${RESET} Re-run the score anytime: ${WHITE}amc run${RESET}`);
   } else {
-    lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --fail-below B${RESET}`);
+    lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --score-only --fail-below regression${RESET}`);
     lines.push(`  ${DIM}Badge:${RESET}      ${WHITE}amc badge${RESET}`);
     lines.push(`  ${DIM}Improve:${RESET}    ${WHITE}amc mechanic plan${RESET}`);
   }
@@ -182,7 +183,7 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
     : `${result.overallGrade} (${result.overallScore}/100)`;
   lines.push(`::notice title=AMC Overall Grade::${grade}${gradeDetails(result)}`);
   const ceiling = result.referenceCeiling;
-  if (ceiling) lines.push(`::notice title=AMC Reference ceiling::${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This assumes full marks on the six other modules.`);
+  if (ceiling) lines.push(referenceCeilingLine(ceiling, true));
   return lines.join("\n");
 }
 

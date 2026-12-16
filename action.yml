@@ -1,15 +1,19 @@
 name: "Agent Maturity Compass"
-description: "Check eight agent controls in CI. See exclusions and the method version, block incomplete grades and optionally generate a signed fix plan."
+description: "Check for regressions in signed assessment history. Choose a letter grade for a full eight-module run."
 branding:
   icon: "shield"
   color: "green"
 inputs:
   fail-below:
-    description: "Minimum overall grade. The default matches the calculated ceiling for the full question bank. Higher grades block even at that ceiling."
+    description: "Use regression to compare every applicable question with verified prior results, or set a minimum overall letter grade."
     required: false
-    default: "C+"
+    default: "regression"
+  baseline-sha256:
+    description: "Optional SHA-256 of a reviewed diagnostic report in this agent's signed history. Only for regression."
+    required: false
+    default: ""
   fix:
-    description: "Also generate a signed fix plan for any gaps (true/false)."
+    description: "Request the full assessment and signed fix plan. This can contact the configured model."
     required: false
     default: "false"
 runs:
@@ -28,8 +32,15 @@ runs:
         AMC_CLI: ${{ steps.install-amc.outputs.cli }}
         AMC_FIX: ${{ inputs.fix }}
         AMC_FAIL_BELOW: ${{ inputs.fail-below }}
+        AMC_BASELINE_SHA256: ${{ inputs.baseline-sha256 }}
       run: |
         set -euo pipefail
         args=(run --ci --fail-below "${AMC_FAIL_BELOW}")
-        if [ "$AMC_FIX" = "true" ]; then args+=(--fix); fi
+        if [ -z "$AMC_FAIL_BELOW" ]; then echo "Choose regression or a minimum letter grade." >&2; exit 2; fi
+        if [ -n "$AMC_BASELINE_SHA256" ]; then args+=(--baseline-sha256 "$AMC_BASELINE_SHA256"); fi
+        if [ "$AMC_FIX" = "true" ]; then
+          args+=(--fix)
+        elif [ "$AMC_FAIL_BELOW" = "regression" ]; then
+          args+=(--score-only)
+        fi
         node "$AMC_CLI" "${args[@]}"

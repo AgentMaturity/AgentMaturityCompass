@@ -1,62 +1,55 @@
-# Run AMC in CI (GitHub Action)
+# Compare agent assessments in CI
 
-Use the root Action to compare eight checks with a minimum grade. Run it against a workspace with approved evidence and a separately pinned monitor key. An empty checkout cannot demonstrate that the agent did its job. A passing grade alone cannot authorize deployment.
+Use the root GitHub Action to catch a drop in a question’s maturity level. It reads the current agent’s evidence and signed history. The default check runs locally without sending prompts to a model.
 
-```yaml
-name: agent-trust
-on: [pull_request, push]
+### Release status
 
-jobs:
-  amc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      # Replace <release-tag> with a release that ships action.yml (see Notes); never @main.
-      - uses: AgentMaturity/AgentMaturityCompass@<release-tag>
-        with:
-          fail-below: C+     # omit to follow the default for the pinned release
-          fix: "true"        # also generate a signed fix plan for any gaps
-```
+This describes the source tree. The install step needs a matching published CLI and checksums. Use the local command to test a build before publication.
 
-## Inputs
+## Prepare a baseline
 
-| Input | Default | Meaning |
-|---|---|---|
-| `fail-below` | `C+` | Fail the job if the overall grade is below this (`A+`…`F`). |
-| `fix` | `false` | Also run `amc run --fix` to generate a signed fix plan for any gaps. |
-
-## How high can the grade go?
-
-With all 244 questions included, only four can currently reach L2. One can reach L5. The diagnostic therefore contributes about five points out of 25 to the combined result. Shield includes 1,235 scenarios. Its 119 executed industry scenarios carry no binary pass credit. Even if every other scenario passes, Shield reaches 90/100. Assuming 100 on the remaining six modules gives an upper bound of **78/100 (C+)**. The default requires 77. A minimum of B− would require 80. Explicit thresholds still apply unchanged.
-
-The build compares the root Action default with the grade calculated from the question gates, layer weights and module weights. Run `pnpm run check:gates` after building to see the table. Each CI run prints the calculated ceiling separately from the measured grade. Excluding questions never moves the default. Excluding more than 20% or every question in a layer withholds the grade even if the chosen minimum is F.
-
-This calculation describes the full question bank. Whether one workspace can supply the remaining six modules with the necessary records is a separate operational test. The `amc-action/` subdirectory has its own level and regression checks.
-
-## What you get in the PR
-
-- **Inline annotations** on the failing surfaces (via `amc run --ci`).
-- **A hard gate**: the job exits non-zero when the grade is below `fail-below`,
-  so the PR can be blocked until the agent meets the bar.
-- **A fix plan** (when `fix: "true"`) staged under `.amc/fix-plan/` with the
-  exact one-command to close each gap — so a red check comes with its remedy.
-
-## Equivalent local command
-
-The Action is a thin wrapper over the same command you run locally, so CI and
-your terminal agree:
+1. Use a trusted runner with the AMC workspace, signing access and a monitor key fingerprint verified outside that workspace. Keep secrets away from untrusted pull requests. A fresh checkout alone has no assessment history.
+2. Record the agent’s work. Run `amc run --score-only --json` from the workspace and review the evidence. Save the `reportJsonSha256` from an accepted assessment in a protected setting to compare every release with that report.
+3. Keep the signed history, ledger and workspace together. A digest identifies the report. It cannot replace a missing report. After the agent works again, run the check.
 
 ```bash
-amc run --ci --fail-below C+ --fix
+amc run --score-only --ci --fail-below regression
 ```
 
-## Notes
+To choose a specific baseline, add `--baseline-sha256 "$REVIEWED_DIGEST"`. With no pin, AMC keeps the highest level earned on each question across comparable earlier assessments. If a level falls, running the same check again still fails. An improvement on another question cannot offset the loss.
 
-- The Action installs the AMC release named by the `VERSION` line in
-  `action.yml`: it downloads that release's package and `SHA256SUMS` from GitHub
-  Releases and refuses a package whose checksum does not match. The release
-  tooling sets `VERSION` when a release is cut, so a release tag installs itself.
-- Pin `uses:` to a release tag that contains `action.yml`, or to a commit you
-  reviewed, never `@main`. Releases up to v1.1.1 predate `action.yml`. A commit
-  between releases names the release being prepared in `VERSION`, and its
-  install step fails until that release is published.
+## Example workflow step
+
+Run this in the prepared workspace. Replace the placeholder with a reviewed revision paired with a published CLI. Omit the `with` section to use the highest prior levels.
+
+```yaml
+- uses: AgentMaturity/AgentMaturityCompass@<reviewed-revision>
+  with:
+    baseline-sha256: ${{ vars.AMC_REVIEWED_DIGEST }}
+```
+
+An unset or empty variable selects the history comparison. If a fixed reference is mandatory, check that the protected variable is set before this step.
+
+| Input | Default | Effect |
+|---|---|---|
+| `fail-below` | `regression` | Compare signed question levels. Choose a letter grade from A+ to F to require that minimum in a full assessment. |
+| `baseline-sha256` | Empty | Use one reviewed report from the same agent’s trusted history. Works only with `regression`. |
+| `fix` | `false` | With `true`, request the full assessment and a signed plan under `.amc/fix-plan/`. Check that the plan was written before relying on it. |
+
+## Read the result
+
+A passing comparison means each applicable question retained at least its earlier level. Both assessments need accepted observations on every applicable question and at least L1. An imported answer alone cannot satisfy the observation requirement. AMC checks the agent, target profile, methodology, question set, window length and exclusions. The check can pass using the same evidence twice. It does not prove that the agent did new work.
+
+The job blocks when the current report is incomplete, the history cannot be verified, a comparable baseline is missing or a level falls. More than 20% excluded, or an entire layer excluded, makes the assessment incomplete. For the default 244 questions, the 49th exclusion exceeds the limit. If the set of applicable questions changes, review a comparable assessment and use its digest.
+
+## Full assessments
+
+A letter minimum or `fix: "true"` runs the full assessment. Shield can make requests to the configured model. Review the destination, permissions, data and cost first. Combining a letter grade or a fix request with `--score-only` fails. When requesting a fix with the regression check, a failed module also blocks the job.
+
+The combined grade is a workspace self-assessment. The default bank has 244 questions. Four can reach L2 and one can reach L5. Shield counts all 1,235 scenarios. The 119 industry scenarios that have no binary score stay in the denominator. The **78/100 (C+) upper bound** assumes six other modules earn 100. The current compliance mapping leaves applicability unresolved, so this upper bound does not establish an achievable grade. A grade cannot certify safety, compliance or fitness for deployment.
+
+Run `pnpm run check:gates` after building to check the reach table and default. The separate `amc-action/` workflow uses target levels and its own evidence checks.
+
+## Installation
+
+The root Action uses the version recorded in `action.yml`. It installs a package from the corresponding GitHub release and checks the package against `SHA256SUMS`. A source revision between releases can name an unpublished package. Releases through v1.1.1 predate this root Action.
