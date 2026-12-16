@@ -85,7 +85,7 @@ export function registerAssurancePilot(assurance: Command) {
       const data = await verifyPilot(readProof(file), options.key);
       if (emitClaimResult(`Signature checked. Replayed ${data.replayed} of 2 answers. ${data.matched} rounds matched. The exercise covers fictional cards only.`,
         data, exerciseLabel(data), options)) return;
-      if (data.modelCheck === "codex-unreported") console.log("Two requests used the ChatGPT plan allowance. AMC could not set a spending limit. Codex did not report which model answered either round.");
+      if (data.modelCheck === "codex-unreported") console.log("AMC sent two requests through Codex. Check your ChatGPT plan for usage. AMC could not set a spending limit. Codex did not report which model answered either round.");
       printReview(data.reviewRounds);
     });
 }

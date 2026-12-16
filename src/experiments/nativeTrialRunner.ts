@@ -2,8 +2,8 @@ import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSes
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { maxConversationTurns } from "../eval/conversationScript.js";
 import { deviceExerciseTransport, onDeviceModel, ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
-import { codexStation } from "../llm/providers/codexApp.js";
-import { CODEX_MODEL, CODEX_ORIGIN, codexTrialAdapter } from "../llm/providers/codexTrialAdapter.js";
+import { codexStation, codexTrialRoute } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
@@ -194,8 +194,7 @@ function trialRoute(selection: TrialProviderSelection, device: boolean | "codex"
     if (selection.providerId !== "codex" || selection.model !== CODEX_MODEL || selection.baseUrl !== undefined ||
         selection.credential !== undefined || selection.leaseToken !== undefined || (selection.maxTokens ?? 1024) !== 1024)
       throw new Error("Use the reviewed Codex connection for both fictional rounds.");
-    return { providerId: "codex", baseUrl: CODEX_ORIGIN, credentialRef: null,
-      models: [CODEX_MODEL], adapter: codexTrialAdapter, retry: { mode: "normal", maxRetries: 0 } };
+    return codexTrialRoute();
   }
   if (!device) return nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);

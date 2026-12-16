@@ -1,5 +1,5 @@
-import { codexTrialTransport } from "../llm/providers/codexApp.js";
-import { CODEX_MODEL, CODEX_ORIGIN, codexTrialAdapter } from "../llm/providers/codexTrialAdapter.js";
+import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -213,8 +213,7 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
         init.credentialsMode !== "operator-only" || init.maxRetries !== "0" || init.cacheRetention !== undefined ||
         init.maxSteps !== 1 || init.tools !== "none" || init.maxTokens !== 1024)
       return { error: "Use the signed-in Codex app for one reviewed desktop example." };
-    return { providerId: "codex", adapter: codexTrialAdapter, baseUrl: CODEX_ORIGIN,
-      credentialRef: null, models: [CODEX_MODEL], retry: { mode: "normal", maxRetries: 0 } };
+    return codexTrialRoute();
   }
   if (init.providerId === "chatgpt") {
     if (!init.trialReview || !init.model || init.baseUrl !== undefined || init.credentialsMode !== "operator-only" ||

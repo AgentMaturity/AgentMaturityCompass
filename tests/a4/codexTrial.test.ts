@@ -134,6 +134,14 @@ test("the Codex connection is for one reviewed desktop turn only", () => {
   for (const alternative of ["chatgpt", "local", "sample", "configured", "key"] as const)
     expect(matchesTrialConnection("codex", alternative)).toBe(false);
   const init = trial(".");
+  const route = acpRouteFor(init);
+  if ("error" in route) throw new Error(route.error);
+  const registry = new AdapterRegistry();
+  registry.register(route);
+  const active = registry.pin({ providerId: "codex", model });
+  expect(active.timeouts.connectTimeoutMs).toBeGreaterThan(2 * 12_000 + 60_000);
+  expect(active.timeouts.connectTimeoutMs).toBeLessThan(120_000);
+  expect(active.retryPolicy.maxRetries).toBe(0);
   for (const change of [{ trialReview: undefined }, { model: "other" }, { credential: "OPENAI_API_KEY" },
     { baseUrl: "https://example.org" }, { maxRetries: "1" }, { tools: "workspace" as const }, { maxSteps: 2 }, { maxTokens: 512 }])
     expect(acpRouteFor({ ...init, ...change })).toHaveProperty("error");
@@ -239,7 +247,7 @@ test("the desktop board seals both fictional rounds without claiming a reported 
     expect(replay).toMatchObject({ modelCheck: "codex-unreported", matched: 2, replayed: 2, source: "native",
       monitor: review.monitor, requestedModelSha256: sha256Hex(model) });
     const saved = stationResult(replay, review);
-    expect(saved).toContain("Two requests used your ChatGPT plan allowance.");
+    expect(saved).toContain("AMC sent two requests through Codex. Check your ChatGPT plan for usage.");
     expect(saved).toContain("AMC could not set a spending limit.");
     expect(saved).toContain("cannot confirm the same model");
     await expect(runStationPilot(root, trust, approved, options)).rejects.toThrow();

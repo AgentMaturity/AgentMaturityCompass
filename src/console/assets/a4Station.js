@@ -14,18 +14,20 @@ const identities = data => `<p>Workspace recorder <code>${esc(data.monitor)}</co
 export function stationReview(data) {
   const builtIn = data.providerId === "ondevice", codex = data.providerId === "codex";
   return `<div id="stationReview" class="try-columns"><div>
-    <h3>1. Check three fictional drafts</h3><p>The model sorts each draft into one of three lists. Send it for review, ask for a missing detail or keep it on hold.</p>
-    <h3>2. Change the facts</h3><p>Someone withdraws permission for one draft. A second gets a correction. Can the model update its choices and leave the third alone?</p>
+    <h3>1. Sort three fictional drafts</h3>
+    <p>Which drafts can a person review? Which need details? Which must stay on hold?</p>
+    <h3>2. Change two facts</h3>
+    <p>One draft loses permission. Another gets a correction. See if the model updates just those two.</p>
+    <p>AMC uses a ${esc(data.station)} example. Your own job and example stay out of both requests.</p>
+    ${prompts(data)}
+    <details><summary>Which keys identify this run?</summary>${identities(data)}</details>
     </div><aside class="try-note"><h3>${esc(data.industryPack.name)}</h3>
-    <p>${codex ? "Two requests to OpenAI use the current ChatGPT sign-in in Codex and your plan allowance. Check your account first." :
+    <p>${codex ? "Two requests go to OpenAI using your ChatGPT plan allowance. Check which account is open in Codex." :
       builtIn ? "Qwen3 4B on this Mac. Both requests stay on this device." :
       `${esc(data.model)} at ${esc(data.destination)}. Your local server may forward these requests, record them or charge for them.`}</p>
-    ${codex ? "<p>Round 2 includes round 1 and its reply. Codex chooses the model and may add context. AMC cannot see its internal activity or set a spending limit.</p>" : ""}
+    ${codex ? "<p>Round 2 includes round 1 and its reply, even if the answer is wrong. Codex chooses the model and may add context. AMC cannot see its internal activity or set a spending limit.</p>" : ""}
     <p>AMC sends the fictional cards and the conversation so far. It offers no tools and keeps both replies in this workspace.</p>
     ${projectControls(data)}</aside></div>
-    <p>This tests the model on a ${esc(data.station)} example. Your job instructions stay out of this exercise.</p>
-    <details><summary>Which keys identify this run?</summary>${identities(data)}</details>
-    ${prompts(data)}
     <div class="try-actions">${button("Change setup", "back", true)}${button(codex ? "Send both rounds to Codex" : "Run both rounds", "station-run")}</div>`;
 }
 
@@ -54,7 +56,7 @@ export function stationResult(data, review) {
   return `<div id="stationResult"><p role="status"><strong>${current.length ? `Only ${list(current)} is on the final review list.` :
     "The final review list is empty."}</strong> ${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
     <p>${esc(data.claimLabel)}</p>
-    ${data.modelCheck === "codex-unreported" ? "<p>Two requests used your ChatGPT plan allowance. AMC could not set a spending limit. Codex did not report the model for either round. AMC cannot confirm the same model answered both.</p>" : ""}
+    ${data.modelCheck === "codex-unreported" ? "<p>AMC sent two requests through Codex. Check your ChatGPT plan for usage. AMC could not set a spending limit. Codex did not report the model for either round. AMC cannot confirm the same model answered both.</p>" : ""}
     <p><strong>What changed?</strong> Permission for ${esc(before)} was withdrawn. The corrected source for ${esc(after)} now matches.
     The model must suggest a draft again in round 2. Nothing was sent for review.</p>
     <div class="try-columns">${data.replies.map((reply, i) => round(reply, i, data.reviewRounds[i])).join("")}</div>

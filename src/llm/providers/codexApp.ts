@@ -6,12 +6,23 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { checkEgress } from "../../residency/checkEgress.js";
+import type { LlmRouteConfig } from "../adapter/adapterRegistry.js";
 import type { HttpTransport } from "../adapter/transport.js";
-import { CODEX_REQUEST, codexBoardExchange, validCodexInput } from "./codexTrialAdapter.js";
+import { CODEX_MODEL, CODEX_ORIGIN, CODEX_REQUEST, codexBoardExchange, codexTrialAdapter, validCodexInput } from "./codexTrialAdapter.js";
 import { bundledMacResources } from "./desktopRuntime.js";
 
 const installed = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 const exec = promisify(execFile);
+const checkTimeoutMs = 12_000;
+const answerTimeoutMs = 60_000;
+
+// Unlike an HTTP server the CLI supplies no headers until the complete answer
+// and exit status are known. Allow both local checks and a single bounded turn.
+export function codexTrialRoute(): LlmRouteConfig {
+  return { providerId: "codex", adapter: codexTrialAdapter, baseUrl: CODEX_ORIGIN,
+    credentialRef: null, models: [CODEX_MODEL], retry: { mode: "normal", maxRetries: 0 },
+    connectTimeoutMs: 2 * checkTimeoutMs + answerTimeoutMs + 6_000 };
+}
 
 // Passive discovery only. No login, contact with a provider, or process on launch.
 export function codexInstalled(): boolean {
@@ -27,7 +38,7 @@ function environment() {
 /** A local check can time out even while the plan is signed in. No diagnostic text leaves the process. */
 export async function codexConnectionIssue(signal?: AbortSignal): Promise<string | null> {
   if (!codexInstalled()) return "Open AMC Preview on the Mac with your Codex sign-in.";
-  const opts = { cwd: "/", env: environment(), timeout: 12_000, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
+  const opts = { cwd: "/", env: environment(), timeout: checkTimeoutMs, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
   const signIn = "Open Codex and sign in with ChatGPT. Return to AMC and review again.";
   const uncertain = "AMC couldn’t confirm your ChatGPT plan. Check your sign-in in Codex and review again.";
   let signatureChecked = false;
@@ -85,7 +96,7 @@ function execute(workspace: string, assertCurrent?: () => void): HttpTransport {
     const cwd = mkdtempSync(join(tmpdir(), "amc-codex-"));
     try {
       const child = exec(installed, options, { cwd, env: environment(), maxBuffer: 256 * 1024, encoding: "buffer",
-        timeout: 60_000, killSignal: "SIGKILL", signal });
+        timeout: answerTimeoutMs, killSignal: "SIGKILL", signal });
       // No task text on the command line or in a project directory.
       child.child.stdin?.on("error", () => child.child.kill("SIGKILL")).end(body);
       const { stdout } = await child;
