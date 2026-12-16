@@ -1842,7 +1842,7 @@
       "status": "proposed",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Legislative status", "summary": "The committees recommended the texts for a second reading. Keep these proposals separate from current payment rules until final adoption, publication and the relevant start dates are confirmed.", "verified": false, "basis": "Parliament procedure files for PSD3 and PSR, key events through 3 December 2026 and procedure status. (read 2026-12-16)" }
+        { "ref": "Legislative status", "summary": "Both payment files list a signature on 16 December 2026 but still show a second reading as pending. Check the published texts and applicable dates before using them.", "verified": false, "basis": "European Parliament PSD3 and PSR files. The key events tables disagree with the stage shown under technical information. (read 2026-12-16)" }
       ],
       "keyDates": [
         { "id": "provisionalAgreement", "date": "2025-11-27", "event": "Parliament and Council reached a provisional political agreement.", "verified": true, "url": "https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001", "retrievedAt": "2026-12-16", "basis": "Legislative Train, account of the negotiations of 27 November 2025. (read 2026-12-16)" },
@@ -1856,7 +1856,7 @@
       ],
       "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Verify both plenary outcomes, the final texts in the Official Journal and applicable dates before using these proposals as law. The two procedure files reviewed on 16 December 2026 showed recommendations tabled and a second reading pending."],
+      "openQuestions": ["Check the vote records and final texts in the Official Journal. Confirm when each rule applies before changing how payments are handled. The two procedure files show conflicting status information."],
       "affectedPacks": ["digital-payments"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -2102,12 +2102,16 @@
         { "id": "euSignature", "date": "2024-09-05", "event": "The EU signed the convention, subject to conclusion.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "retrievedAt": "2026-12-16", "basis": "Council Decision (EU) 2026/1080, recital on signature on behalf of the Union. (read 2026-12-16)" },
         { "id": "euConclusion", "date": "2026-04-21", "event": "The Council adopted its decision approving conclusion on behalf of the EU.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "retrievedAt": "2026-12-16", "basis": "Decision (EU) 2026/1080, title and Article 1. (read 2026-12-16)" },
         { "id": "ojText", "date": "2026-05-13", "event": "The EU Official Journal published the convention text.", "verified": true, "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng", "retrievedAt": "2026-12-16", "basis": "OJ L 2026/1081, 13 May 2026. (read 2026-12-16)" },
+        { "id": "euRatification", "date": "2026-05-15", "event": "The European Union ratified the convention.", "verified": true, "url": "https://www.coe.int/en/web/conventions/may", "retrievedAt": "2026-12-16", "basis": "Treaty Office, 15 May 2026, CETS 225. (read 2026-12-16)" },
+        { "id": "bosniaRatification", "date": "2026-10-28", "event": "Bosnia and Herzegovina ratified the convention.", "verified": true, "url": "https://www.coe.int/en/web/conventions/october", "retrievedAt": "2026-12-16", "basis": "Treaty Office, 28 October 2026, CETS 225. (read 2026-12-16)" },
         { "id": "albaniaRatification", "date": "2026-12-11", "event": "Albania ratified the convention. Check the separate entry into force conditions.", "verified": true, "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary", "retrievedAt": "2026-12-16", "basis": "Treaty Office monthly summary, 11 December 2026, CETS 225. (read 2026-12-16)" }
       ],
       "sources": [
         { "title": "Council Decision (EU) 2026/1080 on conclusion by the European Union", "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
         { "title": "Framework Convention, OJ L 2026/1081", "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
-        { "title": "Treaty Office, December 2026 update on signatures and ratifications", "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
+        { "title": "Treaty Office, December 2026 update on signatures and ratifications", "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Treaty Office, May 2026 ratifications", "url": "https://www.coe.int/en/web/conventions/may", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Monthly record for CETS 225. Verify the party and year on this changing page." },
+        { "title": "Treaty Office, October 2026 ratifications", "url": "https://www.coe.int/en/web/conventions/october", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Monthly record for CETS 225. Verify the party and year on this changing page." }
       ],
       "lastReviewed": "2026-12-16",
       "verified": false,
@@ -4714,19 +4718,25 @@
       "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "31 CFR 1020.320(b)(3)", "summary": "31 CFR 1020.320(b)(3) generally gives banks 30 calendar days from initial detection of the relevant facts to file. If no suspect was identified then, up to 30 more days are allowed to identify one. The limit is 60 calendar days. Some situations also require immediate telephone notice.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(b)(3) (read 2026-12-15)" },
-        { "ref": "31 CFR 1020.320(e)", "summary": "31 CFR 1020.320(e) protects the report and information revealing that it exists. Disclose only as the rule permits.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(e) (read 2026-12-15)" },
-        { "ref": "31 CFR 1020.320(d)", "summary": "31 CFR 1020.320(d) requires banks to retain a copy of the filed report and the supporting records for five years from filing.", "verified": true, "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(d) (read 2026-12-15)" }
+        { "ref": "31 CFR 1020.320(b)(3)", "summary": "31 CFR 1020.320(b)(3) generally gives banks 30 calendar days from initial detection of the relevant facts to file. If no suspect was identified then, up to 30 more days are allowed to identify one. The limit is 60 calendar days. Some situations also require immediate telephone notice.", "verified": true, "basis": "31 CFR 1020.320(b)(3), eCFR through 14 December 2026. Confirm the facts that start the clock with the bank. (read 2026-12-16)" },
+        { "ref": "31 CFR 1020.320(e)", "summary": "31 CFR 1020.320(e) protects the report and information revealing that it exists. Disclose only as the rule permits.", "verified": true, "basis": "31 CFR 1020.320(e) and Federal Reserve SR 26-5. A bank may discuss suspicious transactions without revealing that a report exists. The statement clarifies existing rules. (read 2026-12-16)" },
+        { "ref": "31 CFR 1020.320(d)", "summary": "31 CFR 1020.320(d) requires banks to retain a copy of the filed report and the supporting records for five years from filing.", "verified": true, "basis": "31 CFR 1020.320(d), eCFR through 14 December 2026. Keep the original supporting records or equivalent business records. (read 2026-12-16)" }
       ],
       "keyDates": [
+        { "id": "chapterX", "date": "2011-03-01", "event": "The reorganisation and technical amendment took effect. The underlying rules kept their own start dates.", "verified": true, "url": "https://www.federalregister.gov/documents/2011/02/25/2011-4061/transfer-and-reorganization-of-bank-secrecy-act-regulations-technical-amendment", "retrievedAt": "2026-12-16", "basis": "Section II of both Federal Register documents. (read 2026-12-16)" },
+        { "id": "customerGuidance", "date": "2026-09-02", "event": "Federal Reserve guidance clarified how banks can talk to customers without revealing a report.", "verified": true, "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2605.htm", "retrievedAt": "2026-12-16", "basis": "SR 26-5. This letter did not change the law. (read 2026-12-16)" },
         { "id": "reportingRuleReview", "date": "2026-12-15", "event": "Bank reporting provisions checked for this register", "verified": true, "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "retrievedAt": "2026-12-15", "basis": "Retrieval observation for the 2025 annual CFR, no effective date inferred (read 2026-12-15)", "observation": true }
       ],
       "sources": [
-        { "title": "31 CFR 1020.320, bank reports of suspicious transactions", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true }
+        { "title": "31 CFR 1020.320, bank reports of suspicious transactions", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml", "publisher": "US Government Publishing Office", "retrievedAt": "2026-12-15", "fetched": true },
+        { "title": "31 CFR 1020.320, reports by banks", "url": "https://www.ecfr.gov/current/title-31/subtitle-B/chapter-X/part-1020/subpart-C/section-1020.320", "publisher": "Office of the Federal Register", "retrievedAt": "2026-12-16", "fetched": true, "note": "Title 31 current through 14 December 2026. Paragraphs (b)(3), (d) and (e)." },
+        { "title": "Transfer of the Bank Secrecy Act regulations to Chapter X", "url": "https://www.federalregister.gov/documents/2010/10/26/2010-25914/transfer-and-reorganization-of-bank-secrecy-act-regulations", "publisher": "Federal Register", "retrievedAt": "2026-12-16", "fetched": true, "note": "75 FR 65812. Section II gives the effective date of the reorganisation." },
+        { "title": "Chapter X technical amendment", "url": "https://www.federalregister.gov/documents/2011/02/25/2011-4061/transfer-and-reorganization-of-bank-secrecy-act-regulations-technical-amendment", "publisher": "Federal Register", "retrievedAt": "2026-12-16", "fetched": true, "note": "76 FR 10517. See Section II and the amendment to 1020.320." },
+        { "title": "SR 26-5, customer communications and confidentiality", "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2605.htm", "publisher": "Federal Reserve", "retrievedAt": "2026-12-16", "fetched": true, "note": "Guidance on existing requirements for the institutions in scope." }
       ],
-      "lastReviewed": "2026-12-15",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Confirm the effective dates and any subsequent amendments affecting the covered bank with a legal reviewer."],
+      "openQuestions": ["The eCFR text covers changes through 14 December 2026. Confirm later changes and the rules that apply to this bank with a qualified reviewer. The date for moving the rules to Chapter X does not start a filing period."],
       "taskStatus": "in force",
       "provenance": ["qualification/2026-10-07-P1-17/sources.md", "qualification/2026-12-15-register/sources.md"]
     },

@@ -6,7 +6,7 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
-import { changedExample, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
+import { changedExample, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
 import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -660,6 +660,25 @@ test("a two-draft review shows separate rules without promising to save a repeat
   expect(html).toContain('id="checkPreview2"');
   expect(html).not.toContain("save the task after review");
   expect(html).toContain("out of both requests");
+});
+
+test("a single draft can switch between exactly two pack examples and their independent checks", () => {
+  expect(exampleChoice(general, draftFor(general), general.example)).toBeUndefined();
+  for (const pack of industryStarters()) {
+    const draft = draftFor(pack);
+    const first = exampleChoice(pack, draft, pack.example);
+    const second = exampleChoice(pack, draft, pack.alternative.example);
+    expect(first, pack.id).toEqual({ changed: false, next: pack.alternative.example, checks: { include: pack.examplePhrase, ...pack.exampleChecks } });
+    expect(second, pack.id).toEqual({ changed: true, next: pack.example, checks: pack.alternativeChecks });
+    for (const field of ["job", "never", "check"]) {
+      const own = { ...draft, [field]: "My own brief" };
+      expect(exampleChoice(pack, own, pack.example)?.next, pack.id).toBeUndefined();
+      expect(exampleChoice(pack, own, pack.alternative.example), pack.id).toBeUndefined();
+    }
+    for (const value of [pack.example + " ", pack.alternative.example + " ", "Something else"]) {
+      expect(exampleChoice(pack, draft, value), pack.id).toBeUndefined();
+    }
+  }
 });
 
 test("each pack can change the facts and show both review notes only with the two matching examples", () => {

@@ -198,7 +198,8 @@ export function connect(project, config, selection, draft, previous, suggestion,
     <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
     AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
     <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>
-      ${secondExample(pair)}${replyRuleFields(selection.checks, suggestion)}</div></div></div>
+      <button type="button" id="trialSwap" data-trial="swap-example" class="secondary" hidden>Use changed facts</button>
+      ${secondExample(pair, config.draftZip)}${replyRuleFields(selection.checks, suggestion)}</div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
     ${previousRuns(project, previous)}`, project);
 }
@@ -218,10 +219,10 @@ export function handoff(project, prompt, checks) {
     ${actions("Compare here")}</form></div>`, project);
 }
 
-export function manualResult(project, example, reply, check, result) {
+export function manualResult(project, example, reply, check, result, guide) {
   return frame(4, "Compare the reply you pasted", `<div class="try-columns" id="trialManual">
     <div><h3>Self-reported reply</h3><div class="try-text">${esc(reply)}</div>${compareFacts(example, reply)}</div>
-    <div class="try-note">${result ? pastedRuleResults(result) : ""}<h3>Your success check</h3><p>${esc(check)}</p>
+    <div class="try-note">${result ? pastedRuleResults(result) : ""}<h3>${esc(guide?.title ?? "Your success check")}</h3><p>${esc(guide?.text ?? check)}</p>
       <p>Check the reply yourself. AMC did not observe the run and cannot verify the model, the instructions or any actions.</p>
       <p>This comparison has no score or receipt. Leaving clears the pasted reply.</p>
       ${btn("Choose another connection", "again")}</div></div>`, project);

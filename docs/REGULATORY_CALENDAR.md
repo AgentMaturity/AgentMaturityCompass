@@ -7,7 +7,7 @@
 
 **Claim:** Self-reported · **Result:** not evaluated (no applicability decision is recorded) · **Evidence:** incomplete · **Enforcement:** none · **Review:** pending · **Applicability:** unresolved
 
-Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 459 (433 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
+Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 463 (437 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
 
 ## How to read this calendar
 
@@ -36,6 +36,7 @@ One row per dated event in `src/compliance/regulatory/register.json`. Source che
 |---|---|---|---|---|
 | 1984-09-06 | `us-ppra` | 34 CFR Part 98 source (49 FR 35321) | yes | <https://www.ecfr.gov/current/title-34/subtitle-A/part-98>, retrieved 2026-10-03 |
 | 2010 | `intl-iso-26000` | Published (guidance, not certifiable) | no | <https://www.iso.org/standard/26000>, retrieved 2026-10-04 |
+| 2011-03-01 | `us-bsa-sar` | The reorganisation and technical amendment took effect. The underlying rules kept their own start dates. | yes | <https://www.federalregister.gov/documents/2011/02/25/2011-4061/transfer-and-reorganization-of-bank-secrecy-act-regulations-technical-amendment>, retrieved 2026-12-16 |
 | 2012-05-04 | `oecd-ppp-recommendation` | OECD Council adopted the recommendation | yes | <https://legalinstruments.oecd.org/public/doc/275/275.en.pdf>, retrieved 2026-12-16 |
 | 2013 | `intl-iso-iec-29115` | Published (2nd edition at CD stage per search snippet) | no | <https://www.iso.org/standard/29115>, retrieved 2026-10-04 |
 | 2016-05-24 | `eu-gdpr` | Entered into force | yes | <https://commission.europa.eu/law/law-topic/data-protection/legal-framework-eu-data-protection_en>, retrieved 2026-10-03 |
@@ -344,6 +345,7 @@ One row per dated event in `src/compliance/regulatory/register.json`. Source che
 | 2026-05-13 | `coe-ai-convention` | The EU Official Journal published the convention text. | yes | <https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng>, retrieved 2026-12-16 |
 | 2026-05-13 | `us-ed-ai-guidance-2025` | The final supplemental priority and definitions took effect. | yes | <https://www.govinfo.gov/content/pkg/FR-2026-04-13/html/2026-07087.htm>, retrieved 2026-12-16 |
 | 2026-05-14 | `us-co-sb26-189` | Signed | yes | <https://leg.colorado.gov/bills/sb26-189>, retrieved 2026-10-03 |
+| 2026-05-15 | `coe-ai-convention` | The European Union ratified the convention. | yes | <https://www.coe.int/en/web/conventions/may>, retrieved 2026-12-16 |
 | 2026-05-15 | `us-fmcsa-ads` | Comment period on the application closed | yes | <https://www.govinfo.gov/content/pkg/FR-2026-04-15/html/2026-07288.htm>, retrieved 2026-12-16 |
 | 2026-05-18 | `us-epa-pfas-npdwr` | Proposed extension rule and proposed rescission announced | yes | <https://www.epa.gov/sdwa/proposed-pfoa-and-pfos-compliance-extension-rule>, retrieved 2026-10-03 |
 | 2026-05-20 | `us-epa-pfas-npdwr` | Extension proposal published in FR (doc 2026-10086) | yes | <https://www.epa.gov/sdwa/proposed-pfoa-and-pfos-compliance-extension-rule>, retrieved 2026-10-03 |
@@ -399,6 +401,7 @@ One row per dated event in `src/compliance/regulatory/register.json`. Source che
 | 2026-08-20 | `kr-ai-basic-act` | Reviewed version of the enforcement decree in force | yes | <https://www.law.go.kr/lsLinkCommonInfo.do?lspttninfSeq=198075>, retrieved 2026-12-16 |
 | 2026-08-21 | `us-sec-regulation-crypto-assets` | Regulation Crypto Assets proposed | yes | <https://www.federalregister.gov/documents/2026/08/21/2026-17183/regulation-crypto-assets>, retrieved 2026-10-03 |
 | 2026-08-31 | `us-nhtsa-sgo-av-framework` | Comment deadline on interim guidance | yes | <https://www.federalregister.gov/documents/2026/07/31/2026-15483/av-framework-updates-and-request-for-comments-on-interim-guidance>, retrieved 2026-10-03 |
+| 2026-09-02 | `us-bsa-sar` | Federal Reserve guidance clarified how banks can talk to customers without revealing a report. | yes | <https://www.federalreserve.gov/supervisionreg/srletters/SR2605.htm>, retrieved 2026-12-16 |
 | 2026-09-09 | `us-fcc-tcpa-ai` | FCC fact sheet: TCPA consent-revocation Report and Order/FNPRM (not AI-specific) | yes | <https://docs.fcc.gov/public/attachments/DOC-424844A1.pdf>, retrieved 2026-10-03 |
 | 2026-09-11 | `eu-cra` | Art. 14 reporting obligations apply | yes | <https://publications.europa.eu/resource/celex/32024R2847>, retrieved 2026-10-04T05:07:00Z |
 | 2026-09-12 | `eu-data-act` | Art. 3(1) applies to connected products/related services placed on the market after this date | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:22Z |
@@ -411,6 +414,7 @@ One row per dated event in `src/compliance/regulatory/register.json`. Source che
 | 2026-10-19 | `us-genius-act` | Comment deadline for Treasury NPRM | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |
 | 2026-10-20 | `us-sec-regulation-crypto-assets` | Comment deadline | yes | <https://www.federalregister.gov/documents/2026/08/21/2026-17183/regulation-crypto-assets>, retrieved 2026-10-03 |
 | 2026-10-26 | `us-co-hb26-1263` | AG formal comment deadline (extends if hearing continues) | yes | <https://coag.gov/ai/>, retrieved 2026-10-03T17:02:19Z |
+| 2026-10-28 | `coe-ai-convention` | Bosnia and Herzegovina ratified the convention. | yes | <https://www.coe.int/en/web/conventions/october>, retrieved 2026-12-16 |
 | 2026-11-10 | `eu-csrd` | Delegated Regulation (EU) 2026/1563 entered into force. | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1563>, retrieved 2026-12-16 |
 | 2026-11-20 | `eu-ccd2` | National measures apply. Check transitional rules for existing agreements. | yes | <https://publications.europa.eu/resource/cellar/12d92010-76c8-11ee-99ba-01aa75ed71a1.0006.01/DOC_1>, retrieved 2026-12-15 |
 | 2026-11-28 | `us-eo-14434` | APST proposed legislative definition of Super Intelligence due (60 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2026/10/02/2026-20321.txt>, retrieved 2026-10-04T05:05:00Z |

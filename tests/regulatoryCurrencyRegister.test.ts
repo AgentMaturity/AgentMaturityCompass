@@ -22,6 +22,29 @@ describe("December source review for the industry packs", () => {
     expect(getRegisterEntry("eu-european-democracy-shield")).toMatchObject({ bindingForce: "voluntary", status: "published" });
   });
 
+  it("records confirmed ratifications and keeps the payment files' conflicting status out of current duties", () => {
+    const treaty = getRegisterEntry("coe-ai-convention")!;
+    expect(treaty.verified).toBe(false);
+    expect(keyDate(treaty.id, "euRatification")).toMatchObject({ date: "2026-05-15", verified: true, url: expect.stringMatching(/conventions\/may$/) });
+    expect(keyDate(treaty.id, "bosniaRatification")).toMatchObject({ date: "2026-10-28", verified: true, url: expect.stringMatching(/conventions\/october$/) });
+    expect(treaty.openQuestions.join(" ")).toMatch(/entry into force/i);
+    const payments = getRegisterEntry("eu-psr-psd3")!;
+    expect(payments.agentObligations[0]).toMatchObject({ verified: false, summary: expect.stringMatching(/signature.+second reading/i) });
+    expect(payments.openQuestions.join(" ")).toContain("Official Journal");
+    expect(payments.keyDates.some(k => k.verified && k.date === "2026-12-16")).toBe(false);
+  });
+
+  it("links the bank text, technical amendment and agency guidance without scheduling a bank filing", () => {
+    const bank = getRegisterEntry("us-bsa-sar")!;
+    expect(bank.verified).toBe(false);
+    expect(bank.sources).toContainEqual(expect.objectContaining({ fetched: true, url: expect.stringContaining("ecfr.gov/current/title-31/") }));
+    expect(bank.agentObligations.find(item => item.ref.endsWith("(e)"))?.basis).toContain("SR 26-5");
+    expect(keyDate(bank.id, "chapterX")).toMatchObject({ date: "2011-03-01", verified: true, url: expect.stringContaining("2011-4061") });
+    expect(keyDate(bank.id, "customerGuidance")).toMatchObject({ date: "2026-09-02", verified: true, url: expect.stringContaining("SR2605") });
+    expect(keyDate(bank.id, "reportingRuleReview")?.observation).toBe(true);
+    expect(bank.openQuestions.join(" ")).toMatch(/reviewer/);
+  });
+
   it("keeps proposals, a rescinded resource and conflicting filing dates out of confirmed requirements", () => {
     expect(getRegisterEntry("eu-psr-psd3")).toMatchObject({ verified: false, status: "proposed" });
     expect(keyDate("eu-psr-psd3", "secondReadingRecommendations")?.date).toBe("2026-12-03");

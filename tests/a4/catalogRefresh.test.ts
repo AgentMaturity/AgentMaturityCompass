@@ -112,17 +112,27 @@ async function activatedFinanceProject(prepare?: (workspace: string) => Promise<
   return j;
 }
 
+// Compared independently with the register in 211b7ce41 (digest 966ac748).
+function expectReferenceUpdates(changes: readonly unknown[]) {
+  expect(changes).toHaveLength(40);
+  for (const id of ["us-bsa-sar", "coe-ai-convention", "eu-psr-psd3"])
+    expect(changes).toContainEqual(expect.objectContaining({ id }));
+}
+
 test("a register-only update keeps the publisher policy wording beside the changed domains", async () => {
   const { compareRegisters } = await import("../../src/catalog/compiler/registerComparison.js");
   const { REGULATORY_REGISTER } = await import("../../src/compliance/regulatory/index.js");
   const current = digestOf(REGULATORY_REGISTER);
   const view = compareRegisters("sha256:966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676", current);
-  expect(view.changes).toHaveLength(39);
+  expectReferenceUpdates(view.changes);
   const last = compareRegisters("sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131", current);
-  expect(last.changes).toHaveLength(17);
+  expect(last.changes).toHaveLength(18);
   const observations = compareRegisters("sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83", current);
-  expect(observations.changes.map(change => change.id).sort()).toEqual(["intl-iso-22301", "intl-iso-iec-25012"]);
-  for (const change of observations.changes) expect(change.fields.map(item => item.field)).toEqual(["keyDates"]);
+  const dates = compareRegisters("sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731", current);
+  expect(dates.changes.map(change => change.id).sort()).toEqual(["coe-ai-convention", "eu-psr-psd3", "us-bsa-sar"]);
+  const calendar = observations.changes.filter(change => !dates.changes.some(item => item.id === change.id));
+  expect(calendar.map(change => change.id).sort()).toEqual(["intl-iso-22301", "intl-iso-iec-25012"]);
+  for (const change of calendar) expect(change.fields.map(item => item.field)).toEqual(["keyDates"]);
   expect(last.addedHosts).toEqual(["www.justice.gov"]);
   expect(last.removedHosts).toEqual([]);
   expect(last.policyChanges).toEqual([expect.objectContaining({ field: "officialHostsNote" })]);
@@ -150,7 +160,7 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   expect(preview.body.data).toMatchObject({ projectId: j.p.projectId, before: "0.1.7", after: "0.1.10", canRequest: true });
   const register = preview.body.data!.registerChange as { original: string; updated: string; changes: { id: string; fields: unknown[] }[] };
   expect(register.original).toBe(before.lock.register.digest);
-  expect(register.updated).toBe("sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731");
+  expect(register.updated).toBe("sha256:384c6477c88892f3efd6dc73b613d87dcf5b7be72780132b36b5534d6e92d3a0");
   expect(register.changes).toHaveLength(50);
   expect(register.changes.find(item => item.id === "eu-eidas2")?.fields).toContainEqual(expect.objectContaining({ field: "keyDates" }));
   const changes = preview.body.data!.sourceChanges as Array<{ previous: CatalogLockfile["sources"][number]; updated: CatalogLockfile["sources"][number] }>;
@@ -216,6 +226,13 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   };
   const former = revise(plan => { plan.lock.register.digest = "sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131"; });
   const packReview = revise(plan => { plan.lock.register.digest = "sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83"; });
+  const calendar = revise(plan => { plan.lock.register.digest = "sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731"; });
+  expect(() => assertRecordedCatalogRefresh(before, calendar)).not.toThrow();
+  expect(() => assertRecordedCatalogRefresh(packReview, calendar)).not.toThrow();
+  expect(() => assertCatalogRefresh(packReview, calendar)).toThrow();
+  expect(() => assertCatalogRefresh(calendar, active)).not.toThrow();
+  expect(() => assertRecordedCatalogRefresh(active, calendar)).toThrow();
+  expect(() => assertRecordedCatalogRefresh(calendar, packReview)).toThrow();
   expect(() => assertRecordedCatalogRefresh(before, packReview)).not.toThrow();
   expect(() => assertRecordedCatalogRefresh(former, packReview)).not.toThrow();
   expect(() => assertCatalogRefresh(former, packReview)).toThrow();
@@ -318,7 +335,7 @@ if (process.env.AMC_PREVIOUS_CATALOG_RUNTIME) test("the original project can app
     expect(preview.canRequest).toBe(true);
     if (!router) {
       expect(preview).toMatchObject({ before:"0.1.10", after:"0.1.10", sourceChanges:[] });
-      expect((preview.registerChange as { changes:unknown[] }).changes).toHaveLength(39);
+      expectReferenceUpdates((preview.registerChange as { changes: unknown[] }).changes);
     }
     const {reviewDigest} = preview;
     const {approvalRequestId, requestDigest} = await send(alice,{action:"request",reviewDigest});
@@ -470,7 +487,7 @@ test.each([false, true])("CLI owners can inspect and request the same held revie
     expect(preview).toMatchObject({ projectId: project.p.projectId, canRequest: true, status: "NEW" });
     if (referenceOnly) {
       expect(preview).toMatchObject({ before: "0.1.10", after: "0.1.10", changedControls: [], sourceChanges: [] });
-      expect((preview as unknown as { registerChange: { changes: unknown[] } }).registerChange.changes).toHaveLength(39);
+      expectReferenceUpdates((preview as unknown as { registerChange: { changes: unknown[] } }).registerChange.changes);
       const plain = new Command().exitOverride();
       registerA4Commands(plain);
       log.mockClear();

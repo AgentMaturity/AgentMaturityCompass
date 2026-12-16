@@ -10,6 +10,16 @@ export function changedExample(pack, draft, first) {
       draft.never === pack.never && first === pack.example) return pack.alternative;
 }
 
+/** Only untouched pack examples carry a wording suggestion. Switching also needs the original brief. */
+export function exampleChoice(pack, draft, input) {
+  if (!pack?.examplePhrase) return;
+  const alternative = changedExample(pack, draft, pack.example);
+  if (input === pack.example)
+    return { changed: false, next: alternative?.example, checks: { include: pack.examplePhrase, ...pack.exampleChecks } };
+  if (alternative && input === alternative.example && pack.alternativeChecks)
+    return { changed: true, next: pack.example, checks: pack.alternativeChecks };
+}
+
 /** A saved success check belongs to the project. A second example has its own, separate reading guide. */
 export function inputGuide(starter, recordedInput) {
   const pack = starter?.pack, draft = starter?.draft;
@@ -83,15 +93,16 @@ function draftChecks(pair) {
     </details>`;
 }
 
-export function secondExample(pair) {
+export function secondExample(pair, draftZip = false) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
     <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
     <button type="button" id="trialAlternative" data-trial="use-alternative" class="secondary" hidden>Use changed facts</button>
     <label for="trialSecond">Second fictional input</label>
     <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
     ${draftChecks(pair)}
-    <label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
-    <p class="muted">Review both replies before saving a ZIP. If a text rule fails, the drafts stay separate. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>
+    ${draftZip ? `<label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
+      <p class="muted">Review both replies before saving a ZIP. If a text rule fails, the drafts stay separate. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>`
+      : "<p>Save each draft as a text file. This computer can’t combine drafts into a ZIP.</p>"}
   </fieldset>`;
 }
 

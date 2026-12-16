@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
@@ -45,10 +45,21 @@ export function discardDraftDirectory(identity: DraftDirectory): void {
 
 type Reply = { file: string; text: string };
 
+const gitPath = "/usr/bin/git";
+
+/** Check the Studio host, not the browser. Opening the starter list must never launch Git. */
+export function draftZipAvailable(): boolean {
+  if (process.platform === "win32") return false;
+  try {
+    accessSync(gitPath, constants.X_OK);
+    return statSync(gitPath).isFile();
+  } catch { return false; }
+}
+
 /** An empty, private repository for this one delivery. Only AMC writes the already reviewed replies.
  * No checked-out code, inherited Git settings, hooks, user repository, remotes, model shell or peer calls. */
 export async function combineDrafts(replies: [Reply, Reply], register: (identity: DraftDirectory) => void, assertChild: (index: number) => void) {
-  if (process.platform === "win32") throw new Error("Git integration unavailable.");
+  if (!draftZipAvailable()) throw new Error("Git integration unavailable.");
   const { root, identity } = createDraftDirectory();
   const parent = join(root, "review");
   const env = {
@@ -57,7 +68,7 @@ export async function combineDrafts(replies: [Reply, Reply], register: (identity
     GIT_AUTHOR_NAME: "AMC local drafts", GIT_AUTHOR_EMAIL: "draft@amc.invalid",
     GIT_COMMITTER_NAME: "AMC local drafts", GIT_COMMITTER_EMAIL: "draft@amc.invalid"
   };
-  const git = async (cwd: string, ...args: string[]) => (await exec("/usr/bin/git", [
+  const git = async (cwd: string, ...args: string[]) => (await exec(gitPath, [
     "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args
   ], { cwd, env, timeout: 10_000, maxBuffer: 512 * 1024, encoding: "buffer" })).stdout;
   const revision = async (dir: string, ...args: string[]) => id.parse((await git(dir, ...args)).toString().trim());

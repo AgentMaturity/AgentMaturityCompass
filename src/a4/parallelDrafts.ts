@@ -20,7 +20,7 @@ import { actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
 import { sha256Hex } from "../utils/hash.js";
 import { a4Fail, assertNoSecrets, readJson, type A4Route } from "./a4Router.js";
 import { headSeqSchema } from "./a4Schema.js";
-import { combineDrafts, draftName } from "./draftWorktrees.js";
+import { combineDrafts, draftName, draftZipAvailable } from "./draftWorktrees.js";
 import { localOwner, modelName, prepareReview } from "./trialRouter.js";
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
@@ -76,6 +76,11 @@ function prepare(route: A4Route, project: string, body: Request) {
 }
 
 type Plan = ReturnType<typeof prepare>;
+function checkDelivery(level: Request["level"]) {
+  if (level === "review-merge" && !draftZipAvailable())
+    throw a4Fail(409, "A4_DRAFT_ZIP_UNAVAILABLE", "This computer can’t combine drafts into a ZIP. Keep the replies separate.");
+}
+
 async function reply(route: A4Route, projectId: string, child: Plan["pair"][number], sessionId: string) {
   const { taskId, actor, native, file, binding } = child;
   try {
@@ -103,7 +108,9 @@ async function handle(route: A4Route, projectId: string, action: string) {
   localOwner(route);
   if (action === "review") {
     const { body } = await readJson(route, request);
-    return prepare(route, projectId, body).review;
+    const { review } = prepare(route, projectId, body);
+    checkDelivery(review.level);
+    return review;
   }
   const { body } = action === "merge" || action === "keep" ? await readJson(route, combine) : await readJson(route, approved);
   const { pair, parent, actor, native, review } = prepare(route, projectId, body);
@@ -112,6 +119,8 @@ async function handle(route: A4Route, projectId: string, action: string) {
     if (prepare(route, projectId, body).review.reviewDigest !== reviewDigest) throw changed();
   };
   if (reviewDigest !== body.reviewDigest) throw changed();
+  // A changed host must still permit reading and keeping the existing drafts.
+  if (action === "run" || action === "merge") checkDelivery(level);
   const queue = taskQueue(route.workspace);
   const ids = [parentTaskId, pair[0].taskId, pair[1].taskId];
   const stop = async () => {

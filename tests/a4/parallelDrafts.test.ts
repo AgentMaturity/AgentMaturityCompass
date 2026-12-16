@@ -261,6 +261,37 @@ test("each draft has its own signed text checks and a miss holds the ZIP without
   } finally { await f.close(); }
 }, 300_000);
 
+test("a computer without draft ZIP support stops before submission and still returns separate replies", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const trees = await import(pathToFileURL(resolve("dist/a4/draftWorktrees.js")).href) as typeof import("../../src/a4/draftWorktrees.js");
+    const starters = async () => (await f.request("/api/v1/a4/starters")).body.data;
+    expect(typeof (await starters()).draftZip).toBe("boolean");
+    const available = vi.spyOn(trees, "draftZipAvailable").mockReturnValue(true);
+    try {
+      const preview = await send("review", body);
+      const { parentTaskId, reviewDigest } = preview.body.data;
+      const approved = { ...body, reviewDigest, confirmed: true };
+      available.mockReturnValue(false);
+      expect((await starters()).draftZip).toBe(false);
+      for (const [action, request] of [["review", body], ["run", approved]] as const) {
+        const result = await send(action, request);
+        expect(result.status).toBe(409);
+        expect(result.body.code).toBe("A4_DRAFT_ZIP_UNAVAILABLE");
+      }
+      expect(taskQueue(f.workspace).read(parentTaskId)).toBeNull();
+      const separate = { ...body, level: "separate" };
+      const next = await send("review", separate);
+      const confirmed = { ...separate, reviewDigest: next.body.data.reviewDigest, confirmed: true };
+      expect((await send("run", confirmed)).status).toBe(200);
+      const seen = await waitForDrafts(send, confirmed);
+      expect(seen.state).toBe("separate");
+      expect(seen.children).toHaveLength(2);
+    } finally { available.mockRestore(); }
+  } finally { await f.close(); }
+}, 300_000);
+
 test("keeping replies separate only permits viewing the two recorded texts, even after a policy change", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {

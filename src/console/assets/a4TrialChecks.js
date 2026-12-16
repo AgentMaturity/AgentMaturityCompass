@@ -8,15 +8,19 @@ export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(n
 const numberOf = rules => rules.filter(item => item.passed).length;
 const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
 
-export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {}) {
-  const { examplePhrase: phrase, exampleChecks: extra = {} } = pack;
-  const custom = selected ? { maxCharacters: checks.maxCharacters } : checks;
-  const suggestion = phrase ? `<div id="trialSuggestion" hidden>
-    <label class="try-phrase"><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
+export function replySuggestion({ checks: extra, changed }, selected = false) {
+  const phrase = extra.include;
+  return `<label class="try-phrase"><input type="checkbox" id="trialSuggested" data-changed="${changed}" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
     <p id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — <b>${esc(readable("requiredTerms", extra.requiredTerms))}</b>. ` : ""}
-      ${extra.avoid ? `Flag any mention of “${esc(extra.avoid)}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>
-  </div>` : "";
+      ${extra.avoid ? `Flag any mention of “${esc(extra.avoid)}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>`;
+}
+
+export function replyRuleFields(checks = {}, { pack = {}, selected = false, choice } = {}) {
+  const custom = selected ? { maxCharacters: checks.maxCharacters } : checks;
+  const offer = choice || { checks: { include: pack.examplePhrase, ...pack.exampleChecks }, changed: false };
+  const suggestion = offer.checks.include
+    ? `<div id="trialSuggestion" hidden>${replySuggestion(offer, selected)}</div>` : "";
   return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>
     <p>Choose any text rules. AMC checks them on this computer after the reply arrives. These fields stay out of the prompt.</p>
     ${replyRuleInputs(custom)}</details>`;

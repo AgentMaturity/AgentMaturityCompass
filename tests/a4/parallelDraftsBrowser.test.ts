@@ -34,6 +34,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       if (req.url().includes("/trial/drafts/") && !req.url().endsWith("/read")) sent.push(req.url().split("/").at(-1)!);
     });
     await page.route(url => url.origin !== f.base && url.protocol !== "blob:", route => route.abort("blockedbyclient"));
+    const separateOnly = desktop && process.env.AMC_NO_DRAFT_ZIP === "1";
+    if (separateOnly) await page.route("**/api/v1/a4/starters", async route => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      payload.data.draftZip = false;
+      await route.fulfill({ response, json: payload });
+    });
     const shot = async (key: string) => {
       if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + key + ".png", fullPage: true, animations: "disabled" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -55,6 +62,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await provider.selectOption("llamacpp");
       await page.locator("#trialModel").fill(model);
     }
+    if (desktop && !model && process.env.AMC_SINGLE_ALTERNATIVE === "1") {
+      const { checkSingleExample } = await import("../helpers/singleExampleBrowser.js");
+      await checkSingleExample(page, shot);
+      expect(errors, JSON.stringify(requests)).toEqual([]);
+      return;
+    }
+
     if (model && process.env.AMC_TRY_STATION === "1") {
       const { checkStationExercise } = await import("../helpers/stationBrowser.js");
       await checkStationExercise(page, shot, true);
@@ -64,6 +78,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
     await page.locator("#trialMode").selectOption("pair", { timeout: 6_000 });
     const second = page.getByRole("textbox", { name: "Second fictional input" });
     if (desktop) {
+      if (separateOnly) {
+        await check(page.getByRole("checkbox", { name: "Offer to save both replies together" })).toHaveCount(0);
+        await check(page.locator("#trialPair")).toContainText("Save each draft as a text file");
+      }
       const first = page.locator("#trialExample");
       const original = await first.inputValue();
       const alternative = page.getByRole("button", { name: "Use changed facts" });

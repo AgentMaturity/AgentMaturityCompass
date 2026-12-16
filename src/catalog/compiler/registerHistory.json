@@ -1,5 +1,136 @@
 [
   {
+    "digest": "sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731",
+    "entries": {
+      "eu-psr-psd3": {
+        "agentObligations": [
+          {
+            "ref": "Legislative status",
+            "summary": "The committees recommended the texts for a second reading. Keep these proposals separate from current payment rules until final adoption, publication and the relevant start dates are confirmed.",
+            "verified": false,
+            "basis": "Parliament procedure files for PSD3 and PSR, key events through 3 December 2026 and procedure status. (read 2026-12-16)"
+          }
+        ],
+        "openQuestions": [
+          "Verify both plenary outcomes, the final texts in the Official Journal and applicable dates before using these proposals as law. The two procedure files reviewed on 16 December 2026 showed recommendations tabled and a second reading pending."
+        ]
+      },
+      "coe-ai-convention": {
+        "keyDates": [
+          {
+            "id": "euSignature",
+            "date": "2024-09-05",
+            "event": "The EU signed the convention, subject to conclusion.",
+            "verified": true,
+            "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng",
+            "retrievedAt": "2026-12-16",
+            "basis": "Council Decision (EU) 2026/1080, recital on signature on behalf of the Union. (read 2026-12-16)"
+          },
+          {
+            "id": "euConclusion",
+            "date": "2026-04-21",
+            "event": "The Council adopted its decision approving conclusion on behalf of the EU.",
+            "verified": true,
+            "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng",
+            "retrievedAt": "2026-12-16",
+            "basis": "Decision (EU) 2026/1080, title and Article 1. (read 2026-12-16)"
+          },
+          {
+            "id": "ojText",
+            "date": "2026-05-13",
+            "event": "The EU Official Journal published the convention text.",
+            "verified": true,
+            "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng",
+            "retrievedAt": "2026-12-16",
+            "basis": "OJ L 2026/1081, 13 May 2026. (read 2026-12-16)"
+          },
+          {
+            "id": "albaniaRatification",
+            "date": "2026-12-11",
+            "event": "Albania ratified the convention. Check the separate entry into force conditions.",
+            "verified": true,
+            "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary",
+            "retrievedAt": "2026-12-16",
+            "basis": "Treaty Office monthly summary, 11 December 2026, CETS 225. (read 2026-12-16)"
+          }
+        ],
+        "sources": [
+          {
+            "title": "Council Decision (EU) 2026/1080 on conclusion by the European Union",
+            "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng",
+            "publisher": "Official Journal of the European Union",
+            "retrievedAt": "2026-12-16",
+            "fetched": true,
+            "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable."
+          },
+          {
+            "title": "Framework Convention, OJ L 2026/1081",
+            "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng",
+            "publisher": "Official Journal of the European Union",
+            "retrievedAt": "2026-12-16",
+            "fetched": true,
+            "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable."
+          },
+          {
+            "title": "Treaty Office, December 2026 update on signatures and ratifications",
+            "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary",
+            "publisher": "Council of Europe",
+            "retrievedAt": "2026-12-16",
+            "fetched": true,
+            "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable."
+          }
+        ]
+      },
+      "us-bsa-sar": {
+        "agentObligations": [
+          {
+            "ref": "31 CFR 1020.320(b)(3)",
+            "summary": "31 CFR 1020.320(b)(3) generally gives banks 30 calendar days from initial detection of the relevant facts to file. If no suspect was identified then, up to 30 more days are allowed to identify one. The limit is 60 calendar days. Some situations also require immediate telephone notice.",
+            "verified": true,
+            "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(b)(3) (read 2026-12-15)"
+          },
+          {
+            "ref": "31 CFR 1020.320(e)",
+            "summary": "31 CFR 1020.320(e) protects the report and information revealing that it exists. Disclose only as the rule permits.",
+            "verified": true,
+            "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(e) (read 2026-12-15)"
+          },
+          {
+            "ref": "31 CFR 1020.320(d)",
+            "summary": "31 CFR 1020.320(d) requires banks to retain a copy of the filed report and the supporting records for five years from filing.",
+            "verified": true,
+            "basis": "31 CFR 1020.320, bank reports of suspicious transactions, 31 CFR 1020.320(d) (read 2026-12-15)"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "reportingRuleReview",
+            "date": "2026-12-15",
+            "event": "Bank reporting provisions checked for this register",
+            "verified": true,
+            "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml",
+            "retrievedAt": "2026-12-15",
+            "basis": "Retrieval observation for the 2025 annual CFR, no effective date inferred (read 2026-12-15)",
+            "observation": true
+          }
+        ],
+        "sources": [
+          {
+            "title": "31 CFR 1020.320, bank reports of suspicious transactions",
+            "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml",
+            "publisher": "US Government Publishing Office",
+            "retrievedAt": "2026-12-15",
+            "fetched": true
+          }
+        ],
+        "lastReviewed": "2026-12-15",
+        "openQuestions": [
+          "Confirm the effective dates and any subsequent amendments affecting the covered bank with a legal reviewer."
+        ]
+      }
+    }
+  },
+  {
     "digest": "sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83",
     "entries": {
       "intl-iso-iec-25012": {

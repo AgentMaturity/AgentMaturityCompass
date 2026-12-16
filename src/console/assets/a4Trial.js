@@ -5,8 +5,8 @@ import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
-import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
+import { readReplyRules, replySuggestion, textRuleNames } from "./a4TrialChecks.js";
+import { changedExample, exampleChoice, inputGuide, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -172,7 +172,8 @@ export async function mountTrial(session) {
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
     const builtIn = catalog.onDevice ? [{ id: "ondevice", local: true, model: catalog.onDevice }] : [];
-    config = { ...setup, providers: [...setup.providers, ...builtIn, { id: "chatgpt" }, { id: "handoff" }] };
+    config = { ...setup, draftZip: catalog.draftZip === true,
+      providers: [...setup.providers, ...builtIn, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     let unavailable = false;
@@ -202,7 +203,8 @@ export async function mountTrial(session) {
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }
-    draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection }, pairInput));
+    draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection,
+      choice: exampleChoice(pack, draft, selection.example) }, pairInput));
     if (unavailable) {
       fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
       const remove = document.createElement("button");
@@ -256,17 +258,29 @@ export async function mountTrial(session) {
     if (!second || el("trialPair").disabled || second.value) return;
     return changedExample(pack, draft, el("trialExample").value);
   }
+  function singleChoice() {
+    const fields = el("checkFields");
+    if (!fields || fields.disabled || textRuleNames.some(name => fields.elements.namedItem(name)?.value.trim())) return;
+    return exampleChoice(pack, draft, el("trialExample").value);
+  }
   function updateSuggestion() {
     const fill = el("trialAlternative");
     if (fill) fill.hidden = !offerAlternative();
     updateDraftChecks(el("trialConnect"), pack, draft);
+    const choice = singleChoice(), swap = el("trialSwap");
+    if (swap) {
+      swap.hidden = !choice?.next;
+      swap.textContent = choice?.changed ? "Use original facts" : "Use changed facts";
+    }
+    const panel = el("trialSuggestion");
+    if (!panel) return;
+    // The two inputs may look for the same phrase but use different rules. Never carry consent across inputs.
+    if (choice && el("trialSuggested").dataset.changed !== String(choice.changed))
+      panel.innerHTML = replySuggestion(choice);
     const option = el("trialSuggested");
-    if (!option) return;
-    // The suggestion belongs to this fictional input only. Custom rules always win.
-    const hide = el("checkFields").disabled || el("trialExample").value.trim() !== pack.example ||
-      textRuleNames.some(name => el("checkFields").elements.namedItem(name)?.value.trim());
-    el("trialSuggestion").hidden = option.disabled = hide;
-    if (hide) option.checked = false;
+    panel.hidden = option.disabled = !choice;
+    if (!choice) option.checked = false;
+    return choice;
   }
   function practiceFields() {
     const provider = config.providers.find(p => p.id === el("trialProvider").value);
@@ -293,7 +307,7 @@ export async function mountTrial(session) {
     updateSuggestion();
   }
   async function preview(form) {
-    updateSuggestion();
+    const choice = updateSuggestion();
     const fields = new FormData(form);
     if (form.id === "repeatTask") {
       if (selection.provider === "chatgpt" && fields.get("Model") !== selection.model)
@@ -320,7 +334,7 @@ export async function mountTrial(session) {
     if (!practice && !example) throw new Error("Write a fictional example first.");
     // Reuse Studio's validation without an executable request. Only copy the user's brief, never a workspace system prompt.
     if (provider.id === "handoff") {
-      const rules = readReplyRules(fields, pack.exampleChecks);
+      const rules = readReplyRules(fields, choice?.checks);
       selection = { provider: provider.id, example };
       let local;
       if (rules) {
@@ -338,7 +352,7 @@ export async function mountTrial(session) {
     }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
-      checks: practice ? undefined : readReplyRules(fields, pack.exampleChecks) };
+      checks: practice ? undefined : readReplyRules(fields, choice?.checks) };
     if (fields.get("mode") === "pair") {
       const second = fields.get("second")?.trim();
       if (!second) throw new Error("Write a second fictional input first.");
@@ -546,6 +560,7 @@ export async function mountTrial(session) {
     }
     if (event.target.id === "trialExample") {
       if (el("trialConfirmPhrase")) el("trialConfirmPhrase").checked = false;
+      if (el("trialSuggested")) el("trialSuggested").checked = false;
       if (el("trialReuse")) el("trialReuse").hidden = !!event.target.value;
       if (el("repeatTask")) el("trialStatus").textContent = "";
     }
@@ -573,7 +588,7 @@ export async function mountTrial(session) {
       if (!reply.trim()) return fail(new Error("Paste the reply first."));
       const result = pastedChecks && { rules: pastedChecks.match(reply, pastedChecks.rules), wording: pastedChecks.rules };
       el("trialPaste").value = "";
-      draw(4, view.manualResult(project, selection.example, reply, draft.check, result));
+      draw(4, view.manualResult(project, selection.example, reply, draft.check, result, inputGuide({ pack, draft }, selection.example)));
     } else if (form.id === "trialRun" && review) void perform(launch);
     else if (step === 1 || step === 2) void perform(() => step === 1 ? save(form) : preview(form));
   });
@@ -595,11 +610,12 @@ export async function mountTrial(session) {
     const action = button.dataset.trial;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));
     if (action === "edit-draft-checks") return editDraftChecks(el("trialConnect"), pack, draft);
-    if (action === "use-alternative") {
-      const next = offerAlternative();
-      if (!next) return;
-      const field = el("trialSecond");
-      field.value = next.example;
+    if (action === "use-alternative" || action === "swap-example") {
+      const single = action === "swap-example";
+      const next = single ? singleChoice()?.next : offerAlternative()?.example;
+      if (!next || button.hidden) return;
+      const field = el(single ? "trialExample" : "trialSecond");
+      field.value = next;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       field.focus();
       return;
