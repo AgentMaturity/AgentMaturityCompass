@@ -16,7 +16,10 @@ export function nativeTaskReads(workspace: string) {
    * Decisions (dispatch, a turn's outcome, verification, resume) use only fresh reads.
    */
   function refresh(entry: Entry): boolean {
-    if (!entry.descriptor.sessionId || Date.now() - entry.projectionAt < 250) return entry.projection !== undefined;
+    // The 250 ms display cache belongs to a live writer. A verifier can have populated
+    // it after closing the writer. A fresh owner read must still authenticate the store.
+    if (!entry.descriptor.sessionId) return false;
+    if (entry.client && Date.now() - entry.projectionAt < 250) return entry.projection !== undefined;
     try {
       entry.projection = readNativeTaskProjection(workspace, entry.descriptor.sessionId, entry.descriptor.agentId);
       entry.receipts = sessionReceipts(workspace, entry.descriptor.sessionId);

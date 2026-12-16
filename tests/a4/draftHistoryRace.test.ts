@@ -67,7 +67,13 @@ test("a moving history on a finished draft does not cancel its sibling or lose t
   expect(interrupted).toHaveBeenCalled();
   expect(progress.body).toMatchObject({ data: { state: "working" } });
   expect(queue.read(parentTaskId)?.state).toBe("CLAIMED");
-  const ready = await send("read", approved);
+  // Closing and authenticating the two sessions can finish on different ticks.
+  // Poll only the documented in-progress state. Surface every refusal immediately.
+  const ready = await vi.waitUntil(async () => {
+    const result = await send("read", approved);
+    if (result.status === 200 && result.body.data?.state === "working") return undefined;
+    return result;
+  }, { timeout: 15_000, interval: 100 });
   expect(ready.body).toMatchObject({ data: { state: "review" } });
   expect(children.map(c => records.read(c.taskId)?.closed)).toEqual([true, true]);
   const merge = { ...approved, mergeDigest: ready.body.data?.mergeDigest };
