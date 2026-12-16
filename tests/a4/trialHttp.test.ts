@@ -37,10 +37,16 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       provider: "codex", connection: "codex", model: "codex-default" } });
     expect(codex.status).toBe(409);
     expect(codex.body.code).toBe("A4_CODEX_UNAVAILABLE");
-    const practice = await f.request(path + "/trial/review", { body: { expectedHeadSeq: save.body.data.seq,
-      clientRequestId: randomUUID(), provider: "codex", connection: "codex", model: "codex-default", practice: true } });
-    expect(practice.status).toBe(400);
-    expect(practice.body.code).toBe("INPUT_INVALID");
+    const batch = { expectedHeadSeq: save.body.data.seq, clientRequestId: randomUUID(),
+      provider: "codex", connection: "codex", model: "codex-default", practice: true };
+    const practice = await f.request(path + "/trial/review", { body: batch });
+    expect(practice.status).toBe(409);
+    expect(practice.body.code).toBe("A4_CODEX_UNAVAILABLE");
+    for (const extra of [{ connection: "key" }, { example: "Note" }, { checks: { avoid: "Sent" } }, { repeatOf: "a".repeat(64) }]) {
+      const mixed = await f.request(path + "/trial/review", { body: { ...batch, ...extra } });
+      expect(mixed.status).toBe(400);
+      expect(mixed.body.code).toBe("INPUT_INVALID");
+    }
     for (const provider of ["ondevice", "chatgpt", "codex"]) {
       const input = { agentId, clientRequestId: randomUUID(), provider, tools: "none", prompt: "Fictional example", model: "example" };
       const direct = await f.request("/api/v1/native-tasks", { body: input });

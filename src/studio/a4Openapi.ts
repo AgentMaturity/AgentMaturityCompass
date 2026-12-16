@@ -254,7 +254,7 @@ export function a4Schemas(): Record<string, unknown> {
       not: { anyOf: [{ required: ["example"] }, { required: ["checks"] }, { required: ["repeatOf"] }] } }] };
   const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
     repeatOf: { ...digest, description: "A prior verified model task on this project. Keep its job, connection, requested model and checks. Supply a new example and review again." },
-    checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a compatible model. The sample and Codex accept individual examples only." },
+    checks, practice: { type: "boolean", enum: [true], description: "Send ten fictional tickets in one reviewed request to a compatible model. The free sample accepts individual examples only." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", minLength: 1, maxLength: 200 },
     connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
   const station = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,

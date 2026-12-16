@@ -24,7 +24,10 @@ test.each(["A4TrialReview", "A4TrialRun"])("%s reserves practice for a compatibl
   for (const route of [{ provider: "codex", connection: "codex", model: "codex-default" },
     { provider: "stub", connection: "sample" }]) {
     expect(validate({ ...base, ...route, example: "Fictional note" })).toBe(true);
-    expect.soft(validate({ ...base, ...route, practice: true })).toBe(false);
+    const batch = { ...base, ...route, practice: true };
+    expect.soft(validate(batch)).toBe(route.provider === "codex");
+    for (const extra of [{ model: "other" }, { example: "Note" }, { checks: { avoid: "Sent" } }, { repeatOf: "a".repeat(64) }])
+      expect.soft(validate({ ...batch, ...extra })).toBe(false);
   }
   const practice = { ...base, provider: "llamacpp", connection: "local", model: "example", practice: true };
   for (const pair of [{}, { provider: "chatgpt", connection: "chatgpt" }, { provider: "openai", connection: "key" },

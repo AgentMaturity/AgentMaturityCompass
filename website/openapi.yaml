@@ -5298,8 +5298,8 @@ components:
           type: boolean
           enum:
             - true
-          description: Try ten fictional tickets with a compatible model. The sample and Codex accept individual
-            examples only.
+          description: Send ten fictional tickets in one reviewed request to a compatible model. The free sample accepts
+            individual examples only.
         example:
           type: string
           minLength: 1
@@ -5451,6 +5451,7 @@ components:
                 - configured
                 - key
                 - chatgpt
+                - codex
             provider:
               type: string
               enum:
@@ -5472,6 +5473,7 @@ components:
                 - llamacpp
                 - chatgpt
                 - ondevice
+                - codex
           not:
             anyOf:
               - required:
@@ -5892,8 +5894,8 @@ components:
           type: boolean
           enum:
             - true
-          description: Try ten fictional tickets with a compatible model. The sample and Codex accept individual
-            examples only.
+          description: Send ten fictional tickets in one reviewed request to a compatible model. The free sample accepts
+            individual examples only.
         example:
           type: string
           minLength: 1
@@ -6056,6 +6058,7 @@ components:
                 - configured
                 - key
                 - chatgpt
+                - codex
             provider:
               type: string
               enum:
@@ -6077,6 +6080,7 @@ components:
                 - llamacpp
                 - chatgpt
                 - ondevice
+                - codex
           not:
             anyOf:
               - required:

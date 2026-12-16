@@ -12,7 +12,7 @@ import { LocalCredentialsService } from "../../src/credentials/localCredentialsS
 import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
 import type { HttpRequest } from "../../src/llm/adapter/transport.js";
-import { STUDIO_NATIVE_PROVIDERS, isTrialOnlyProvider } from "../../src/llm/studioProviders.js";
+import { STUDIO_NATIVE_PROVIDERS, isTrialOnlyProvider, supportsTrialPractice } from "../../src/llm/studioProviders.js";
 import { matchesTrialConnection } from "../../src/studio/nativeTrial.js";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
 
@@ -65,6 +65,9 @@ test("the Codex connection is for one reviewed desktop turn only", () => {
   expect(STUDIO_NATIVE_PROVIDERS).not.toContain("codex");
   expect(isTrialOnlyProvider("codex")).toBe(true);
   expect(matchesTrialConnection("codex", "codex")).toBe(true);
+  expect(supportsTrialPractice("codex", "codex")).toBe(true);
+  expect(supportsTrialPractice("codex", "configured")).toBe(false);
+  expect(supportsTrialPractice("stub", "sample")).toBe(false);
   for (const alternative of ["chatgpt", "local", "sample", "configured", "key"] as const)
     expect(matchesTrialConnection("codex", alternative)).toBe(false);
   const init = trial(".");
@@ -134,6 +137,13 @@ test("the owner can identify the Codex allowance and evidence limits before send
   expect(screen).toContain("AMC submits the task once");
   expect(screen).not.toContain("No automatic retries");
   expect(screen).not.toContain("trialKey");
+  const practice = review({ name: "Records" }, { provider: "codex", connection: "codex", model,
+    prompt: "The fictional tickets go here.", practice: "b".repeat(64), systemPrompt: instructions }, undefined);
+  expect(practice).toContain("ten tickets together in one request");
+  expect(practice).toContain("The fictional tickets go here.");
+  expect(practice).toContain("plan allowance");
+  expect(practice).toContain("Codex chooses the model");
+  expect(practice).not.toContain("trialKey");
 });
 
 test("a failed Codex turn cannot earn a tool check even if no tool events reached Studio", () => {

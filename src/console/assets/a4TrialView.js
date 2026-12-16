@@ -284,6 +284,7 @@ export function review(project, data, checks) {
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
     <p>${data.connection === "codex" ? "AMC provides no tools. It accepts one text answer and rejects reported tool use. AMC cannot inspect how Codex processes the task upstream." : limit}</p>
+    ${data.practice && data.connection === "codex" ? "<p>AMC sends your job and all ten tickets together in one request. This practice score leaves your main score unchanged.</p>" : ""}
     <p>${data.connection === "codex" ? "AMC submits the task once." : "One turn. No automatic retries."} ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
     ${apiPricing(data.pricing)}
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
@@ -449,7 +450,9 @@ function practicePanel(task, data, matched, output, status) {
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
   }
-  return practiceResults(data, modelName(task), matched, reply);
+  const note = task.provider === "codex"
+    ? '<p>Codex chooses the model. This history can include different accounts or models. Check your sign-in before comparing runs.</p>' : "";
+  return note + practiceResults(data, modelName(task), matched, reply);
 }
 
 export function practiceResults(data, label, matched = true, reply = "") {

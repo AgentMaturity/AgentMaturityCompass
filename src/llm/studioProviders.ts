@@ -27,8 +27,8 @@ export function matchesTrialConnection(provider: TrialProvider, connection: Tria
   return STUDIO_TRIAL_ROUTES.some(route => route.providers.includes(provider) && route.connections.includes(connection));
 }
 
-export const STUDIO_PRACTICE_CONNECTIONS = STUDIO_TRIAL_CONNECTIONS.filter(value => value !== "sample" && value !== "codex");
-export const STUDIO_PRACTICE_PROVIDERS = STUDIO_TRIAL_PROVIDERS.filter(value => value !== "stub" && value !== "codex");
+export const STUDIO_PRACTICE_CONNECTIONS = STUDIO_TRIAL_CONNECTIONS.filter(value => value !== "sample");
+export const STUDIO_PRACTICE_PROVIDERS = STUDIO_TRIAL_PROVIDERS.filter(value => value !== "stub");
 export function supportsTrialPractice(provider: TrialProvider, connection: TrialConnection): boolean {
   return matchesTrialConnection(provider, connection) && STUDIO_PRACTICE_PROVIDERS.some(id => id === provider) && STUDIO_PRACTICE_CONNECTIONS.some(id => id === connection);
 }
