@@ -15,7 +15,8 @@ const sidecar = JSON.parse(readFileSync(join(root, "docs/industries/_data/regula
 /** What scripts/gen-regulatory-calendar.mjs renders from source: the register, its key dates, the label and the sidecar. */
 const fresh = () => renderCalendar(GLOBAL_FRAMEWORKS, { euRiskMatrix: EU_AI_ACT_RISK_MATRIX, milestones: sidecar.milestones,
   registerEntries: REGULATORY_REGISTER.entries, labelLines: questionnaireLabelLines("regulatory-calendar") });
-const keyDateCount = REGULATORY_REGISTER.entries.reduce((n, e) => n + e.keyDates.length, 0);
+const registerEvents = REGULATORY_REGISTER.entries.flatMap(entry => entry.keyDates).filter(date => !date.observation);
+const keyDateCount = registerEvents.length;
 
 function run(args: string[]) {
   return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
@@ -95,12 +96,15 @@ describe("regulatory calendar renderer", () => {
   test.each([
     ["the committed calendar", () => readFileSync(committed, "utf8")],
     ["a fresh render", fresh]
-  ])("%s has one register-section row per key date in the sourced register, with its verified flag", (_name, load) => {
+  ])("%s counts dated events and excludes retrieval observations from the calendar", (_name, load) => {
     const section = load().split("## Sourced register key dates")[1]!.split("\n## ")[0]!;
     const rows = section.split("\n").filter((l) => /^\| \d{4}(-\d{2}){0,2} \|/.test(l));
     expect(keyDateCount).toBeGreaterThan(0);
+    const observation = REGULATORY_REGISTER.entries.flatMap(entry => entry.keyDates).find(item => item.id === "rescissionSeen");
+    expect(observation?.observation).toBe(true);
+    expect(section).not.toContain(observation!.event);
     expect(rows).toHaveLength(keyDateCount);
-    expect(rows.filter((r) => r.includes("| yes |"))).toHaveLength(REGULATORY_REGISTER.entries.flatMap((e) => e.keyDates).filter((k) => k.verified).length);
+    expect(rows.filter((r) => r.includes("| yes |"))).toHaveLength(registerEvents.filter(date => date.verified).length);
     expect(load()).toContain(`Register key dates: ${keyDateCount} `);
   });
 

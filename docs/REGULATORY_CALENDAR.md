@@ -7,7 +7,7 @@
 
 **Claim:** Self-reported · **Result:** not evaluated (no applicability decision is recorded) · **Evidence:** incomplete · **Enforcement:** none · **Review:** pending · **Applicability:** unresolved
 
-Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 469 (441 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
+Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 461 (433 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
 
 ## How to read this calendar
 
@@ -30,7 +30,7 @@ Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globa
 
 ## Sourced register key dates
 
-One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Verified** is the register's own flag: yes when its author read the date at the URL on the retrieval date, no when the date is a lead to check. Re-verify every date against the primary source before publishing.
+One row per dated event in `src/compliance/regulatory/register.json`. Source checks stay in the register. **Verified** means the author confirmed the date at the linked source. Check any date marked **no** before using it. Re-verify every date against the primary source before publishing.
 
 | Date | Register entry | Event | Verified | Source |
 |---|---|---|---|---|
@@ -406,11 +406,8 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-09-16 | `intl-iso-9001` | ISO 9001:2026 published (transition to 2029-09-30 per mobility digest) | no | <https://www.iso.org/news/2026/04/iso-14001-2026-published>, retrieved 2026-10-03 |
 | 2026-09-27 | `eu-ecgt-green-claims` | Member States must apply those national measures from this date. | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-12-16 |
 | 2026-09-29 | `us-eo-14434` | EO 14434 signed | yes | <https://www.federalregister.gov/api/v1/documents/2026-20321.json>, retrieved 2026-10-04T05:05:00Z |
-| 2026-10-01 | `us-qmsr` | eCFR shows 820.20-820.30 [Reserved] | yes | <https://www.ecfr.gov/current/title-21/chapter-I/subchapter-H/part-820>, retrieved 2026-10-03 |
 | 2026-10-03 | `intl-iso-22301` | Revision in progress (ISO/CD 22301) at retrieval | no | <https://www.iso.org/standard/75106.html>, retrieved 2026-10-03 |
 | 2026-10-03 | `intl-iso-iec-25012` | Review date: edition and status could not be confirmed | no | <https://www.iso.org/standard/35736.html>, retrieved 2026-10-04 |
-| 2026-10-03 | `us-eeoc-ai-ta` | Measured: EEOC AI guidance URLs return HTTP 404 | yes | <https://www.eeoc.gov/laws/guidance/select-issues-assessing-adverse-impact-software-algorithms-and-artificial>, retrieved 2026-10-03 |
-| 2026-10-03 | `us-fda-ai-dsf-draft` | Still draft per the FDA guidance page | yes | <https://www.fda.gov/regulatory-information/search-fda-guidance-documents/artificial-intelligence-enabled-device-software-functions-lifecycle-management-and-marketing>, retrieved 2026-10-03 |
 | 2026-10-07 | `us-fmcsa-ads` | Conditional warning device exemption effective | yes | <https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm>, retrieved 2026-12-16 |
 | 2026-10-09 | `us-fmcsa-ads` | Conditional exemption published | yes | <https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm>, retrieved 2026-12-16 |
 | 2026-10-19 | `us-genius-act` | Comment deadline for Treasury NPRM | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |
@@ -426,11 +423,6 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-12-03 | `eu-psr-psd3` | The committee tabled second-reading recommendations for both proposals. | yes | <https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0210%28COD%29>, retrieved 2026-12-16 |
 | 2026-12-09 | `eu-pld` | Transposition deadline. Scope covers products placed on the market or put into service after this date. | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853>, retrieved 2026-12-15 |
 | 2026-12-11 | `coe-ai-convention` | Albania ratified the convention. Check the separate entry into force conditions. | yes | <https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary>, retrieved 2026-12-16 |
-| 2026-12-15 | `us-bsa-sar` | Bank reporting provisions checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml>, retrieved 2026-12-15 |
-| 2026-12-15 | `us-glba-safeguards` | FTC Safeguards Rule checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml>, retrieved 2026-12-15 |
-| 2026-12-15 | `us-hipaa-rules` | HIPAA privacy, safeguard and breach provisions checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-404.xml>, retrieved 2026-12-15 |
-| 2026-12-15 | `us-reg-e` | CFPB text and commentary checked for this register | yes | <https://www.consumerfinance.gov/rules-policy/regulations/1005/2/>, retrieved 2026-12-15 |
-| 2026-12-16 | `us-ed-ai-resources-2024` | Department marked the OCR resource rescinded. This is the review date, not the date of withdrawal. | yes | <https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf>, retrieved 2026-12-16 |
 | 2026-12-16 | `us-tprm-proposal-2026` | Extended public comment deadline on the proposal | yes | <https://www.govinfo.gov/content/pkg/FR-2026-11-18/html/2026-23416.htm>, retrieved 2026-12-15 |
 | 2026-12-24 | `eu-eidas2` | Deadline for Member States to provide a wallet. Check local availability. | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=celex%3A52026SC0156>, retrieved 2026-12-16 |
 | 2026-12-30 | `eu-eudr` | Application for large and medium operators | yes | <https://publications.europa.eu/resource/celex/32023R1115>, retrieved 2026-10-04T05:07:06Z |
