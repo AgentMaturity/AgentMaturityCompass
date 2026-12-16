@@ -58,7 +58,8 @@ export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessi
   const { run, verdict } = verifyRunWithReply(record.manifest, record.keyFingerprint);
   const replyTextSha256 = replyFileTarget(run, verdict)?.digest;
   const exported = { ...record, ...(replyTextSha256 ? { replyTextSha256 } : {}) };
-  if (task.trial?.checksDigest) return { ...exported, replyCheck: verdict };
+  if (task.trial?.checksDigest) return { ...exported, replyCheck: verdict,
+    ...(verdict && run.trial?.check ? { replyRulesSha256: run.trial.check.setup.checksDigest } : {}) };
   if (!task.trial?.practice) return exported;
   if (Date.now() - run.startedAt > practiceWindow) return { ...exported, practiceStatus: "expired" as const };
   try {

@@ -16,6 +16,42 @@ test("a word ending in a digit stays a word before a three-digit count", () => {
   expect(containsRequiredTerms("Model GPT4 123 tasks", "GPT4\n123")).toBe(true);
 });
 
+test("a reviewer can reproduce a signed miss from exactly the two separately shared files", async () => {
+  const { replyRuleFile, replayReplyRules } = await import("../../src/attest/replyRuleFile.js");
+  const checks = replyRules.parse({ requiredTerms: "D42\nbinder", startsWith: "Please check", avoid: "paid" });
+  const worker = await reserve(checks);
+  try {
+    const text = "Invoice D42 lists a binder twice.", run = sample(worker.setup, [text]);
+    const { proof } = await worker.finish(manifest(run), [text]);
+    run.trial!.check!.proof = proof;
+    const verified = verifyRunManifest(manifest(run), artifact.keyid);
+    const verdict = verifyReplyCheck(verified, artifact.keyid)!;
+    const checksDigest = verified.trial!.check!.setup.checksDigest;
+    const rules = replyRuleFile(checks);
+    expect(sha256Hex(rules)).toBe(checksDigest);
+    expect(Buffer.from(rules).toString()).toBe(jcs(checks));
+    const replay = (bytes: Uint8Array, answer = text) => replayReplyRules(bytes, answer, checksDigest, verdict);
+    expect(await replay(rules)).toEqual({ status: "did-not-pass", checks, rules: [
+      { kind: "avoid", passed: true }, { kind: "requiredTerms", passed: true }, { kind: "startsWith", passed: false }
+    ] });
+    expect(await replay(rules, text + " ")).toBeUndefined();
+    expect(await replay(replyRuleFile({ ...checks, avoid: "reviewed" }))).toBeUndefined();
+    for (const bytes of [
+      Buffer.from(jcs(checks)! + "\n"),
+      Buffer.from(JSON.stringify({ ...checks, goal: "unknown" })),
+      Buffer.from(jcs(checks)!.replace("{", '{"avoid":"swapped",')),
+      Buffer.from([0xff]), Buffer.alloc(0), Buffer.alloc(65_537)
+    ]) {
+      expect(await replay(bytes)).toBeUndefined();
+      expect(await replayReplyRules(bytes, text, sha256Hex(bytes), verdict)).toBeUndefined();
+    }
+    const inconsistent = { ...verdict, status: "passed" as const,
+      rules: verdict.rules.map(item => ({ ...item, passed: true })) };
+    expect(await replayReplyRules(rules, text, checksDigest, inconsistent)).toBeUndefined();
+    expect(() => replyRuleFile({ exact: "ABC\u202eDEF" })).toThrow();
+  } finally { worker.close(); }
+}, 30_000);
+
 test("signed term checks distinguish amounts, words and split text blocks", async () => {
   for (const [text, passed] of [
     ["The BUDGET has 30 left. Gap: １０.", true],

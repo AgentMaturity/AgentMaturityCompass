@@ -69,8 +69,27 @@ export async function mountTrial(session) {
     url.search = new URLSearchParams({ try: "1", project: project.projectId, ...(id ? { task: id } : {}) });
     history.replaceState(null, "", url);
   };
-  // Only the reply displayed for this result can become a separate download.
+  // Reconstruct the checks from this review only when they match the signed digest.
+  async function prepareRuleFile(panel, checks, expected, runCode) {
+    const section = panel.querySelector("[data-rule-export]");
+    if (!section) return;
+    section.hidden = true;
+    const button = section.querySelector("button");
+    button.onclick = null;
+    if (!checks || !expected) return;
+    const current = () => editorActive() && panel.isConnected && !panel.hidden && panel.querySelector("textarea")?.value === runCode;
+    try {
+      const { replyRuleFile, exactReplyBytes } = await import("./a4LocalChecks.js");
+      const bytes = await exactReplyBytes(new TextDecoder().decode(replyRuleFile(checks)), expected);
+      if (!bytes || !current()) return;
+      button.onclick = () => {
+        if (!busy && current()) saveFile(bytes, "AMC-checks-" + runCode.slice(-12) + ".json", "application/json");
+      };
+      section.hidden = false;
+    } catch { /* Never offer wording that cannot be matched to the signed rules. */ }
+  }
   const displayedReplies = new WeakMap();
+  // Only the reply displayed for this result can become a separate download.
   async function prepareReplyFile(button, expected, runCode) {
     button.hidden = true;
     button.onclick = null;
@@ -365,11 +384,12 @@ export async function mountTrial(session) {
     if (action.startsWith("pair-proof-")) {
       const i = Number(action.at(-1));
       const { taskId, sessionId } = pairResultData.children[i];
-      const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
+      const { manifest, runCode, replyRulesSha256 } = await post(path() + "/trial/manifest", { taskId, sessionId });
       saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
       el("pairCode" + i).value = runCode;
       el("pairProof" + i).hidden = false;
       el("pairCode" + i).focus();
+      await prepareRuleFile(el("pairProof" + i), request.drafts[i].checks, replyRulesSha256, runCode);
       return;
     }
     if (action === "pair-keep") {
@@ -621,7 +641,7 @@ export async function mountTrial(session) {
     else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);
     else if (action === "evidence") void perform(async () => {
       const { taskId, sessionId } = task;
-      const { manifest, runCode, replyTextSha256 } = await post(path() + "/trial/manifest", { taskId, sessionId });
+      const { manifest, runCode, replyTextSha256, replyRulesSha256 } = await post(path() + "/trial/manifest", { taskId, sessionId });
       if (task.taskId !== taskId || task.sessionId !== sessionId || !el("trialEvidence")) return;
       el("trialCode").value = runCode;
       el("trialEvidence").hidden = false;
@@ -630,6 +650,8 @@ export async function mountTrial(session) {
       el("trialCode").focus();
       const button = el("trialReplyFile");
       if (button) await prepareReplyFile(button, replyTextSha256, runCode);
+      if (task.trial?.reviewDigest === review?.digest && el("trialEvidence"))
+        await prepareRuleFile(el("trialEvidence"), review?.request?.checks, replyRulesSha256, runCode);
     });
     else if (action === "copy" || action === "code") void perform(async () => {
       const prompt = el(action === "code" ? "trialCode" : "trialCopy");

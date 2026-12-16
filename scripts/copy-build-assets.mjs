@@ -43,6 +43,7 @@ for (const file of pythonSdk.files) {
 await build({
   stdin: { resolveDir: root, contents: `export { replyRules } from "./src/attest/replyCheckSchema.ts";
     export { exactReplyBytes } from "./src/attest/replyTextFile.ts";
+    export { replyRuleFile } from "./src/attest/replyRuleFile.ts";
     export { matchReplyRules } from "./src/attest/replyTerms.ts";` },
   outfile: join(root, "dist/console/assets/a4LocalChecks.js"),
   bundle: true, platform: "browser", format: "esm", target: "es2021", minify: true, legalComments: "inline"
@@ -53,6 +54,7 @@ const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({
   stdin: { resolveDir: root, contents: `export * from "./src/attest/offlineChecker.ts";
     export { readReplyText, replyFileLimit } from "./src/attest/replyTextFile.ts";
+    export { replayReplyRules } from "./src/attest/replyRuleFile.ts";
     export { replyRuleLabels } from "./src/console/assets/a4TrialChecks.js";` },
   bundle: true, write: false, platform: "browser",
   format: "iife", globalName: "AMCManifest", minify: true, target: "es2021", legalComments: "inline"

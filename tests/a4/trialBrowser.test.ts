@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { localTaskModel } from "../helpers/localTaskModel.js";
 import { inboxReference } from "../reference-agents/inbox.js";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
@@ -674,6 +675,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialReplyFile")).toBeHidden();
     await check(page.getByLabel("Run check code")).toHaveValue(data.data.runCode);
     const file = await downloadEvidence();
+    const [downloadedChecks] = await Promise.all([page.waitForEvent("download"), click("Save text checks")]);
+    const ruleBytes = await readFile(await downloadedChecks.path());
+    expect(downloadedChecks.suggestedFilename()).toBe("AMC-checks-" + data.data.runCode.slice(-12) + ".json");
+    expect(sha256Hex(ruleBytes)).toBe(data.data.replyRulesSha256);
+    expect(JSON.parse(ruleBytes.toString())).toEqual({ include: "purple lantern", avoid: "medieval castle",
+      startsWith: "Please review this record", maxCharacters: 4000 });
     const [downloadedReply] = await Promise.all([page.waitForEvent("download"), click("Save reply as text")]);
     const replyText = await readFile(await downloadedReply.path());
     expect(file.suggestedFilename()).toMatch(/^AMC-run-[a-f0-9]+\.json$/);
@@ -717,12 +724,30 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await offline.getByLabel("Reply text file").setInputFiles({ name: "reply.txt", mimeType: "text/plain", buffer: replyText });
       await check(offline.locator("#replyResult")).toContainText("This file matches the text AMC checked");
       await check(offline.locator("#facts")).toContainText("Did not pass");
+      const rulesFile = offline.getByLabel("Text checks file");
+      const replay = offline.locator("#rulesResult");
+      const loadRules = (buffer: Buffer) => rulesFile.setInputFiles({ name: "checks.json", mimeType: "application/json", buffer });
+      await loadRules(ruleBytes);
+      await check(replay).toContainText("Rechecked all 4 rules");
+      await check(replay).toContainText("2 of 4 passed");
+      await check(replay).toContainText("purple lantern");
+      for (const invalid of [Buffer.concat([ruleBytes, Buffer.from(" ")]), Buffer.from('{"avoid":"<img src=x>"}'),
+        Buffer.from([255]), Buffer.alloc(65_537)]) {
+        await loadRules(invalid);
+        await check(replay).toContainText("Cannot reproduce");
+        await check(replay).not.toContainText("purple lantern");
+        await check(replay.locator("img")).toHaveCount(0);
+      }
+      await loadRules(ruleBytes);
+      await check(replay).toContainText("2 of 4 passed");
       if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
       await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
       await verify();
       await check(match).toContainText("different key");
       await check(offline.locator("#replyFile")).toBeHidden();
       await check(offline.locator("#replyResult")).toBeEmpty();
+      await check(offline.locator("#rulesFile")).toBeHidden();
+      await check(replay).toBeEmpty();
       await check(offline.locator("body")).not.toContainText("amc-stub-1");
       await offline.getByLabel("Run check code").fill(checkCode.slice(0, 70) + "0".repeat(64));
       await verify();
@@ -789,7 +814,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await suggested.check();
       } else {
         await singleRules.getByLabel("Must avoid").fill("asteroid lamp 65294");
-        if (scripted) await page.getByLabel("Exact reply").fill(reply);
+        if (scripted) await singleRules.getByLabel("Exact reply").fill(reply);
       }
       const passed = repeatSuggestion ? "4 of 4 text rules passed" : scripted ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
       await click("Review this run");

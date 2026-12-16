@@ -1,5 +1,5 @@
 import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
-import { inputGuide, projectControls, secondExample } from "./a4Drafts.js";
+import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
 import { esc } from "./a4View.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
@@ -362,6 +362,7 @@ export function result(project, task, events, details) {
         ${btn("Save evidence", "evidence", true)}
         <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
         <div id="trialEvidence" hidden>
+          ${checked && wording ? ruleDownload() : ""}
           ${!task.trial?.practice && output ? '<button class="secondary" type="button" id="trialReplyFile" hidden>Save reply as text</button><small id="trialReplyHint" role="status"></small>' : ""}
           <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
           <label for="trialCode">Run check code</label>

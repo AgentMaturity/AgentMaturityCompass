@@ -125,6 +125,13 @@ export function pairMessage(result) {
   return `<p>${reason} Nothing was combined.</p><div class="try-actions">${button("Back to setup", "again")}</div>`;
 }
 
+export function ruleDownload(label = "Save text checks") {
+  return `<div data-rule-export hidden>
+    <button type="button" class="secondary">${esc(label)}</button>
+    <small>Optional. This separate file contains the checks you chose, including any exact answer. Read it before sharing.</small>
+  </div>`;
+}
+
 export function pairResult(result, request, receipt, pack, draft) {
   const next = changedExample(pack, draft, request.drafts[0].example);
   const guide = next && request.drafts[1].example === next.example
@@ -145,6 +152,7 @@ export function pairResult(result, request, receipt, pack, draft) {
       <div class="try-actions">${button("Save draft " + (i + 1) + " as text", "pair-text-" + i, true)}
       ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}</div>
       <div id="pairProof${i}" hidden>
+        ${row.check ? ruleDownload("Save checks for draft " + (i + 1)) : ""}
         <label for="pairCode${i}">Check code for draft ${i + 1}</label>
         <textarea id="pairCode${i}" rows="3" readonly spellcheck="false" autocomplete="off"></textarea>
       </div>

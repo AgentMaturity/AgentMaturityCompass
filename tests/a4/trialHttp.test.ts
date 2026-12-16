@@ -131,6 +131,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     const displayed = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
     expect.soft(response.body.data.replyTextSha256).toBe(sha256Hex(displayed));
     expect.soft(run.trial?.replyTextBlock).toBe(checked ? undefined : 0);
+    expect.soft(response.body.data.replyRulesSha256).toBe(checked ? run.trial!.check!.setup.checksDigest : undefined);
     if (checked) {
       const proof = run.trial?.check?.proof;
       expect(proof).toBeDefined();

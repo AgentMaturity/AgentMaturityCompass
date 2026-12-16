@@ -24,8 +24,10 @@ input, textarea { width: 100%; margin: 5px 0 16px; border: 1px solid #748887; co
 button { background: #00594d; color: white; padding-inline: 22px; font-weight: 650; border: none; cursor: pointer; }
 button:disabled { opacity: .65; }
 :focus-visible { outline: 3px solid #125cbc; outline-offset: 3px; }
-#status:not(:empty), #replyResult:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
-#status.ok:not(:empty), #replyResult.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
+#status:not(:empty), #replyResult:not(:empty), #rulesResult:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
+#status.ok:not(:empty), #replyResult.ok:not(:empty), #rulesResult.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
+#rulesFile { margin-top: 20px; }
+#rulesResult dd { white-space: pre-wrap; font-weight: 400; }
 #report, #compare, #replyFile, #pairResult:not(:empty), summary + p { margin-top: 16px; }
 #pairResult:not(:empty) { padding: 12px; border-left: 4px solid #00594d; background: #f3f6f6; }
 #pairResult p:last-child { margin-bottom: 0; }
@@ -66,6 +68,12 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <input id="replyText" type="file" accept=".txt,text/plain" aria-describedby="replyHelp">
 <p id="replyHelp">UTF-8 plain text, up to 64 KB. A match only confirms the text. Check the answer yourself.</p>
 <div id="replyResult" aria-live="polite" aria-atomic="true"></div>
+<div id="rulesFile" hidden>
+<label for="textChecks">Text checks file</label>
+<input id="textChecks" type="file" accept=".json,application/json" aria-describedby="checksHelp">
+<p id="checksHelp">Optional. Open the original checks file from the same run to see each rule and try it on this text. Keep the file private if it contains an expected answer.</p>
+<div id="rulesResult" aria-live="polite" aria-atomic="true"></div>
+</div>
 </details>
 <p id="replyLimit" hidden>This record cannot confirm a single text file for the whole reply. You can still check the signature.</p>
 
@@ -204,13 +212,54 @@ function report(rows, detail) {
 }
 let sequence = 0, pairSequence = 0, current;
 let replySequence = 0, target;
+let rulesSequence = 0, signedRules, matchedReply;
+function clearRules() {
+  rulesSequence++;
+  matchedReply = undefined;
+  el("rulesFile").hidden = true;
+  el("textChecks").value = "";
+  el("rulesResult").replaceChildren();
+  el("rulesResult").className = "";
+}
+el("textChecks").addEventListener("change", async () => {
+  const attempt = ++rulesSequence;
+  const selected = el("textChecks").files[0];
+  const output = el("rulesResult");
+  const expected = signedRules, reply = matchedReply;
+  output.replaceChildren();
+  output.className = "";
+  if (!selected || !expected || reply === undefined) return;
+  const invalidRules = "Cannot reproduce the signed checks. Use the original checks file for this reply. Keep the file unchanged.";
+  try {
+    const replay = selected.size && selected.size <= AMCManifest.replyFileLimit
+      ? await AMCManifest.replayReplyRules(new Uint8Array(await selected.arrayBuffer()), reply, expected.checksDigest, expected.verdict)
+      : undefined;
+    if (attempt !== rulesSequence) return;
+    if (!replay) { output.textContent = invalidRules; return; }
+    const count = replay.rules.length;
+    const passed = replay.rules.filter(rule => rule.passed).length;
+    const summary = document.createElement("p");
+    summary.textContent = (count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules") +
+      " against the saved reply. " + passed + " of " + count + " passed. Review the facts yourself.";
+    const details = document.createElement("dl");
+    facts(replay.rules.map(({ kind, passed }) => [
+      AMCManifest.replyRuleLabels[kind] + (passed ? " · Passed" : " · Did not pass"), replay.checks[kind]
+    ]), details);
+    output.replaceChildren(summary, details);
+    if (replay.status === "passed") output.className = "ok";
+  } catch {
+    if (attempt === rulesSequence) output.textContent = invalidRules;
+  }
+});
 function clearReply() {
+  clearRules();
   replySequence++;
   el("replyText").value = "";
   el("replyResult").textContent = "";
   el("replyResult").className = "";
 }
 el("replyText").addEventListener("change", async () => {
+  clearRules();
   const attempt = ++replySequence;
   const selected = el("replyText").files[0];
   const result = el("replyResult");
@@ -236,6 +285,10 @@ el("replyText").addEventListener("change", async () => {
       ? "This file matches the text AMC checked. Read the text rule results above."
       : "This file matches the single reply in the signed record.";
     result.className = "ok";
+    if (expected.source === "check" && signedRules) {
+      matchedReply = text;
+      el("rulesFile").hidden = false;
+    }
   } catch {
     if (attempt === replySequence) result.textContent = invalidText;
   }
@@ -250,6 +303,7 @@ function reset() {
   sequence++;
   current = undefined;
   target = undefined;
+  signedRules = undefined;
   clearPair();
   clearReply();
   el("replyFile").open = false;
@@ -280,6 +334,8 @@ el("check").addEventListener("click", async () => {
     show(result);
     if (result.run?.trial) {
       target = AMCManifest.replyFileTarget(result.run, result.verdict);
+      if (target?.source === "check" && result.verdict && result.run.trial.check)
+        signedRules = { checksDigest: result.run.trial.check.setup.checksDigest, verdict: result.verdict };
       el("replyFile").hidden = !target;
       el("replyLimit").hidden = !!target;
     }

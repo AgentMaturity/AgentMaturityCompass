@@ -5,7 +5,7 @@ import type { Browser, Page } from "@playwright/test";
 import { expect } from "vitest";
 import { sha256Hex } from "../../src/utils/hash.js";
 
-type Downloaded = { code: string; evidence: Buffer; text: Buffer };
+type Downloaded = { code: string; evidence: Buffer; text: Buffer; rules?: Buffer };
 
 export async function checkDraftFiles(page: Page, browser: Browser, root: string, checked = false) {
   const { expect: check } = await import("@playwright/test");
@@ -25,13 +25,19 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     expect(reply.suggestedFilename()).toBe("AMC-draft-" + i + ".txt");
     const payload = JSON.parse(Buffer.from(JSON.parse(evidence.toString()).envelope.payload, "base64").toString());
     expect(payload.replies).toEqual([sha256Hex(text)]);
+    let rules: Buffer | undefined;
     if (checked) {
       const { verifyRunCode, verifyReplyCheck } = await import("../../src/attest/runManifestVerification.js");
       const { run, key } = verifyRunCode(JSON.parse(evidence.toString()), code);
       expect(run.trial).not.toHaveProperty("replyTextBlock");
       expect(verifyReplyCheck(run, key)).toMatchObject({ textDigest: sha256Hex(text) });
+      const [ruleFile] = await Promise.all([page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save checks for draft " + i }).click()]);
+      expect(ruleFile.suggestedFilename()).toBe("AMC-checks-" + code.slice(-12) + ".json");
+      rules = await readFile(await ruleFile.path());
+      expect(sha256Hex(rules)).toBe(run.trial!.check!.setup.checksDigest);
     } else expect(payload.trial.replyTextBlock).toBe(0);
-    saved.push({ code, evidence, text });
+    saved.push({ code, evidence, text, rules });
   }
   const [checker] = await Promise.all([page.waitForEvent("download"),
     page.getByRole("link", { name: "Download offline checker" }).click()]);
@@ -59,6 +65,20 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       await offline.getByText("Check a reply file", { exact: true }).click();
       await select(row.text);
       await check(result).toContainText(checked ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
+      if (row.rules) {
+        const input = offline.getByLabel("Text checks file");
+        const replay = offline.locator("#rulesResult");
+        const checkRules = (buffer: Buffer) => input.setInputFiles({ name: "rules.json", mimeType: "application/json", buffer });
+        await checkRules(row.rules);
+        await check(replay).toContainText("Rechecked all 3 rules");
+        await check(replay).toContainText(i ? "Record A" : "Record B");
+        await check(replay.locator("img")).toHaveCount(0);
+        await checkRules(saved[1 - i]!.rules!);
+        await check(replay).toContainText("Cannot reproduce");
+        await check(replay).not.toContainText("Rechecked");
+        await checkRules(row.rules);
+        await check(replay).toContainText("Rechecked");
+      } else await check(offline.locator("#rulesFile")).toBeHidden();
       if (!i && process.env.AMC_TRIAL_SHOTS)
         await offline.screenshot({ path: join(process.env.AMC_TRIAL_SHOTS, "05-reply-file.png"), fullPage: true });
       const other = saved[1 - i]!.text;
@@ -67,6 +87,8 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
         await check(result).toContainText("Different text");
       }
       await select(Buffer.concat([row.text, Buffer.from("\r\n")]));
+      await check(offline.locator("#rulesResult")).toBeEmpty();
+      await check(offline.locator("#rulesFile")).toBeHidden();
       await check(result).toContainText("Different text");
       for (const bad of [Buffer.alloc(0), Buffer.alloc(65537, 65), Buffer.from([0xff]), Buffer.from([0]), Buffer.from([0xef, 0xbb, 0xbf, 65]),
         Buffer.from("draft\u202e01")]) {
