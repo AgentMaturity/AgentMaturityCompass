@@ -199,6 +199,7 @@ const DECISIONS: Record<string, Decision> = {
   "src/cgx/cgxApi.ts": published("context graph pack created"),
   "src/cgx/cgxBuilder.ts": published("context graph created"),
   "src/ci/gatePolicyPublication.ts": published("gate policy signed"),
+  "src/drift/alerts.ts": published("the drift policy setup entry records the signed rules digest"),
   "src/enforce/actionEvidenceLogic.ts": published("action policy evidence logic applied or rolled back"),
   "src/enforce/scopeTemplates.ts": published("policy scope template applied"),
   "src/experiments/experimentRunner.ts": recheck("signed experiment report"),

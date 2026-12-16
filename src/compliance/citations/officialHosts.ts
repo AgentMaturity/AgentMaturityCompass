@@ -22,6 +22,9 @@ export const SHARED_OFFICIAL_HOSTS = [
   "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov",
   // Regulators the US register cites (P1-18), awaiting Sid's approval like the register's other additions
   "consumerfinance.gov", "dfs.ny.gov", "cms.gov",
+  // Narrow hostnames already named by the register. Keep the parent domains out of scope.
+  "www.pmo.gov.sg", "courts.ca.gov", "psychology.ca.gov", "sd38.senate.ca.gov",
+  "www.caloes.ca.gov", "www.dmhc.ca.gov", "www.mbc.ca.gov", "www.nysenate.gov",
 ] as const;
 
 export function isSharedOfficialUrl(url: string): boolean {
