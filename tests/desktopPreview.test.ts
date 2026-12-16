@@ -132,11 +132,15 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
-  const program = join(testHome(), "picker");
+function compileMacFixture(home: string, name: "FilePicker" | "PreviewJourney") {
+  const program = join(home, name);
   execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=12.0", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/FilePicker.m"]);
-  execFileSync(program);
+    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
+  return program;
+}
+
+test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
+  execFileSync(compileMacFixture(testHome(), "FilePicker"));
 }, 45_000);
 
 test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
@@ -307,9 +311,7 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
   test("the native A4 window reopens a sample record after switching connection choices", async () => {
     const { previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
     const { home, base, start, run } = macTestProfile(app);
-    const program = join(home, "check-window");
-    execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=12.0", "-framework", "Cocoa",
-      "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/PreviewJourney.m"]);
+    const program = compileMacFixture(home, "PreviewJourney");
     try {
       const { session } = start(true);
       const challenge = await fetch(base + "/auth/owner-check", { redirect: "error", headers: { cookie: "amc_owner_check=" + session } });

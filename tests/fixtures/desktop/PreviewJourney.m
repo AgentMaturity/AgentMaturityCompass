@@ -12,7 +12,7 @@ static void fail(NSString *step) {
 @interface Journey : AMCStudioDelegate
 @property (copy) NSString *script, *digits, *code;
 @property (strong) NSURL *evidence;
-@property BOOL picked;
+@property BOOL picked, saved;
 @end
 
 @implementation Journey
@@ -25,6 +25,13 @@ static void fail(NSString *step) {
   NSURL *dir = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
   self.evidence = [dir URLByAppendingPathComponent:@"check-this-run.json"];
   finish(self.evidence);
+}
+- (void)goToNextPage {
+  [self.webView evaluateJavaScript:@"document.querySelector('[data-next-page]').click()" completionHandler:nil];
+}
+- (void)downloadDidFinish:(WKDownload *)download {
+  self.saved = YES;
+  if (self.code.length) [self goToNextPage];
 }
 - (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
   if (!check || multiple || !self.evidence) fail(@"file picker");
@@ -41,7 +48,8 @@ static void fail(NSString *step) {
       if (result[@"error"]) fail(result[@"error"]);
       if (result[@"code"]) self.code = result[@"code"];
       if ([result[@"next"] boolValue]) {
-        [view evaluateJavaScript:@"document.querySelector('[data-next-page]').click()" completionHandler:nil];
+        // Login navigates immediately. The result waits for both the code and the completed file.
+        if (!self.code.length || self.saved) [self goToNextPage];
       } else if (self.picked && [result[@"verified"] boolValue]) {
         [self forgetSessionCookieThen:^{ exit(0); }];
       } else {
