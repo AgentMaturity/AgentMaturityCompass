@@ -3,8 +3,8 @@
   "policy": {
     "reviewWindowDays": 90,
     "note": "An entry whose lastReviewed is older than reviewWindowDays fails scripts/check-regulatory-currency.mjs. verified=true means every keyDate and obligation encoded in the entry was read from an official source in the review that set lastReviewed and the entry has no open questions; it is not legal advice. The round-2 batches applied on 2026-10-04 read their sources that day (retrievedAt 2026-10-04) and keep lastReviewed 2026-10-03, the earlier and so stricter date for the review window; the register therefore validated from 2026-10-04 until P1-18 added US entries recorded 2026-10-07 to 2026-10-12, and validates from 2026-10-12. A keyDate whose basis names a dated program receipt (research/<station>/digest.json, read 2026-10-03) counts as read in the 2026-10-03 review; its url and retrievedAt are the receipt's. Program receipts are cited as program-records/2026-10-03/<path>: a name for the 2026-10-03 program records, which are held outside the repository, not a path in it. status \"superseded\" also covers revoked and withdrawn instruments; taskStatus says which. A keyDate with observation=true records a retrieval observation, not a legal date, and is not a calendar event. supersedes/supersededBy hold register entry ids only; supersedesInstruments names predecessors that have no entry.",
-    "officialHostsNote": "Every source URL's hostname must equal an officialHosts entry or be a subdomain of one: regulators, legislatures, official journals and standards bodies. Secondary or commentary sites are not sources. finra.org is a self-regulatory organisation, cited only for its own rules; oecd.org, oecd.ai and coe.int are the intergovernmental publishers of their own instruments; etsi.org is a European standards organisation. Singapore’s Prime Minister’s Office publishes the original government announcement of its generative AI framework. aiverifyfoundation.sg was proposed and rejected (a foundation, not a regulator). consumerfinance.gov (Consumer Financial Protection Bureau), dfs.ny.gov (New York State Department of Financial Services) and cms.gov (Centers for Medicare & Medicaid Services) are regulators, added by P1-18 for Sid's approval.",
-    "officialHosts": ["europa.eu", "nist.gov", "iso.org", "federalregister.gov", "hhs.gov", "healthit.gov", "fda.gov", "nerc.com", "ferc.gov", "sec.gov", "ed.gov", "nhtsa.gov", "transportation.gov", "leg.colorado.gov", "capitol.texas.gov", "leginfo.legislature.ca.gov", "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "pcisecuritystandards.org", "cac.gov.cn", "planalto.gov.br", "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk", "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "www.pmo.gov.sg", "coe.int", "oecd.org", "oecd.ai", "etsi.org", "whitehouse.gov", "ecfr.gov", "govinfo.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov", "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov", "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov", "consumerfinance.gov", "dfs.ny.gov", "cms.gov", "courts.ca.gov", "psychology.ca.gov", "sd38.senate.ca.gov", "www.caloes.ca.gov", "www.dmhc.ca.gov", "www.mbc.ca.gov", "www.nysenate.gov"]
+    "officialHostsNote": "Every source URL's hostname must equal an officialHosts entry or be a subdomain of one: regulators, legislatures, official journals and standards bodies. Secondary or commentary sites are not sources. finra.org is a self-regulatory organisation, cited only for its own rules; oecd.org, oecd.ai and coe.int are the intergovernmental publishers of their own instruments; etsi.org is a European standards organisation. Singapore’s Prime Minister’s Office publishes the original government announcement of its generative AI framework. aiverifyfoundation.sg was proposed and rejected (a foundation, not a regulator). consumerfinance.gov (Consumer Financial Protection Bureau), dfs.ny.gov (New York State Department of Financial Services) and cms.gov (Centers for Medicare & Medicaid Services) are regulators, added by P1-18 for Sid's approval. The US Department of Justice publishes its own task force memorandum at www.justice.gov.",
+    "officialHosts": ["europa.eu", "nist.gov", "iso.org", "federalregister.gov", "hhs.gov", "healthit.gov", "fda.gov", "nerc.com", "ferc.gov", "sec.gov", "ed.gov", "nhtsa.gov", "transportation.gov", "leg.colorado.gov", "capitol.texas.gov", "leginfo.legislature.ca.gov", "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "pcisecuritystandards.org", "cac.gov.cn", "planalto.gov.br", "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk", "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "www.pmo.gov.sg", "coe.int", "oecd.org", "oecd.ai", "etsi.org", "whitehouse.gov", "ecfr.gov", "govinfo.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov", "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov", "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov", "consumerfinance.gov", "dfs.ny.gov", "cms.gov", "courts.ca.gov", "psychology.ca.gov", "sd38.senate.ca.gov", "www.caloes.ca.gov", "www.dmhc.ca.gov", "www.mbc.ca.gov", "www.nysenate.gov", "www.justice.gov"]
   },
   "entries": [
     {
@@ -844,29 +844,31 @@
       "id": "eu-csrd",
       "jurisdiction": "EU",
       "instrument": "Corporate Sustainability Reporting Directive (with ESRS) as amended by Omnibus I",
-      "citation": "Directive (EU) 2022/2464 (CELEX 32022L2464); Stop-the-clock Directive (EU) 2025/794; Omnibus I Directive (EU) 2026/470 (CELEX 32026L0470)",
+      "citation": "Directive (EU) 2022/2464 as amended by Directives (EU) 2025/794 and 2026/470. Directive 2013/34/EU, Article 19a. Delegated Regulation (EU) 2026/1563.",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["environment", "mobility", "wealth"],
       "agentObligations": [
-        { "ref": "Art. 19a", "summary": "In-scope undertakings report sustainability information per ESRS (scope narrowed by Omnibus I to >1,000 employees and >EUR 450m turnover).", "verified": true, "basis": "Article 19a heading in OJ text (CELEX 32022L2464) read 2026-10-04: Sustainability reporting" }
+        { "ref": "Art. 19a(1)", "summary": "The amended individual reporting rule covers undertakings with over EUR 450 million net turnover and over 1,000 employees on average. Report sustainability impacts and effects on the business in the management report. Check national implementation, financial year, exceptions and separate group rules.", "verified": true, "basis": "Directive (EU) 2026/470, Art. 2(4)(a), replacing the first subparagraph of Art. 19a(1) in Directive 2013/34/EU. Articles 3 and 5 address timing and transposition. (read 2026-12-16)" },
+        { "ref": "ESRS transition, Arts. 2–3", "summary": "For financial years starting in 2026, covered undertakings may use either version of the standards specified in Article 2 and must identify the version used. The revised standards apply to financial years starting from 1 January 2027.", "verified": true, "basis": "Delegated Regulation (EU) 2026/1563, Articles 2(1)–(2) and 3 distinguish the transition from the general start date. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "stopTheClockInForce", "date": "2025-04-17", "event": "Stop-the-clock Directive (EU) 2025/794 in force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32025L0794", "retrievedAt": "2026-10-04T05:07:07Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "omnibusIPublished", "date": "2026-02-26", "event": "Directive (EU) 2026/470 published", "verified": true, "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2025/0045(COD)", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/wealth/digest.json#instruments[45] (read 2026-10-03; not re-read in this run)" },
-        { "id": "omnibusIEntryIntoForce", "date": "2026-03-18", "event": "Omnibus I in force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026L0470", "retrievedAt": "2026-10-04T05:07:07Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "revisedEsrsAdopted", "date": "2026-07-03", "event": "Commission adopts revised ESRS delegated act", "verified": false, "url": "https://publications.europa.eu/resource/celex/32025L0794", "retrievedAt": "2026-10-04T05:07:07Z", "basis": "not confirmed", "note": "only an EFRAG page supports this date; EFRAG is not an official host; url is the entry's primary source; the date is not stated on this page." },
-        { "id": "revisedEsrsApply", "date": "2027-01-01", "event": "Revised ESRS apply to financial years starting on/after this date", "verified": false, "url": "https://publications.europa.eu/resource/celex/32025L0794", "retrievedAt": "2026-10-04T05:07:07Z", "basis": "not confirmed", "note": "only an EFRAG page supports this date; url is the entry's primary source; the date is not stated on this page." }
+        { "id": "stopTheClockInForce", "date": "2025-04-17", "event": "The directive postponing certain reporting deadlines entered into force.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2025/794/oj/eng", "retrievedAt": "2026-12-16", "basis": "Directive (EU) 2025/794, Article 4 and EUR-Lex date of effect. (read 2026-12-16)" },
+        { "id": "omnibusIPublished", "date": "2026-02-26", "event": "The Official Journal published Directive (EU) 2026/470.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2026/470/oj/eng", "retrievedAt": "2026-12-16", "basis": "OJ L, 2026/470, 26 February 2026. (read 2026-12-16)" },
+        { "id": "omnibusIEntryIntoForce", "date": "2026-03-18", "event": "Directive (EU) 2026/470 entered into force. Check the relevant national provisions before applying the new thresholds.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2026/470/oj/eng", "retrievedAt": "2026-12-16", "basis": "Article 6 and EUR-Lex date of effect, 18 March 2026. (read 2026-12-16)" },
+        { "id": "revisedEsrsAdopted", "date": "2026-07-03", "event": "The Commission adopted the revised European Sustainability Reporting Standards.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1563", "retrievedAt": "2026-12-16", "basis": "Date in the title and signature block, Brussels, 3 July 2026. (read 2026-12-16)" },
+        { "id": "revisedEsrsApply", "date": "2027-01-01", "event": "The revised standards apply to financial years beginning on or after this date.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1563", "retrievedAt": "2026-12-16", "basis": "Article 3. Article 2 describes the separate option for years starting in 2026. (read 2026-12-16)" },
+        { "id": "revisedEsrsEntryIntoForce", "date": "2026-11-10", "event": "Delegated Regulation (EU) 2026/1563 entered into force.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1563", "retrievedAt": "2026-12-16", "basis": "Article 3 expressly gives 10 November 2026. (read 2026-12-16)" },
+        { "id": "omnibusIReportingTransposition", "date": "2027-03-19", "event": "Member States must transpose Articles 1 to 3 by this date.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dir/2026/470/oj/eng", "retrievedAt": "2026-12-16", "basis": "Directive (EU) 2026/470, Article 5(1), first subparagraph. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32025L0794", "url": "https://publications.europa.eu/resource/celex/32025L0794", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:07Z", "fetched": true },
-        { "title": "OEIL 2025/0045(COD) Omnibus I", "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2025/0045(COD)", "publisher": "European Parliament", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32026L0470", "url": "https://publications.europa.eu/resource/celex/32026L0470", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:07Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32022L2464", "url": "https://publications.europa.eu/resource/celex/32022L2464", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:08Z", "fetched": true }
+        { "title": "Directive (EU) 2025/794, postponement of reporting dates", "url": "https://eur-lex.europa.eu/eli/dir/2025/794/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Directive (EU) 2026/470, changes to sustainability reporting", "url": "https://eur-lex.europa.eu/eli/dir/2026/470/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Delegated Regulation (EU) 2026/1563, simplified sustainability reporting standards", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1563", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Revised ESRS dates come from EFRAG pages only; the delegated act was not read in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["circular-economy", "farm-to-fork", "material-to-machines", "sip-to-sanitation", "ubiquity-to-utility", "virtual-infrastructure", "weave-to-wear"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-csrd"],
@@ -1672,23 +1674,24 @@
     {
       "id": "eu-european-democracy-shield",
       "jurisdiction": "EU",
-      "instrument": "European Democracy Shield (Commission communication)",
-      "citation": "Commission communication of 12 November 2025 (policy package; no binding act verified)",
+      "instrument": "European Democracy Shield (Joint Communication)",
+      "citation": "JOIN(2025) 791 final, 12 November 2025 (CELEX 52025JC0791)",
       "bindingForce": "voluntary",
       "status": "published",
       "stations": ["governance"],
       "agentObligations": [
-        { "ref": "None verified", "summary": "Policy package; no binding obligations verified.", "verified": false, "basis": "not verified: no binding act identified" }
+        { "ref": "Policy context", "summary": "Policy context for election information tools. The Commission describes plans for fact checking, crisis coordination and an updated elections toolkit. Check the relevant binding rules separately.", "verified": true, "basis": "JOIN(2025) 791 final, document form and title. Commission notice of 12 November 2025, sections on information integrity and elections. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "adopted", "date": "2025-11-12", "event": "Democracy package adopted", "verified": true, "url": "https://commission.europa.eu/news-and-media/news/stronger-measures-protect-our-democracy-and-civil-society-2025-11-12_en", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[38] (read 2026-10-03; not re-read in this run)" }
+        { "id": "adopted", "date": "2025-11-12", "event": "The Commission and the High Representative presented the European Democracy Shield.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A52025JC0791", "retrievedAt": "2026-12-16", "basis": "JOIN(2025) 791 final, cover, Brussels, 12 November 2025. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "European Commission: Stronger measures to protect our democracy and civil society (European Democracy Shield), 12 Nov 2025", "url": "https://commission.europa.eu/news-and-media/news/stronger-measures-protect-our-democracy-and-civil-society-2025-11-12_en", "publisher": "European Commission", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "European Democracy Shield, Joint Communication JOIN(2025) 791 final", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A52025JC0791", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Stronger measures to protect our democracy and civil society", "url": "https://commission.europa.eu/news-and-media/news/stronger-measures-protect-our-democracy-and-civil-society-2025-11-12_en", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Policy package only; no binding obligations verified."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["dance-of-democracy"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -1834,25 +1837,26 @@
       "id": "eu-psr-psd3",
       "jurisdiction": "EU",
       "instrument": "Payment Services Regulation and Payment Services Directive 3 (proposals)",
-      "citation": "Proposals COM(2023) 367 (PSR) and COM(2023) 366 (PSD3); procedure 2023/0209(COD)",
+      "citation": "2023/0209(COD) and 2023/0210(COD). Parliament recommendations A10-0323/2026 and A10-0322/2026.",
       "bindingForce": "binding",
       "status": "proposed",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Proposal", "summary": "Not yet law; no obligations encoded.", "verified": false, "basis": "not verified: proposal not adopted" }
+        { "ref": "Legislative status", "summary": "The committees recommended the texts for a second reading. Keep these proposals separate from current payment rules until final adoption, publication and the relevant start dates are confirmed.", "verified": false, "basis": "Parliament procedure files for PSD3 and PSR, key events through 3 December 2026 and procedure status. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "provisionalAgreement", "date": "2025-11-27", "event": "Provisional political agreement", "verified": true, "url": "https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/wealth/digest.json#instruments[17] (read 2026-10-03; not re-read in this run)" },
-        { "id": "committeeApproval", "date": "2026-05-05", "event": "Committee approval of agreed text", "verified": true, "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023/0209(COD)", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/wealth/digest.json#instruments[17] (read 2026-10-03; not re-read in this run)" },
-        { "id": "indicativePlenary", "date": "2026-12-14", "event": "Indicative plenary sitting", "verified": true, "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023/0209(COD)", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/wealth/digest.json#instruments[17] (read 2026-10-03; not re-read in this run)" }
+        { "id": "provisionalAgreement", "date": "2025-11-27", "event": "Parliament and Council reached a provisional political agreement.", "verified": true, "url": "https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001", "retrievedAt": "2026-12-16", "basis": "Legislative Train, account of the negotiations of 27 November 2025. (read 2026-12-16)" },
+        { "id": "committeeApproval", "date": "2026-05-05", "event": "The committee approved the agreed texts.", "verified": true, "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0209%28COD%29", "retrievedAt": "2026-12-16", "basis": "Both Parliament procedure files, key events of 5 May 2026. (read 2026-12-16)" },
+        { "id": "secondReadingRecommendations", "date": "2026-12-03", "event": "The committee tabled second-reading recommendations for both proposals.", "verified": true, "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0210%28COD%29", "retrievedAt": "2026-12-16", "basis": "Parliament key events, A10-0322/2026 and A10-0323/2026. This replaces an indicative plenary date. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "EP Legislative Train: revision of EU rules on payment services", "url": "https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001", "publisher": "European Parliament", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "OEIL 2023/0209(COD) Payment Services Regulation", "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023/0209(COD)", "publisher": "European Parliament", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Legislative Train, revision of EU payment services rules", "url": "https://www.europarl.europa.eu/legislative-train/theme-economic-and-monetary-affairs-econ/file-revision-of-eu-rules-on-payment-services?sid=10001", "publisher": "European Parliament", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Payment and electronic money services, PSD3, procedure 2023/0209(COD)", "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0209%28COD%29", "publisher": "European Parliament", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Payment services, PSR, procedure 2023/0210(COD)", "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0210%28COD%29", "publisher": "European Parliament", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Not adopted as of 2026-10-03 per the wealth digest; Cellar returned 300 (multiple expressions) for the proposal CELEX in this run."],
+      "openQuestions": ["Verify both plenary outcomes, the final texts in the Official Journal and applicable dates before using these proposals as law. The two procedure files reviewed on 16 December 2026 showed recommendations tabled and a second reading pending."],
       "affectedPacks": ["digital-payments"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -2064,17 +2068,17 @@
       "status": "published",
       "stations": ["mobility", "technology"],
       "agentObligations": [
-        { "ref": "Provisions 5.1-5.13", "summary": "Baseline consumer-IoT security provisions (no universal default passwords, vulnerability disclosure, software updates).", "verified": false, "basis": "not verified: standard text not read; etsi.org deliverable is a PDF file download" }
+        { "ref": "Provisions 5.1-5.13", "summary": "For consumer connected devices, check how credentials are assigned, how reported vulnerabilities are handled and how software is kept up to date. Check each provision for its conditions and strength.", "verified": true, "basis": "EN 303 645 V3.1.3, clauses 5.1 to 5.3 within the baseline at 5.1 to 5.13. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "v3_1_3", "date": "2024-09", "event": "V3.1.3 published", "verified": false, "url": "https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[37] (read 2026-10-03; not re-read in this run)", "note": "digest marks it unverified" }
+        { "id": "v3_1_3", "date": "2024-09", "event": "Edition V3.1.3 of the European Standard", "verified": true, "url": "https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf", "retrievedAt": "2026-12-16", "basis": "Edition and month on the cover of EN 303 645 V3.1.3. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "ETSI EN 303 645 V3.1.3 (2024-09)", "url": "https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf", "publisher": "ETSI", "retrievedAt": "2026-10-03", "fetched": false, "note": "cited by the station digest; not confirmed" }
+        { "title": "ETSI EN 303 645 V3.1.3, baseline requirements for consumer IoT", "url": "https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf", "publisher": "ETSI", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Edition read from the etsi.org deliver listing by the mobility digest (unverified); the PDF was not downloaded in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["privacy-security-mobility"],
       "codeSurfaces": [],
       "catalogueIds": ["etsi-en-303-645"],
@@ -2084,29 +2088,30 @@
       "id": "coe-ai-convention",
       "jurisdiction": "International (Council of Europe)",
       "instrument": "Framework Convention on Artificial Intelligence and Human Rights, Democracy and the Rule of Law",
-      "citation": "CETS No. 225; EU conclusion by Council Decision (EU) 2026/1080 (CELEX 32026D1080); text in OJ L 2026/1081 (CELEX 22026A01081)",
+      "citation": "Council of Europe Treaty Series 225, Articles 8, 14–16 and 30. OJ L 2026/1081.",
       "bindingForce": "binding",
       "status": "published",
       "stations": ["governance", "technology"],
       "agentObligations": [
-        { "ref": "Art. 8", "summary": "Transparency and oversight tailored to context, incl. identification of AI-generated content.", "verified": true, "basis": "Article 8 heading in OJ text (CELEX 22026A01081) read 2026-10-04: Transparency and oversight" },
-        { "ref": "Art. 14", "summary": "Accessible and effective remedies for human-rights violations from AI system activities.", "verified": true, "basis": "Article 14 heading in OJ text (CELEX 22026A01081) read 2026-10-04: Remedies" },
-        { "ref": "Art. 15", "summary": "Procedural safeguards, incl. notice to persons interacting with an AI system.", "verified": true, "basis": "Article 15 heading in OJ text (CELEX 22026A01081) read 2026-10-04: Procedural safeguards" },
-        { "ref": "Art. 16", "summary": "Risk and impact management framework.", "verified": true, "basis": "Article 16 heading in OJ text (CELEX 22026A01081) read 2026-10-04: Risk and impact management framework" }
+        { "ref": "Art. 8", "summary": "Parties must provide transparency and oversight suited to the use of the system, including how people can identify AI-generated content.", "verified": true, "basis": "Article 8 addresses the context and risks of a system. Verify the party’s status and implementation before applying it. (read 2026-12-16)" },
+        { "ref": "Art. 14", "summary": "Within the limits set by the treaty, parties must provide accessible and effective remedies for human rights violations involving AI, including a way to complain to competent authorities.", "verified": true, "basis": "Article 14(1)–(2) addresses international obligations, domestic law and complaints. (read 2026-12-16)" },
+        { "ref": "Art. 15", "summary": "Parties must provide safeguards for significant impacts on human rights. They should seek to tell people when they are interacting with AI, as appropriate to the context.", "verified": true, "basis": "Article 15(1)–(2) distinguishes procedural guarantees from the notification standard. (read 2026-12-16)" },
+        { "ref": "Art. 16", "summary": "Parties must provide for risk and impact assessment and mitigation throughout the AI system’s life, with measures proportionate to the risks.", "verified": true, "basis": "Article 16, risk and impact management framework. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "euSignature", "date": "2024-09-05", "event": "Signed on behalf of the EU (Council Decision (EU) 2026/1080, recital 1)", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026D1080", "retrievedAt": "2026-10-04T05:07:41Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" },
-        { "id": "euConclusion", "date": "2026-04-21", "event": "Council Decision (EU) 2026/1080 on conclusion", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026D1080", "retrievedAt": "2026-10-04T05:07:40Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "ojText", "date": "2026-05-13", "event": "Convention text published in OJ L 2026/1081", "verified": true, "url": "https://publications.europa.eu/resource/celex/22026A01081", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[9] (read 2026-10-03; not re-read in this run)" }
+        { "id": "euSignature", "date": "2024-09-05", "event": "The EU signed the convention, subject to conclusion.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "retrievedAt": "2026-12-16", "basis": "Council Decision (EU) 2026/1080, recital on signature on behalf of the Union. (read 2026-12-16)" },
+        { "id": "euConclusion", "date": "2026-04-21", "event": "The Council adopted its decision approving conclusion on behalf of the EU.", "verified": true, "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "retrievedAt": "2026-12-16", "basis": "Decision (EU) 2026/1080, title and Article 1. (read 2026-12-16)" },
+        { "id": "ojText", "date": "2026-05-13", "event": "The EU Official Journal published the convention text.", "verified": true, "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng", "retrievedAt": "2026-12-16", "basis": "OJ L 2026/1081, 13 May 2026. (read 2026-12-16)" },
+        { "id": "albaniaRatification", "date": "2026-12-11", "event": "Albania ratified the convention. Check the separate entry into force conditions.", "verified": true, "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary", "retrievedAt": "2026-12-16", "basis": "Treaty Office monthly summary, 11 December 2026, CETS 225. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32026D1080", "url": "https://publications.europa.eu/resource/celex/32026D1080", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:41Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 22026A01081", "url": "https://publications.europa.eu/resource/celex/22026A01081", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "Council of Europe Treaty Office: signatures and ratifications of CETS No. 225", "url": "https://www.coe.int/en/web/conventions/full-list?module=signatures-by-treaty&treatynum=225", "publisher": "Council of Europe", "retrievedAt": "2026-10-04", "fetched": false, "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03" }
+        { "title": "Council Decision (EU) 2026/1080 on conclusion by the European Union", "url": "https://eur-lex.europa.eu/eli/dec/2026/1080/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Framework Convention, OJ L 2026/1081", "url": "https://eur-lex.europa.eu/eli/agree_internation/2026/1081/oj/eng", "publisher": "Official Journal of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Treaty Office, December 2026 update on signatures and ratifications", "url": "https://www.coe.int/en/web/conventions/recent-changes-for-treaties-monthly-summary", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Entry into force needs five ratifications incl. three CoE member States (Art. 30(3), read in the OJ text); Cellar flags the Convention not in force for the EU; ratification count unread (coe.int HTTP 403)."],
+      "openQuestions": ["Check the current deposit count and each party’s status with the Treaty Office. Article 30(3) requires five consents, including at least three Council of Europe member states. Entry into force is the first day of the month after a further three months. The reviewed records do not establish that date."],
       "affectedPacks": ["dance-of-democracy", "digital-citizens-rights", "petition-to-law"],
       "codeSurfaces": [],
       "catalogueIds": ["coe-ai-convention"],
@@ -2115,23 +2120,24 @@
     {
       "id": "coe-rec-2017-5",
       "jurisdiction": "International (Council of Europe)",
-      "instrument": "Committee of Ministers Recommendation CM/Rec(2017)5",
+      "instrument": "Committee of Ministers Recommendation CM/Rec(2017)5 on standards for e-voting",
       "citation": "CM/Rec(2017)5",
       "bindingForce": "voluntary",
       "status": "published",
       "stations": ["governance"],
       "agentObligations": [
-        { "ref": "Recommendation", "summary": "Not asserted: subject matter unconfirmed (governance digest believes it is the e-voting standards recommendation, not algorithmic transparency).", "verified": false, "basis": "not verified: coe.int returned HTTP 403" }
+        { "ref": "Appendix I, standards 1 and 2", "summary": "For electronic voting, review whether voters can understand the interface and whether people with disabilities can vote independently where practicable. This recommendation is specific to voting systems.", "verified": true, "basis": "Appendix I, standards 1 and 2 on universal suffrage. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "adopted", "date": "2017", "event": "Adopted (year from citation only)", "verified": false, "url": "https://www.coe.int/en/web/cm", "retrievedAt": "2026-10-04", "basis": "not confirmed", "note": "coe.int returned HTTP 403; url is the entry's primary source; the date is not stated on this page." }
+        { "id": "adopted", "date": "2017-06-14", "event": "Committee of Ministers adopted the e-voting recommendation", "verified": true, "url": "https://search.coe.int/cm?i=0900001680726f6f", "retrievedAt": "2026-12-16", "basis": "CM/Rec(2017)5 adoption line, 1289th meeting. Confirmed in the Council announcement. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Council of Europe Committee of Ministers", "url": "https://www.coe.int/en/web/cm", "publisher": "Council of Europe", "retrievedAt": "2026-10-04", "fetched": false, "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03" }
+        { "title": "CM/Rec(2017)5 on standards for e-voting", "url": "https://search.coe.int/cm?i=0900001680726f6f", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Council of Europe adoption announcement", "url": "https://www.coe.int/en/web/portal/-/council-of-europe-adopts-new-recommendation-on-standards-for-e-voting", "publisher": "Council of Europe", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["coe.int unreachable (HTTP 403); subject and adoption date unconfirmed; pack citation may be a mis-description."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["dance-of-democracy"],
       "codeSurfaces": [],
       "catalogueIds": ["coe-rec-2017-5"],
@@ -2172,17 +2178,17 @@
       "status": "published",
       "stations": ["governance"],
       "agentObligations": [
-        { "ref": "Principles 1-12", "summary": "Public-governance principles for PPPs in groups A-C (institutional framework, value for money, budgetary process).", "verified": false, "basis": "not verified: OECD instrument text not readable in this run" }
+        { "ref": "Principles 1-12", "summary": "When evaluating a public-private partnership, identify the public bodies responsible, assess value for money and show fiscal risks in the budget. Use these principles to review procurement.", "verified": true, "basis": "OECD/LEGAL/0392, part I, groups A to C, principles 1 to 12. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "adopted", "date": "2012-05-04", "event": "Adopted by OECD Council", "verified": true, "url": "https://legalinstruments.oecd.org/api/print?ids=275&lang=en", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[32] (read 2026-10-03; not re-read in this run)" }
+        { "id": "adopted", "date": "2012-05-04", "event": "OECD Council adopted the recommendation", "verified": true, "url": "https://legalinstruments.oecd.org/public/doc/275/275.en.pdf", "retrievedAt": "2026-12-16", "basis": "OECD/LEGAL/0392, background on adoption, page 3. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "OECD Recommendation of the Council on Principles for Public Governance of PPPs, OECD/LEGAL/0392 (4 May 2012)", "url": "https://legalinstruments.oecd.org/api/print?ids=275&lang=en", "publisher": "OECD", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Recommendation of the Council on Principles for Public Governance of Public-Private Partnerships", "url": "https://legalinstruments.oecd.org/public/doc/275/275.en.pdf", "publisher": "OECD", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["OECD instrument page not readable in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["public-private-collaboration"],
       "codeSurfaces": [],
       "catalogueIds": ["oecd-ppp"],
@@ -2197,22 +2203,24 @@
       "status": "partially-applicable",
       "stations": ["health", "education", "environment", "mobility", "governance", "technology", "wealth"],
       "agentObligations": [
-        { "ref": "s.80 (UK GDPR Arts. 22A-22D)", "summary": "Significant decisions based solely on automated processing require safeguards: information about the decision, ability to make representations and contest, and human intervention.", "verified": true, "basis": "official page read 2026-10-04: https://www.gov.uk/guidance/data-use-and-access-act-2025-data-protection-and-privacy-changes" }
+        { "ref": "s.80 (UK GDPR Arts. 22A-22D)", "summary": "For a significant decision made without meaningful human involvement, give information about it and let the person respond, challenge it and obtain human intervention. Check the separate restrictions on special category data.", "verified": true, "basis": "Section 80, UK GDPR Articles 22A to 22C. Check Article 22B for limits before relying on safeguards alone. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "royalAssent", "date": "2025-06-19", "event": "Royal Assent", "verified": true, "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement", "retrievedAt": "2026-10-03T17:05:10Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[19] (read 2026-10-03; not re-read in this run)" },
-        { "id": "commencementNo6", "date": "2026-02-05", "event": "Commencement No. 6: most remaining data protection provisions in force", "verified": true, "url": "https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2026/02/statement-on-the-commencement-of-the-data-use-and-access-act-duaa/", "retrievedAt": "2026-10-04", "basis": "official page read 2026-10-04: ICO statement on the commencement of the Data (Use and Access) Act (5 February 2026)" },
-        { "id": "complaintsProcedure", "date": "2026-06-19", "event": "Complaints procedure provisions due (per ICO statement)", "verified": true, "url": "https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2026/02/statement-on-the-commencement-of-the-data-use-and-access-act-duaa/", "retrievedAt": "2026-10-04", "basis": "official page read 2026-10-04: ICO statement on the commencement of the Data (Use and Access) Act (5 February 2026)" },
-        { "id": "s80Commencement", "date": "2026", "event": "Commencement of s.80 (Arts. 22A-22D)", "verified": false, "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement", "retrievedAt": "2026-10-03T17:05:10Z", "basis": "not confirmed", "note": "neither the GOV.UK commencement page nor the ICO statement names s.80; legislation.gov.uk returned a bot challenge (HTTP 202); url is the entry's primary source; the date is not stated on this page." }
+        { "id": "royalAssent", "date": "2025-06-19", "event": "Royal Assent. Specified powers to make regulations took effect.", "verified": true, "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement", "retrievedAt": "2026-12-16", "basis": "UK Government commencement plan and section 142(1) and (2)(h). (read 2026-12-16)" },
+        { "id": "commencementNo6", "date": "2026-02-05", "event": "Commencement No. 6 brought further provisions into force", "verified": true, "url": "https://www.legislation.gov.uk/uksi/2026/82/made", "retrievedAt": "2026-12-16", "basis": "SI 2026/82 regulation 2 and the UK Government commencement plan. (read 2026-12-16)" },
+        { "id": "complaintsProcedure", "date": "2026-06-19", "event": "Section 103 complaints provisions in force to the extent still outstanding, subject to regulation 7", "verified": true, "url": "https://www.legislation.gov.uk/ukpga/2025/18/section/103", "retrievedAt": "2026-12-16", "basis": "Section 103 commencement note I2, SI 2026/82 regulation 3(a) with regulation 7. (read 2026-12-16)" },
+        { "id": "s80Commencement", "date": "2026-02-05", "event": "Section 80 took effect to the extent still outstanding. Regulation 5 preserves specified earlier decisions.", "verified": true, "url": "https://www.legislation.gov.uk/ukpga/2025/18/section/80", "retrievedAt": "2026-12-16", "basis": "Section 80 notes I1 and I2. SI 2026/82 regulations 2(j) and 5 preserve the specified decisions made before this date under the former rules. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "GOV.UK - Data (Use and Access) Act 2025: plans for commencement", "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement", "publisher": "UK Government", "retrievedAt": "2026-10-03T17:05:10Z", "fetched": true },
-        { "title": "ICO statement on the commencement of the Data (Use and Access) Act (5 February 2026)", "url": "https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2026/02/statement-on-the-commencement-of-the-data-use-and-access-act-duaa/", "publisher": "Information Commissioner's Office", "retrievedAt": "2026-10-04", "fetched": true },
-        { "title": "Data (Use and Access) Act 2025: data protection and privacy changes", "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-data-protection-and-privacy-changes", "publisher": "UK Government", "retrievedAt": "2026-10-04", "fetched": true }
+        { "title": "Act commencement plan and Royal Assent", "url": "https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement", "publisher": "UK Government", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Section 80 and commencement notes I1 and I2", "url": "https://www.legislation.gov.uk/ukpga/2025/18/section/80", "publisher": "The National Archives", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Commencement No. 6, transitional and saving provisions", "url": "https://www.legislation.gov.uk/uksi/2026/82/made", "publisher": "The National Archives", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Section 103 and commencement notes I1 and I2", "url": "https://www.legislation.gov.uk/ukpga/2025/18/section/103", "publisher": "The National Archives", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Section 142 on commencement", "url": "https://www.legislation.gov.uk/ukpga/2025/18/section/142", "publisher": "The National Archives", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Whether s.80 (automated decision-making) has commenced was not confirmed from an official page.", "No UK AI-specific statute verified."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": [],
       "codeSurfaces": ["globalRegulatory"],
       "catalogueIds": [],
@@ -2249,29 +2257,31 @@
       "id": "kr-ai-basic-act",
       "jurisdiction": "KR",
       "instrument": "Framework Act on the Development of Artificial Intelligence and Establishment of a Foundation for Trust (AI Basic Act)",
-      "citation": "법률 제20676호 (2025-01-21), as amended by 법률 제21311호",
+      "citation": "Act 20676 as amended by Act 21311, Article 31 and Enforcement Decree 36580, Article 23",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["health", "education", "environment", "mobility", "governance", "technology", "wealth"],
       "agentObligations": [
-        { "ref": "Prior notice (article not read)", "summary": "Operators providing products or services using high-impact or generative AI notify users in advance.", "verified": true, "basis": "official page read 2026-10-04: https://www.korea.kr/news/policyNewsView.do?newsId=148958380" },
-        { "ref": "Labelling (article not read)", "summary": "Generative AI outputs are marked; deepfake outputs carry a visible mark.", "verified": true, "basis": "official page read 2026-10-04: https://www.korea.kr/news/policyNewsView.do?newsId=148958380" },
-        { "ref": "Enforcement grace period", "summary": "MSIT announced a regulatory grace period of at least one year for fines, limited to exceptional serious cases.", "verified": true, "basis": "official page read 2026-10-04: https://www.korea.kr/news/policyNewsView.do?newsId=148958380" }
+        { "ref": "Act Art. 31(1), Decree Art. 23", "summary": "Operators offering products or services based on high-impact or generative AI must notify users in advance. Check the applicable exceptions, including clear AI use, purely internal use by the operator and ministry notices. Record which exception applies and why.", "verified": true, "basis": "Act Article 31(1) and (4). Decree Article 23(1) and (4) lists methods and possible full or partial exceptions. (read 2026-12-16)" },
+        { "ref": "Act Art. 31(2)–(4), Decree Art. 23", "summary": "Mark generative AI outputs. A machine-readable mark also needs at least one user notice. Disclose realistic synthetic sound, images or video clearly for the intended audience. Creative works can use a notice that preserves the experience.", "verified": true, "basis": "Article 31(2) to (4) and Decree Article 23(2) to (4) cover marking options, accessibility and exceptions. (read 2026-12-16)" },
+        { "ref": "Ministry announcement, 21 January 2026", "summary": "The ministry announced at least one year of initial guidance on fines and fact-finding, with investigations in exceptional serious cases. Keep the duties in place and check current enforcement before launch.", "verified": true, "basis": "Korea Policy Briefing, 21 January 2026, section on the initial guidance period. A policy statement does not amend the Act. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "promulgated", "date": "2025-01-21", "event": "Promulgated as Act No. 20676", "verified": true, "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "retrievedAt": "2026-10-04", "basis": "official page read 2026-10-04: 인공지능 발전과 신뢰 기반 조성 등에 관한 기본법 (법률 제20676호)" },
-        { "id": "partialAmendment", "date": "2026-01-20", "event": "Partial amendment, Act No. 21311", "verified": true, "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsId=014820&efYd=20260122&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0", "retrievedAt": "2026-10-03T17:06:18Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[21] (read 2026-10-03; not re-read in this run)" },
-        { "id": "inForce", "date": "2026-01-22", "event": "Enforcement date", "verified": true, "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "retrievedAt": "2026-10-04", "basis": "official page read 2026-10-04: 인공지능 발전과 신뢰 기반 조성 등에 관한 기본법 (법률 제20676호)" },
-        { "id": "laterVersion", "date": "2026-07-21", "event": "Later version in force", "verified": true, "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsId=014820&efYd=20260122&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0", "retrievedAt": "2026-10-03T17:06:18Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[21] (read 2026-10-03; not re-read in this run)" }
+        { "id": "promulgated", "date": "2025-01-21", "event": "Act 20676 promulgated", "verified": true, "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "retrievedAt": "2026-12-16", "basis": "Original text header, enactment. (read 2026-12-16)" },
+        { "id": "partialAmendment", "date": "2026-01-20", "event": "Act 21311 promulgated", "verified": true, "url": "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031809497", "retrievedAt": "2026-12-16", "basis": "Article 31 header, partial amendment. (read 2026-12-16)" },
+        { "id": "inForce", "date": "2026-01-22", "event": "Original Act in force", "verified": true, "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "retrievedAt": "2026-12-16", "basis": "Act 20676 commencement header. (read 2026-12-16)" },
+        { "id": "laterVersion", "date": "2026-07-21", "event": "Amended text of the Act in force", "verified": true, "url": "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031809497", "retrievedAt": "2026-12-16", "basis": "Effective date on Article 31. (read 2026-12-16)" },
+        { "id": "decree36580", "date": "2026-08-20", "event": "Reviewed version of the enforcement decree in force", "verified": true, "url": "https://www.law.go.kr/lsLinkCommonInfo.do?lspttninfSeq=198075", "retrievedAt": "2026-12-16", "basis": "Article 23 commencement header. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "인공지능 발전과 신뢰 기반 조성 등에 관한 기본법 (법률 제20676호)", "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "publisher": "Ministry of Government Legislation (Korea)", "retrievedAt": "2026-10-04", "fetched": true },
-        { "title": "Korea Law Information Center - Framework Act on the Development of AI and Establishment of Trust (인공지능 발전과 신뢰 기반 조성 등에 관한 기본법)", "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsId=014820&efYd=20260122&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0", "publisher": "Ministry of Government Legislation (Korea)", "retrievedAt": "2026-10-03T17:06:18Z", "fetched": true },
-        { "title": "'인공지능기본법' 22일 시행 (MSIT policy news, 22 January 2026)", "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148958380", "publisher": "Government of the Republic of Korea", "retrievedAt": "2026-10-04", "fetched": true }
+        { "title": "Act 20676, original enactment and commencement", "url": "https://www.law.go.kr/lsInfoP.do?lsiSeq=268543", "publisher": "National Law Information Center, Republic of Korea", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Act 21311, Article 31 on AI transparency", "url": "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031809497", "publisher": "National Law Information Center, Republic of Korea", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Enforcement Decree 36580, Article 23", "url": "https://www.law.go.kr/lsLinkCommonInfo.do?lspttninfSeq=198075", "publisher": "National Law Information Center, Republic of Korea", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Ministry implementation and initial enforcement announcement, 21 January 2026", "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148958380", "publisher": "Korea Policy Briefing, Republic of Korea", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Article-level text (law.go.kr body loads dynamically) not read; obligation refs are from the MSIT announcement, not article numbers."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": [],
       "codeSurfaces": ["globalRegulatory.GLOBAL_FRAMEWORKS"],
       "catalogueIds": [],
@@ -2924,29 +2934,30 @@
       "id": "us-eo-14365",
       "jurisdiction": "US",
       "instrument": "Ensuring a National Policy Framework for Artificial Intelligence",
-      "citation": "Executive Order 14365 (90 FR 58499, FR Doc 2025-23092)",
+      "citation": "Executive Order 14365 of 11 December 2025, sections 3–9. Federal Register documents 2025-23092 and 2026-13628.",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["governance", "technology"],
       "agentObligations": [
-        { "ref": "Sec. 3", "summary": "DOJ AI Litigation Task Force challenges State AI laws inconsistent with the order's policy; State laws stay in force until enjoined or preempted, so state entries in this register remain live.", "verified": true },
-        { "ref": "Sec. 4", "summary": "Commerce publishes an evaluation identifying 'onerous' State AI laws (90 days).", "verified": true },
-        { "ref": "Sec. 6", "summary": "FCC to open a proceeding on a federal AI reporting and disclosure standard within 90 days of the Sec. 4 identification.", "verified": true },
-        { "ref": "Sec. 7", "summary": "FTC policy statement on FTC Act s.5 and State laws that require altering truthful AI outputs (90 days); proposed as FR Doc 2026-13628, see us-ftc-ai-accuracy-policy.", "verified": true },
-        { "ref": "Sec. 8(b)", "summary": "The legislative recommendation is not to propose preempting State laws on child safety, compute/data-centre infrastructure, or State procurement and use of AI.", "verified": true }
+        { "ref": "Sec. 3", "summary": "The order assigns challenges to certain state AI laws to a Justice Department task force. Confirm which state rules still apply to the project.", "verified": true, "basis": "Section 3 of the order and the Attorney General’s memorandum of 9 January 2026. (read 2026-12-16)" },
+        { "ref": "Sec. 4", "summary": "The order directs Commerce to evaluate existing state AI laws within 90 days. Verify publication before relying on the evaluation.", "verified": true, "basis": "Section 4 identifies the agency and the period. Section 5 addresses federal funding separately. (read 2026-12-16)" },
+        { "ref": "Sec. 6", "summary": "The FCC chair must start a proceeding on whether to adopt a federal reporting and disclosure standard within 90 days of the section 4 publication.", "verified": true, "basis": "Section 6 sets a trigger tied to publication, separate from the date of the order. (read 2026-12-16)" },
+        { "ref": "Sec. 7", "summary": "The order directs the FTC chair to address unfair or deceptive practices involving AI models. The July notice requested comments on a proposal. Check for later action.", "verified": true, "basis": "Section 7 of the order and the FTC notice of 7 July 2026, ACTION and summary. (read 2026-12-16)" },
+        { "ref": "Sec. 8(b)", "summary": "The legislative recommendation must preserve specified areas of state law, including child safety, state procurement and use of AI, and computing infrastructure subject to the permitting exception.", "verified": true, "basis": "Section 8(b)(i)–(iv) limits the recommendation. Check any later legislation separately. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-12-11-eo-14365-signed", "date": "2025-12-11", "event": "EO 14365 signed", "verified": true, "url": "https://www.federalregister.gov/api/v1/documents/2025-23092.json", "retrievedAt": "2026-10-04T05:05:00Z" },
-        { "id": "2026-01-10-ai-litigation-task-force", "date": "2026-01-10", "event": "AI Litigation Task Force due (30 days, computed)", "verified": true, "url": "https://www.federalregister.gov/documents/full_text/text/2025/12/16/2025-23092.txt", "retrievedAt": "2026-10-04T05:05:00Z" },
-        { "id": "2026-03-11-commerce-evaluation-of-s", "date": "2026-03-11", "event": "Commerce evaluation of State AI laws, BEAD Policy Notice and FTC policy statement due (90 days, computed)", "verified": true, "url": "https://www.federalregister.gov/documents/full_text/text/2025/12/16/2025-23092.txt", "retrievedAt": "2026-10-04T05:05:00Z" }
+        { "id": "2025-12-11-eo-14365-signed", "date": "2025-12-11", "event": "The President signed Executive Order 14365.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2025-12-16/html/2025-23092.htm", "retrievedAt": "2026-12-16", "basis": "Title and signature block of Executive Order 14365. (read 2026-12-16)" },
+        { "id": "litigationTaskForceCreated", "date": "2026-01-09", "event": "The Attorney General established the AI Litigation Task Force.", "verified": true, "url": "https://www.justice.gov/ag/media/1422986/dl", "retrievedAt": "2026-12-16", "basis": "Memorandum to all Department of Justice employees, page 1. (read 2026-12-16)" },
+        { "id": "ftcProposalPublished", "date": "2026-07-07", "event": "The Federal Register published the FTC proposal for public comment.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-07-07/html/2026-13628.htm", "retrievedAt": "2026-12-16", "basis": "Federal Register volume 91, number 128, pages 41638–41642, 7 July 2026. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Federal Register full text: EO 14365", "url": "https://www.federalregister.gov/documents/full_text/text/2025/12/16/2025-23092.txt", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-04T05:05:00Z", "fetched": true },
-        { "title": "Ensuring a National Policy Framework for Artificial Intelligence — www.federalregister.gov", "url": "https://www.federalregister.gov/api/v1/documents/2025-23092.json", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-04T05:05:00Z", "fetched": true }
+        { "title": "Executive Order 14365, Federal Register, 16 December 2025", "url": "https://www.govinfo.gov/content/pkg/FR-2025-12-16/html/2025-23092.htm", "publisher": "Executive Office of the President", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Memorandum establishing the Artificial Intelligence Litigation Task Force", "url": "https://www.justice.gov/ag/media/1422986/dl", "publisher": "US Department of Justice", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Proposed policy statement concerning suppression of accuracy in artificial intelligence systems", "url": "https://www.govinfo.gov/content/pkg/FR-2026-07-07/html/2026-13628.htm", "publisher": "Federal Trade Commission", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Whether the Commerce Sec. 4 evaluation has been published was not found: a Federal Register API term search for 'State AI laws' since 2025-12-11 returned only EO 14365 and FTC 2026-13628 (2026-10-04)."],
+      "openQuestions": ["Check for the Commerce evaluation in section 4, the FCC proceeding it would trigger and any final FTC position. The official records reviewed on 16 December 2026 establish the order, the task force and an FTC proposal. Review state requirements independently."],
       "taskStatus": "in force",
       "affectedPacks": ["compliance:globalRegulatory"],
       "provenance": ["research/cross-framework/digest.json:1342"]
@@ -3346,19 +3357,20 @@
       "status": "proposed",
       "stations": ["environment"],
       "agentObligations": [
-        { "ref": "CIRCIA #1", "summary": "(Pending) 72h covered-incident and 24h ransom-payment reports once final rule effective.", "verified": true }
+        { "ref": "Proposed 6 CFR 226.5", "summary": "The proposal gives covered entities 72 hours from reasonable belief in a covered incident and 24 hours from disbursing a ransom payment, with separate rules for combined reports. Do not start an automatic deadline from the proposal.", "verified": true, "basis": "FR Doc 2024-06526, proposed 6 CFR 226.5(a) to (d). The agency timetable is a forecast. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2024-04-04-nprm-published", "date": "2024-04-04", "event": "NPRM published", "verified": true, "url": "https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/circia/faqs", "retrievedAt": "2026-10-03" },
-        { "id": "2026-02-13-cisa-announces-town-hall", "date": "2026-02-13", "event": "CISA announces town halls on refining scope", "verified": false, "url": "https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/circia/faqs", "retrievedAt": "2026-10-03" }
+        { "id": "2024-04-04-nprm-published", "date": "2024-04-04", "event": "Proposed reporting rule published", "verified": true, "url": "https://public-inspection.federalregister.gov/2024-06526.pdf", "retrievedAt": "2026-12-16", "basis": "89 FR 23644. The 2026 notice confirms the publication date. (read 2026-12-16)" },
+        { "id": "2026-02-13-cisa-announces-town-hall", "date": "2026-02-13", "event": "CISA announced town halls on the proposed reporting scope", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-02-13/html/2026-02948.htm", "retrievedAt": "2026-12-16", "basis": "2026-02948, publication header and summary. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Federal Register API query conditions[regulation_id_number]=1670-AA04 (3 documents, all 2024 proposed-rule documents)", "url": "https://www.federalregister.gov/api/v1/documents.json?conditions[regulation_id_number]=1670-AA04", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-04T05:05:00Z", "fetched": true },
-        { "title": "CISA: CIRCIA FAQs", "url": "https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/circia/faqs", "publisher": "CISA", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Proposed CIRCIA reporting rules, FR Doc 2024-06526", "url": "https://public-inspection.federalregister.gov/2024-06526.pdf", "publisher": "Cybersecurity and Infrastructure Security Agency", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Invitation to discuss the proposal, FR Doc 2026-02948", "url": "https://www.govinfo.gov/content/pkg/FR-2026-02-13/html/2026-02948.htm", "publisher": "Cybersecurity and Infrastructure Security Agency", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Regulatory agenda, RIN 1670-AA04", "url": "https://www.reginfo.gov/public/do/eAgendaViewRule?RIN=1670-AA04&operation=OPERATION_PRINT_RULE&pubId=202510", "publisher": "Office of Information and Regulatory Affairs", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Unverified items: CISA announces town halls on refining scope"],
+      "openQuestions": ["The agenda forecast a final rule. Check for the final text, its scope, exceptions and effective date before using any reporting clock."],
       "taskStatus": "proposed",
       "affectedPacks": ["ubiquity-to-utility", "sip-to-sanitation"],
       "provenance": ["research/environment/digest.json:899"]
@@ -3999,25 +4011,29 @@
     {
       "id": "us-ed-ai-resources-2024",
       "jurisdiction": "US",
-      "instrument": "ED OCR 'Avoiding the Discriminatory Use of AI' and ED OET 'Designing for Education with AI'",
-      "citation": "ED OCR resource (Nov 2024); ED OET developer guide (Jul 2024)",
+      "instrument": "US education AI resources from 2024, including a rescinded civil rights resource",
+      "citation": "OCR publication ED661946 (rescinded) and OET developer guide ED661949 (historical)",
       "bindingForce": "voluntary",
       "status": "published",
       "stations": ["education"],
       "agentObligations": [
-        { "ref": "Section 504", "summary": "Equity: AI uses in schools remain subject to Title VI, Title IX and Section 504 (statutes, independent of the resource's status).", "verified": true }
+        { "ref": "Title VI, Title IX and Section 504", "summary": "The Department withdrew the 2024 OCR resource. Do not use it as current guidance. For covered schools, review the applicable civil rights rules on race, colour and national origin, sex and disability separately.", "verified": true, "basis": "OCR rescission notice, ED civil rights regulations and Education and Title VI. The OET guide describes its limits on page 2. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2024-07-oet-developer-guide-publ", "date": "2024-07", "event": "OET developer guide published", "verified": false, "url": "https://eric.ed.gov/?id=ED661949", "retrievedAt": "2026-10-03" },
-        { "id": "2024-11-ocr-ai-non-discriminatio", "date": "2024-11", "event": "OCR AI non-discrimination resource published", "verified": false, "url": "https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf", "retrievedAt": "2026-10-03" }
+        { "id": "2024-07-oet-developer-guide-publ", "date": "2024-07", "event": "Education technology developer guide published", "verified": true, "url": "https://files.eric.ed.gov/fulltext/ED661949.pdf", "retrievedAt": "2026-12-16", "basis": "OET developer guide, cover and publication page. (read 2026-12-16)" },
+        { "id": "2024-11-ocr-ai-non-discriminatio", "date": "2024-11", "event": "Civil rights resource published and subsequently withdrawn", "verified": true, "url": "https://eric.ed.gov/?id=ED661946", "retrievedAt": "2026-12-16", "basis": "ERIC ED661946 publication month. The PDF now carries a rescission notice. (read 2026-12-16)" },
+        { "id": "rescissionSeen", "date": "2026-12-16", "event": "Department marked the OCR resource rescinded. This is the review date, not the date of withdrawal.", "verified": true, "url": "https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf", "retrievedAt": "2026-12-16", "basis": "Notice at the start of the official document. (read 2026-12-16)", "observation": true }
       ],
       "sources": [
-        { "title": "ERIC ED661949 OET developer guide (Jul 2024)", "url": "https://eric.ed.gov/?id=ED661949", "publisher": "US Department of Education", "retrievedAt": "2026-10-03", "fetched": false, "note": "Search listing only" },
-        { "title": "ED OCR 'Avoiding the Discriminatory Use of AI' (Nov 2024)", "url": "https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf", "publisher": "US Department of Education", "retrievedAt": "2026-10-03", "fetched": false, "note": "Search listing only; current status unknown" }
+        { "title": "Historical OCR resource with rescission notice", "url": "https://www.ed.gov/media/document/avoiding-discriminatory-use-of-artificial-intelligence-112274.pdf", "publisher": "US Department of Education", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "ED661946, original publication record", "url": "https://eric.ed.gov/?id=ED661946", "publisher": "US Department of Education", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Designing for Education with Artificial Intelligence, developer guide", "url": "https://files.eric.ed.gov/fulltext/ED661949.pdf", "publisher": "US Department of Education", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Civil rights regulations enforced by OCR", "url": "https://www.ed.gov/about/ed-offices/ocr/regulations-enforced-by-the-office-for-civil-rights", "publisher": "US Department of Education", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Education and Title VI", "url": "https://www.ed.gov/laws-and-policy/civil-rights-laws/title-vi/education-and-title-vi", "publisher": "US Department of Education", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Whether either resource is still current or withdrawn was not verified (search listings only, 2026-10-03)."],
+      "openQuestions": ["The 2024 developer guide is available as historical material. Confirm its current status before treating any recommendation as current agency guidance."],
       "taskStatus": "in force",
       "affectedPacks": ["k12-pm3", "higher-education"],
       "provenance": ["research/education/digest.json:928"]
@@ -4158,33 +4174,41 @@
       "id": "us-nerc-cip",
       "jurisdiction": "US",
       "instrument": "NERC Critical Infrastructure Protection Reliability Standards",
-      "citation": "CIP-002 through CIP-015; FERC Orders 887, 907, 912",
+      "citation": "CIP-002-5.1a, CIP-007-6, CIP-010-4, CIP-013-2, CIP-015-1. FERC Orders 887, 907 and 912.",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["environment"],
       "agentObligations": [
-        { "ref": "CIP-002", "summary": "BES Cyber System categorization must include agent hosts/tools that touch BES operations (CIP-002).", "verified": true },
-        { "ref": "CIP-007", "summary": "Ports/services baselines and security event logging/monitoring (CIP-007).", "verified": true },
-        { "ref": "CIP-010", "summary": "Configuration change management and vulnerability assessment for agent updates (CIP-010).", "verified": true },
-        { "ref": "CIP-013", "summary": "Supply chain risk management for AI vendors/models (CIP-013; Order 912).", "verified": true },
-        { "ref": "CIP-015-1", "summary": "Internal network security monitoring: detect, evaluate, retain and protect anomaly data (CIP-015-1 R1-R3).", "verified": true }
+        { "ref": "CIP-002-5.1a R1–R2", "summary": "Covered entities must identify and categorize relevant Bulk Electric System cyber systems and assets. Determine how the agent and its host fit the system before applying these controls.", "verified": true, "basis": "CIP-002-5.1a, applicability, R1, R2 and Attachment 1. The agent scope check is an implementation step. (read 2026-12-16)" },
+        { "ref": "CIP-007-6 R1, R4", "summary": "Apply the documented controls for ports, services and security event monitoring to the assets that each table covers.", "verified": true, "basis": "CIP-007-6, applicability and tables R1 and R4. (read 2026-12-16)" },
+        { "ref": "CIP-010-4 R1, R3", "summary": "Manage changes to covered system configurations and conduct the required security assessments. Review an agent update against the applicable baseline.", "verified": true, "basis": "CIP-010-4, requirements R1 and R3. Checking an agent update is an implementation step. (read 2026-12-16)" },
+        { "ref": "CIP-013-2 R1–R2", "summary": "Document and implement procurement and supplier risk plans for high and medium impact systems and the specified associated access systems. Check whether a model or service is part of a covered procurement.", "verified": true, "basis": "CIP-013-2 R1 and R2. Order 912 directs NERC to submit revisions. It does not itself make every model provider a covered vendor. (read 2026-12-16)" },
+        { "ref": "CIP-015-1 R1–R3", "summary": "For the covered networks of high impact systems and medium impact systems with external routable connectivity, detect and evaluate unusual activity. Retain and protect the required data. Check the implementation schedule.", "verified": true, "basis": "CIP-015-1 applicability and R1–R3. Order 907 paragraphs 1–2 approve the standard and its implementation plan. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2023-01-19-ferc-order-887-directs-i", "date": "2023-01-19", "event": "FERC Order 887 directs INSM standard (not IBR model validation)", "verified": true, "url": "https://www.federalregister.gov/documents/2025/07/02/2025-12309/critical-infrastructure-protection-reliability-standard-cip-015-1-cyber-security-internal-network", "retrievedAt": "2026-10-03" },
-        { "id": "2025-06-26-ferc-order-907-approves", "date": "2025-06-26", "event": "FERC Order 907 approves CIP-015-1 INSM", "verified": true, "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-015-1.pdf", "retrievedAt": "2026-10-03" },
-        { "id": "2025-09-23-order-912-scrm-revisions", "date": "2025-09-23", "event": "Order 912 (SCRM revisions) published in Federal Register", "verified": true, "url": "https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or", "retrievedAt": "2026-10-03" },
-        { "id": "2026-04-01-cip-003-9-effective", "date": "2026-04-01", "event": "CIP-003-9 effective", "verified": true, "url": "https://www.nerc.com/globalassets/who-we-are/news/2026/01/2026_1_5_standardscompliancebulletin.pdf", "retrievedAt": "2026-10-03" },
-        { "id": "2027-03-nerc-scrm-filing-due-18", "date": "2027-03", "event": "NERC SCRM filing due (18 months after Order 912) — derived", "verified": false, "url": "https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or", "retrievedAt": "2026-10-03" }
+        { "id": "2023-01-19-ferc-order-887-directs-i", "date": "2023-01-19", "event": "Order 887 directed NERC to develop an internal network security monitoring standard.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2025-07-02/html/2025-12309.htm", "retrievedAt": "2026-12-16", "basis": "Order 907, paragraph 9, recounts the order issued on 19 January 2023. (read 2026-12-16)" },
+        { "id": "2025-06-26-ferc-order-907-approves", "date": "2025-06-26", "event": "FERC issued Order 907 approving CIP-015-1 and its implementation plan.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2025-07-02/html/2025-12309.htm", "retrievedAt": "2026-12-16", "basis": "Order 907, paragraphs 1–2 and issuance line, 26 June 2025. (read 2026-12-16)" },
+        { "id": "2025-09-23-order-912-scrm-revisions", "date": "2025-09-23", "event": "The Federal Register published Order 912 on supply chain risk management.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2025-09-23/html/2025-18394.htm", "retrievedAt": "2026-12-16", "basis": "Federal Register, 23 September 2025, document 2025-18394. (read 2026-12-16)" },
+        { "id": "2026-04-01-cip-003-9-effective", "date": "2026-04-01", "event": "CIP-003-9 on security management controls took effect in the US.", "verified": true, "url": "https://www.nerc.com/globalassets/who-we-are/news/2026/01/2026_1_5_standardscompliancebulletin.pdf", "retrievedAt": "2026-12-16", "basis": "January 2026 bulletin, effective dates table, CIP-003-9 row. (read 2026-12-16)" },
+        { "id": "order912FilingTarget", "date": "2027-05-21", "event": "NERC lists this filing target for proposed standards. The exact date needs confirmation.", "verified": false, "url": "https://www.nerc.com/globalassets/who-we-are/legal--regulatory/filings--orders/nerc-filings-to-ferc/2026/directives-report-2026_signed.pdf", "retrievedAt": "2026-12-16", "basis": "NERC 2026 directives report, Order 912 entry, and Project 2025-06 comments. The June committee minutes give another date. (read 2026-12-16)" },
+        { "id": "order912Effective", "date": "2025-11-24", "event": "Order 912 took effect.", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2025-09-23/html/2025-18394.htm", "retrievedAt": "2026-12-16", "basis": "Order 912, DATES. Paragraph 69 uses the effective date for the filing period. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Federal Register: CIP-015-1 Internal Network Security Monitoring (Order No. 907), 2025-07-02", "url": "https://www.federalregister.gov/documents/2025/07/02/2025-12309/critical-infrastructure-protection-reliability-standard-cip-015-1-cyber-security-internal-network", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "NERC CIP-015-1 standard (version history: FERC order approving 6/26/2025)", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-015-1.pdf", "publisher": "NERC", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "Federal Register: Supply Chain Risk Management Reliability Standards Revisions (Order No. 912), 2025-09-23", "url": "https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "NERC Standards, Compliance and Enforcement Bulletin (Jan 2026)", "url": "https://www.nerc.com/globalassets/who-we-are/news/2026/01/2026_1_5_standardscompliancebulletin.pdf", "publisher": "NERC", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "FERC Order 907, Federal Register, 2 July 2025", "url": "https://www.govinfo.gov/content/pkg/FR-2025-07-02/html/2025-12309.htm", "publisher": "Federal Energy Regulatory Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "FERC Order 912, Federal Register, 23 September 2025", "url": "https://www.govinfo.gov/content/pkg/FR-2025-09-23/html/2025-18394.htm", "publisher": "Federal Energy Regulatory Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "January 2026 Standards, Compliance and Enforcement Bulletin", "url": "https://www.nerc.com/globalassets/who-we-are/news/2026/01/2026_1_5_standardscompliancebulletin.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "CIP-002-5.1a, BES Cyber System Categorization", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-002-5.1a.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "CIP-007-6, System Security Management", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-007-6.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "CIP-010-4, Configuration Change Management and Vulnerability Assessments", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-010-4.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "CIP-013-2, Supply Chain Risk Management", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-013-2.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "CIP-015-1, Internal Network Security Monitoring", "url": "https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-015-1.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "2026 directives report, Order 912 entry", "url": "https://www.nerc.com/globalassets/who-we-are/legal--regulatory/filings--orders/nerc-filings-to-ferc/2026/directives-report-2026_signed.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Project 2025-06, consideration of comments", "url": "https://www.nerc.com/globalassets/standards/projects/2025-06/informal-posting-1/2025-06-supply-chain-management-sar-consideration-of-comments.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Reliability Oversight Committee, 17 June 2026 minutes", "url": "https://www.nerc.com/globalassets/who-we-are/board-of-trustees/roc/20260617_-roc_open_-minutes.pdf", "publisher": "North American Electric Reliability Corporation", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Unverified items: NERC SCRM filing due (18 months after Order 912) — derived"],
+      "openQuestions": ["Confirm the Order 912 filing deadline with FERC. Paragraph 1 counts from issuance and paragraph 69 from the effective date. NERC’s directives report and project response give 21 May 2027. Committee minutes on 17 June give 24 May. This concerns a NERC filing, separate from any deadline for a utility."],
       "taskStatus": "in force",
       "affectedPacks": ["ubiquity-to-utility", "score:environment"],
       "provenance": ["research/environment/digest.json:695"]
@@ -4330,27 +4354,33 @@
     {
       "id": "us-fmcsa-ads",
       "jurisdiction": "US",
-      "instrument": "FMCSRs applied to ADS-equipped commercial motor vehicles and pending ADS rulemaking",
-      "citation": "49 CFR Parts 392, 395, 396 (incl. 392.22); RIN 2126-AC17",
+      "instrument": "US commercial vehicle rules and the conditional Level 4 warning device exemption",
+      "citation": "49 CFR 392.22, 393.25(e), 393.95(f) and 396.3. FR Doc 2026-20734. RIN 2126-AC17 is a separate agenda item.",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["mobility"],
       "agentObligations": [
-        { "ref": "49 CFR 392 #1", "summary": "Current FMCSRs (parts 392, 395, 396) still apply to motor carriers operating ADS trucks", "verified": true },
-        { "ref": "49 CFR 392 #2", "summary": "Inspection/maintenance and warning-device duties remain with the carrier", "verified": true }
+        { "ref": "49 CFR 392.22 and 396.3", "summary": "Review stopped vehicle warning rules and the carrier’s inspection and maintenance duties. The 2025 agenda describes proposed rulemaking. An agenda entry grants no authority to operate.", "verified": true, "basis": "49 CFR 392.22 and 396.3(a) and (b). Spring 2025 agenda 2126-AC17, stage of rulemaking. The exemption, VI.C.5, preserves other applicable rules. (read 2026-12-16)" },
+        { "ref": "FR Doc 2026-20734, section VI", "summary": "Aurora and other qualifying carriers running Level 4 commercial vehicles can use the limited warning device exemption only on its terms. Verify prior written notice, applicable operating conditions, crash reports and annual reports. Check for rescission.", "verified": true, "basis": "FR Doc 2026-20734, VI.A to C. The relief concerns only 49 CFR 392.22(b), 393.25(e) and 393.95(f). Other applicable rules continue. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-unified-agenda-lists-ads", "date": "2025", "event": "Unified Agenda lists ADS CMV rulemaking", "verified": false, "url": "https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202504&RIN=2126-AC17", "retrievedAt": "2026-10-03" },
-        { "id": "2026-04-15-fmcsa-notice-of-aurora-e", "date": "2026-04-15", "event": "FMCSA notice of Aurora exemption application (FR 2026-07288)", "verified": true, "url": "https://www.federalregister.gov/documents/2026/04/15/2026-07288", "retrievedAt": "2026-10-03" },
-        { "id": "2026-05-15-comment-deadline", "date": "2026-05-15", "event": "Comment deadline", "verified": true, "url": "https://www.federalregister.gov/documents/2026/04/15/2026-07288", "retrievedAt": "2026-10-03" }
+        { "id": "2025-unified-agenda-lists-ads", "date": "2025", "event": "Spring regulatory agenda listed the separate automated driving proposal", "verified": true, "url": "https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202504&RIN=2126-AC17", "retrievedAt": "2026-12-16", "basis": "Publication ID Spring 2025. The agenda is not a final rule. (read 2026-12-16)" },
+        { "id": "2026-04-15-fmcsa-notice-of-aurora-e", "date": "2026-04-15", "event": "Notice of the Aurora application published", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-04-15/html/2026-07288.htm", "retrievedAt": "2026-12-16", "basis": "Federal Register publication header. (read 2026-12-16)" },
+        { "id": "2026-05-15-comment-deadline", "date": "2026-05-15", "event": "Comment period on the application closed", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-04-15/html/2026-07288.htm", "retrievedAt": "2026-12-16", "basis": "Notice, Dates. (read 2026-12-16)" },
+        { "id": "warningReliefBegins", "date": "2026-10-07", "event": "Conditional warning device exemption effective", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm", "retrievedAt": "2026-12-16", "basis": "Decision, Dates and section VI. (read 2026-12-16)" },
+        { "id": "warningDecisionPublished", "date": "2026-10-09", "event": "Conditional exemption published", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm", "retrievedAt": "2026-12-16", "basis": "Federal Register publication header. (read 2026-12-16)" },
+        { "id": "warningReliefExpires", "date": "2031-10-07", "event": "Conditional warning device exemption scheduled to expire", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm", "retrievedAt": "2026-12-16", "basis": "Decision, Dates. Check for earlier rescission or later action. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Reginfo RIN 2126-AC17 (FMCSA ADS CMV rulemaking)", "url": "https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202504&RIN=2126-AC17", "publisher": "OMB OIRA (Unified Agenda)", "retrievedAt": "2026-10-03", "fetched": false, "note": "search snippet only" },
-        { "title": "Federal Register 2026-07288: FMCSA Aurora exemption application", "url": "https://www.federalregister.gov/documents/2026/04/15/2026-07288", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Spring 2025 regulatory agenda, RIN 2126-AC17", "url": "https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202504&RIN=2126-AC17", "publisher": "Office of Information and Regulatory Affairs", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Aurora exemption application and request for comments, FR Doc 2026-07288", "url": "https://www.govinfo.gov/content/pkg/FR-2026-04-15/html/2026-07288.htm", "publisher": "Federal Motor Carrier Safety Administration", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Limited exemption decision, FR Doc 2026-20734", "url": "https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm", "publisher": "Federal Motor Carrier Safety Administration", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "49 CFR Part 392, driving of commercial motor vehicles, 2025 edition", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title49-vol5/xhtml/CFR-2025-title49-vol5-part392.html", "publisher": "Office of the Federal Register and US Government Publishing Office", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "49 CFR Part 396, inspection and maintenance, 2025 edition", "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title49-vol5/xhtml/CFR-2025-title49-vol5-part396.html", "publisher": "Office of the Federal Register and US Government Publishing Office", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["RIN 2126-AC17 agenda entry not confirmed (reginfo.gov item marked unverified in the mobility digest); no ADS NPRM found in the Federal Register API on 2026-10-03."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "taskStatus": "in force",
       "affectedPacks": ["freight-3pl-warehouse"],
       "provenance": ["research/mobility/digest.json:436"]
@@ -4491,26 +4521,29 @@
     {
       "id": "us-cfpb-1033",
       "jurisdiction": "US",
-      "instrument": "Personal Financial Data Rights",
+      "instrument": "Personal Financial Data Rights, compliance dates subject to a court stay",
       "citation": "Dodd-Frank s.1033; 12 CFR Part 1033 (FR Doc 2024-25079); ANPR FR Doc 2025-16139",
       "bindingForce": "binding",
       "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "12 CFR 1033 #1", "summary": "Authorized third parties (including AI agents acting for consumers) face limits on secondary use, retention and data security; 'representative' definition under reconsideration", "verified": true }
+        { "ref": "12 CFR 1033.411 and 1033.421", "summary": "Check whether the service qualifies as a third party under the rule. The published text requires authorization disclosures and limits collection, use and retention of covered data to what the requested service reasonably needs. Check the stay before applying deadlines.", "verified": true, "basis": "12 CFR 1033.411 and 1033.421(a) and (b), read with the CFPB compliance notice. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "2025-01-17-rule-effective", "date": "2025-01-17", "event": "Rule effective", "verified": true, "url": "https://www.federalregister.gov/documents/2024/11/18/2024-25079/required-rulemaking-on-personal-financial-data-rights", "retrievedAt": "2026-10-03" },
-        { "id": "2025-08-22-anpr-personal-financial", "date": "2025-08-22", "event": "ANPR: Personal Financial Data Rights Reconsideration", "verified": true, "url": "https://www.federalregister.gov/documents/2025/08/22/2025-16139/personal-financial-data-rights-reconsideration", "retrievedAt": "2026-10-03" },
-        { "id": "2026-06-30-first-compliance-date-as", "date": "2026-06-30", "event": "First compliance date as stayed by court order (per ANPR); may have been further extended - unverified", "verified": false, "url": "https://www.federalregister.gov/documents/2025/08/22/2025-16139/personal-financial-data-rights-reconsideration", "retrievedAt": "2026-10-03" }
+        { "id": "2025-01-17-rule-effective", "date": "2025-01-17", "event": "Final rule effective date, separate from compliance dates", "verified": true, "url": "https://www.govinfo.gov/content/pkg/FR-2024-11-18/html/2024-25079.htm", "retrievedAt": "2026-12-16", "basis": "89 FR 90838, DATES. (read 2026-12-16)" },
+        { "id": "2025-08-22-anpr-personal-financial", "date": "2025-08-22", "event": "CFPB issued its notice on reconsideration", "verified": true, "url": "https://files.consumerfinance.gov/f/documents/cfpb_personal-financial-data-rights-reconsideration_anpr_2025-08.pdf", "retrievedAt": "2026-12-16", "basis": "CFPB compliance page and advance notice 2025-16139. (read 2026-12-16)" },
+        { "id": "forchtStay", "date": "2025-10-29", "event": "Court stayed compliance dates in Forcht Bank v. CFPB", "verified": true, "url": "https://www.consumerfinance.gov/compliance/compliance-resources/other-applicable-requirements/personal-financial-data-rights/", "retrievedAt": "2026-12-16", "basis": "CFPB compliance notice, case 5:24-cv-304-DCR. (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Federal Register 89 FR 90838 CFPB 1033 final rule", "url": "https://www.federalregister.gov/documents/2024/11/18/2024-25079/required-rulemaking-on-personal-financial-data-rights", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "Federal Register 90 FR 40986 CFPB 1033 reconsideration ANPR", "url": "https://www.federalregister.gov/documents/2025/08/22/2025-16139/personal-financial-data-rights-reconsideration", "publisher": "Office of the Federal Register (NARA/GPO)", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Personal Financial Data Rights rule", "url": "https://www.govinfo.gov/content/pkg/FR-2024-11-18/html/2024-25079.htm", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Reconsideration notice 2025-16139", "url": "https://files.consumerfinance.gov/f/documents/cfpb_personal-financial-data-rights-reconsideration_anpr_2025-08.pdf", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Compliance dates and court action", "url": "https://www.consumerfinance.gov/compliance/compliance-resources/other-applicable-requirements/personal-financial-data-rights/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Authorization disclosure", "url": "https://www.consumerfinance.gov/rules-policy/regulations/1033/411/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Third party obligations", "url": "https://www.consumerfinance.gov/rules-policy/regulations/1033/421/", "publisher": "Consumer Financial Protection Bureau", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
+      "lastReviewed": "2026-12-16",
       "verified": false,
-      "openQuestions": ["Compliance dates after the 2025 court stay are unconfirmed: the Federal Register API shows no CFPB 'personal financial data rights' document after the 2025-08-22 ANPR other than the 2026-08-14 regulatory agenda (queried 2026-10-04)."],
+      "openQuestions": ["Check the court docket and subsequent rulemaking before assigning any compliance date or relying on the text for a particular third party."],
       "taskStatus": "in force",
       "affectedPacks": ["digital-payments"],
       "provenance": ["research/wealth/digest.json:911"]

@@ -17,7 +17,7 @@ export const SHARED_OFFICIAL_HOSTS = [
   "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "cac.gov.cn", "planalto.gov.br",
   "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk",
   "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "coe.int", "oecd.ai",
-  "etsi.org", "whitehouse.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov",
+  "etsi.org", "whitehouse.gov", "www.justice.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov",
   "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov",
   "calcivilrights.ca.gov", "nysed.gov", "ohio.gov", "illinois.gov", "ilga.gov", "utah.gov",
   // Regulators the US register cites (P1-18), awaiting Sid's approval like the register's other additions

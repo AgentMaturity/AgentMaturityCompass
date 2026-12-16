@@ -9,6 +9,48 @@ const entries = REGULATORY_REGISTER.entries;
 const ids = new Set(entries.map((e) => e.id));
 const keyDate = (entryId: string, dateId: string) => getRegisterEntry(entryId)?.keyDates.find((k) => k.id === dateId);
 
+describe("December source review for the industry packs", () => {
+  it("distinguishes entry into force, the optional reporting year and the first full year", () => {
+    const csrd = getRegisterEntry("eu-csrd")!;
+    expect(csrd.verified).toBe(true);
+    expect(keyDate(csrd.id, "revisedEsrsEntryIntoForce")).toMatchObject({ date: "2026-11-10", verified: true });
+    expect(keyDate(csrd.id, "revisedEsrsApply")).toMatchObject({
+      date: "2027-01-01", verified: true, url: expect.stringContaining("32026R1563")
+    });
+    expect(csrd.agentObligations[1]?.summary).toMatch(/2026.+either version.+identify the version/);
+    expect(keyDate(csrd.id, "omnibusIReportingTransposition")?.date).toBe("2027-03-19");
+    expect(getRegisterEntry("eu-european-democracy-shield")).toMatchObject({ bindingForce: "voluntary", status: "published" });
+  });
+
+  it("keeps proposals, a rescinded resource and conflicting filing dates out of confirmed requirements", () => {
+    expect(getRegisterEntry("eu-psr-psd3")).toMatchObject({ verified: false, status: "proposed" });
+    expect(keyDate("eu-psr-psd3", "secondReadingRecommendations")?.date).toBe("2026-12-03");
+    expect(keyDate("us-nerc-cip", "order912FilingTarget")).toMatchObject({ date: "2027-05-21", verified: false });
+    expect(getRegisterEntry("us-nerc-cip")?.openQuestions.join(" ")).toContain("24 May");
+    expect(keyDate("us-ed-ai-resources-2024", "rescissionSeen")).toMatchObject({ observation: true });
+    const proposed = getRegisterEntry("us-circia")!;
+    expect(proposed).toMatchObject({ status: "proposed", verified: false });
+    expect(proposed.agentObligations[0]?.summary).toMatch(/Do not start an automatic deadline/);
+    expect(proposed.keyDates.map(item => item.date)).toEqual(["2024-04-04", "2026-02-13"]);
+    const dataRights = getRegisterEntry("us-cfpb-1033")!;
+    expect(dataRights.verified).toBe(false);
+    expect(dataRights.keyDates.at(-1)?.event).toMatch(/Court stayed compliance dates/);
+    expect(getRegisterEntry("coe-ai-convention")?.verified).toBe(false);
+    expect(keyDate("coe-ai-convention", "albaniaRatification")?.date).toBe("2026-12-11");
+  });
+
+  it("cites concrete agency records, with separate dates for actions and proposals", () => {
+    expect(keyDate("us-eo-14365", "litigationTaskForceCreated")).toMatchObject({
+      date: "2026-01-09", url: expect.stringMatching(/^https:\/\/www\.justice\.gov\//)
+    });
+    expect(keyDate("us-eo-14365", "ftcProposalPublished")).toMatchObject({ date: "2026-07-07", event: expect.stringMatching(/proposal/) });
+    expect(getRegisterEntry("us-eo-14365")?.verified).toBe(false);
+    expect(getRegisterEntry("us-fmcsa-ads")!.agentObligations[1]?.summary).toMatch(/limited.+exemption/);
+    expect(getRegisterEntry("kr-ai-basic-act")!.agentObligations[1]?.summary).toMatch(/machine-readable.+notice/);
+    expect(getRegisterEntry("uk-duaa-2025")!.agentObligations[0]?.summary).toMatch(/challenge.+human intervention/);
+  });
+});
+
 describe("register entries carry per-date provenance", () => {
   it.each([
     ["eu-ccd2", "application", "2026-11-20", /existing agreements/i],
@@ -112,7 +154,7 @@ describe("round-2 refuter fixes are applied", () => {
 
   it("retrieval observations are flagged so the calendar can skip them", () => {
     const observed = entries.flatMap((e) => e.keyDates.filter((k) => k.observation).map((k) => e.id));
-    expect(observed.sort()).toEqual(["us-bsa-sar", "us-eeoc-ai-ta", "us-fda-ai-dsf-draft", "us-glba-safeguards", "us-hipaa-rules", "us-qmsr", "us-reg-e"]);
+    expect(observed.sort()).toEqual(["us-bsa-sar", "us-ed-ai-resources-2024", "us-eeoc-ai-ta", "us-fda-ai-dsf-draft", "us-glba-safeguards", "us-hipaa-rules", "us-qmsr", "us-reg-e"]);
   });
 
   it("the withdrawn AI Liability Directive proposal is not presented as in force", () => {

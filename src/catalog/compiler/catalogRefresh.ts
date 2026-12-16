@@ -21,7 +21,7 @@ const ORIGINAL_PREDECESSORS = new Set([
   "sha256:800b950606feb79c861cfa87f621dbd01beec9eb4db0d1b985c99d2d2118a91b",
 ]);
 const PRIOR_TARGET = "sha256:faf0623a83ff7118126a59f5732bd702b9a908371d7eef23844c56ce6da4c974";
-const PREDECESSORS = new Set([
+const DECEMBER_PREDECESSORS = new Set([
   ...ORIGINAL_PREDECESSORS,
   // Catalog 0.1.10, four register snapshots before the December 16 reference update.
   PRIOR_TARGET,
@@ -29,7 +29,9 @@ const PREDECESSORS = new Set([
   "sha256:05769bbb77c87ee6b28020cdf7af78d79a5b3f3a6143f2f033dc7708916589b1",
   "sha256:e3cb93568f00929f10fbe7c680f997a2fa3c454de912b004e54cb93603075c04"
 ]);
-const TARGET = "sha256:3d5e1b7ebd3ad25d4a856bf3bacd3b0a5b68a6e1fb394b520f039bdc48350514";
+const DECEMBER_TARGET = "sha256:3d5e1b7ebd3ad25d4a856bf3bacd3b0a5b68a6e1fb394b520f039bdc48350514";
+const PREDECESSORS = new Set([...DECEMBER_PREDECESSORS, DECEMBER_TARGET]);
+const TARGET = "sha256:e7bbca270a4332ec443a6bcf9288e29292ca4064133f9a488aa53b8d7d59abf0";
 const SOURCE_UPDATES = new Set([
   "L0-EXP-02", "L0-EXP-03", "L1-WLT-US-01", "L1-WLT-US-04", "L1-WLT-US-05", "L1-WLT-US-06",
   "L1-WLT-US-07", "L1-WLT-US-08", "L1-WLT-US-09", "L1-WLT-US-11"
@@ -65,7 +67,9 @@ export function assertCatalogRefresh(previous: CompiledPlan, next: CompiledPlan)
 
 /** Historical targets are valid only while checking an already committed journal. New writes still require TARGET. */
 export function assertRecordedCatalogRefresh(previous: CompiledPlan, next: CompiledPlan): void {
-  if (lockPin(next.lock) === PRIOR_TARGET && ORIGINAL_PREDECESSORS.has(lockPin(previous.lock))) {
+  const from = lockPin(previous.lock), to = lockPin(next.lock);
+  if ((to === PRIOR_TARGET && ORIGINAL_PREDECESSORS.has(from)) ||
+      (to === DECEMBER_TARGET && DECEMBER_PREDECESSORS.has(from))) {
     requireSameDecisions(previous, next);
     return;
   }
