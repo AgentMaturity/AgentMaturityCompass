@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -424,7 +424,7 @@ describe("the wording guard", () => {
 function ruleReleaseNotes(root: string): string[] {
   const slugs = ["hl01-rule-targets", "hl03-rules-propose", "hl04-rule-target-log"];
   const files = slugs.map(slug => join(root, ".changeset", slug + ".md"));
-  const notes = readFileSync(join(root, "docs/releases/2.0.0.md"), "utf8").split("\n");
+  const notes = readFileSync(join(root, "docs/releases/2.0.0.md"), "utf8").split(/\r?\n/);
   const summaries = slugs.map(slug => {
     const tag = " (`" + slug + "`)";
     const matches = notes.filter(line => line.startsWith("- ") && line.endsWith(tag));
@@ -434,7 +434,7 @@ function ruleReleaseNotes(root: string): string[] {
     return summary;
   });
   if (files.some(file => existsSync(file))) return [...summaries, ...files.map(file => readFileSync(file, "utf8"))];
-  const release = readFileSync(join(root, "CHANGELOG.md"), "utf8").split(/^(?=## )/m).find(part => part.startsWith("## 2.0.0\n"));
+  const release = readFileSync(join(root, "CHANGELOG.md"), "utf8").replaceAll("\r\n", "\n").split(/^(?=## )/m).find(part => part.startsWith("## 2.0.0\n"));
   expect(release, "Full 2.0.0 changelog").toBeDefined();
   const entries = release!.split(/^(?=- |### )/m).filter(item => item.startsWith("- ")).map(item => item.replace(/^- (?:[0-9a-f]+: )?/, ""));
   return [...summaries, ...summaries.map(summary => {
@@ -445,6 +445,24 @@ function ruleReleaseNotes(root: string): string[] {
 }
 
 describe("the wording guard over the documents", () => {
+  it.each(["draft", "versioned"])("checks the full %s entries in a CRLF checkout", state => {
+    const names = ["hl01-rule-targets", "hl03-rules-propose", "hl04-rule-target-log"];
+    const lines = names.map((name, i) => "- Summary " + i + ". (`" + name + "`)");
+    mkdirSync(join(home, "docs/releases"), { recursive: true });
+    writeFileSync(join(home, "docs/releases/2.0.0.md"), lines.join("\r\n") + "\r\n");
+    const entries = names.map((_, i) => "Summary " + i + ".\r\n\r\n  Detail " + i + ".");
+    if (state === "draft") {
+      mkdirSync(join(home, ".changeset"), { recursive: true });
+      names.forEach((name, i) => writeFileSync(join(home, ".changeset", name + ".md"), entries[i]!));
+    } else {
+      writeFileSync(join(home, "CHANGELOG.md"), "## 2.0.0\r\n\r\n### Patch Changes\r\n\r\n- " +
+        entries.join("\r\n\r\n- ") + "\r\n\r\n## 1.1.1\r\n- Summary 0.\r\n");
+    }
+    const notes = ruleReleaseNotes(home);
+    expect(notes.slice(0, 3)).toEqual(["Summary 0.", "Summary 1.", "Summary 2."]);
+    expect(notes.slice(3).map(note => note.trim().split(/\r?\n/).at(-1))).toEqual(["  Detail 0.", "  Detail 1.", "  Detail 2."]);
+  });
+
   it("the three sections of docs/AGENT_CONFIG_SECURITY.md, the harness record line and the three release entries hold no word about a rule being backed, advisory or covered", () => {
     const doc = readFileSync(join(process.cwd(), "docs/AGENT_CONFIG_SECURITY.md"), "utf8");
     const start = doc.indexOf("## Commands and hosts in instruction files");
