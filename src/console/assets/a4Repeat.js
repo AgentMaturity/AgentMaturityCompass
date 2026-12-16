@@ -6,6 +6,16 @@ import { providerLabel } from "./nativeTasksView.js";
 // The comment is a convenience only. Studio checks the original signed run on every review and submission.
 export const shortcutCard = "trial-shortcut-v1";
 export const assessmentNote = (id, accepted) => `My assessment of trial ${id} — ${accepted ? "Meets my check" : "Needs changes"}`;
+// The project records who wrote the note. Its judgement stays separate from the signed text checks.
+// Match the newest relevant comment exactly. Never resurface an older assessment after a read error.
+export function ownerAssessment(project, id, discussion) {
+  if (!project.createdByKey || !Array.isArray(discussion?.comments)) return;
+  const last = discussion.comments.filter(item => item.authorKey === project.createdByKey &&
+    item.cardId === "trial-" + id && item.via === "studio").at(-1);
+  if (!last) return null;
+  if (!last.reasonCode && [assessmentNote(id, true), assessmentNote(id, false)].includes(last.body)) return last.body;
+}
+
 export function shortcutNote(task, checks, fromStarter = false) {
   const body = task ? JSON.stringify({ taskId: task.taskId, checks, ...(checks?.include ? { fromStarter } : {}) }) : "Shortcut removed";
   return { cardId: shortcutCard, body };
@@ -81,7 +91,14 @@ export function originalExample(events) {
 
 export function repeatForm(project, draft, choice, example, plan) {
   const server = choice.provider === "ondevice" ? "Qwen3 4B on this Mac" : providerLabel(choice.provider) + " · " + choice.model;
-  return `<form id="repeatTask" autocomplete="off"><div class="try-columns">
+  return `<form id="repeatTask" autocomplete="off">
+    ${choice.checks ? `<div class="try-history-actions">
+      <button id="trialHistoryButton" type="button" class="secondary" data-trial="history"
+        aria-expanded="false" aria-controls="trialHistory">Check recent runs</button>
+      <span class="muted">Compare up to five replies and the owner’s notes. No model call.</span>
+    </div>
+    <section id="trialHistory" aria-label="Recent runs" aria-live="polite" tabindex="-1" hidden></section>` : ""}
+    <div class="try-columns">
     <div><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
     <label for="trialExample">New fictional input</label>
     <textarea id="trialExample" name="example" rows="5" required maxlength="6000" spellcheck="false"
@@ -103,9 +120,6 @@ export function repeatForm(project, draft, choice, example, plan) {
       <p>If a check only fits the first example, choose Change setup before you run this one.</p>
       ${choice.checks ? previewReplyRules(choice.checks, true) : "<p>Review this reply yourself. No automatic checks are set.</p>"}
       <p><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(choice.repeatOf)}">See the original run</a></p>
-      ${choice.checks ? `<button type="button" class="secondary" data-trial="history" aria-controls="trialHistory">Check recent runs</button>
-        <p class="muted">Compare the last five repeats with the original. No model call.</p>
-        <div id="trialHistory" aria-live="polite"></div>` : ""}
       <p class="muted">Removing the shortcut keeps your project notes and run history.</p>
       <button type="button" class="secondary" data-trial="remove-setup">Remove shortcut</button>
     </div></div></form>`;
@@ -129,28 +143,47 @@ async function repeatResult(source, task, read) {
   }
 }
 
-/** Verify on request, one at a time. Unfinished or unverified attempts still occupy a place in this window. */
-export async function recentRunsHtml(project, source, tasks, read) {
+/** Verify on request, one at a time. Unfinished or unverified attempts still occupy a place in this window.
+ * @param {(taskId: string) => Promise<unknown>} [readNotes] Read only the selected run's project comments.
+ */
+export async function recentRunsHtml(project, source, tasks, read, readNotes) {
   const runs = tasks.filter(row => !row.archived && row.agentId === project.agentId &&
     row.trial?.projectId === project.projectId && row.trial.repeatOf === source)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
   if (!runs.length) return "<p>No repeats found for this shortcut. Archived runs are outside this check.</p>";
   const rows = [];
-  let passed = 0, failed = 0;
+  let passed = 0, failed = 0, met = 0, revise = 0, conflicts = 0;
   for (const task of runs) {
     const result = await repeatResult(source, task, read);
     if (result.passed === true) passed++;
     if (result.passed === false) failed++;
-    const label = result.passed === true ? "Passed" : result.passed === false ? "Missed a rule" : "Unconfirmed";
+    const label = result.passed === true ? "Text checks passed" : result.passed === false ? "Missed a rule" : "Unconfirmed";
+    let owner = "";
+    if (readNotes && result.passed !== undefined) {
+      const note = ownerAssessment(project, task.taskId, await readNotes(task.taskId));
+      if (note === assessmentNote(task.taskId, true)) {
+        met++;
+        owner = "Owner marked “Meets my check”";
+      } else if (note === assessmentNote(task.taskId, false)) {
+        revise++;
+        if (result.passed) conflicts++;
+        owner = "Owner marked “Needs changes”";
+      } else owner = note === null ? "No owner assessment" : "Assessment unavailable";
+    }
     const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
     rows.push(`<li><a href="${link}">${esc(new Date(task.createdAt).toLocaleString())}</a>
       <strong${result.passed === false ? ' class="try-warn"' : ""}>${label}</strong>
+      ${owner ? `<span>${esc(owner)}</span>` : ""}
       <span>${esc(result.detail)}</span></li>`);
   }
-  return `<h4>Recent text checks</h4>
-    <p><strong>${passed} passed · ${failed} missed a rule · ${runs.length - failed - passed} unconfirmed</strong></p>
+  const warn = conflicts === 1 ? "1 reply passed the text checks but the owner marked it “Needs changes”." :
+    `${conflicts} replies passed the text checks but the owner marked them “Needs changes”.`;
+  return `<h3>Recent runs</h3>
+    ${conflicts ? `<p class="try-warn try-conflict"><strong>${warn}</strong></p>` : ""}
+    <p>Text checks · <strong>${passed} passed · ${failed} missed a rule · ${runs.length - failed - passed} unconfirmed</strong></p>
+    ${readNotes ? `<p>Owner notes · ${met + revise} reviewed · ${met} met the goal · ${revise} needed changes</p>` : ""}
     <ol>${rows.join("")}</ol>
-    <p class="muted">Newest first. This snapshot excludes archived runs and the original. Text checks can miss factual mistakes.</p>`;
+    <p class="muted">Newest first. The original and archived runs are hidden. Text checks can miss mistakes. Owner notes do not approve a release.</p>`;
 }
 
 export function savePanel(checks) {

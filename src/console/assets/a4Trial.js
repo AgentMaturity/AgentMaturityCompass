@@ -2,7 +2,7 @@ import { apiNativeRequest as request } from "./api.js";
 import { API, editorActive, me, params, requireConfirmedDraft, requireEditor, root, saveStep, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
-import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
+import { assessmentNote, mountDrafts, originalExample, ownerAssessment, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
@@ -431,9 +431,9 @@ export async function mountTrial(session) {
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
-      const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
+      const assessment = ownerAssessment(project, id, discussion);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
-        currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus, report?.replyCheck,
+        currentProject, draft.check, assessment, report?.practice, report?.practiceStatus, report?.replyCheck,
         task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison));
       mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
     } catch (error) {
@@ -540,19 +540,37 @@ export async function mountTrial(session) {
       await connect(save ? "saved" : "edit");
       el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Saved tasks to run it again." : "Shortcut removed. Earlier notes and records remain.";
     });
-    else if (action === "history") void perform(async () => {
+    else if (action === "history") {
       const output = el("trialHistory");
       if (!output || !selection.repeatOf) return;
       el("trialAlert").hidden = true;
-      output.textContent = "Checking recent records…";
-      try {
-        const { tasks } = await apiNativeRequest(native + query());
-        output.innerHTML = await recentRunsHtml(project, selection.repeatOf, tasks, item => post(path() + "/trial/manifest", item));
-      } catch (error) {
-        output.textContent = "Recent results unavailable. Try again after checking your access and connection.";
-        throw error;
+      const expand = output.hidden;
+      output.hidden = !expand;
+      button.setAttribute("aria-expanded", String(expand));
+      button.textContent = expand ? "Hide recent runs" : "Check recent runs";
+      if (!expand) {
+        output.replaceChildren();
+        return;
       }
-    });
+      void perform(async () => {
+        output.textContent = "Checking recent records…";
+        try {
+          const { tasks } = await apiNativeRequest(native + query());
+          const html = await recentRunsHtml(project, selection.repeatOf, tasks,
+            item => post(path() + "/trial/manifest", item),
+            id => apiNativeRequest(path() + "/comments?card=trial-" + encodeURIComponent(id)));
+          if (output !== el("trialHistory") || !editorActive()) return;
+          output.innerHTML = html;
+          if (document.activeElement === document.body || document.activeElement === button) {
+            output.focus({ preventScroll: true });
+            button.scrollIntoView({ block: "start" });
+          }
+        } catch (error) {
+          output.textContent = "Recent results unavailable. Try again after checking your access and connection.";
+          throw error;
+        }
+      });
+    }
     else if (action === "reuse") void perform(reuseOriginal);
     else if (action === "repeat" || (action === "back" && selection.repeatOf))
       void perform(() => connect(action === "repeat" ? "saved" : "return"));

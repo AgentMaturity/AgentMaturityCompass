@@ -4,7 +4,7 @@ import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
-import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
+import { assessmentNote, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -393,6 +393,37 @@ test("a saved task reports the latest five attempts, including missing or unfini
   await expect(recentRunsHtml(project, "first", tasks, async () => {
     throw Object.assign(new Error("signed out"), { status: 401 });
   })).rejects.toThrow(/signed out/);
+});
+
+test("the last five replies keep the owner's judgment separate from a passing wording check", async () => {
+  const project = { projectId: "letters", agentId: "desk", createdByKey: "LOCAL_USER:owner" };
+  const tasks = [1, 2, 3, 4, 5, 6].map(i => ({ taskId: "t" + i, agentId: "desk", sessionId: "s" + i, createdAt: i,
+    state: "closed", turnEndReason: "complete", trial: { projectId: "letters", repeatOf: "original" } }));
+  const read = async () => ({ replyCheck: { status: "passed" }, comparison: { earlier: "passed", now: "passed",
+    taskId: "original", changes: { request: "same", replyText: "changed", rulesLost: [] } } });
+  const visited: string[] = [];
+  const notes = async (id: string) => {
+    visited.push(id);
+    const note = { cardId: "trial-" + id, authorKey: project.createdByKey, via: "studio", body: assessmentNote(id, true) };
+    switch (id) {
+      case "t6": return { comments: [note, { ...note, body: assessmentNote(id, false) }] };
+      case "t5": return { comments: [note, { ...note, authorKey: "LOCAL_USER:other", body: assessmentNote(id, false) }] };
+      case "t4": return { comments: [note, { ...note, body: null, reasonCode: "BLOB_UNREADABLE" }] };
+      case "t3": return { comments: [{ ...note, via: "mcp" }, { ...note, cardId: "trial-t6" }] };
+      default: return { comments: [{ ...note, body: "Private text <img> " + note.body }] };
+    }
+  };
+  const html = await recentRunsHtml(project, "original", tasks, read, notes);
+  expect(visited).toEqual(["t6", "t5", "t4", "t3", "t2"]);
+  expect(html).toContain("5 passed");
+  expect(html).toContain("1 reply passed the text checks but the owner marked it “Needs changes”");
+  expect(html).toContain("2 reviewed · 1 met the goal · 1 needed changes");
+  expect(html).toContain("No owner assessment");
+  expect(html).toContain("Assessment unavailable");
+  expect(html).not.toMatch(/LOCAL_USER|Private text|BLOB_UNREADABLE|<img>/);
+  await expect(recentRunsHtml(project, "original", tasks, read, async () => {
+    throw Object.assign(new Error("session changed"), { status: 403 });
+  })).rejects.toThrow("session changed");
 });
 
 test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {
