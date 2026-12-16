@@ -49,11 +49,32 @@ const gitPath = "/usr/bin/git";
 
 /** Check the Studio host, not the browser. Opening the starter list must never launch Git. */
 export function draftZipAvailable(): boolean {
-  if (process.platform === "win32") return false;
+  if (process.platform !== "darwin" && process.platform !== "linux") return false;
   try {
     accessSync(gitPath, constants.X_OK);
     return statSync(gitPath).isFile();
   } catch { return false; }
+}
+
+const gitEnv = {
+  PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "", LC_ALL: "C"
+};
+
+/** Probe only on an explicit ZIP request. Neither discovery nor separate files need Git. */
+export async function draftGitVersion(): Promise<string> {
+  try {
+    const { stdout } = await exec(gitPath, ["--version"], {
+      cwd: "/", env: { ...gitEnv, HOME: "/" }, timeout: 3_000, maxBuffer: 4096, encoding: "utf8"
+    });
+    return stdout;
+  } catch { return ""; }
+}
+
+export function supportsDraftZip(version: string): boolean {
+  // merge-tree --write-tree is required. Apple Git also prints its own build number.
+  const match = /^git version (\d{1,3})\.(\d{1,3})\.\d+(?: .*)?$/.exec(version.trim());
+  return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
 
 /** An empty, private repository for this one delivery. Only AMC writes the already reviewed replies.
@@ -63,8 +84,7 @@ export async function combineDrafts(replies: [Reply, Reply], register: (identity
   const { root, identity } = createDraftDirectory();
   const parent = join(root, "review");
   const env = {
-    HOME: root, PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1",
-    GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "", GIT_CEILING_DIRECTORIES: root, LC_ALL: "C",
+    ...gitEnv, HOME: root, GIT_CEILING_DIRECTORIES: root,
     GIT_AUTHOR_NAME: "AMC local drafts", GIT_AUTHOR_EMAIL: "draft@amc.invalid",
     GIT_COMMITTER_NAME: "AMC local drafts", GIT_COMMITTER_EMAIL: "draft@amc.invalid"
   };

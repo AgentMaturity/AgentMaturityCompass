@@ -71,6 +71,58 @@ async function draft(f: Awaited<ReturnType<typeof publicTaskHttpFixture>>) {
   return { path, body, agentId };
 }
 
+test.each(["cancel", "expire"])("the final history read cannot restore a reply check after %s", async reason => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  const controller = new AbortController();
+  try {
+    const { path, body, agentId } = await draft(f);
+    const input = { ...body, practice: undefined, provider: "stub", connection: "sample", model: undefined,
+      example: "A fictional note.", checks: { maxCharacters: 8000 } };
+    const review = await f.request(path + "/trial/review", { body: input });
+    expect(review.status, JSON.stringify(review.body)).toBe(200);
+
+    // Keep the real worker, signatures and final read. Interrupt the reservation only
+    // after the child delivered its proof, while Studio is waiting on the last read.
+    const reservation = await import(pathToFileURL(resolve("dist/studio/nativeReplyCheck.js")).href) as typeof import("../../src/studio/nativeReplyCheck.js");
+    const practice = await import(pathToFileURL(resolve("dist/studio/nativePractice.js")).href) as typeof import("../../src/studio/nativePractice.js");
+    const reserve = reservation.reserveTrialCheck;
+    vi.spyOn(reservation, "reserveTrialCheck").mockImplementation((ws, task, trust, trial, signal) =>
+      reserve(ws, task, trust, trial, AbortSignal.any([signal, controller.signal])));
+    const read = practice.settledTrialHistory;
+    let interrupted = 0;
+    vi.spyOn(practice, "settledTrialHistory").mockImplementation(async (...args) => {
+      const checked = await read(...args);
+      if (args[3]) {
+        interrupted++;
+        if (reason === "cancel") controller.abort();
+        else vi.spyOn(Date, "now").mockReturnValueOnce(Date.now() + 601_000);
+      }
+      return checked;
+    });
+    const start = await f.request(path + "/trial/run", { body: { ...input, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    const { taskId } = start.body.data.task;
+    await expect.poll(async () => {
+      const res = await f.request("/api/v1/native-tasks/" + taskId + "?agentId=" + agentId);
+      return res.body.data?.task.state;
+    }, { timeout: 25_000 }).toBe("closed");
+    vi.restoreAllMocks();
+    const { task } = await f.readClosedTrial(agentId, taskId);
+    expect(interrupted).toBe(1);
+    const download = () => f.request(path + "/trial/manifest", { body: { taskId, sessionId: task.sessionId } });
+    for (const response of [await download(), await download()]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      const { manifest, keyFingerprint, replyCheck } = response.body.data;
+      const { verifyRunManifest } = await import("../../src/attest/runManifestVerification.js");
+      const check = verifyRunManifest(manifest, keyFingerprint).trial?.check;
+      expect(check?.setup).toBeDefined();
+      expect(check?.proof).toBeUndefined();
+      expect(replyCheck).toBeNull();
+      expect(response.body.data.replyRulesSha256).toBeUndefined();
+    }
+  } finally { vi.restoreAllMocks(); controller.abort(); await f.close(); }
+}, 90_000);
+
 test("an owner can inspect all practice tickets without supplying data or opening a model", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {

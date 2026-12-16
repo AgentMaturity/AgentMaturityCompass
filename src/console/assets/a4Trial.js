@@ -200,6 +200,13 @@ export async function mountTrial(session) {
       unavailable = !!current || mode === "return";
     }
     if (selection.repeatOf) {
+      // The shortcut's pack rules belong to its saved example. Let the owner
+      // choose a fresh set on the edit form and keep any custom length limit.
+      if (suggestedFor === selection) {
+        const limit = selection.checks?.maxCharacters;
+        selection.checks = limit ? { maxCharacters: limit } : undefined;
+        suggestedFor = undefined;
+      }
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }

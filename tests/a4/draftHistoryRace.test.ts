@@ -14,10 +14,14 @@ import { initUsersConfig } from "../../src/auth/authApi.js";
 import { validationOperatorFixture } from "../helpers/nativeValidationOperator.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { a4, A4Project, aspireAnswers } from "./a4Harness.js";
+import * as trees from "../../src/a4/draftWorktrees.js";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 test("a moving history on a finished draft does not cancel its sibling or lose the owner's review", async () => {
+  // This history test stops before any archive operation, even on a separate-files host.
+  vi.spyOn(trees, "draftZipAvailable").mockReturnValue(true);
+  vi.spyOn(trees, "draftGitVersion").mockResolvedValue("git version 2.38.0");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-pair-")));
   const workspace = join(root, "workspace");
   vi.stubEnv("AMC_HOME", join(root, "home"));

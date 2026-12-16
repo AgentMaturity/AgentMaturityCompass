@@ -11,6 +11,16 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { taskQueue } from "../../src/studio/taskQueueStore.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
+import { draftGitVersion, draftZipAvailable, supportsDraftZip } from "../../src/a4/draftWorktrees.js";
+
+const zipTest = test.skipIf(!draftZipAvailable() || !supportsDraftZip(await draftGitVersion()));
+
+test("only a supported version of Git can prepare a ZIP", () => {
+  for (const version of ["git version 2.38.0", "git version 2.50.1 (Apple Git-155)\n", "git version 3.0.0"])
+    expect(supportsDraftZip(version), version).toBe(true);
+  for (const version of ["", "unexpected", "git version 2.9.4", "git version 2.37.9", "git version 2.38.0.rc0"])
+    expect(supportsDraftZip(version), version).toBe(false);
+});
 
 type Fixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 async function project(f: Fixture) {
@@ -76,7 +86,7 @@ async function observeDraftMerge<T>(send: () => Promise<T>) {
   } finally { combining.mockRestore(); queueCalls.mockRestore(); }
 }
 
-test("two reviewed drafts use one ledger, separate worktrees and a second owner approval", async () => {
+zipTest("two reviewed drafts use one ledger, separate worktrees and a second owner approval", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
@@ -164,7 +174,7 @@ test("a signed denial, narrower approval or a changed action policy cannot autho
   } finally { await f.close(); }
 }, 120_000);
 
-test("two drafts with the same destination block the parent without overwriting a file or issuing another request", async () => {
+zipTest("two drafts with the same destination block the parent without overwriting a file or issuing another request", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
@@ -197,7 +207,7 @@ async function waitForDrafts(send: Awaited<ReturnType<typeof project>>["send"], 
   }
 }
 
-test("a check on only one draft permits a ZIP only after the owner approves those two replies", async () => {
+zipTest("a check on only one draft permits a ZIP only after the owner approves those two replies", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
@@ -225,7 +235,7 @@ test("a check on only one draft permits a ZIP only after the owner approves thos
   } finally { await f.close(); }
 }, 300_000);
 
-test("each draft has its own signed text checks and a miss holds the ZIP without hiding either reply", async () => {
+zipTest("each draft has its own signed text checks and a miss holds the ZIP without hiding either reply", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
@@ -269,10 +279,22 @@ test("a computer without draft ZIP support stops before submission and still ret
     const starters = async () => (await f.request("/api/v1/a4/starters")).body.data;
     expect(typeof (await starters()).draftZip).toBe("boolean");
     const available = vi.spyOn(trees, "draftZipAvailable").mockReturnValue(true);
+    const version = vi.spyOn(trees, "draftGitVersion").mockResolvedValue("git version 2.38.0 (Apple Git-140)\n");
     try {
+      expect((await starters()).draftZip).toBe(true);
+      expect(version).not.toHaveBeenCalled();
       const preview = await send("review", body);
+      expect(preview.status).toBe(200);
       const { parentTaskId, reviewDigest } = preview.body.data;
       const approved = { ...body, reviewDigest, confirmed: true };
+      version.mockResolvedValue("git version 2.37.9");
+      for (const [action, request] of [["review", body], ["run", approved]] as const) {
+        const result = await send(action, request);
+        expect(result.status).toBe(409);
+        expect(result.body.code).toBe("A4_DRAFT_ZIP_UNAVAILABLE");
+      }
+      expect(taskQueue(f.workspace).read(parentTaskId)).toBeNull();
+      version.mockClear();
       available.mockReturnValue(false);
       expect((await starters()).draftZip).toBe(false);
       for (const [action, request] of [["review", body], ["run", approved]] as const) {
@@ -288,7 +310,8 @@ test("a computer without draft ZIP support stops before submission and still ret
       const seen = await waitForDrafts(send, confirmed);
       expect(seen.state).toBe("separate");
       expect(seen.children).toHaveLength(2);
-    } finally { available.mockRestore(); }
+      expect(version).not.toHaveBeenCalled();
+    } finally { version.mockRestore(); available.mockRestore(); }
   } finally { await f.close(); }
 }, 300_000);
 
@@ -316,7 +339,7 @@ test("keeping replies separate only permits viewing the two recorded texts, even
   } finally { await f.close(); }
 }, 300_000);
 
-test("declining the ZIP closes the pair, preserves the separate replies and blocks a late merge", async () => {
+zipTest("declining the ZIP closes the pair, preserves the separate replies and blocks a late merge", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
@@ -339,7 +362,8 @@ test("declining the ZIP closes the pair, preserves the separate replies and bloc
 test("a pair needs two free native slots before either child can start", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { body, send } = await project(f);
+    const { body: setup, send } = await project(f);
+    const body = { ...setup, level: "separate" };
     const { reviewDigest, parentTaskId } = (await send("review", body)).body.data;
     for (let index = 0; index < 3; index++) {
       const started = await f.request("/api/v1/native-tasks", { body: {

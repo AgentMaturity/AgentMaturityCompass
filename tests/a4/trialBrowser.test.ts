@@ -466,7 +466,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(await restore()).toBe("none");
     await check(page.locator("#trialName")).toBeVisible({ timeout: 10_000 });
     await check(page.locator("#trialName")).toHaveValue("Health records desk");
-    await page.locator("#trialJob").fill("List missing permission fields. Flag anything unclear for review.");
+    const job = repeatSuggestion ? await page.locator("#trialJob").inputValue()
+      : "List missing permission fields. Flag anything unclear for review.";
+    await page.locator("#trialJob").fill(job);
     await page.locator("#trialSources > summary").click();
     await scope.selectOption("IN");
     await check(results).toContainText("No direct pack link");
@@ -504,7 +506,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       expect(external).toEqual([]);
     } finally { await offline.close(); }
     await page.locator("#trialSources > summary").click();
-    await check(page.locator("#trialJob")).toHaveValue("List missing permission fields. Flag anything unclear for review.");
+    await check(page.locator("#trialJob")).toHaveValue(job);
 
     await see("brief");
     await click("Save and choose a model");
@@ -599,7 +601,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialCopy")).not.toHaveValue(/local-only-check/);
     await check(page.locator("#checkPreview")).toContainText("local-only-check");
     await check(page.locator("#checkPreview")).not.toContainText("signed result");
-    await check(page.locator("#trialCopy")).toHaveValue(/List missing permission fields/);
+    expect(await page.locator("#trialCopy").inputValue()).toContain(job);
     const claude = page.getByRole("link", { name: "Open Claude" });
     await check(claude).toHaveAttribute("href", "https://claude.ai/new");
     await check(claude).toHaveAttribute("rel", "noopener noreferrer");
@@ -647,7 +649,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#checkPreview")).toContainText("purple lantern");
     await check(page.locator("#trialPrompt")).not.toContainText("Please review this record");
     await check(page.locator("#checkPreview")).toContainText("Please review this record");
-    await check(page.locator("#trialPrompt")).toContainText("List missing permission fields.");
+    await check(page.locator("#trialPrompt")).toContainText(job);
     await see("review");
     expect(dispatches).toEqual([]);
     if (scripted) await page.route("**/trial/manifest", route => route.fulfill({
@@ -817,7 +819,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(dispatches).toEqual(["POST"]);
     if (model) {
       await click("Try another run");
-      await check(input).toHaveValue("");
+      await check(input).toHaveValue(repeatSuggestion ? originalInput : "");
       await input.fill(originalInput);
       await page.locator("#trialProvider").selectOption("llamacpp");
       await click("Find local models");
@@ -963,6 +965,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await check(page.locator("#trialExample")).toHaveValue("");
+      if (repeatSuggestion) {
+        // The shortcut saved the Record B rules. Editing the example must not
+        // approve the different Record A rules when we leave the shortcut.
+        const otherInput = "Record A has no consent reference. Record B lists consent C2.";
+        await input.fill(otherInput);
+        await check(consent).not.toBeChecked();
+        await click("Change setup");
+        await check(input).toHaveValue(otherInput);
+        await check(suggested).toBeVisible();
+        await check(suggested).not.toBeChecked();
+        await check(singleRules.getByLabel("Character limit")).toHaveValue("8192");
+        await check(page.locator("#trialAvoid")).toHaveValue("");
+        expect(dispatches).toHaveLength(2);
+        await page.reload();
+        await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+        await check(input).toHaveValue("");
+      }
+
       await page.setViewportSize(size(390, 840));
       await see("repeat-form");
       await page.locator("#trialExample").fill("Record C lists permission code P3. Record D has no code.");

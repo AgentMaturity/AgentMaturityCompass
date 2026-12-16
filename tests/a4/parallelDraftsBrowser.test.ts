@@ -34,8 +34,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       if (req.url().includes("/trial/drafts/") && !req.url().endsWith("/read")) sent.push(req.url().split("/").at(-1)!);
     });
     await page.route(url => url.origin !== f.base && url.protocol !== "blob:", route => route.abort("blockedbyclient"));
-    const separateOnly = desktop && process.env.AMC_NO_DRAFT_ZIP === "1";
-    if (separateOnly) await page.route("**/api/v1/a4/starters", async route => {
+    const simulateMissing = desktop && process.env.AMC_NO_DRAFT_ZIP === "1";
+    const { draftGitVersion, draftZipAvailable, supportsDraftZip } = await import("../../src/a4/draftWorktrees.js");
+    const separateOnly = simulateMissing || !draftZipAvailable();
+    if (simulateMissing) await page.route("**/api/v1/a4/starters", async route => {
       const response = await route.fetch();
       const payload = await response.json();
       payload.data.draftZip = false;
@@ -101,6 +103,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await check(alternative).toBeHidden();
       expect(sent).toEqual([]);
       const checks = process.env.AMC_DRAFT_CHECKS;
+      const requestZip = checks === "custom" && !separateOnly && supportsDraftZip(await draftGitVersion());
       if (checks) {
         const offered = page.getByRole("checkbox", { name: "Use the pack’s checks for both drafts" });
         await check(offered).toBeVisible({ timeout: 5_000 });
@@ -131,7 +134,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           await secondRules.getByLabel("Required words or numbers").fill("Wednesday");
           await secondRules.getByLabel("Must avoid").fill("<img src=x>");
           await check(offered).toBeHidden();
-          await page.getByRole("checkbox", { name: "Offer to save both replies together" }).check();
+          if (requestZip) await page.getByRole("checkbox", { name: "Offer to save both replies together" }).check();
         }
       }
       await shot("01-filled");
@@ -173,7 +176,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           await check(page.locator("#replyChecks2")).toContainText("2 of 4 text rules passed");
           await check(page.locator("#replyChecks2")).toContainText("Wednesday");
           await check(page.locator(".try-forge img")).toHaveCount(0);
-          await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");
+          if (requestZip) await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");
           await check(page.getByRole("button", { name: "Combine and save both" })).toHaveCount(0);
         }
       }

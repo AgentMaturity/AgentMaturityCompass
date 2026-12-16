@@ -8,6 +8,8 @@ export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(n
 const numberOf = rules => rules.filter(item => item.passed).length;
 const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
 
+export const originalReplyRules = pack => ({ include: pack.examplePhrase, ...pack.exampleChecks });
+
 export function replySuggestion({ checks: extra, changed }, selected = false) {
   const phrase = extra.include;
   return `<label class="try-phrase"><input type="checkbox" id="trialSuggested" data-changed="${changed}" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
@@ -18,7 +20,7 @@ export function replySuggestion({ checks: extra, changed }, selected = false) {
 
 export function replyRuleFields(checks = {}, { pack = {}, selected = false, choice } = {}) {
   const custom = selected ? { maxCharacters: checks.maxCharacters } : checks;
-  const offer = choice || { checks: { include: pack.examplePhrase, ...pack.exampleChecks }, changed: false };
+  const offer = choice || { checks: originalReplyRules(pack), changed: false };
   const suggestion = offer.checks.include
     ? `<div id="trialSuggestion" hidden>${replySuggestion(offer, selected)}</div>` : "";
   return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>

@@ -1,5 +1,5 @@
 import { esc } from "./a4View.js";
-import { previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels } from "./a4TrialChecks.js";
+import { originalReplyRules, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
@@ -15,7 +15,7 @@ export function exampleChoice(pack, draft, input) {
   if (!pack?.examplePhrase) return;
   const alternative = changedExample(pack, draft, pack.example);
   if (input === pack.example)
-    return { changed: false, next: alternative?.example, checks: { include: pack.examplePhrase, ...pack.exampleChecks } };
+    return { changed: false, next: alternative?.example, checks: originalReplyRules(pack) };
   if (alternative && input === alternative.example && pack.alternativeChecks)
     return { changed: true, next: pack.example, checks: pack.alternativeChecks };
 }
@@ -35,7 +35,7 @@ export function inputGuide(starter, recordedInput) {
 function suggestedChecks(pack, draft, first, second) {
   const other = changedExample(pack, draft, first);
   if (other && second === other.example && pack.alternativeChecks)
-    return [{ include: pack.examplePhrase, ...pack.exampleChecks }, pack.alternativeChecks];
+    return [originalReplyRules(pack), pack.alternativeChecks];
 }
 
 const prefix = index => "draft" + (index + 1) + "-";
