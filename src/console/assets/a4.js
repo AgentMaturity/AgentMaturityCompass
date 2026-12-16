@@ -1,5 +1,6 @@
 // Shared by the A4 project pages and the home page’s “Start an agent project” card.
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
+import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
 import { apiGet, apiNativeRequest, onClaims, whoami } from "./api.js";
@@ -135,7 +136,7 @@ function mountProject(projectId, options) {
   const detailsKey = (details) => `${details.closest("[data-card]")?.dataset.card ?? "page"}:${details.dataset.a4Open}`;
   // A candidate's role select is kept per principal, so a poll's re-render never resets it to the first role.
   const draftKey = (field) => {
-    if (!field.name || field.type === "password" || field.closest(".approval-sign")) return null;
+    if (!field.name || field.type === "password" || field.closest(".approval-sign, [data-storage-draft]")) return null;
     const principal = field.closest("[data-principal]")?.dataset.principal;
     return principal !== undefined ? `member:${principal}:${field.name}` : `${field.closest("[data-card]")?.dataset.card ?? "page"}:${field.name}`;
   };
@@ -259,6 +260,7 @@ function mountProject(projectId, options) {
     if (holding) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
     const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const storage = root.querySelector("[data-storage-draft]");
     const focused = active && draftKey(active), choice = active?.dataset.choiceFocus;
     const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
@@ -304,6 +306,7 @@ function mountProject(projectId, options) {
       if (drafts.has(key)) field.value = drafts.get(key);
       if (key === focused) { field.focus(); if (caret && typeof field.setSelectionRange === "function") field.setSelectionRange(...caret); }
     }
+    restoreStorageChoices(root, storage, active);
     bindChoices(root, choice);
   }
 

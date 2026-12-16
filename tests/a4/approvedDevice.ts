@@ -82,7 +82,9 @@ export async function installedExample(app: string, j: Journey) {
       await check(choice).not.toBeChecked();
       await card.locator('[name="evidenceLocation"]').selectOption("US");
       await choice.check();
+      const sent = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/stages/adapt/storage"));
       await card.getByRole("button", { name: "Review local storage" }).click();
+      expect((await sent).postDataJSON()).toMatchObject({ action: "inspect", allowDeviceExample: true, jurisdiction: "US" });
       await check(card).toContainText(ON_DEVICE_MODEL);
       await snap("01-declaration");
       await card.locator("[data-storage-confirm]").check();

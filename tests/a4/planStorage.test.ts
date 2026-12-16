@@ -285,10 +285,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const actions: string[] = [], errors: string[] = [];
       const confirmationIds: string[] = [];
+      let finishMembers!: () => void;
+      const waitForChoice = new Promise<void>(resolveChoice => { finishMembers = resolveChoice; });
       page.on("pageerror", err => errors.push(err.message));
       page.on("request", req => { if (req.url().endsWith(path)) actions.push(String(req.postDataJSON().action)); });
       await page.route("**/*", async req => {
         if (new URL(req.request().url()).origin !== server.url) return req.abort("blockedbyclient");
+        if (req.request().url().endsWith("/members")) await waitForChoice;
         if (req.request().url().endsWith(path)) {
           const input = req.request().postDataJSON();
           if (input.action === "prepare") {
@@ -313,6 +316,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await check(offline).not.toBeChecked();
       await choose.selectOption("US");
       await offline.check();
+      await offline.evaluate(element => element.setAttribute("data-before-members", ""));
+      finishMembers();
+      await check(card.locator("[data-before-members]")).toHaveCount(0);
+      await check(offline).toBeChecked();
+      await check(choose).toHaveValue("US");
       expect(actions).toEqual([]);
       await card.getByRole("button", { name: "Review local storage" }).click();
       await check(card).toContainText("Connections to real models still need a separate rule");

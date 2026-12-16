@@ -51,7 +51,8 @@ export function firstStorageHtml(ctx) {
       <p>Check whether the existing rules cover this project’s new profile. This step leaves the current plan in place.</p>
       ${action("Review this version", "storage-review", `data-jurisdiction="${esc(place)}"`)}</div>`;
   }
-  return `<div class="a4-storage-review">
+  const draft = [project.projectId, project.headSeq, project.revisionNo, me.userId, me.username, locations, ctx.options?.workspace?.onDevice];
+  return `<div class="a4-storage-review" data-storage-draft="${esc(JSON.stringify(draft))}">
     <h4>Store evidence on this computer</h4>
     <p>Only choose a location if it matches this computer. If you use a server, cloud storage or another location, ask the workspace owner to set up storage separately.</p>
     <label>Where is this computer?
@@ -68,6 +69,20 @@ export function firstStorageHtml(ctx) {
     <p>Leave all boxes above empty to allow storage only.</p>
     ${action("Review local storage", "storage-review")}
   </div>`;
+}
+
+// Late comments or members can replace the editor mid-choice. Keep only this editor's
+// inputs on consecutive renders. Never carry confirmation across a review or a changed plan.
+export function restoreStorageChoices(root, previous, focused) {
+  const editor = root.querySelector("[data-storage-draft]");
+  if (!editor || previous?.dataset.storageDraft !== editor.dataset.storageDraft) return;
+  for (const selector of ['[name="evidenceLocation"]', "[data-allow-offline]", "[data-allow-device]"]) {
+    const before = previous.querySelector(selector), after = editor.querySelector(selector);
+    if (!before || !after) continue;
+    if (after.type === "checkbox") after.checked = before.checked;
+    else after.value = before.value;
+    if (before === focused) after.focus({ preventScroll: true });
+  }
 }
 
 export function registerFirstStorage() {
