@@ -7,7 +7,10 @@ test("the two-draft browser test uses packaged Studio", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
 });
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(process.env.AMC_TRY_STATION === "1"
+const desktop = process.env.AMC_DESKTOP_BROWSER === "1";
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
+  ? "an owner compares both fictional inputs without overwriting a draft"
+  : process.env.AMC_TRY_STATION === "1"
   ? "the local model sorts two rounds on a phone and cannot replay the same approval"
   : "an owner reviews both examples and downloads the exact pair on a phone-width screen", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
@@ -16,7 +19,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(process.env.AMC_TRY_STATIO
   const engine = process.env.AMC_DRAFT_WEBKIT === "1" ? webkit : chromium;
   const browser = await engine.launch({ headless: true }).catch(async error => { await f.close(); throw error; });
   try {
-    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, serviceWorkers: "block", acceptDownloads: true });
+    const page = await browser.newPage({ viewport: desktop ? { width: 1360, height: 900 } : { width: 375, height: 812 }, serviceWorkers: "block", acceptDownloads: true });
     const errors: string[] = [], sent: string[] = [];
     const requests: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -39,7 +42,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(process.env.AMC_TRY_STATIO
     await submitFixtureLogin(page, f.identities.owner);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     if (!page.url().includes("/console/a4?try=1")) await page.goto(f.base + "/console/a4?try=1");
-    await page.locator("#trialStation").selectOption("health", { timeout: 15_000 });
+    if (desktop) await page.locator('[data-trial-station="health"]').click({ timeout: 15_000 });
+    else await page.locator("#trialStation").selectOption("health", { timeout: 15_000 });
     await page.locator("#trialPack").selectOption("digital-health-record");
     await click("Use this example");
     await click("Save and choose a model");
@@ -57,6 +61,43 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(process.env.AMC_TRY_STATIO
     }
     await page.locator("#trialMode").selectOption("pair", { timeout: 6_000 });
     const second = page.getByRole("textbox", { name: "Second fictional input" });
+    if (desktop) {
+      const first = page.locator("#trialExample");
+      const original = await first.inputValue();
+      const alternative = page.getByRole("button", { name: "Use changed facts" });
+      await check(alternative).toBeVisible({ timeout: 5_000 });
+      await first.fill("Keep my own first example.");
+      await check(alternative).toBeHidden();
+      await first.fill(original);
+      await second.fill("Keep my own second example.");
+      await check(alternative).toBeHidden();
+      await check(second).toHaveValue("Keep my own second example.");
+      await second.fill("");
+      await shot("00-offer");
+      await alternative.click({ timeout: 5_000 });
+      await check(second).toBeFocused();
+      await check(second).toHaveValue("Record A has no consent reference. Record B lists consent C2.");
+      await check(first).toHaveValue(original);
+      await check(alternative).toBeHidden();
+      expect(sent).toEqual([]);
+      await shot("01-filled");
+      await click("Review both drafts");
+      await check(page.locator("#tryHeading")).toHaveText("Review two requests", { timeout: 15_000 });
+      await check(page.locator(".try-forge")).not.toContainText("Flag A for review");
+      await check(page.locator(".try-forge")).not.toContainText("Flag B for review");
+      await click("Edit examples");
+      await check(second).toHaveValue(/Record B lists consent C2/);
+      await click("Review both drafts");
+      await click("Make two drafts");
+      await check(page.locator("#tryHeading")).toHaveText("Check both drafts", { timeout: 150_000 });
+      await page.getByText("What should change?", { exact: true }).click({ timeout: 5_000 });
+      await check(page.locator(".try-forge")).toContainText("Flag B for review");
+      await check(page.locator(".try-forge")).toContainText("Flag A for review");
+      expect(sent).toEqual(["review", "review", "run"]);
+      expect(errors, JSON.stringify(requests)).toEqual([]);
+      await shot("02-compare");
+      return;
+    }
     await second.fill("Record C lacks a date. Ask a reviewer to check the date. <img src=x>");
     await page.getByRole("checkbox", { name: "Offer to save both replies together" }).check();
     await shot("01-connect");

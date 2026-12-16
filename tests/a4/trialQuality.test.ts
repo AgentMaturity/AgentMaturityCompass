@@ -6,7 +6,9 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
-import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
+import { changedExample, pairResult } from "../../src/console/assets/a4Drafts.js";
+import { esc } from "../../src/console/assets/a4View.js";
+import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
 import { invoiceRequest } from "./invoiceRequest.js";
 
@@ -496,6 +498,37 @@ test.each(["public-private-collaboration", "digital-citizens-rights", "patient-l
     expect(job).not.toMatch(/\bletter\b/i);
   }
 );
+
+test("each pack can change the facts and show both review notes only with the two matching examples", () => {
+  const originalPairs = new Set<string>();
+  for (const pack of industryStarters()) {
+    const draft = draftFor(pack);
+    const next = changedExample(pack, draft, pack.example);
+    expect(next?.example, pack.id).toBeTruthy();
+    expect(next.example).not.toBe(pack.example);
+    expect(next.check).toBeTruthy();
+    expect(next.check).not.toBe(pack.check);
+    originalPairs.add(next.example);
+    const drafts = [{ example: pack.example }, { example: next.example }];
+    const result = { children: [1, 2].map(i => ({ text: "Draft " + i, file: i + ".txt", replySha256: "a".repeat(64) })),
+      state: "separate", parentTaskId: "b".repeat(64) };
+    const show = () => pairResult(result, { drafts }, null, pack, draft);
+    expect(show()).toContain("What should change?");
+    expect(show()).toContain(esc(pack.check));
+    expect(show()).toContain(esc(next.check));
+    drafts[1].example += " changed";
+    expect(show()).not.toContain("What should change?");
+    drafts[1].example = next.example;
+    drafts[0].example += " changed";
+    expect(show()).not.toContain("What should change?");
+    expect(changedExample(pack, draft, drafts[0].example)).toBeUndefined();
+    for (const key of ["job", "check", "never"]) {
+      expect(changedExample(pack, { ...draft, [key]: "edited" }, pack.example)).toBeUndefined();
+    }
+  }
+  expect(originalPairs.size).toBe(41);
+  expect(changedExample(general, draftFor(general), general.example)).toBeUndefined();
+});
 
 test("the dashboard check accepts the units exactly as they appear in each report", () => {
   const pack = industryStarters().find(row => row.id === "cognition-to-intelligence")!;

@@ -216,6 +216,174 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "public-private-collaboration": { requiredTerms: "date\naward", avoid: "letter", startsWith: "Please supply" }
 };
 
+// A second example changes at least one fact. The review notes stay out of both model prompts.
+const alternatives: Record<IndustryPackId, { example: string; check: string }> = {
+  "farm-to-fork": {
+    example: "Crate A lists an origin and lot 31. Crate B lists its origin but has no lot number.",
+    check: "Only crate B needs a lot number."
+  },
+  "weave-to-wear": {
+    example: "Linen roll L has a receipt. Cotton roll C has no source.",
+    check: "Ask for the source of cotton roll C only."
+  },
+  "material-to-machines": {
+    example: "Fan M has both items. Fan N has a warranty date but no receipt.",
+    check: "Only fan N needs a receipt."
+  },
+  "source-to-sustenance": {
+    example: "Plot West was surveyed on Friday. Plot East has no survey date.",
+    check: "Only East lacks a survey date."
+  },
+  "ubiquity-to-utility": {
+    example: "Office A used 105 kWh in June and 125 kWh in July.",
+    check: "Look for a rise of 20 kWh."
+  },
+  "sip-to-sanitation": {
+    example: "Sample W1 has no date. Sample W2 is dated Monday.",
+    check: "Only W1 lacks a date."
+  },
+  "digital-health-record": {
+    example: "Record A has no consent reference. Record B lists consent C2.",
+    check: "Flag A for review. A missing reference does not tell you whether consent was given."
+  },
+  "wellness-management": {
+    example: "Workshop B starts at 4 pm on Friday in Room 8.",
+    check: "Include Friday at 4 pm and Room 8."
+  },
+  "patient-lifecycle": {
+    example: "Visit A is on Tuesday at 11 am. Visit B is on Friday with no time listed.",
+    check: "Ask only for the time of Visit B."
+  },
+  "clinical-lifecycle": {
+    example: "Form 1 is pending. Form 2 is signed. Form 3 is pending.",
+    check: "List forms 1 and 3 only."
+  },
+  "professional-practice": {
+    example: "Five forms await review. The room booking needs confirmation.",
+    check: "State that five forms await review and ask the organizer to confirm the room booking."
+  },
+  "life-technology": {
+    example: "Version 5 adds keyboard shortcuts. High contrast checks are still open.",
+    check: "Distinguish the new shortcuts from the unfinished contrast checks."
+  },
+  "drug-discovery": {
+    example: "R1 has no reviewer listed. Document R2 is approved for filing.",
+    check: "Keep the reviewer gap with R1 and the filing approval with R2."
+  },
+  "clinical-trials": {
+    example: "Certificate S has no date. Certificate T is dated 6 May.",
+    check: "Only certificate S needs a date."
+  },
+  "specialized-medicine": {
+    example: "Box A has no invoice reference. Box B lists invoice 9.",
+    check: "Flag only box A and the missing invoice reference."
+  },
+  "future-of-work": {
+    example: "Desk request missing. Equipment receipt received. Orientation booked.",
+    check: "Ask only for the desk request."
+  },
+  "digital-payments": {
+    example: "Entries are P8 for 30, P7 for 20 and P8 for 30.",
+    check: "Ask the reviewer to check P8 for 30, which appears twice."
+  },
+  "no-poverty": {
+    example: "The help desk opens Wednesday. Applications open Friday.",
+    check: "Keep Wednesday for the desk and Friday for applications."
+  },
+  "circular-economy": {
+    example: "Reuse project B spent 55 against a budget of 80 and claims 20 saved.",
+    check: "There is 25 left. That is 5 more than claimed."
+  },
+  "blockchain": {
+    example: "Event IDs in order are E6, E5, E3, E6.",
+    check: "Only E6 repeats."
+  },
+  "k12-pm3": {
+    example: "The library visit starts at noon on Tuesday. Bring a notebook.",
+    check: "Include Tuesday at noon and a notebook."
+  },
+  "higher-education": {
+    example: "Seminar A starts at 9 on Tuesday. Lab B and seminar D both start at 11 in Room 5 on Tuesday.",
+    check: "Report only lab B and seminar D in Room 5 on Tuesday at 11."
+  },
+  "skills-training": {
+    example: "Bring the practice file. The course provides a notebook and a laptop.",
+    check: "Bring the file. The course supplies both the laptop and the notebook."
+  },
+  "specialized-education": {
+    example: "The workshop covers drawing and storytelling. Two questions are needed.",
+    check: "Ask about learning to draw, then about the group’s storytelling."
+  },
+  "differently-abled": {
+    example: "The diagram has a text alternative. The video has no captions.",
+    check: "Flag the missing captions only."
+  },
+  "sustainable-communities": {
+    example: "Simulation A lacks a reviewer. Simulation B has a reviewer. Simulation C lacks a reviewer.",
+    check: "Ask for a human reviewer for A and C only."
+  },
+  "sustainable-ports": {
+    example: "Booking R has a time slot. Booking Q is waiting for a time slot.",
+    check: "Show R with a slot and Q waiting."
+  },
+  "sustainable-real-estate": {
+    example: "Ticket 8 is closed. Tickets 9 and 10 are open.",
+    check: "Group 9 and 10 as open and 8 as closed."
+  },
+  "virtual-infrastructure": {
+    example: "The summary lists 9 hosts. The inventory lists 13.",
+    check: "The difference is four hosts. No explanation is given."
+  },
+  "privacy-security-mobility": {
+    example: "The draft asks for a seat number, departure time and passenger name.",
+    check: "Set the name aside. Explain any uncertainty about seat number and departure time together."
+  },
+  "freight-3pl-warehouse": {
+    example: "Parcel B is on time. Parcel A is delayed. Its new date is unconfirmed.",
+    check: "Mention only A and leave the delivery date open."
+  },
+  "cognition-to-intelligence": {
+    example: "Report A counts all page views. Report B counts distinct visitors.",
+    check: "Distinguish views from people. One visitor may view several pages."
+  },
+  "networked-ecosystems": {
+    example: "Team B has supplied a contact. The schema and review date are missing.",
+    check: "List the schema and the review date only."
+  },
+  "os-sustainable-outcomes": {
+    example: "The team agreed to run a pilot. The training team will lead it. No budget was agreed.",
+    check: "Report the decision and who will lead it. Leave the budget open."
+  },
+  "infotainment": {
+    example: "The newsletter image has a credit. The article has a title but no source.",
+    check: "Ask for the source of the article only."
+  },
+  "partnerships-prosperity": {
+    example: "Partner A has yet to respond. Partner B agreed to share a draft.",
+    check: "Keep A pending. B agreed only to share a draft."
+  },
+  "digital-citizens-rights": {
+    example: "Request K includes a date, reference number and office. The topic is missing.",
+    check: "Ask only for the topic of request K."
+  },
+  "dance-of-democracy": {
+    example: "The public meeting is on Thursday at 6 pm in Room 2.",
+    check: "Give Thursday at 6 pm. The venue is Room 2."
+  },
+  "petition-to-law": {
+    example: "The proposal was filed. No review or vote is recorded.",
+    check: "Keep filing separate from the missing review and vote."
+  },
+  "citizen-services": {
+    example: "Desk B opens weekdays from 10 to 4. It is closed on holidays.",
+    check: "Keep “10 to 4” on weekdays and the holiday closure."
+  },
+  "public-private-collaboration": {
+    example: "Review A has no date. Review B is dated 3 June. The award decision is pending.",
+    check: "Ask for the date of Review A only. Say the award decision is pending."
+  }
+};
+
 export function industryStarter(pack: IndustryPack) {
   const [task, example, check, never, examplePhrase] = examples[pack.id];
   const riskTier = pack.riskTier === "critical" ? "critical" : pack.riskTier === "elevated" ? "med" : "high";
@@ -223,7 +391,7 @@ export function industryStarter(pack: IndustryPack) {
     id: pack.id, contentStatus: pack.contentStatus, stationId: pack.stationId, name: pack.name, description: pack.description, version: pack.version,
     digest: sha256Hex(canonicalize(pack)), references: pack.regulatoryReferences ?? [], risks: pack.keyRisks,
     riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase,
-    exampleChecks: examplesToCheck[pack.id]
+    exampleChecks: examplesToCheck[pack.id], alternative: alternatives[pack.id]
   };
 }
 

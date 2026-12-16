@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
+import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
+import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { draftFor } from "../../src/console/assets/a4TrialView.js";
 import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
@@ -41,6 +44,48 @@ if (model) test("an owner can run real fictional examples in a local model throu
           audience: [audience], expertise: "novice", successMetrics: [pack.check], forbiddenActions: [pack.never],
           constraints: [style],
           governance: pack.governance, riskTier: pack.riskTier, stations: [pack.stationId] }) });
+      if (process.env.AMC_A4_CHANGED_FACTS === "1") {
+        const drafts = [pack.example, pack.alternative.example].map((example, i) => ({ file: "draft-" + i + ".txt", example }));
+        const input = { drafts, clientRequestId: randomUUID(), expectedHeadSeq: saved.seq, provider: "llamacpp", connection: "local",
+          model, level: "separate" };
+        const endpoint = path + "/trial/drafts/";
+        const review = await post(endpoint + "review", input);
+        expect(review.children).toHaveLength(2);
+        for (const [i, child] of review.children.entries()) {
+          expect(child.prompt).toContain(drafts[i]!.example);
+          const messages = child.systemPrompt + "\n" + child.prompt;
+          for (const privateNote of [drafts[1 - i]!.example, pack.check, pack.alternative.check])
+            expect(messages, pack.id).not.toContain(privateNote);
+        }
+        const confirmed = { ...input, reviewDigest: review.reviewDigest, confirmed: true };
+        const queued = await post(endpoint + "run", confirmed);
+        expect(queued.state, pack.id).toBe("working");
+        const read = () => post(endpoint + "read", confirmed);
+        await expect.poll(async () => (await read()).state, { timeout: 180_000, interval: 800 }).not.toBe("working");
+        const result = await read();
+        expect(result.state, JSON.stringify(result)).toBe("separate");
+        expect(result.children).toHaveLength(2);
+        expect(result.children[0].sessionId).not.toBe(result.children[1].sessionId);
+        const pin = sha256Hex(getSigningPublicKeyPem(f.workspace, "artifact-seal"));
+        for (const [i, child] of result.children.entries()) {
+          const { taskId, sessionId, replySha256, text } = child;
+          expect(taskId).toBe(review.children[i].taskId);
+          const { manifest, runCode } = await post(path + "/trial/manifest", { taskId, sessionId });
+          const { run, key } = verifyRunCode(manifest, runCode);
+          expect(key).toBe(pin);
+          expect(run.sessionSha256).toBe(sha256Hex(sessionId));
+          expect(run.trial).toMatchObject({ reviewDigest: review.children[i].reviewDigest, packDigest: pack.digest, connection: "local" });
+          expect(run.endings).toEqual(["complete"]);
+          expect(run.requests).toHaveLength(1);
+          expect(run.requests[0]).toMatchObject({ providerId: "llamacpp", model, offeredTools: [] });
+          expect(sha256Hex(text)).toBe(replySha256);
+          // This exercise requires a single independently checkable text block per answer.
+          expect(run.replies).toEqual([replySha256]);
+          console.info("A4_LOCAL_PAIR", JSON.stringify({ pack: pack.id, station: pack.stationId, projectId, agentId, model, taskId,
+            sessionId, index: i, input: drafts[i]!.example, answer: text, replySha256, reviewDigest: review.children[i].reviewDigest }));
+        }
+        continue;
+      }
       const body = { example: pack.example, expectedHeadSeq: saved.seq, clientRequestId: randomUUID(),
         provider: "llamacpp", connection: "local", model, checks: { include: pack.examplePhrase, ...pack.exampleChecks } };
       const { reviewDigest } = await post(path + "/trial/review", body);

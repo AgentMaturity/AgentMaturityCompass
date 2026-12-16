@@ -6,7 +6,7 @@ import { assessmentNote, mountDrafts, originalExample, ownerAssessment, recentRu
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
-import { pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
+import { changedExample, pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -205,7 +205,14 @@ export async function mountTrial(session) {
     project = await apiNativeRequest(path());
     await connect();
   }
+  function offerAlternative() {
+    const second = el("trialSecond");
+    if (!second || el("trialPair").disabled || second.value) return;
+    return changedExample(pack, draft, el("trialExample").value);
+  }
   function updateSuggestion() {
+    const fill = el("trialAlternative");
+    if (fill) fill.hidden = !offerAlternative();
     const option = el("trialSuggested");
     if (!option) return;
     // The suggestion belongs to this fictional input only. Custom rules always win.
@@ -329,7 +336,7 @@ export async function mountTrial(session) {
   async function draftAction(action) {
     const request = { ...review.request, reviewDigest: review.digest, confirmed: true };
     const endpoint = path() + "/trial/drafts/";
-    const render = () => draw(4, view.frame(4, "Check both drafts", pairResult(pairResultData, request, pairReceipt), project));
+    const render = () => draw(4, view.frame(4, "Check both drafts", pairResult(pairResultData, request, pairReceipt, pack, draft), project));
     const status = data => draw(4, view.frame(4, data.state === "working" ? "Preparing both drafts" : "Drafts stopped", pairMessage(data), project));
     if (action === "pair-save") return savePair(pairReceipt);
     if (action.startsWith("pair-proof-")) {
@@ -520,6 +527,15 @@ export async function mountTrial(session) {
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));
+    if (action === "use-alternative") {
+      const next = offerAlternative();
+      if (!next) return;
+      const field = el("trialSecond");
+      field.value = next.example;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.focus();
+      return;
+    }
     if (action?.startsWith("pair-")) return void perform(() => draftAction(action));
     if (action === "custom" || action === "from-search") {
       const useWords = action === "from-search" && proposedJob;

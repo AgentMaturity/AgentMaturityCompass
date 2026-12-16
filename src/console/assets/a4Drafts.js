@@ -3,9 +3,16 @@ import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
 
+// Review hints belong to the original job and fictional facts. User edits take precedence.
+export function changedExample(pack, draft, first) {
+  if (pack?.alternative && draft.job === pack.task && draft.check === pack.check &&
+      draft.never === pack.never && first === pack.example) return pack.alternative;
+}
+
 export function secondExample(pair) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
     <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
+    <button type="button" id="trialAlternative" data-trial="use-alternative" class="secondary" hidden>Use changed facts</button>
     <label for="trialSecond">Second fictional input</label>
     <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
     <label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
@@ -42,11 +49,16 @@ export function pairMessage(result) {
   return `<p>${reason} Nothing was combined.</p><div class="try-actions">${button("Back to setup", "again")}</div>`;
 }
 
-export function pairResult(result, request, receipt) {
+export function pairResult(result, request, receipt, pack, draft) {
+  const next = changedExample(pack, draft, request.drafts[0].example);
+  const guide = next && request.drafts[1].example === next.example
+    ? `<details class="try-note"><summary>What should change?</summary>
+      <p>Use these notes to check the replies yourself. AMC kept them out of both requests.</p>
+      <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
   const separate = result.state === "separate";
   const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
-    ${columns(result.children, row => row.text)}
+    ${guide}${columns(result.children, row => row.text)}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>
