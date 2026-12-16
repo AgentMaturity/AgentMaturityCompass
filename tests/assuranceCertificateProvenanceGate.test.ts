@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -96,6 +96,42 @@ describe("certificate issuance binds run.json, the report and the ledger session
     await expect(issueAssuranceCertificate({ workspace, runId: run.assuranceRunId, outFile: "invalid.amccert" }))
       .rejects.toThrow(/failed verification/);
   }, 90_000);
+
+  test("a verified run cannot be issued after the operator withdraws trust during signing", async () => {
+    const { workspace, runId } = await fixture();
+    const outFile = join(workspace, "withheld.amccert");
+    let checks = 0;
+    await expect(issueAssuranceCertificate({ workspace, runId, outFile }, { beforePublish() {
+      // The report has been checked by the second call. The signer has no current ledger pin.
+      if (++checks === 2) vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+    } })).rejects.toThrow(/evidence ledger is not clean enough/);
+    expect(checks).toBeGreaterThanOrEqual(2);
+    expect(existsSync(outFile)).toBe(false);
+  }, 90_000);
+
+
+  test("withhold even a valid signature when ledger trust changes before publication", async () => {
+    const { workspace, runId } = await fixture();
+    const outFile = join(workspace, "after-signing.amccert");
+    const policy = await import("../src/crypto/signing/signer.js");
+    const sign = policy.signDigestWithPolicyAsync;
+    let signed = false;
+    const boundary = vi.spyOn(policy, "signDigestWithPolicyAsync").mockImplementation(async input => {
+      const response = await sign(input);
+      if (input.kind === "CERT") {
+        signed = true;
+        vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+      }
+      return response;
+    });
+    try {
+      await expect(issueAssuranceCertificate({ workspace, runId, outFile }))
+        .rejects.toThrow(/evidence ledger is not clean enough/);
+      expect(signed).toBe(true);
+      expect(existsSync(outFile)).toBe(false);
+    } finally { boundary.mockRestore(); }
+  }, 90_000);
+
 
   test("an unreachable subject leaves no score or clean threshold claim in the audit binder", async () => {
     const { workspace } = await fixture(true);

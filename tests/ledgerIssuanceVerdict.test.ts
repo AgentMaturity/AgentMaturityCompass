@@ -123,6 +123,12 @@ const DECISIONS: Record<string, Decision> = {
   "src/transparency/sessionAnchor.ts": issues("amc session anchor: the SESSION_ROOT entry is refused on a not-clean verdict"),
   "src/evidence/auditPacket.ts": issues("audit packet: one trust context for both verdicts; the signed manifest carries integrityStatus and the CLI exits 1 when not verified"),
   "src/audit/binderCollector.ts": issues("audit binder: the ledgerHashChainValid fact is verified only on a clean verdict and otherwise names why"),
+  "src/assurance/assuranceCertificates.ts": recheck("assurance certificate checks the sealed report and the live ledger before signing and at publication"),
+  "src/setup/codingMoveJournal.ts": {
+    decision: "verifies a local setup recovery only",
+    reason: "the committed key and anchor allow a first-time move without a monitor pin only when no operator trust is configured",
+    mustContain: "ledgerVerdictCode(verified, localOnly, checks)"
+  },
   "src/assurance/assuranceRunner.ts": issues("assurance run: no longer workspace self-trust; verifyAssuranceRun reads the caller's pinned trust"),
   "src/redteam/runner.ts": issues("red-team run: SIGNED_VALID only on a clean verdict; no longer workspace self-trust"),
   "src/diagnostic/runner.ts": issues("diagnostic run: VALID and verificationPassed only on a clean verdict; an unpinned key is FLAG_LEDGER_UNPINNED, not tamper"),

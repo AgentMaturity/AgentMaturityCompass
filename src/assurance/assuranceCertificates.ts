@@ -11,6 +11,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeExportAttestation, type ExportAttestation } from "../attest/exportAttestation.js";
 import { appendTransparencyEntryAsync } from "../transparency/logChain.js";
 import { openLedger } from "../ledger/ledger.js";
+import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { captureRunHashAuthority } from "../ledger/runHashSignature.js";
 import { captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
 import { captureOrgFiles, assertOrgPairsCurrent, observedFileMode } from "../org/preparedOrgPairs.js";
@@ -336,7 +337,10 @@ export async function issueAssuranceCertificate(input: {
     kind: "CERT",
     digestHex: certDigest,
     expectedSigner: signer,
-    beforeSign: assertPreparing
+    beforeSign: () => {
+      assertPreparing();
+      assertLedgerCleanForIssuance(params.workspace, "An assurance certificate");
+    }
   });
   assertPreparing();
   const signature = orgSignatureSchema.parse({
@@ -383,6 +387,8 @@ export async function issueAssuranceCertificate(input: {
       try {
         for (const row of rows) {
           attemptedPath = null; assertPreparedCurrent();
+          // A remote signer can return after the operator withdraws trust. Check again before publishing any bytes.
+          if (!publishedPaths.length) assertLedgerCleanForIssuance(params.workspace, "An assurance certificate");
           const expectedMode = observedFileMode(row.mode ?? (0o666 & ~process.umask())); attemptedPath = row.path;
           writeFileAtomic(row.path, row.bytes, row.mode); publishedPaths.push(row.path);
           const acknowledged = captureOrgFiles([row.path]).members[0]!;
