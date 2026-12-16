@@ -114,8 +114,31 @@ test("actual failed login retains its 401 and primary historical audit after rea
   expect(verifyHumanActionLog(f.workspace).ok).toBe(true); expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(2);
 });
 
-test("successful login rechecks the issued tracked token rather than a still-valid incoming old cookie", async () => {
-  const f = fixture(), api = await server(f), before = f.snapshot(), realCreate = authApi.createPasswordSession;
+test.each(["malformed", "cannot retire"] as const)("a previous sign-in that is %s must not produce a successful replacement audit", async problem => {
+  const f = fixture(), api = await server(f);
+  const realRevoke = authApi.revokeSessionByToken;
+  const issued = vi.spyOn(authApi, "createPasswordSession");
+  const incoming = problem === "malformed" ? "%xx" : f.session.token;
+  if (problem === "cannot retire") vi.spyOn(authApi, "revokeSessionByToken").mockImplementation(params => {
+    if (params.token !== f.session.token) realRevoke(params);
+  });
+  const login = await fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + incoming },
+    body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
+  expect(login.status).toBe(problem === "malformed" ? 400 : 409);
+  expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
+  expect(f.entries().some(row => row.type === "HUMAN_LOGIN_SUCCESS")).toBe(false);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+  if (problem === "malformed") expect(issued).not.toHaveBeenCalled();
+  else {
+    const replacement = await issued.mock.results[0]!.value;
+    expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: replacement.token }).ok).toBe(false);
+    expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
+  }
+});
+
+test("login keeps the old sign-in if the new session is revoked during signing", async () => {
+  const f = fixture(), api = await server(f), realCreate = authApi.createPasswordSession;
   let issued: Awaited<ReturnType<typeof authApi.createPasswordSession>> | undefined;
   vi.spyOn(authApi, "createPasswordSession").mockImplementation(async (...args) => { const value = await realCreate(...args); issued = value; return value; });
   const wait = pauseHuman(f), pending = fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
@@ -125,9 +148,12 @@ test("successful login rechecks the issued tracked token rather than a still-val
     authApi.revokeSessionByToken({ workspace: f.workspace, token: issued!.token });
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: issued!.token }).ok).toBe(false);
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
-    wait.gate.resolve(); const response = await pending; expect(response.status).toBe(200); await response.json();
-    expect(response.headers.get("set-cookie")).toContain("amc_session=" + issued!.token);
-    expect(f.snapshot()).toEqual(before); expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(1);
+    wait.gate.resolve(); const response = await pending; expect(response.status).toBe(409); await response.json();
+    expect(response.headers.get("set-cookie") ?? "").not.toContain("amc_session=" + issued!.token);
+    expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
+    expect(f.entries().at(-1)).toMatchObject({ type: "HUMAN_LOGIN_FAILED", username: "owner" });
+    expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
+    expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
     vi.restoreAllMocks();
     const fresh = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
@@ -135,7 +161,7 @@ test("successful login rechecks the issued tracked token rather than a still-val
     const token = fresh.headers.get("set-cookie")!.split(";", 1)[0]!.slice("amc_session=".length);
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(true);
     expect(f.entries().at(-1)).toMatchObject({ type: "HUMAN_LOGIN_SUCCESS", username: "owner" });
-    expect(verifyHumanActionLog(f.workspace).ok).toBe(true); expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(2);
+    expect(verifyHumanActionLog(f.workspace).ok).toBe(true); expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(1);
   } finally { wait.gate.resolve(); await Promise.allSettled([pending]); }
 });
 

@@ -102,15 +102,20 @@ export function writeStudioAuditEvent(params: StudioAuditInput): { eventId: stri
   return primaryAudit(params);
 }
 /** Internal actual Studio caller only: fixed inputs, no root SDK/auth forwarding channel. */
-export async function writeStudioAuditEventAsync(params: StudioAuditInput, assertActorCurrent?: () => void): Promise<{ eventId: string; receiptId: string }> {
+export async function writeStudioAuditEventAsync(params: StudioAuditInput, assertActorCurrent?: () => void,
+  beforePublication?: () => void): Promise<{ eventId: string; receiptId: string }> {
   const input: StudioAuditInput = { ...params, payload: JSON.parse(JSON.stringify(params.payload)) as Record<string, unknown> };
   const type = humanTypeFor(input.auditType);
+  let plan: Awaited<ReturnType<typeof prepareHumanActionEvent>> | undefined;
   if (type) {
     try {
       assertActorCurrent?.();
-      const plan = await prepareHumanActionEvent(humanInput(input, type), assertActorCurrent);
-      plan.publish(assertActorCurrent);
-    } catch { /* Secondary refusal/partial publication does not undo a completed primary action or emit HTTP denial. */ }
+      plan = await prepareHumanActionEvent(humanInput(input, type), assertActorCurrent);
+    } catch { /* The human record is secondary. Its signer cannot veto an action. */ }
   }
+  // The caller can still refuse its own action after an asynchronous signature.
+  beforePublication?.();
+  try { plan?.publish(assertActorCurrent); }
+  catch { /* Secondary publication never replaces the primary audit. */ }
   return primaryAudit(input);
 }

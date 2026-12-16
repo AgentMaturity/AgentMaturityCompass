@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
-import { activeUserRecord, authenticateUser, createPasswordSession, revokeSessionByToken, setSessionCookie,
+import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, revokeSessionByToken, setSessionCookie,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
 import type { UserRecord } from "../auth/userSchema.js";
 import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
@@ -11,6 +11,8 @@ import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
 import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
+
+class SignInChanged extends Error {}
 
 type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome };
 type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?: unknown };
@@ -22,6 +24,12 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
   const pending = ownerChecks<Identity>();
   const handle = async (req: IncomingMessage, res: ServerResponse, check: boolean, data: Input, secure: boolean,
     clientIp: string, addressTrusted: boolean, bootstrap: string, send: (status: number, body: unknown) => void) => {
+    let previous: string | null;
+    try { previous = parseCookieHeader(req.headers.cookie, "amc_session"); }
+    catch {
+      clearSessionCookie(res, "/", secure);
+      return send(400, { error: "The sign-in cookie was unreadable. Sign in again." });
+    }
     const prior = check ? pending.identity(req) : undefined;
     const username = check ? prior?.username ?? "" : typeof data.username === "string" ? data.username : "";
     const password = !check && typeof data.password === "string" ? data.password : "";
@@ -79,17 +87,27 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     }
     const session = await createPasswordSession({ workspace, user, ownerGeneration });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
-    await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
-      userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
-    } }, () => { if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
-    const previous = parseCookieHeader(req.headers.cookie, "amc_session");
-    if (previous && previous !== session.token) {
-      // Replacing this browser's cookie also retires any in-flight permission tied to the old sign-in.
-      revokeSessionByToken({ workspace, token: previous });
-      if (verifyTrackedSessionToken({ workspace, token: previous }).ok) {
-        revokeSessionByToken({ workspace, token: session.token });
-        throw new Error("Studio could not retire the previous sign-in.");
-      }
+    const assertCurrent = () => {
+      if (!verifyTrackedSessionToken({ workspace, token: session.token }).ok) throw new SignInChanged();
+    };
+    try {
+      await recordLogin({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW", payload: {
+        userId: user.userId, username: user.username, roles: user.roles, method, ...(rehash ? { reason: rehash } : {})
+      } }, assertCurrent, () => {
+        // After signing, before either success record. Never retire the browser's cookie for a revoked replacement.
+        assertCurrent();
+        if (!previous || previous === session.token) return;
+        try { revokeSessionByToken({ workspace, token: previous }); }
+        catch { throw new SignInChanged(); }
+        if (verifyTrackedSessionToken({ workspace, token: previous }).ok) throw new SignInChanged();
+      });
+    } catch (error) {
+      revokeSessionByToken({ workspace, token: session.token });
+      if (!(error instanceof SignInChanged)) throw error;
+      await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: {
+        username, reason: "sign-in changed before delivery"
+      } });
+      return send(409, { error: "The sign-in changed before it could finish. Sign in again." });
     }
     throttle.succeed(username, clientIp);
     setSessionCookie(res, session.token, maxAgeSec, "/", secure);

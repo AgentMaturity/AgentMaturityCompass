@@ -42,7 +42,8 @@ export function recoveryRoute(pathname: string, method: string): boolean {
 
 /** Normal sessions record login in the primary ledger. This listener cannot open a writable ledger.
  * Its login must be published to a verified signed human log before a session cookie is returned. */
-export async function recordRecoveryLogin(head: string, input: Parameters<typeof writeStudioAuditEventAsync>[0], current?: () => void): Promise<void> {
+export async function recordRecoveryLogin(head: string, input: Parameters<typeof writeStudioAuditEventAsync>[0], current?: () => void,
+  beforePublication?: () => void): Promise<void> {
   const assertCurrent = () => {
     current?.();
     if (activeControlSnapshot(input.workspace)?.entrySha256 !== head) throw new Error("Catalog recovery ended. Restart Studio to sign in.");
@@ -51,6 +52,8 @@ export async function recordRecoveryLogin(head: string, input: Parameters<typeof
   const appender = await prepareHumanActionEvent({ workspace: input.workspace, type: input.auditType,
     username: typeof input.payload.username === "string" ? input.payload.username : null,
     payload: { ...input.payload, catalogRecoveryHead: head } }, assertCurrent);
+  assertCurrent();
+  beforePublication?.();
   appender.publish(assertCurrent);
   if (!verifyHumanActionLog(input.workspace).ok) throw new Error("The signed recovery log could not be verified.");
   assertCurrent();
