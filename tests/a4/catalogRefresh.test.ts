@@ -12,7 +12,8 @@ import { openA4Store } from "../../src/a4/a4Store.js";
 import { loadA4State } from "../../src/a4/a4Gates.js";
 import { initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { activeControlPlan, loadActiveCompiledPolicy } from "../../src/catalog/compiler/activate.js";
+import { appendSignedControlJournal, readSignedControlJournal } from "../../src/lifecycle/signedControlJournal.js";
+import { activeControlPlan, activeControlPlanHead, activeControlSnapshot, loadActiveCompiledPolicy } from "../../src/catalog/compiler/activate.js";
 import { signAdaptPlan } from "../../src/a4/adaptPolicy.js";
 import { assertCatalogRefresh } from "../../src/catalog/compiler/catalogRefresh.js";
 import type { CompiledPlan } from "../../src/catalog/compiler/types.js";
@@ -223,6 +224,53 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   ]) expect(() => assertCatalogRefresh(before, changed)).toThrow();
 
   expect((await j.p.get(alice, "/verify")).body.data).toMatchObject({ report: { integrity: { status: "pass" } } });
+});
+
+test("a signed refresh with a different project, gate or predecessor cannot authorize an Adapt build", async () => {
+  const j = await activatedFinanceProject();
+  const { workspace, alice, bob, owner } = j.t;
+  const preview = (await a4(workspace, alice, "GET", route)).body.data!;
+  const reviewDigest = preview.reviewDigest;
+  const request = await a4(workspace, alice, "POST", route, { action: "request", reviewDigest });
+  const { approvalRequestId, requestDigest } = request.body.data!;
+  const binding = { reviewDigest, approvalRequestId, requestDigest };
+  for (const who of [bob, owner]) {
+    expect((await a4(workspace, who, "POST", route, { ...binding, action: "approve" })).status).toBe(200);
+  }
+  expect((await a4(workspace, alice, "POST", route, { ...binding, action: "apply" })).status).toBe(200);
+
+  const { original, signed } = activeControlSnapshot(workspace)!;
+  const journal = { workspace, controlKind: "compiled-control-plan" as const, journalDir: join(workspace, ".amc", "control-plan", "heads") };
+  const store = openA4Store(workspace);
+  try {
+    const state = loadA4State(store, j.p.projectId, Date.now());
+    const build = () => signAdaptPlan(workspace, state, signed.plan);
+    expect(build().previousPlanDigest).toBe(signed.plan.digest);
+    // Use genuine signed entries and host checkpoints. Each new pair has the
+    // same approved plans. Only the reference under examination is inconsistent.
+    const append = (payload: typeof original) => {
+      const previous = readSignedControlJournal({ ...journal, parsePayload: value => value });
+      return appendSignedControlJournal({ ...journal, previous, payload });
+    };
+    const refresh = signed.refresh!;
+    const different = [
+      { gateId: refresh.gateId + "-other" },
+      { projectId: refresh.projectId + "-other" },
+      { previousEntrySha256: refresh.previousEntrySha256 },
+      { previousPlanDigest: signed.plan.digest }
+    ];
+    for (const mismatch of different) {
+      const previous = append(original);
+      const published = append({ ...signed, refresh: { ...refresh, previousEntrySha256: previous.entrySha256!, ...mismatch } });
+      expect(activeControlPlan(workspace)?.digest).toBe(signed.plan.digest);
+      if ("gateId" in mismatch) {
+        expect(build).toThrow(expect.objectContaining({ code: "PLAN_LOCK_MISMATCH" }));
+      } else {
+        expect(build).toThrow(/changed its project, gate or predecessor|Wrong previous activation/);
+      }
+      expect(activeControlPlanHead(workspace)).toBe(published.entrySha256);
+    }
+  } finally { store.close(); }
 });
 
 // Optional upgrade qualification. Use a real, independently installed earlier AMC (0.1.10 with the earlier register).
