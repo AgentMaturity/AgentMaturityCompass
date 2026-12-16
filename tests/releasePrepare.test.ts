@@ -92,7 +92,7 @@ describe("release:prepare (P0-34)", () => {
     expect(readFileSync(join(root, "website", "changelog.html"), "utf8")).not.toContain("release-1-2-0");
     const gated = ["npm pack --ignore-scripts --pack-destination tmp/npm-release", "npm run release:gate -- --json --out tmp/release-gate/prepare.json",
       `node scripts/check-pack-contents.mjs --tarball ${TGZ}`, `node scripts/packed-install-check.mjs --tarball ${TGZ}`, `npm publish ${TGZ} --dry-run`];
-    expect(fake.calls).toEqual(["npm run build", "node dist/cli.js release sbom --out sbom.json",
+    expect(fake.calls).toEqual(["npm run build", "node scripts/update-native-task-openapi.mjs", "node dist/cli.js release sbom --out sbom.json",
       "node scripts/gen-changelog-page.mjs", "node scripts/check-release-candidate.mjs", ...gated]);
     expect(fake.envs["npm run release:gate -- --json --out tmp/release-gate/prepare.json"]).toEqual({ AMC_PACKED_INSTALL_TARBALL: TGZ });
 
@@ -101,7 +101,7 @@ describe("release:prepare (P0-34)", () => {
     writeFileSync(join(root, "sbom.json"), JSON.stringify({ metadata: { component: { version: "2.0.0" } } }));
     prepareRelease({ root, version: "2.0.0", run: again.run, log: () => {}, commitOf });
     expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(before);
-    expect(again.calls).toEqual(["npm run build", "node scripts/gen-changelog-page.mjs", "node scripts/check-release-candidate.mjs", ...gated]);
+    expect(again.calls).toEqual(["npm run build", "node scripts/update-native-task-openapi.mjs", "node scripts/gen-changelog-page.mjs", "node scripts/check-release-candidate.mjs", ...gated]);
   });
 
   test("after a prepare run on temp copies of the real files, no version default names a never-published version", () => {
@@ -141,6 +141,7 @@ describe("release:prepare (P0-34)", () => {
     const root = fixture();
     const fake = fakeRunner(root);
     prepareRelease({ root, versionOnly: true, run: fake.run, log: () => {}, commitOf });
+    expect(fake.calls.slice(0, 2)).toEqual(["npm run build", "node scripts/update-native-task-openapi.mjs"]);
     expect(fake.calls.at(-1)).toBe("node scripts/check-release-candidate.mjs");
     const broken = fixture();
     writeFileSync(join(broken, "docs", "releases", "2.0.0.md"), NOTES.replace("(`drop`)", ""));

@@ -56,8 +56,8 @@ afterAll(() => {
 
 // Re-sign the actual export with this test issuer. A valid cover signature and
 // even a valid report seal are insufficient if the reported calculation disagrees.
-function reissue(change: (report: typeof measured) => void, seal = true) {
-  const { members } = readTarMembers(gunzipSync(readFileSync(outFile)));
+function reissue(change: (report: typeof measured) => void, seal = true, bundle = outFile) {
+  const { members } = readTarMembers(gunzipSync(readFileSync(bundle)));
   const text = (name: string) => Buffer.from(members.get(name)!).toString("utf8");
   const manifest = JSON.parse(text("manifest.json"));
   const report = JSON.parse(text("run.json")) as typeof measured;
@@ -185,6 +185,25 @@ test.each(["amc-legacy-240-v1", "amc-lifecycle-2026-v1"] as const)("the %s score
   const { level } = await checkBundleTar(gunzipSync(readFileSync(path)), readFileSync(publicKey, "utf8"));
   expect(level).toMatchObject({ status: "matched", methodHash: second.methodology!.hash, questionSet: version,
     counted: questions.length - omitted.length, questions: questions.length, layers: second.layerScores, recomputed: overallScore(second.layerScores) });
+
+  // Re-sign an actual report after changing the issuer package version. The
+  // arithmetic remains pinned even when the issuer can sign a different method.
+  const withVersion = async (amcVersion: string, edit = false) => {
+    const tar = reissue(report => {
+      const { hash: _old, ...method } = report.methodology!;
+      method.amcVersion = amcVersion;
+      if (edit) {
+        if (!("scoreScale" in method) || !Array.isArray(method.scoreScale)) throw new Error("Missing scoring table");
+        method.scoreScale[1].questionsThatCanReach = 1;
+      }
+      report.methodology = { ...method, hash: sha256Hex(canonicalize(method)) };
+    }, true, path);
+    return (await checkBundleTar(tar, readFileSync(publicKey, "utf8"))).level;
+  };
+  for (const v of ["1.2.0", "2.0.0"])
+    expect.soft(await withVersion(v), v).toMatchObject({ status: "matched", questionSet: version, recomputed: overallScore(second.layerScores) });
+  for (const invalid of [await withVersion("2.0.1"), await withVersion("2.0.0", true)])
+    expect(invalid).toMatchObject({ status: "failed", reason: expect.stringMatching(/published version/) });
 }, 150_000);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("check a score offline by choosing two files, clear stale results and refuse changed inputs", async () => {

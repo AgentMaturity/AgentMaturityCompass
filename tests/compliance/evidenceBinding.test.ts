@@ -49,7 +49,7 @@ describe("evidenceProducer", () => {
     [{ source: "constructor" }, "unknown-source"],
     [{ source: "some_new_importer" }, "unknown-source"],
     // Words that label something other than a ledger row never count as AMC runtime.
-    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared", "missing"]
+    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared", "missing", "check", "block"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "unknown-source"]),
     [{ source: 7 }, "unknown-source"],
     [{}, "amc-runtime"]
@@ -131,6 +131,9 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   "native_session",
   // src/assurance/stationBoard.ts marks a fictional card without a reference code. A card's source is never meta.source.
   "missing",
+  // replyFileTarget in src/attest/runManifestSchema.ts labels where a verified reply digest came from.
+  // Neither label identifies a ledger producer. Both must remain unknown as a ledger meta.source.
+  "check", "block",
 ]);
 
 function sourceFiles(dir: string): string[] {

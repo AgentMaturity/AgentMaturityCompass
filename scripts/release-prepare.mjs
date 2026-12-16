@@ -166,6 +166,8 @@ export function prepareRelease({ root = process.cwd(), version, versionOnly = fa
   for (const path of VERSION_DEFAULTS) rewrite(root, path, (text) => syncVersionDefaults(text, target));
 
   run("npm", ["run", "build"]);
+  // Regenerate after the build so version-only candidates carry the same API as the app.
+  node("scripts/update-native-task-openapi.mjs");
   const sbomPath = join(root, "sbom.json");
   const sbomVersion = existsSync(sbomPath) ? JSON.parse(readFileSync(sbomPath, "utf8"))?.metadata?.component?.version : null;
   if (sbomVersion !== target) node("dist/cli.js", "release", "sbom", "--out", "sbom.json");

@@ -8,15 +8,22 @@ const base = { scope, boundary };
 export const unavailable = (reason: string) => ({ ...base, status: "not-evaluated" as const, reason });
 export const failed = (reason: string) => ({ ...base, status: "failed" as const, reason });
 
-// Reviewed r230 instruments from AMC 1.2.0. A self-consistent report is insufficient:
-// the issuer cannot choose other layer assignments, ceilings or weights for these sets.
+// The r230 descriptions differ only in the signed amcVersion field. Pin each
+// full digest so a new package or changed method needs an explicit review.
+// The issuer cannot choose different layers, ceilings or weights for these sets.
 const instruments = new Map([
   ["amc-legacy-240-v1", {
-    method: "ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09",
+    methods: new Map([
+      ["1.2.0", "ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09"],
+      ["2.0.0", "ae02532e920668fa4ebef52346c11ad9eaea9ec91b02b3e055b635d664e68a31"]
+    ]),
     reach: "e0192a52223b2a581d0bdd4462428f0dc46276572652416856b1480c5a534702"
   }],
   ["amc-lifecycle-2026-v1", {
-    method: "2ffb7988db600de9f4b1a95507a6ad84ac55cf0c0827dd01f277a939bb83e57f",
+    methods: new Map([
+      ["1.2.0", "2ffb7988db600de9f4b1a95507a6ad84ac55cf0c0827dd01f277a939bb83e57f"],
+      ["2.0.0", "e3a1b35dc340a8a1e8d3b9ffd9c016f50bb7f23d874b76f3f6d1b60edf590e7a"]
+    ]),
     reach: "471f8bbc5a9be34caa2debbd1b45e3008fcea89df8f13bf5c3c5fb8558bbb4a1"
   }]
 ]);
@@ -137,7 +144,7 @@ export function calculateLevels(run: Record<string, unknown>, manifest: Record<s
   const questionSet = label(anyRecord(run.questionSet, "question set").version);
   const expected = instruments.get(questionSet);
   if (!expected) return unavailable("This question set is outside the verifier's supported versions.");
-  requireMatch(method.hash === expected.method && reachHash === expected.reach, "The method or question table differs from the published version.");
+  requireMatch(label(method.hash) === expected.methods.get(label(method.amcVersion)) && reachHash === expected.reach, "The method or question table differs from the published version.");
   const runId = label(run.runId), agentId = label(run.agentId);
   const windowStartTs = integer(run.windowStartTs, 8_640_000_000_000_000);
   const windowEndTs = integer(run.windowEndTs, 8_640_000_000_000_000);
