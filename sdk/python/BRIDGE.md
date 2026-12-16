@@ -64,7 +64,7 @@ The digest covers the exact bytes received, including whitespace. `reply.receipt
 
 ## Speech, images and embeddings
 
-These calls are off by default. Each needs an explicit entry in the signed prompt policy and a fresh `gateway:inference` lease for exactly one path and model. Keep chat, application reports and each additional operation on separate leases. The workspace still checks the data policy before sending a request to a provider.
+These calls are off by default. Each needs an explicit entry in the signed prompt policy and a fresh `gateway:inference` lease for exactly one path and model. Send these requests to the Bridge in the same Studio process as the gateway. The gateway refuses direct requests with this grant. Keep chat, application reports and each additional operation on separate leases. The workspace still checks the data policy before sending a request to a provider.
 
 | Task | Python method | Operation in the signed policy | Path to grant |
 | --- | --- | --- | --- |

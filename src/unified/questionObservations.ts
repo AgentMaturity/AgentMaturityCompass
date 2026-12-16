@@ -1,5 +1,6 @@
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
-import { effectiveTrustTier, eventMeta, readerTrustFor } from "../claims/evidenceProvenance.js";
+import { eventMeta, readerTrustFor } from "../claims/evidenceProvenance.js";
+import { parseEvidenceEventWith } from "../diagnostic/gates.js";
 import { isDiagnosticGeneratedAudit } from "../diagnostic/runVerdictReceipt.js";
 import { createWriterSignatureVerifier } from "../diagnostic/writerSignature.js";
 import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
@@ -12,8 +13,9 @@ import type { EvidenceEvent, QuestionScoreSignedEvidenceRef } from "../types.js"
 export function questionObservation(workspace: string, ledger: Ledger, agentId: string) {
   const verify = createWriterSignatureVerifier(workspace, ledger, false);
   const trust = readerTrustFor(workspace);
-  const checked = new Map<string, { stored: EvidenceEvent; tier: ReturnType<typeof effectiveTrustTier>; eligible: boolean }>();
-  return (ref: QuestionScoreSignedEvidenceRef) => {
+  const checked = new Map<string, { stored: EvidenceEvent; opened: EvidenceEvent; eligible: boolean;
+    end?: number; tier?: QuestionScoreSignedEvidenceRef["trustTier"] }>();
+  return (ref: QuestionScoreSignedEvidenceRef, end: number) => {
     if (ref.trustTier !== "OBSERVED" && ref.trustTier !== "OBSERVED_HARDENED") return false;
     let row = checked.get(ref.evidenceId);
     if (!row) {
@@ -21,12 +23,17 @@ export function questionObservation(workspace: string, ledger: Ledger, agentId: 
       if (!stored || verify(stored) !== "verified") throw new Error("Unverified observation in report history.");
       const opened = evidenceForSessionVerification(workspace, stored);
       const meta = eventMeta(opened);
-      const tier = effectiveTrustTier(opened, trust);
       const eligible = stored.session_id !== "system" && meta.agentId === agentId
         && !isLivenessRow(opened) && !excludeFromLiveTraffic(opened, meta)
         && !isDiagnosticGeneratedAudit(opened.event_type, meta);
-      row = { stored, tier, eligible };
+      row = { stored, opened, eligible };
       checked.set(ref.evidenceId, row);
+    }
+    // A single row can age between snapshots. Reproduce each original scoring window.
+    if (!Number.isFinite(end)) throw new Error("Missing evidence window.");
+    if (row.end !== end) {
+      row.tier = parseEvidenceEventWith(row.opened, trust, end).trustTier;
+      row.end = end;
     }
     const { stored } = row;
     if (row.tier !== ref.trustTier || stored.id !== ref.evidenceId || stored.event_hash !== ref.eventHash || stored.writer_sig !== ref.writerSig

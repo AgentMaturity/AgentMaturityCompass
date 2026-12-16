@@ -44,7 +44,7 @@ amc prompt policy apply --file ./policy.yaml --reason "..."
 
 ## Allow one operation without a chat prompt
 
-Speech, images and text embeddings cannot carry the system message AMC uses for chat. They start disabled. Leave them disabled if your workflow requires a validated text answer. The Bridge and the gateway reject these scoped requests when Truthguard must enforce text output checks.
+Speech, images and text embeddings cannot carry the system message AMC uses for chat. They start disabled. Leave them disabled if your workflow requires a validated text answer. The Bridge refuses these requests when Truthguard must enforce text output checks. The gateway requires fresh Bridge approval for each request under this grant. Run both in the same Studio process.
 
 An owner can edit a copy of the current policy. Under `promptPolicy.enforcement`, add `allowedNonChatOperations: [audio]` to review speech alone. The other supported values are `images` and `embeddings`. Apply that file with the policy command above, rebuild the pack and verify it. Issue a new `gateway:inference` lease with a single exact path and model from the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings). Use a short lifetime. Removing the operation from the signed policy stops later calls made with that grant.
 

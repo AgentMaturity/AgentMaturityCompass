@@ -79,6 +79,30 @@ describe("AMCClient SDK ergonomics", () => {
     expect(await result.text()).toBe(failure);
   });
 
+  test("a copied JSON reply cannot carry a signature for reserialized bytes through either fetch adapter", async () => {
+    const { createVercelAIFetchBridge } = await import("../src/sdk/integrations/vercelAiSdk.js");
+    const body = '{ "choices" : [ ] }\n';
+    const client = new AMCClient({ bridgeUrl: "http://localhost:3212", token: "fixture", fetchImpl: async () =>
+      new Response(body, { headers: { "content-type": "application/json", "x-amc-receipt": "signed" } }) });
+    const original = await client.openaiChat({ model: "test" });
+    for (const transport of [createOpenAIFetchTransport, createVercelAIFetchBridge]) {
+      const fetch = transport({ openaiChat: async () => ({ ...original }) } as unknown as AMCClient);
+      const result = await fetch("https://api.openai.com/v1/chat/completions", { method: "POST", body: "{}" });
+      if (result.headers.get("x-amc-receipt")) expect(await result.text()).toBe(body);
+      else expect(await result.json()).toEqual(original.body);
+    }
+  });
+
+  test("an instrumented speech refusal retains HTTP status and JSON bytes", async () => {
+    const json = '{ "error": "operation unavailable" }\n';
+    const client = new AMCClient({ bridgeUrl: "http://localhost:3212", token: "fixture", fetchImpl: async () =>
+      new Response(json, { status: 403, headers: { "content-type": "application/json" } }) });
+    const proxy = instrumentOpenAIClient({ audio: { speech: { create: async (_: unknown) => new Response() } } }, client);
+    const result = await proxy.audio.speech.create({ input: "hello" });
+    expect(result.status).toBe(403);
+    expect(await result.text()).toBe(json);
+  });
+
   test("surfaces actionable network errors", async () => {
     const client = new AMCClient({
       bridgeUrl: "http://localhost:3212",
@@ -155,7 +179,8 @@ describe("OpenAI SDK instrumentation", () => {
     expect((responses as Record<string, unknown>).kind).toBe("responses");
     expect((embeddings as Record<string, unknown>).kind).toBe("embeddings");
     expect((images as Record<string, unknown>).kind).toBe("images");
-    expect((audio as Record<string, unknown>).kind).toBe("audio");
+    expect(audio).toBeInstanceOf(Response);
+    expect(await (audio as unknown as Response).json()).toEqual({ kind: "audio" });
     expect(calls).toEqual(["chat", "responses", "embeddings", "images", "audio"]);
   });
 

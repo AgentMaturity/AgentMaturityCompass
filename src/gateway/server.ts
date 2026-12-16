@@ -56,6 +56,7 @@ import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.
 import { replyStopInfo } from "./replyStop.js";
 import { selectRoute, textDestination } from "./textDestination.js";
 import { requestModel } from "./inferenceEndpoint.js";
+import { consumeOperationDispatch, DISPATCH_HEADER, registerOperationGateway } from "./bridgeOperationDispatch.js";
 import { textRequestHeaders, type TextRequest } from "./textRequest.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
@@ -999,6 +1000,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   }
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const dispatchId = req.headers[DISPATCH_HEADER];
+    delete req.headers[DISPATCH_HEADER];
     if (!fence.admit(res)) return;
     let practiceBatch: string | undefined;
     const appendEvidence: typeof session.appendEvidence = row => session.appendEvidence(
@@ -1296,6 +1299,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       }
       // P2-02: llmRuntime's processor/purpose admission over what the provider would receive (target, headers and body, the
       // agent's credentials stripped), recorded and decided before the upstream credential is applied or any call is made.
+      const operation = leaseVerification.payload?.inferenceOperation;
+      if (operation && (!consumeOperationDispatch(dispatchId, { workspace: options.workspace, gatewayPath: incomingUrl.pathname,
+        leaseToken: leaseCarrier.leaseToken ?? "", requestBody }) || !verifyLease(requestInfo.model ?? null, requestBody).ok)) {
+        const refused = { auditType: "GATEWAY_OPERATION_DENIED", severity: "HIGH", request_id: requestId,
+          agentId: attributedAgentId, operation, reason: "Fresh Bridge admission required" };
+        appendEvidence({ eventType: "audit", payload: JSON.stringify(refused), meta: refused });
+        res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "Use Studio Bridge for this operation." }));
+        return;
+      }
       const providerId = upstreamConfigured.providerId ?? route.upstream;
       const dataFlow = admitProviderHttpRequest(options.workspace, providerId, upstreamResolved.baseUrl,
         { target: `${targetUrl.pathname}${targetUrl.search}`, headers: outboundHeaders, body: requestBody });
@@ -1306,26 +1318,6 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.writeHead(403, { "content-type": "application/json" }).end(dataFlowRefusalBody(dataFlow.refusal));
         return;
       }
-      // A scoped operation can reach the gateway directly or via Bridge. Reuse
-      // the same signed policy on the exact body about to be sent, then check
-      // that the grant is still current after waiting for the policy inputs.
-      const operation = leaseVerification.payload?.inferenceOperation;
-      if (operation) {
-        const { preparePromptForBridgeRequest } = await import("../prompt/promptBridge.js");
-        const policy = await preparePromptForBridgeRequest({
-          workspace: options.workspace, agentId: attributedAgentId, provider: "openai", requestKind: operation,
-          body: JSON.parse(requestBody.toString("utf8"))
-        }).catch(() => ({ ok: false as const, status: 503, code: "PROMPT_POLICY_UNTRUSTED" }));
-        if (!policy.ok || !verifyLease(requestInfo.model ?? null, requestBody).ok) {
-          const error = !policy.ok ? policy.code : "LEASE_INVALID_OR_MISSING";
-          const refused = { auditType: "GATEWAY_OPERATION_DENIED", severity: "HIGH", request_id: requestId,
-            agentId: attributedAgentId, operation, reason: error };
-          appendEvidence({ eventType: "audit", payload: JSON.stringify(refused), meta: refused });
-          res.writeHead(!policy.ok ? policy.status : 403, { "content-type": "application/json" }).end(JSON.stringify({ error }));
-          return;
-        }
-      }
-
       const authResult = applyUpstreamAuth(targetUrl, outboundHeaders, upstreamResolved.auth, credentials.resolve);
 
       if (!authResult.ok) {
@@ -1429,7 +1421,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         timeoutMs: resilience.upstreamTimeoutMs,
         maxRetries: practiceBatch ? 0 : resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
-        retryNonIdempotent: !practiceBatch && resilience.retryNonIdempotent,
+        retryNonIdempotent: !operation && !practiceBatch && resilience.retryNonIdempotent,
         lookup: pinnedLookup(upstreamEgress.addresses), signal: fence.signal, failures: upstreamFailures
       }); upstreamResponded = true;
       const droppedClientKey = strippedAuth.hadCredential && [401, 403].includes(upstreamResponse.statusCode ?? 0); // QA M-07
@@ -1579,6 +1571,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
     }
   }
 
+  server.once("close", registerOperationGateway(options.workspace, httpAddress.address, httpAddress.port));
   logger.log(`AMC gateway listening on http://${runtimeListenHost}:${httpAddress.port}`);
   if (proxyPort !== null) {
     logger.log(`AMC gateway proxy listening on http://${runtimeListenHost}:${proxyPort}`);

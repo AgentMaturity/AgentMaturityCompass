@@ -28,6 +28,8 @@ Use Bridge when an application already sends requests in a supported provider fo
 
 In host mode, the same routes are available under `/w/:workspaceId/bridge/*`.
 
+For speech, images and embeddings, enable only the [operations you reviewed](./PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). Use a fresh [single-operation grant](./LEASES.md#give-an-application-one-speech-image-or-embedding-operation) with the Bridge and gateway running in one Studio process. Direct gateway requests with this grant are refused. Check for separate gateway credentials that could allow broader access.
+
 Bridge is an integration interface. Each listener and workspace can impose additional access checks.
 See [API_SURFACES.md](./API_SURFACES.md) for the boundary and deprecation mapping.
 

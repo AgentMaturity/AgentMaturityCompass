@@ -155,9 +155,9 @@ const response = await openai.chat.completions.create({
 
 ### Speech, image and embedding requests
 
-Use the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings) for Python methods, request limits and the exact route to grant. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). A grant for text or chat gives no access to these calls.
+Use the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings) for Python methods, request limits and the exact route to grant. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). Use the Bridge and gateway in the same Studio process. The Bridge refuses a text or chat grant on these paths. The gateway refuses direct requests with a single-operation grant.
 
-A successful audio response in Node has a `Uint8Array` body. Use `reply.contentType` to identify the format. The OpenAI fetch transport and instrumented speech method return an audio `Response`. Errors can have a JSON body. Check the status before reading audio. The digest in `reply.bodySha256` covers the original bytes. Compare it with a verified monitor receipt. The digest cannot establish that the content is safe. `reply.outputValidation` is `unchecked` on these successful operations.
+A successful audio response in Node has a `Uint8Array` body. Use `reply.contentType` to identify the format. The OpenAI fetch transport and instrumented speech method return an audio `Response`. Errors can have a JSON body. Check the status before reading audio. The digest in `reply.bodySha256` covers the original bytes. Compare it with a verified monitor receipt. Keep the original reply for fetch adapters. A copy can lose access to the exact signed bytes and the adapter then omits the receipt header. The digest cannot establish that the content is safe. `reply.outputValidation` is `unchecked` on these successful operations.
 
 ### Node ergonomic options
 

@@ -49,6 +49,14 @@ describe("Bridge model routes", () => {
         parameters: [{ in: "header", name: "x-amc-hook-provider", required: false,
           schema: { enum: ["claude-code", "codex"], default: "claude-code" } }]
       });
+      for (const suffix of ["embeddings", "images/generations", "audio/speech"]) {
+        const path = "/bridge/openai/v1/" + suffix;
+        const description = (paths[path]!.post as { description: string }).description;
+        for (const setting of ["gateway:inference", path.slice("/bridge".length), "allowedNonChatOperations", "unchecked"])
+          expect(description, path).toContain(setting);
+        expect(description).not.toContain("gateway:llm");
+      }
+
       for (const report of ["/bridge/evidence", "/bridge/telemetry"]) {
         const description = (paths[report]!.post as { description: string }).description;
         for (const detail of ["bridge:report", "gateway:llm", "wildcard"]) expect(description, report).toContain(detail);

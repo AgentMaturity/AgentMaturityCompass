@@ -5,7 +5,7 @@ import type { AMCBridgeResponse } from "./amcClient.js";
 const bodies = new WeakMap<object, Uint8Array<ArrayBuffer>>();
 
 export function keepBridgeBytes<T>(out: AMCBridgeResponse<T>, bytes: Uint8Array<ArrayBuffer>): AMCBridgeResponse<T> {
-  bodies.set(out, bytes);
+  bodies.set(out, out.body === bytes ? bytes.slice() : bytes);
   return out;
 }
 
@@ -15,14 +15,15 @@ export function bridgeFetchResponse(out: AMCBridgeResponse): Response {
   const contentType = mime && (/^audio\/[a-z0-9.+-]+$/.test(mime) || /^application\/(?:[a-z0-9.+-]+\+)?json$/.test(mime)
     || mime === "application/octet-stream") ? mime : raw ? "application/octet-stream" : "application/json";
   const empty = out.status === 204 || out.status === 205 || out.status === 304;
-  return new Response(empty ? null : raw ?? JSON.stringify(out.body), {
+  const fallback = () => out.body instanceof Uint8Array ? new Uint8Array(out.body) : JSON.stringify(out.body);
+  return new Response(empty ? null : raw ?? fallback(), {
     status: out.status,
     headers: {
       "content-type": contentType,
       "x-content-type-options": "nosniff",
       "x-amc-bridge-request-id": out.requestId ?? "",
       "x-amc-correlation-id": out.correlationId ?? "",
-      "x-amc-receipt": out.receipt ?? "",
+      ...(raw && out.receipt && (!empty || raw.length === 0) ? { "x-amc-receipt": out.receipt } : {}),
       ...(out.outputValidation ? { "x-amc-output-validation": out.outputValidation } : {})
     }
   });

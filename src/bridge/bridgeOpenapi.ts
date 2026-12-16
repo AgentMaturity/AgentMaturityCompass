@@ -1,3 +1,4 @@
+import { inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { BRIDGE_MODEL_ENDPOINTS, providerDisplayName, type BridgeRequestKind } from "./bridgeModelRouter.js";
 import { ACS_GUARDIAN_PATH, CODEX_OBSERVE_PATH, SESSION_HOOK_PATH } from "./leasedHookPaths.js";
 
@@ -28,10 +29,14 @@ function hook(summary: string, access: string, responses: Record<string, { descr
 /** The same paths are served through the Studio listener and the standalone Bridge. */
 export function bridgeOperations() {
   const models = Object.fromEntries(BRIDGE_MODEL_ENDPOINTS.map(({ provider, requestKind, path }) => {
+    const route = path.slice("/bridge".length);
+    const operation = inferenceOperation(route);
     const parameters = provider === "gemini" ? [{ name: "model", in: "path", required: true, schema: { ...field, pattern: "^[^/:]+$" } }] : [];
     return [path, { post: {
       summary: providerDisplayName(provider) + " " + requests[requestKind], tags: ["model"], security,
-      description: "Send provider JSON with a gateway:llm lease for the selected model and gateway route. The configured upstream receives the request. Check that destination and its costs first.",
+      description: operation
+        ? `Allow ${operation} in the signed prompt policy under allowedNonChatOperations. Use a fresh gateway:inference lease for ${route} and one exact model. Send bounded non-streaming JSON through Studio Bridge. Output content is unchecked. Required text validation blocks this operation.`
+        : "Send provider JSON with a gateway:llm lease for the selected model and gateway route. The configured upstream receives the request. Check that destination and its costs first.",
       ...(parameters.length ? { parameters } : {}),
       requestBody: json(requestKind === "chat_completions" ? { $ref: "#/components/schemas/BridgeChatRequest" } : object),
       responses: { "200": { description: "Upstream response in the selected format." }, ...refusal,

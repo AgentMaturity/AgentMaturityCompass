@@ -31,7 +31,8 @@ const many = bank.filter(q => q.layerName === "Skills").slice(0, 49);
 const agentId = "default";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-function seed(all: boolean | "per-question" = false, owner = agentId, skip?: string, sessionId = "coverage") {
+function seed(all: boolean | "per-question" = false, owner = agentId, skip?: string, sessionId = "coverage",
+  trustTier: "OBSERVED" | "OBSERVED_HARDENED" = "OBSERVED") {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-applicability-test");
   const workspace = mkdtempSync(join(tmpdir(), "amc-applicability-grade-"));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -43,7 +44,7 @@ function seed(all: boolean | "per-question" = false, owner = agentId, skip?: str
     const groups = all === "per-question" ? bank.map(q => [q.id]) : [all ? bank.filter(q => q.id !== skip).map(q => q.id) : [many[0]!.id, layer[0]!.id]];
     for (const questionIds of groups) for (const eventType of ["stdout", "artifact"] as const)
       ledger.appendEvidence({ sessionId, runtime: "unknown", eventType,
-        payload: "fixture " + questionIds[0], inline: true, meta: { questionIds, trustTier: "OBSERVED", agentId: owner } });
+        payload: "fixture " + questionIds[0], inline: true, meta: { questionIds, trustTier, agentId: owner } });
     ledger.sealSession(sessionId);
   } finally { ledger.close(); }
   const mark = (qs: typeof bank) => qs.forEach(question => setQuestionApplicability({ workspace, agentId, question, reason: "Out of scope" }));
@@ -191,6 +192,22 @@ test.each(["LIMITED", "INSUFFICIENT_EVIDENCE"])("a decline in evidence readiness
   expect(last.evidenceReadiness?.status).toBe(status);
   expect(diagnosticRegression({ workspace, agentId, runId: last.runId, failedChecks: false }))
     .toMatchObject({ passed: false, compared: 244, losses: [], readinessFell: true });
+}, 60_000);
+
+test("a verified hardened observation is compared at its effective tier on each report date", async () => {
+  const { workspace } = seed(true, agentId, undefined, "coverage", "OBSERVED_HARDENED");
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const score = () => runDiagnostic({ workspace, agentId, window: "120d", targetName: "default", claimMode: "auto" });
+  const prior = await score();
+  const time = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 91 * 86_400_000);
+  try {
+    const aged = await score();
+    expect(prior.questionExplainability?.rows[0]?.signedEvidenceRefs[0]?.trustTier).toBe("OBSERVED_HARDENED");
+    expect(aged.questionExplainability?.rows[0]?.signedEvidenceRefs[0]?.trustTier).toBe("OBSERVED");
+    const gate = diagnosticRegression({ workspace, agentId, runId: aged.runId, failedChecks: false });
+    expect(gate).toMatchObject({ compared: 244, losses: [], baselines: 1 });
+    expect(gate.passed).toBe(prior.evidenceReadiness?.status === aged.evidenceReadiness?.status);
+  } finally { time.mockRestore(); }
 }, 60_000);
 
 test("one imported answer cannot substitute for observed evidence even at L1", async () => {

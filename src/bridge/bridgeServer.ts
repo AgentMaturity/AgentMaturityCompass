@@ -1,4 +1,5 @@
-import { parseProviderFrame } from "../utils/json.js";
+import { beginOperationDispatch, DISPATCH_HEADER } from "../gateway/bridgeOperationDispatch.js";
+import { canonicalize, parseProviderFrame } from "../utils/json.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { residencyFetch } from "../residency/checkEgress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -18,7 +19,7 @@ import { enforceBridgePolicy } from "./bridgePolicyEnforcer.js";
 import { preparePromptForBridgeRequest, validateBridgeResponseWithPromptPolicy } from "../prompt/promptPackApi.js";
 import type { PromptPackProvider } from "../prompt/promptPackSchema.js";
 import type { PromptPolicy } from "../prompt/promptPolicySchema.js";
-import { evaluateRuntimeFirewall, runtimeFirewallEnabled, type RuntimeFirewallDecision } from "../runtime/firewall.js";
+import { evaluateRuntimeFirewall, loadRuntimeFirewallPolicy, runtimeFirewallEnabled, type RuntimeFirewallDecision } from "../runtime/firewall.js";
 import {
   HookIngressError,
   MAX_HOOK_CORRELATION_BODY_BYTES,
@@ -256,6 +257,7 @@ function appendBridgeFirewallAudit(params: {
 async function forwardToGateway(params: {
   workspace: string;
   gatewayBaseUrl: string;
+  checkOperation?: () => void;
   gatewayPath: string;
   search: string;
   method: string;
@@ -283,16 +285,16 @@ async function forwardToGateway(params: {
   if (params.contentType) {
     headers.set("content-type", params.contentType);
   }
-  const response = await residencyFetch(params.workspace, "bridge", target, {
-    method: params.method,
-    headers,
-    body: params.requestBody.byteLength > 0 ? new Uint8Array(params.requestBody) : undefined
-  });
-  return {
-    status: response.status,
-    headers: response.headers,
-    body: response.body
-  };
+  const dispatch = params.checkOperation ? beginOperationDispatch(params, params.gatewayBaseUrl, params.checkOperation) : null;
+  try {
+    if (dispatch) headers.set(DISPATCH_HEADER, dispatch.id);
+    const response = await residencyFetch(params.workspace, "bridge", target, {
+      method: params.method,
+      headers,
+      body: params.requestBody.byteLength > 0 ? new Uint8Array(params.requestBody) : undefined
+    });
+    return { status: response.status, headers: response.headers, body: response.body };
+  } finally { dispatch?.close(); }
 }
 export async function handleBridgeRequest(options: HandleBridgeRequestOptions): Promise<boolean> {
   if (!options.pathname.startsWith("/bridge/")) return false;
@@ -882,7 +884,9 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     }
 
     let firewallActive = false;
+    let firewallBefore: string | null = null;
     try {
+      if (operation) firewallBefore = canonicalize(loadRuntimeFirewallPolicy(options.workspace));
       firewallActive = runtimeFirewallEnabled(options.workspace);
     } catch (error) {
       appendBridgeAudit({
@@ -975,6 +979,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     const response = await forwardToGateway({
       workspace: options.workspace,
       gatewayBaseUrl: options.gatewayBaseUrl,
+      ...(operation ? { checkOperation: () => {
+        if (!preparedPrompt.assertOperationCurrent || !verifyBridgeConfigSignature(options.workspace).valid
+          || canonicalize(loadBridgeConfig(options.workspace)) !== canonicalize(bridgeConfig)
+          || runtimeFirewallEnabled(options.workspace) !== firewallActive
+          || canonicalize(loadRuntimeFirewallPolicy(options.workspace)) !== firewallBefore)
+          throw new Error("Bridge operation policy changed.");
+        preparedPrompt.assertOperationCurrent();
+      } } : {}),
       gatewayPath: route.gatewayPath,
       search: options.url.search,
       method: "POST",

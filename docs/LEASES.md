@@ -54,7 +54,7 @@ An owner first reviews the [signed operation policy](PROMPT_POLICY.md#allow-one-
 }
 ```
 
-Store the returned lease in a secret manager. Keep the lease ID separately for revocation. The signed `inferenceOperation` field distinguishes this grant from earlier tokens. The grant permits a bounded JSON POST through the configured gateway, directly or via the Bridge. It excludes streams, tools, reports and every other route. These grants do not bind a reviewed destination digest. Check the gateway configuration and provider before use. A broader `gateway:llm` credential allows other requests, so restrict which applications can obtain one.
+Store the returned lease in a secret manager. Keep the lease ID separately for revocation. The signed `inferenceOperation` field distinguishes this grant from earlier tokens. Send a bounded JSON POST to the Bridge. The gateway accepts the grant only with a one-use check from the Bridge in the same Studio process. For a custom gateway URL, use the local listener’s literal IP address and port. It excludes streams, tools, reports and every other route. These grants do not bind a reviewed destination digest. Check the gateway configuration and provider before use. A broader `gateway:llm` credential allows other requests, so restrict which applications can obtain one.
 
 ## Token Format
 

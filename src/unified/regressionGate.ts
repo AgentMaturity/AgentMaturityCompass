@@ -59,7 +59,7 @@ function observedLevels(report: DiagnosticReport, questions: readonly Diagnostic
       || q.finalLevel > 5 || !(q.supportedMaxLevel >= q.finalLevel)) return null;
     if (q.finalLevel > 0 && (!replayableQuestionRow(row)
       || !row.signedEvidenceRefs.some(ref => q.evidenceEventIds.includes(ref.evidenceId)
-        && row.acceptedEvidenceIds.includes(ref.evidenceId) && observed(ref)))) return null;
+        && row.acceptedEvidenceIds.includes(ref.evidenceId) && observed(ref, report.windowEndTs)))) return null;
     // Keep zeros so an observed question vanishing from the window still fails.
     levels.set(id, q.finalLevel);
   }

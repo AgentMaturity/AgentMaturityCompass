@@ -9,21 +9,19 @@ function asRecord(value: unknown): AnyRecord {
   return typeof value === "object" && value !== null ? (value as AnyRecord) : {};
 }
 
-async function routeToBridge(amc: AMCClient, route: OpenAIBridgeRoute, payload: AnyRecord): Promise<unknown> {
+function callBridge(amc: AMCClient, route: OpenAIBridgeRoute, payload: AnyRecord) {
   switch (route) {
-    case "chat_completions":
-      return (await amc.openaiChat(payload)).body;
-    case "responses":
-      return (await amc.openaiResponses(payload)).body;
-    case "embeddings":
-      return (await amc.openaiEmbeddings(payload)).body;
-    case "images_generations":
-      return (await amc.openaiImages(payload)).body;
-    case "audio_speech": {
-      const result = await amc.openaiAudioSpeech(payload);
-      return result.body instanceof Uint8Array ? bridgeFetchResponse(result) : result.body;
-    }
+    case "chat_completions": return amc.openaiChat(payload);
+    case "responses": return amc.openaiResponses(payload);
+    case "embeddings": return amc.openaiEmbeddings(payload);
+    case "images_generations": return amc.openaiImages(payload);
+    case "audio_speech": return amc.openaiAudioSpeech(payload);
   }
+}
+
+async function routeToBridge(amc: AMCClient, route: OpenAIBridgeRoute, payload: AnyRecord): Promise<unknown> {
+  const result = await callBridge(amc, route, payload);
+  return route === "audio_speech" ? bridgeFetchResponse(result) : result.body;
 }
 
 function routeFromPath(path: string): OpenAIBridgeRoute {
@@ -184,20 +182,7 @@ export function createOpenAIFetchTransport(amc: AMCClient): typeof fetch {
     })();
     const payload = parseRequestBody(init);
     const route = routeFromPath(path);
-    const out = await (() => {
-      switch (route) {
-        case "responses":
-          return amc.openaiResponses(payload);
-        case "embeddings":
-          return amc.openaiEmbeddings(payload);
-        case "images_generations":
-          return amc.openaiImages(payload);
-        case "audio_speech":
-          return amc.openaiAudioSpeech(payload);
-        case "chat_completions":
-          return amc.openaiChat(payload);
-      }
-    })();
+    const out = await callBridge(amc, route, payload);
     return bridgeFetchResponse(out);
   };
 }

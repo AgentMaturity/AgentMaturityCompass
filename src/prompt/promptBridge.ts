@@ -309,6 +309,7 @@ export async function preparePromptForBridgeRequest(params: {
     policy,
     body,
     overrideMatches,
+    ...(operation ? { assertOperationCurrent: () => { assertPolicy(); assertPromptFilesCurrent(returnedPack); } } : {}),
     binding: {
       packSha256: sha256Hex(returnedPack[0]!.bytes!),
       packId: inspect.pack.packId,
