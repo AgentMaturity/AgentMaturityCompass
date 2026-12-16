@@ -9,6 +9,18 @@ export function changedExample(pack, draft, first) {
       draft.never === pack.never && first === pack.example) return pack.alternative;
 }
 
+/** A saved success check belongs to the project. A second example has its own, separate reading guide. */
+export function inputGuide(starter, recordedInput) {
+  const pack = starter?.pack, draft = starter?.draft;
+  if (!pack?.alternative || draft?.check !== pack.check || recordedInput === pack.example) return;
+  const next = changedExample(pack, draft, pack.example);
+  if (next && recordedInput === next.example)
+    return { title: "Second example guide", text: next.check };
+  return recordedInput
+    ? { title: "Check this input", text: "You changed the example. Compare the answer with the facts you gave." }
+    : { unavailable: true, title: "Example check unavailable", text: "Check the full task record before assessing the reply." };
+}
+
 export function secondExample(pair) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
     <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
@@ -53,7 +65,7 @@ export function pairResult(result, request, receipt, pack, draft) {
   const next = changedExample(pack, draft, request.drafts[0].example);
   const guide = next && request.drafts[1].example === next.example
     ? `<details class="try-note"><summary>What should change?</summary>
-      <p>Use these notes to check the replies yourself. AMC kept them out of both requests.</p>
+      <p>Check each reply against its own example. Studio does not add these notes to the model instructions.</p>
       <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
   const separate = result.state === "separate";
   const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";

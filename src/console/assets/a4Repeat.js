@@ -9,7 +9,8 @@ export const assessmentNote = (id, accepted) => `My assessment of trial ${id} �
 // The project records who wrote the note. Its judgement stays separate from the signed text checks.
 // Match the newest relevant comment exactly. Never resurface an older assessment after a read error.
 export function ownerAssessment(project, id, discussion) {
-  if (!project.createdByKey || !Array.isArray(discussion?.comments)) return "unavailable";
+  if (!project.createdByKey || !Array.isArray(discussion?.comments) ||
+      discussion.comments.some(item => !item || typeof item !== "object")) return "unavailable";
   const last = discussion.comments.filter(item => item.authorKey === project.createdByKey &&
     item.cardId === "trial-" + id && item.via === "studio").at(-1);
   if (!last) return "none";
@@ -19,15 +20,20 @@ export function ownerAssessment(project, id, discussion) {
   return "unavailable";
 }
 
-async function recentAssessment(project, id, readNotes) {
+export async function readOwnerAssessment(project, id, readNotes) {
+  let discussion;
   try {
-    return ownerAssessment(project, id, await readNotes(id));
+    discussion = await readNotes(id);
   } catch (error) {
-    // A temporary comment failure does not change a separately verified comparison.
-    // Never suppress a session or access refusal.
-    if (![404, 408, 429, 500, 502, 503, 504].includes(error?.status)) throw error;
+    // A comment fetch can lose its connection or return unreadable JSON.
+    // A refusal of access or a retired editor still stops the entire view.
+    const status = error?.status;
+    const disconnected = status == null && error instanceof TypeError;
+    const unreadable = status === 200 && error?.code === "INVALID_RESPONSE";
+    if (error?.name === "AbortError" || !(disconnected || unreadable || [404, 408, 429, 500, 502, 503, 504].includes(status))) throw error;
     return "unavailable";
   }
+  return ownerAssessment(project, id, discussion);
 }
 
 export function shortcutNote(task, checks, fromStarter = false) {
@@ -174,7 +180,7 @@ export async function recentRunsHtml(project, source, tasks, read, readNotes) {
     const label = result.passed === true ? "Text checks passed" : result.passed === false ? "Missed a rule" : "Unconfirmed";
     let owner = "";
     if (readNotes && result.passed !== undefined) {
-      const note = await recentAssessment(project, task.taskId, readNotes);
+      const note = await readOwnerAssessment(project, task.taskId, readNotes);
       if (note === "met") {
         met++;
         owner = "Owner marked “Meets my check”";

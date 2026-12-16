@@ -133,6 +133,9 @@ export function decisionDigestMatchesIfPresent(decision: ApprovalDecisionRecord,
     (request !== null && decision.requestDigestSha256 === approvalRequestBindingDigest(request));
 }
 
+/** Retain the original helper name for callers that import the schema module. */
+export { decisionDigestMatchesIfPresent as decisionMatchesRequest };
+
 /**
  * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out
  * so every record digests the same under every AMC version, including verifiers that predate it (a4Verify recomputes this

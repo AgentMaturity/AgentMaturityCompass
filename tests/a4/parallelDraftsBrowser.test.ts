@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { SessionService } from "../../src/session/sessionService.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { expect, test } from "vitest";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
@@ -96,6 +98,56 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       expect(sent).toEqual(["review", "review", "run"]);
       expect(errors, JSON.stringify(requests)).toEqual([]);
       await shot("02-compare");
+      await click("Try another example");
+      const previous = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: /^Previous runs/ }) });
+      await previous.locator("summary").click({ timeout: 15_000 });
+      const links = await previous.locator("a").evaluateAll(rows => rows.map(row => (row as HTMLAnchorElement).href));
+      expect(links).toHaveLength(2);
+      const hints: string[] = [];
+      let failedNote = false;
+      await page.route(url => url.pathname.endsWith("/comments") && url.searchParams.get("card")?.startsWith("trial-") === true,
+        route => {
+          failedNote = true;
+          return route.fulfill({ status: 200, contentType: "application/json", body: "{" });
+        }, { times: 1 });
+      for (const [index, link] of links.entries()) {
+        await page.goto(link);
+        const panel = page.locator("#trialResult .try-assess");
+        await check(panel).toBeVisible({ timeout: 30_000 });
+        if (!index) {
+          expect(failedNote).toBe(true);
+          await check(panel).toContainText("Assessment unavailable");
+          await check(panel.locator('[data-trial="accept"], [data-trial="revise"]')).toHaveCount(0);
+          // The scheduler may have signed a newer event while the owner was reading the page.
+          const audit = new SessionService(f.workspace);
+          audit.open({ agentId: "scheduler", harnessVersion: "timer", compositionDigest: sha256Hex("timer"), policyDigest: sha256Hex("read") });
+          audit.recordProjectedEvidence({ eventType: "audit", payload: "timer", meta: { auditType: "SCHEDULED_OBSERVATION" } });
+          audit.close({ reason: "completed" });
+          await click("Check my note again");
+          await check(panel).not.toContainText("Assessment unavailable", { timeout: 15_000 });
+        }
+        if (await panel.getByRole("heading", { name: "Example check unavailable" }).isVisible()) {
+          // Concurrent drafts can move the ledger during a verification. An actual failed verdict
+          // stays unconfirmed until the reviewer explicitly checks the current record.
+          await check(page.locator("#trialResult")).toContainText("Recorded history changed during verification");
+          await check(panel).toContainText("Choose Check signature again");
+          await check(panel.locator('[data-trial="accept"], [data-trial="revise"]')).toHaveCount(0);
+          await shot("unavailable-" + index);
+          await click("Check signature again");
+          await check(panel.locator("h4")).toHaveText(/^(?:Second example guide|Your success check)$/, { timeout: 30_000 });
+        }
+        const input = await page.locator("#trialResult").textContent();
+        const hint = (await panel.locator("p").first().textContent()) || "";
+        hints.push(hint);
+        const isSecond = hint.startsWith("Flag A for review");
+        await check(panel.locator("h4")).toHaveText(isSecond ? "Second example guide" : "Your success check");
+        if (!model) expect(input).toContain(isSecond ? "Record A has no consent reference." : "Record B has no consent reference.");
+        await shot(isSecond ? "04-reopen-second" : "03-reopen-first");
+      }
+      expect(hints.sort()).toEqual(["Flag A for review. A missing reference does not tell you whether consent was given.",
+        "Flag B for review without assuming consent was denied."]);
+      expect(sent).toEqual(["review", "review", "run"]);
+      expect(errors, JSON.stringify(requests)).toEqual([]);
       return;
     }
     await second.fill("Record C lacks a date. Ask a reviewer to check the date. <img src=x>");

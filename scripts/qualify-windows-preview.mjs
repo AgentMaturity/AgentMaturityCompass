@@ -66,7 +66,8 @@ function buildEnvironment() {
 }
 
 // This part can also be exercised on a cross-build host. No native pass is issued here.
-export async function buildWindowsPreview({ arch, source, root = process.cwd(), expectedCommit = undefined }) {
+/** @param {{arch: string, source?: string, root?: string, expectedCommit?: string}} options */
+export async function buildWindowsPreview({ arch, source, root = process.cwd(), expectedCommit }) {
   if (!["x64", "arm64"].includes(arch)) throw new Error("Choose x64 or arm64");
   const npm = process.env.npm_execpath;
   if (!npm || !isAbsolute(npm) || !/[/\\]npm-cli\.js$/i.test(npm)) throw new Error("Use npm run qualify:windows-preview");

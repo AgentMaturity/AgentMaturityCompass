@@ -104,6 +104,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     expect(current.verification).toMatch(/^(externally-anchored|anchored-prefix)$/);
     expect(current).toMatchObject({ taskId: task.taskId, revision: closed.body.data.revision, sessionId: closed.body.data.sessionId });
     expect(current.state).toBe("closed");
+    if (!current.sessionId) throw new Error("The closed trial has no recorded session.");
     const history = loadSessionEventHistory({ workspace: f.workspace, sessionId: current.sessionId, agentId, requireSealed: true });
     const submitted = foldSurfaceEntries(history.events).filter(entry => entry.role === "system" || entry.role === "user")
       .map(entry => {

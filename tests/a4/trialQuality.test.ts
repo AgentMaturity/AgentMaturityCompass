@@ -431,9 +431,55 @@ test("the last five replies keep the owner's judgment separate from a passing wo
   expect(degraded).toContain("5 passed");
   expect(degraded).toContain("1 reviewed · 0 met the goal · 1 needed changes");
   expect(degraded).not.toContain("private note error");
+  for (const error of [new TypeError("network failed"), Object.assign(new Error("parse"), { status: 200, code: "INVALID_RESPONSE" })]) {
+    const partial = await recentRunsHtml(project, "original", tasks, read, async () => { throw error; });
+    expect(partial).toContain("5 passed");
+    expect(partial).toContain("Assessment unavailable");
+    expect(partial).not.toContain(error.message);
+  }
+  await expect(recentRunsHtml(project, "original", tasks, read, async () => {
+    throw new DOMException("closed", "AbortError");
+  })).rejects.toMatchObject({ name: "AbortError" });
+
   await expect(recentRunsHtml(project, "original", tasks, read, async () => {
     throw Object.assign(new Error("session changed"), { status: 403 });
   })).rejects.toThrow("session changed");
+});
+
+test("a reopened draft uses the verified example and never offers to overwrite an unreadable assessment", async () => {
+  const { result } = await import("../../src/console/assets/a4TrialView.js");
+  const pack = industryStarters().find(item => item.id === "digital-health-record")!;
+  const project = { projectId: "draft", agentId: "demo", stage: "aspire", name: "Handover",
+    industryPack: { digest: pack.digest }, aspireAnswersDigest: "123" };
+  const task = { provider: "llamacpp", model: "demo", taskId: "one", sessionId: "two", tools: "none", maxSteps: 1,
+    agentId: project.agentId, revision: 1, history: { status: "authenticated" }, state: "closed", turnEndReason: "complete",
+    trial: { projectId: project.projectId, packDigest: pack.digest, answersDigest: project.aspireAnswersDigest } };
+  const draft = draftFor(pack);
+  const show = (input: string, note = "none", verification = "externally-anchored", incomplete = false, check = pack.check) =>
+    result(project, { ...task, verification }, [
+      { kind: "user", text: "Job\nFictional input: " + JSON.stringify(input) },
+      { kind: "assistant", text: "One fictional reply." }
+    ], incomplete, project, check, note, undefined, undefined, undefined, undefined, undefined, { pack, draft: { ...draft, check } });
+  expect(show(pack.example)).toContain(esc(pack.check));
+  expect(show(pack.example)).not.toContain(esc(pack.alternative.check));
+  const changed = show(pack.alternative.example);
+  expect.soft(changed).toContain(esc(pack.alternative.check));
+  expect.soft(changed).not.toContain(esc(pack.check));
+  expect(changed).toContain("Meets my check");
+  const changedDuringCheck = show(pack.alternative.example, "none", "failed");
+  expect(changedDuringCheck).not.toContain(esc(pack.alternative.check));
+  expect.soft(changedDuringCheck).toContain("Choose Check signature again");
+  expect.soft(changedDuringCheck).not.toMatch(/data-trial="(?:accept|revise|save-setup)"/);
+  const missing = show("");
+  expect.soft(missing).toContain("Example check unavailable");
+  expect.soft(missing).not.toMatch(/data-trial="(?:accept|revise|save-setup)"/);
+  expect(show(pack.alternative.example, "none", "anchored-prefix", true)).not.toContain(esc(pack.alternative.check));
+  expect(show(pack.alternative.example, "none", "anchored-prefix", false, "My own check")).toContain("My own check");
+  expect.soft(show("Something else")).not.toContain(esc(pack.check));
+  const unavailable = show(pack.example, "unavailable");
+  expect.soft(unavailable).toContain("Assessment unavailable");
+  expect.soft(unavailable).toContain("Check my note again");
+  expect.soft(unavailable).not.toMatch(/data-trial="(?:accept|revise|save-setup)"/);
 });
 
 test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {

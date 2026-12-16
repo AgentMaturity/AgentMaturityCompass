@@ -2,7 +2,7 @@ import { apiNativeRequest as request } from "./api.js";
 import { API, editorActive, me, params, requireConfirmedDraft, requireEditor, root, saveStep, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
-import { assessmentNote, mountDrafts, originalExample, ownerAssessment, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
+import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
@@ -431,17 +431,16 @@ export async function mountTrial(session) {
         if (!current()) return;
         task = poll.task;
       }
-      const [currentProject, discussion, report] = await Promise.all([
+      const [currentProject, assessment, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
-        task.trial?.practice ? null : apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null),
+        task.trial?.practice ? null : readOwnerAssessment(project, id, () => apiNativeRequest(path() + "/comments?card=trial-" + id)),
         (task.trial?.practice || task.trial?.checksDigest || task.trial?.repeatOf) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
-      const assessment = ownerAssessment(project, id, discussion);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
         currentProject, draft.check, assessment, report?.practice, report?.practiceStatus, report?.replyCheck,
-        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison));
+        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison, { pack, draft }));
       mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
     } catch (error) {
       if (!current()) return;
@@ -627,6 +626,7 @@ export async function mountTrial(session) {
       } finally { if (el("trialStatus")) el("trialStatus").textContent = ""; }
     });
     else if (action === "verify") void follow(task.taskId, "again");
+    else if (action === "retry-assessment") void follow(task.taskId, task.state === "closed");
     else if (action === "accept" || action === "revise") void perform(async () => {
       const note = assessmentNote(task.taskId, action === "accept");
       await saveStep(path() + "/comments", { cardId: "trial-" + task.taskId, body: note });

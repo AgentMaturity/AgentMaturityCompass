@@ -1,5 +1,5 @@
 import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
-import { projectControls, secondExample } from "./a4Drafts.js";
+import { inputGuide, projectControls, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
 import { esc } from "./a4View.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
@@ -291,7 +291,7 @@ export function recordedPrice(task, confirmed) {
   return `<p id="trialCost">${note}</p>`;
 }
 
-export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison) {
+export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison, starter) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const approval = task.trial?.approvedPlan;
@@ -319,9 +319,13 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : waitingForPin(task) ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
+  const guide = inputGuide(starter, verified && tools && task.trial?.packDigest === starter?.pack?.digest ? originalExample(events) : undefined);
+  const guidance = guide?.unavailable && closed && !verified && !waitingForPin(task)
+    ? "Choose Check signature again to check the current record. This will not repeat the task."
+    : guide?.text ?? criterion;
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
-  const canSave = !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
+  const canSave = !guide?.unavailable && !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
     (!task.trial?.checksDigest || wording) && assessment === "met";
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
@@ -335,10 +339,11 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     ${!sample && output ? compareInput(events, output) : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
     ${comparisonPanel(project, comparison)}
-    ${matched ? `<div class="try-assess"><h4>${task.trial?.repeatOf ? "Your original success check" : "Your success check"}</h4><p>${esc(criterion)}</p>
+    ${matched ? `<div class="try-assess"><h4>${guide?.title ?? (task.trial?.repeatOf ? "Your original success check" : "Your success check")}</h4><p>${esc(guidance)}</p>
       ${assessment === "met" || assessment === "revise" ? `<p>Saved as a personal assessment (self-reported)</p><strong>${assessment === "met" ? "Meets my check" : "Needs changes"}</strong>` :
+      assessment === "unavailable" ? `<p>Assessment unavailable. Check your saved note before adding one.</p>${btn("Check my note again", "retry-assessment", true)}` :
       needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
-      !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
+      !guide?.unavailable && !sample && verified && answered && tools && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
     ${!approval && !sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
