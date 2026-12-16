@@ -3,7 +3,7 @@
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
-import { apiGet, apiNativeRequest, onClaims, whoami } from "./api.js";
+import { apiGet, apiNativeRequest, navigationPending, onClaims, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { stageAction, stageCards } from "./a4Cards.js";
@@ -194,6 +194,19 @@ function mountProject(projectId, options) {
     return loading;
   }
 
+  async function storageAccountCurrent() {
+    if (holding || navigationPending()) return false;
+    if (!root.querySelector(".a4-storage-review")) return true;
+    const active = await apiGet("/auth/me").catch(() => null);
+    if (holding || navigationPending()) return false;
+    if (active?.userId && active.userId === me.userId && active.nativeCsrfToken === me.nativeCsrfToken) return true;
+    holding = true;
+    clearTimeout(timer);
+    clearInterval(heartbeatTimer);
+    root.innerHTML = '<section class="card" role="alert"><h2>Check your account</h2><p>AMC could not confirm the same sign-in. Local storage choices were cleared.</p><a href="">Sign in again or reload this project</a></section>';
+    return false;
+  }
+
   async function loadOnce() {
     // The reads are separate requests: a write landing between them (a new revision and its gate) would show one
     // revision's gate under another revision's specification. Read again until they agree, three times at most; a view
@@ -217,9 +230,11 @@ function mountProject(projectId, options) {
     cursor = Math.max(cursor, state.project.headSeq + 1);
     const shown = shownReview();
     if (reviewed === null && pinnable(shown)) reviewed = shown;
-    render();
+    if (!await storageAccountCurrent()) return;
+    render(true);
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
     Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: plainErrorText(error) })));
+    if (!await storageAccountCurrent()) return;
     render();
     void startFromPack();
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
@@ -256,7 +271,7 @@ function mountProject(projectId, options) {
       : apiNativeRequest(projectPath(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`)).catch((error) => ({ error: errorText(error) })),
     apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs"))]).then(([comments, members, diff, refs]) => ({ comments, members, diff, refs }));
 
-  function render() {
+  function render(readingDetails = false) {
     if (holding) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
     const active = root.contains(document.activeElement) ? document.activeElement : null;
@@ -270,7 +285,7 @@ function mountProject(projectId, options) {
     const { project, readiness } = state;
     const shown = shownReview();
     const gateChange = view.boundReview(shown) && reviewed && !view.sameReview(reviewed, shown) ? { from: reviewed, to: shown } : null;
-    const ctx = { ...state, stage, inboxReviewId: params.get("review"), allowed: readiness.allowed, me, gateChange, reflection, explanation, answerDrift: answerDrift(), specDraft: specBase !== null,
+    const ctx = { ...state, stage, readingDetails, inboxReviewId: params.get("review"), allowed: readiness.allowed, me, gateChange, reflection, explanation, answerDrift: answerDrift(), specDraft: specBase !== null,
       questions: listOf(state.options?.questions?.[stage], "questions").map((question) => ({ ...question, example: start.placeholderOf(stage, question.id),
         ...(stage === "adapt" && Array.isArray(state.options?.catalogTerms?.[question.id]) ? { terms: state.options.catalogTerms[question.id] } : {}) })),
       answers: shownAnswers(), understandingCurrent: state.understandingCurrent, exampleOffered: start.FILLABLE.has(stage) && stage === state.project.stage };
@@ -681,6 +696,8 @@ function mountProject(projectId, options) {
   }
 
   async function poll() {
+    if (holding || document.hidden) return;
+    if (navigationPending()) return schedule(1500);
     try {
       const asked = { projectId, headSeq: state.project.headSeq, cursor };
       const update = view.validateA4Poll(await apiNativeRequest(projectPath(`/events?cursor=${asked.cursor}&card=${encodeURIComponent(presenceCard())}`)),
@@ -702,7 +719,7 @@ function mountProject(projectId, options) {
   }
 
   async function heartbeat() {
-    if (holding || document.hidden) return;
+    if (holding || document.hidden || navigationPending()) return;
     try {
       // The heartbeat's answer carries the presence too, so presence does not depend on the poll alone.
       const data = await apiNativeRequest(projectPath("/presence"), { method: "POST", body: { card: presenceCard() }, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
@@ -750,7 +767,10 @@ function mountProject(projectId, options) {
       render();
     }
   });
-  document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : schedule(0)));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else void storageAccountCurrent().then(current => { if (current) schedule(0); });
+  });
 
   return (async () => {
     await load();

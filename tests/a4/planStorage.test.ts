@@ -321,6 +321,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await check(card.locator("[data-before-members]")).toHaveCount(0);
       await check(offline).toBeChecked();
       await check(choose).toHaveValue("US");
+      // A different workspace account signed in on another tab. A stale owner page must
+      // discard this editor when it comes back into view, before any storage request.
+      const other = await fixtureSessionCookie(workspace, server.url, "bob", "p235-bob-password");
+      const setAccount = (sessionCookie: string) => page.context().addCookies([{ name: "amc_session",
+        value: sessionCookie.slice(sessionCookie.indexOf("=") + 1), url: server.url }]);
+      await setAccount(other);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await check(page.locator("#app")).toContainText("Sign in again or reload this project");
+      await check(offline).toHaveCount(0);
+      expect(actions).toEqual([]);
+      await setAccount(cookie);
+      await page.reload();
+      await check(offline).not.toBeChecked();
+      await choose.selectOption("US");
+      await offline.check();
       expect(actions).toEqual([]);
       await card.getByRole("button", { name: "Review local storage" }).click();
       await check(card).toContainText("Connections to real models still need a separate rule");

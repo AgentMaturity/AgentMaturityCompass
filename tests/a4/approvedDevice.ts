@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
+import { SignedControlJournalError } from "../../src/lifecycle/signedControlJournal.js";
 import { activeControlPlan, activeControlSnapshot } from "../../src/catalog/compiler/activate.js";
 import { loadDestinationRegistrySnapshot } from "../../src/residency/destinationRegistry.js";
 import { verifyReplyCheck, verifyRunCode } from "../../src/attest/runManifestVerification.js";
@@ -63,6 +64,7 @@ export async function installedExample(app: string, j: Journey) {
       const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
       const page = await browser.newPage({ viewport: { width: mobile ? 320 : 1280, height: 850 }, serviceWorkers: "block" });
       page.on("pageerror", error => errors.push(error.name));
+
       page.setDefaultTimeout(18_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       await page.goto(server.url + "/console/a4Project?project=" + j.p.projectId + "&stage=adapt&card=activation");
@@ -108,7 +110,14 @@ export async function installedExample(app: string, j: Journey) {
       const completion = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/stages/adapt/complete"));
       await finish.click();
       expect((await completion).status()).toBeLessThan(300);
-      await check.poll(() => !!activeControlPlan(workspace), { timeout: 20_000 }).toBe(true);
+      await check.poll(() => {
+        try { return !!activeControlPlan(workspace); }
+        catch (error) {
+          // This separate process can observe the pending marker between the writer's two publications.
+          if (error instanceof SignedControlJournalError && error.message.includes("publication is pending authenticated recovery")) return false;
+          throw error;
+        }
+      }, { timeout: 20_000 }).toBe(true);
       await page.goto(server.url + "/console/a4Project?project=" + j.p.projectId);
       const link = page.getByRole("link", { name: "Try an example under this plan" });
       await check(link).toBeVisible({ timeout: 18_000 });

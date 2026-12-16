@@ -25,12 +25,12 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
     const page = new EventTarget();
     const reportNoAnswer = vi.fn();
     const context = vm.createContext({
-      window: page, setTimeout, clearTimeout, reportNoAnswer,
+      window: page, setTimeout, clearTimeout, reportNoAnswer, Date,
       fetch: vi.fn().mockRejectedValue(new TypeError("Load failed")),
       withBase: (path: string) => path, buildHeaders: () => ({})
     });
     vm.runInContext(api.slice(api.indexOf("let leaving ="), api.indexOf("const state =")) +
-      bodyOf(api, "async function requestOnce("), context);
+      bodyOf(api, "function navigationPending(") + bodyOf(api, "async function requestOnce("), context);
     const lost = () => expect(context.requestOnce("/auth/me")).rejects.toThrow("Load failed");
     await lost();
     await vi.advanceTimersByTimeAsync(10);
@@ -45,15 +45,18 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
     page.dispatchEvent(new Event("beforeunload"));
     await Promise.all([lost(), lost()]);
     await vi.advanceTimersByTimeAsync(480);
+    expect(context.navigationPending()).toBe(true);
     expect(reportNoAnswer).toHaveBeenCalledTimes(1);
     page.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(1800);
+    expect(context.navigationPending()).toBe(true);
     expect(reportNoAnswer).toHaveBeenCalledTimes(1);
     page.dispatchEvent(new Event("pageshow"));
     // If navigation is cancelled, connectivity checks must still recover.
     page.dispatchEvent(new Event("beforeunload"));
     await lost();
     await vi.advanceTimersByTimeAsync(2200);
+    expect(context.navigationPending()).toBe(false);
     expect(reportNoAnswer).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
 });

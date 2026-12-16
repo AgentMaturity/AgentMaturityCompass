@@ -41,6 +41,12 @@ const state = {
   me: null
 };
 
+// Background refreshes must not start new requests as the browser unloads this page.
+// A cancelled navigation without pagehide can recover just like the health probe.
+export function navigationPending() {
+  return leaving || Date.now() < unloadingUntil;
+}
+
 export function setAdminToken(token) {
   state.adminToken = token && token.length > 0 ? token : null;
 }

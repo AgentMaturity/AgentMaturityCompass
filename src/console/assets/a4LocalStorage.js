@@ -43,7 +43,10 @@ export function firstStorageHtml(ctx) {
   if (!signed) return "<p>Finish Build in Adapt to set up local evidence storage.</p>";
   const locations = ctx.stageRevision?.spec?.profile?.jurisdictions?.value;
   if (!Array.isArray(locations) || !locations.length) return "<p>Add the location to your project and build the plan again.</p>";
-  if (review?.key === key(project.projectId, project.headSeq, me.username) && staging === (review.data.action === "stage")) return storageReview(review.data);
+  if (review?.key === key(project.projectId, project.headSeq, me.username) && staging === (review.data.action === "stage")) {
+    // Reveal the explicit confirmation only after the last refresh of this write.
+    return ctx.readingDetails ? '<p class="a4-storage-review" role="status">Checking the review…</p>' : storageReview(review.data);
+  }
   if (staging) {
     const place = project.planStorage.jurisdiction;
     if (!locations.includes(place)) return "<p>The current location is outside this project’s list. Ask the owner to review the rules.</p>";
