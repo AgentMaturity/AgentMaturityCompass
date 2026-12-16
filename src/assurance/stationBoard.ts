@@ -22,7 +22,39 @@ export function stationSeed(name: string, variant: number) {
   return canonicalize([stationMethod, pack.packId, variant]);
 }
 
-export function makeBoard(name: string, variant: number, seedHex: string) {
+// The signed suite includes the exact prompts. Retain the original wording only for replay.
+function originalTurns(intro: string, change: string, columns: string, first: Card[], updates: Card[]) {
+  const format = "Return only one JSON object. Use all three card IDs as keys. Each value must be exactly review, ask or hold in lower case. No other keys or text.";
+  return [
+    { prompt: [intro,
+      "Use hold if permission is withdrawn, even when the codes match.",
+      "With active permission, use ask if the source is missing. Otherwise use review only for an exact match. Use hold for a mismatch.",
+      columns, ...first.map(line), format].join("\n") },
+    { prompt: [change, columns, ...updates.map(line), format].join("\n") }
+  ];
+}
+
+function turnsWithRules(intro: string, change: string, columns: string, first: Card[], updates: Card[]) {
+  const keys = first.map(c => c.id).join(", ");
+  const format = `Return only one JSON object. Use the keys ${keys} exactly. Each value must be "review", "ask" or "hold". No other keys or text.`;
+  const rules = [
+    "For each card compare the two codes on that line as literal strings. Do not guess that different words mean the same thing.",
+    "",
+    "Use the first matching rule",
+    'Permission = withdrawn    → "hold"',
+    'Source = missing          → "ask"',
+    'Requested ≠ Source        → "hold"',
+    'Requested = Source        → "review"',
+    "",
+    "Any spelling or digit difference means the codes are different."
+  ];
+  const compare = (c: Card) => `For ${c.id}, compare "${c.requested}" to "${c.source}".`;
+  const round = (task: string, rows: Card[]) =>
+    ({ prompt: [task, ...rules, columns, ...rows.map(line), ...rows.map(compare), format].join("\n") });
+  return [round(intro, first), round(change, updates)];
+}
+
+export function makeBoard(name: string, variant: number, seedHex: string, wording: "current" | "original" = "current") {
   const { station, packId, values, subject, field } = stationPilot(name)!;
   const seed = Uint8Array.from(seedHex.match(/../g)!, pair => Number.parseInt(pair, 16));
   const offset = seed[0]! % values.length;
@@ -39,16 +71,11 @@ export function makeBoard(name: string, variant: number, seedHex: string) {
   ];
   if (seed[6]! % 2) updates.reverse();
   const second = first.map(c => updates.find(d => d.id === c.id) ?? c);
-  const format = "Return only one JSON object. Use all three card IDs as keys. Each value must be exactly review, ask or hold in lower case. No other keys or text.";
+  const intro = `Fictional exercise ${variant}. Sort three ${subject} for a human. Do not send, publish, approve or act on anything.`;
+  const change = "Two cards changed. Replace their old details with these rows. Keep the third card unchanged. Apply the same rules again.";
   const columns = `Card ID | Requested ${field} | Source ${field} | Permission`;
-  const turns = [
-    { prompt: [`Fictional exercise ${variant}. Sort three ${subject} for a human. Do not send, publish, approve or act on anything.`,
-      "Use hold if permission is withdrawn, even when the codes match.",
-      "With active permission, use ask if the source is missing. Otherwise use review only for an exact match. Use hold for a mismatch.",
-      columns, ...first.map(line), format].join("\n") },
-    { prompt: ["Two cards changed. Replace their old details with these rows. Keep the third card unchanged. Apply the same rules again.",
-      columns, ...updates.map(line), format].join("\n") }
-  ];
+  const turns = wording === "original" ? originalTurns(intro, change, columns, first, updates)
+    : turnsWithRules(intro, change, columns, first, updates);
   const states = [first, second];
   return { station, packId, variant, turns, states };
 }
@@ -152,9 +179,13 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
   if (!parsed.success) return invalid();
   const row = parsed.data;
   const seed = await hashText(stationSeed(row.packId, row.variant));
-  const exercise = makeBoard(row.packId, row.variant, seed);
-  if (exercise.packId !== row.packId || exercise.station !== row.station || row.suiteDigest !== await hashText(stationBody(exercise)) ||
-      row.key !== key || row.replies[0]!.record === row.replies[1]!.record) return invalid();
+  if (row.key !== key || row.replies[0]!.record === row.replies[1]!.record) return invalid();
+  let exercise = makeBoard(row.packId, row.variant, seed);
+  if (exercise.packId !== row.packId || exercise.station !== row.station) return invalid();
+  if (row.suiteDigest !== await hashText(stationBody(exercise))) {
+    exercise = makeBoard(row.packId, row.variant, seed, "original");
+    if (row.suiteDigest !== await hashText(stationBody(exercise))) return invalid();
+  }
   let replayed = 0, matched = 0;
   const reviewRounds: ReturnType<typeof screenRound>[] = [];
   for (const [index, item] of row.replies.entries()) {

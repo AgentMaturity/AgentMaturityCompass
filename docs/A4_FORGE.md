@@ -71,7 +71,7 @@ Before trying an agent on a real task, see whether the model notices a change. T
 2. Select **Review the exercise**. Read both prompts and check which model will receive them. A local server may forward requests elsewhere or charge for them.
 3. Select **Run both rounds**. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
 4. Read **For review after checks** in the second round. The model must suggest a draft again, permission must still be active and the source must match. See **Held back** for the reason each other draft stayed off the list. Compare these results with **Model choices**. Catching a mistake leaves the model’s score unchanged.
-5. Choose **Save exercise evidence**. Keep the **Run check code** in a separate trusted place. Choose **Download offline checker**, open it in a browser, and check the file with your code.
+5. Choose **Save exercise evidence**. Open **How to check the result** and keep the **Run check code** in a separate trusted place. In the desktop app, select **Check a saved file**. Choose your file and paste the code. To check on another computer, take the **Download offline checker** file with you.
 
 The checker verifies the signature and replays the assignments. It cannot reconstruct a reply the recorder rejected as unreadable. This example measures how the model sorted these requests. You still need to test your own job and enforce its permissions. See [Station exercises](ASSURANCE_LAB.md#station-exercises) for more cases and the command line.
 

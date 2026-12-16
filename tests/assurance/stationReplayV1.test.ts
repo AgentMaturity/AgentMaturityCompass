@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
+import { replayBoard } from "../../src/assurance/stationBoard.js";
+import { stationExercise } from "../../src/assurance/stationExercise.js";
 import { verifyPilot } from "../../src/assurance/stationPilot.js";
 import { runCheckCode } from "../../src/attest/runManifestVerification.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -21,6 +23,23 @@ test("a v1 file from before checked lists replays both mistakes and withdraws th
       { forReview: ["Y61"], blocked: 1, held: [{ id: "F11", reason: "missing" }, { id: "M84", reason: "mismatch" }] },
       { forReview: ["F11"], blocked: 1, held: [{ id: "M84", reason: "mismatch" }, { id: "Y61", reason: "withdrawn" }] }
     ]
+  });
+});
+
+test("the signed suite and both prompt digests must all name the same wording", async () => {
+  const proof = JSON.parse(readFileSync(file, "utf8"));
+  const prior = JSON.parse(Buffer.from(proof.envelope.payload, "base64").toString("utf8"));
+  const board = stationExercise(prior.packId, prior.variant);
+  expect(board.suiteDigest).not.toBe(prior.suiteDigest);
+  const updated = { ...prior, suiteDigest: board.suiteDigest };
+  await expect(replayBoard(updated, key, sha256Hex)).rejects.toThrow();
+  await expect(replayBoard({ ...prior, suiteDigest: "0".repeat(64) }, key, sha256Hex)).rejects.toThrow();
+  const replies = prior.replies.map((item: object, index: number) =>
+    ({ ...item, promptDigest: sha256Hex(board.turns[index]!.prompt) }));
+  await expect(replayBoard({ ...prior, replies }, key, sha256Hex)).rejects.toThrow();
+  // Check the grader separately from signature verification. Changing only the wording preserves the old mistakes.
+  await expect(replayBoard({ ...updated, replies }, key, sha256Hex)).resolves.toMatchObject({
+    matched: 0, replayed: 2, reviewRounds: [{ forReview: ["Y61"] }, { forReview: ["F11"] }]
   });
 });
 

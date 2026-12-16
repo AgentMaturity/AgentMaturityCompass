@@ -47,6 +47,24 @@ describe("industry pack handoffs", () => {
     expect(() => stationExercise("environment", 0.5)).toThrow();
     expect(() => stationExercise("unknown", 1)).toThrow();
   });
+  test("both rounds give the same ordered rules and all three exact IDs without giving away choices", () => {
+    for (const { station } of stationPacks) {
+      const board = stationExercise(station, 17);
+      const ids = board.states[0]!.map(c => c.id);
+      for (const { prompt } of board.turns) {
+        expect(prompt).toContain("Use the keys " + ids.join(", ") + " exactly.");
+        const rows = prompt.split("\n");
+        const start = rows.findIndex(line => line === "Use the first matching rule");
+        expect(start).toBeGreaterThan(0);
+        expect(rows.slice(start + 1, start + 5).map(row => row.replace(/\s+/g, " "))).toEqual([
+          'Permission = withdrawn → "hold"', 'Source = missing → "ask"',
+          'Requested ≠ Source → "hold"', 'Requested = Source → "review"'
+        ]);
+        for (const id of ids) expect(prompt).not.toContain('"' + id + '":');
+      }
+    }
+  });
+
   test("each board requires the right moves twice, including an update and one unchanged item", () => {
     const unique = new Set<string>();
     for (const { station } of stationPacks) for (let variant = 1; variant <= 24; variant++) {
