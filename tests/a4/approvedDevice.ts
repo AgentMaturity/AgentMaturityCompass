@@ -49,7 +49,7 @@ async function packagedStudio(app: string, workspace: string) {
   } catch (error) { await close(); throw error; }
 }
 
-export async function installedExample(app: string, j: Journey) {
+export async function installedExample(app: string, j: Journey, agent: string) {
   const { chromium, webkit, expect: playwrightExpect } = await import("@playwright/test");
   const check = playwrightExpect.configure({ timeout: 18_000 });
   const { workspace } = j.t;
@@ -173,7 +173,7 @@ export async function installedExample(app: string, j: Journey) {
       await page.locator("#trialPrompt summary").click();
       await check(instructions).toBeVisible();
       await check(page.locator("#trialPrompt [data-exact-message]")).toContainText("D42");
-      await check(page.locator("#trialPrompt [data-exact-message]")).toContainText("Write one short message");
+      await check(page.locator("#trialPrompt [data-exact-message]")).toContainText(agent);
       await page.locator("#trialPrompt summary").click();
       await snap("04-review");
       const originalRun = page.waitForResponse(r => r.url().endsWith("/trial/run") && r.request().method() === "POST", { timeout: 65_000 });
