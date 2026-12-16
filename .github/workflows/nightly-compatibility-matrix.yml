@@ -2,7 +2,6 @@ name: Nightly compatibility matrix
 
 # Platform lanes for docs/PLATFORM_MATRIX.md (P2-06). Each lane uploads lane.json (amc.platform-lane/1) with its
 # outputs; scripts/gen-platform-matrix.mjs turns one run's artifacts into the matrix. Nothing is typed by hand.
-# TODO(P2-06 follow-up): confirm the ubuntu-24.04-arm runner label in GitHub's runner documentation.
 
 on:
   schedule:
@@ -50,6 +49,10 @@ jobs:
 
   compatibility-matrix:
     runs-on: ${{ matrix.os }}
+    # Share Mac capacity with the installer. Keep both waiting jobs when one is running.
+    concurrency:
+      group: amc-nightly-${{ github.run_id }}-${{ matrix.os == 'macos-latest' && matrix.os || format('{0}-{1}', matrix.os, matrix.node-version) }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +98,10 @@ jobs:
 
   desktop-installers:
     runs-on: ${{ matrix.os }}
+    # Match the Mac platform group. The Windows installer has its own group.
+    concurrency:
+      group: amc-nightly-${{ github.run_id }}-${{ matrix.os }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:

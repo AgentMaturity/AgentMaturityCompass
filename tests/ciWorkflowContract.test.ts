@@ -284,3 +284,25 @@ describe("CI workflow contract (P0-33)", () => {
     expect(ciWorkflowFailures(workflow)).toEqual(["test-shard does not install pytest", "release-gate does not install pytest"]);
   });
 });
+
+describe("nightly platform coverage", () => {
+  const nightly = YAML.parse(readFileSync(join(root, ".github/workflows/nightly-compatibility-matrix.yml"), "utf8")) as {
+    jobs: Record<string, { strategy: { "fail-fast": boolean; matrix: { os: string[]; "node-version"?: string[] } };
+      concurrency?: { group: string; queue: string }; "continue-on-error"?: boolean }>;
+  };
+  test("all three Mac jobs queue in this run while Windows and Linux keep independent groups", () => {
+    const platforms = nightly.jobs["compatibility-matrix"]!;
+    const installers = nightly.jobs["desktop-installers"]!;
+    expect(platforms.strategy.matrix.os).toEqual(["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]);
+    expect(platforms.strategy.matrix["node-version"]).toEqual(["22", "24"]);
+    expect(installers.strategy.matrix.os).toEqual(["macos-latest", "windows-latest"]);
+    for (const job of [platforms, installers]) {
+      expect(job.strategy["fail-fast"]).toBe(false);
+      expect(job["continue-on-error"]).not.toBe(true);
+    }
+    expect(platforms.concurrency).toEqual({
+      group: "amc-nightly-${{ github.run_id }}-${{ matrix.os == 'macos-latest' && matrix.os || format('{0}-{1}', matrix.os, matrix.node-version) }}", queue: "max"
+    });
+    expect(installers.concurrency).toEqual({ group: "amc-nightly-${{ github.run_id }}-${{ matrix.os }}", queue: "max" });
+  });
+});

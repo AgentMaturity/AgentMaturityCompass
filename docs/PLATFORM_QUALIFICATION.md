@@ -52,15 +52,17 @@ On October 30, 2026, GAP-WP32 qualified the lanes one local Mac can run, at sour
 
 ### Platform lanes
 
-`.github/workflows/nightly-compatibility-matrix.yml` runs every night and on demand:
+`.github/workflows/nightly-compatibility-matrix.yml` runs every night and on demand. GitHub lists the available architectures in its [hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 
 | Lane | Runner label | Node | What runs |
 |---|---|---|---|
 | Linux AMD64 | `ubuntu-latest` | 22, 24 | `npm run qualify:platform`, `amc doctor --json` |
-| Linux ARM64 | `ubuntu-24.04-arm` (not verified: confirm the label in GitHub's runner documentation before relying on it) | 22, 24 | same |
+| Linux ARM64 | `ubuntu-24.04-arm` | 22, 24 | same |
 | macOS ARM64 | `macos-latest` | 22, 24 | same |
 | Windows x64 | `windows-latest` | 22, 24 | same |
 | Desktop, macOS ARM64 and Windows x64 | `macos-latest`, `windows-latest` | 22 | `npm run package:desktop`, `npm run package:desktop:verify`, `amc doctor --json` |
+
+The two Mac runtime jobs and the Mac installer share a [queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) for that run. One job runs while the others wait. Windows and Linux jobs can run in parallel. If a job has no runner and no steps, check the annotations for a capacity issue. A missing job leaves the release unverified. Keep the original result and verify the same commit again when a runner is available.
 
 Every lane writes `lane.json` (`amc.platform-lane/1`: kind, platform, arch, Node major, commit) next to its outputs and requires the doctor's `native-modules` check to PASS. Download the lane artifacts of one workflow run into one directory, then generate the matrix for that run's commit:
 
