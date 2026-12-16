@@ -154,6 +154,9 @@ async function signedPayload(envelope, publicKeyPem, type) {
   if (canonical(run) !== body) throw new Error();
   return run;
 }
+function sampleOnly(run) {
+  return run.trial?.connection === "sample" && run.requests.length > 0 && run.requests.every(request => request.providerId === "stub");
+}
 function show({ run, verdict, exercise, row }) {
   if (exercise) {
     return report([
@@ -171,15 +174,17 @@ function show({ run, verdict, exercise, row }) {
     ], row);
   }
   const { identity, requests } = run;
+  const sample = sampleOnly(run);
   const toolNames = requests.some(request => request.offeredTools === null) ? "Unavailable for one or more requests" :
     [...new Set(requests.flatMap(request => request.offeredTools.map(t => t.name)))].join(", ") || "None";
   const rows = [
     ["Agent", identity.agentId],
     ...(identity.delegateSha256 ? [["Delegate fingerprint", identity.delegateSha256]] : []),
     ["Started by", identity.trigger?.kind === "studio" ? "Signed-in Studio user" : identity.trigger ? identity.trigger.kind + " · " + identity.trigger.provider : "Not recorded"],
-    ["Requested model", [...new Set(requests.map(req => req.providerId + " · " + req.model))].join(", ")],
+    ...(sample ? [["Sample requests", requests.length]] :
+      [["Requested model", [...new Set(requests.map(req => req.providerId + " · " + req.model))].join(", ")]]),
     ["Tools offered", toolNames],
-    ["Model requests", requests.length],
+    ["Model requests", sample ? 0 : requests.length],
     ["Turn outcomes", run.endings.join(", ") || "Not recorded"],
     ...(run.trial?.approval ? [
       ["Task", "One local example under a reviewed plan. Compare the fingerprints with your project."],
@@ -187,12 +192,12 @@ function show({ run, verdict, exercise, row }) {
       ["Storage rules", run.trial.approval.registrySha256], ["Review request", run.trial.approval.approvalRequestSha256]
     ] : []),
     ...(run.trial?.check ? [
-      ["Separate reply check", !verdict ? "No signed result" : verdict.status === "passed" ? "Passed" : "Did not pass"],
-      ...(verdict ? [["Text rules passed", verdict.rules.filter(item => item.passed).length + " of " + verdict.rules.length],
+      [sample ? "Sample reply check" : "Separate reply check", !verdict ? "No signed result" : verdict.status === "passed" ? "Passed" : "Did not pass"],
+      ...(verdict ? [[sample ? "Sample text rules passed" : "Text rules passed", verdict.rules.filter(item => item.passed).length + " of " + verdict.rules.length],
         ["Completion language", verdict.claimed ? "Detected by a word match" : "No word match"]] : [])
     ] : []),
     ["Finished", new Date(run.endedAt).toLocaleString()],
-    ["Record", run.trial?.connection === "sample" ? "Fixed sample" : "Run through AMC"]
+    ["Record", sample ? "Fixed sample · No AI model ran." : "Run through AMC"]
   ];
   report(rows, verdict ? { run, verdict } : run);
 }
@@ -239,7 +244,8 @@ el("textChecks").addEventListener("change", async () => {
     const count = replay.rules.length;
     const passed = replay.rules.filter(rule => rule.passed).length;
     const summary = document.createElement("p");
-    summary.textContent = (count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules") +
+    summary.textContent = (expected.sample ? "Free sample · No AI model ran. " : "") +
+      (count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules") +
       " against the saved reply. " + passed + " of " + count + " passed. Review the facts yourself.";
     const details = document.createElement("dl");
     facts(replay.rules.map(({ kind, passed }) => [
@@ -335,7 +341,7 @@ el("check").addEventListener("click", async () => {
     if (result.run?.trial) {
       target = AMCManifest.replyFileTarget(result.run, result.verdict);
       if (target?.source === "check" && result.verdict && result.run.trial.check)
-        signedRules = { checksDigest: result.run.trial.check.setup.checksDigest, verdict: result.verdict };
+        signedRules = { checksDigest: result.run.trial.check.setup.checksDigest, verdict: result.verdict, sample: sampleOnly(result.run) };
       el("replyFile").hidden = !target;
       el("replyLimit").hidden = !!target;
     }

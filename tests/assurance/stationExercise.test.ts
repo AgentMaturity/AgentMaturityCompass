@@ -51,9 +51,17 @@ describe("industry pack handoffs", () => {
     for (const { station } of stationPacks) {
       const board = stationExercise(station, 17);
       const ids = board.states[0]!.map(c => c.id);
-      for (const { prompt } of board.turns) {
+      for (const [round, { prompt }] of board.turns.entries()) {
         expect(prompt).toContain("Use the keys " + ids.join(", ") + " exactly.");
         const rows = prompt.split("\n");
+        const compared = rows.filter(line => /^For [A-Z]\d{2},/.test(line));
+        const changed = board.states[round]!.filter((card, index) => {
+          const previous = board.states[0]![index]!;
+          return !round || card.source !== previous.source || card.permission !== previous.permission;
+        });
+        expect(compared).toHaveLength(round ? 2 : 3);
+        for (const card of changed)
+          expect(compared).toContain(`For ${card.id}, compare "${card.requested}" to "${card.source}".`);
         const start = rows.findIndex(line => line === "Use the first matching rule");
         expect(start).toBeGreaterThan(0);
         expect(rows.slice(start + 1, start + 5).map(row => row.replace(/\s+/g, " "))).toEqual([

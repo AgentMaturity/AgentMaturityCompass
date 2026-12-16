@@ -28,6 +28,10 @@ export async function previewJourney(digits, code) {
     find("#code").value = code;
     find("#check").click();
     if (!await wait(() => find("#status").textContent)) return { error: "checking the signature" };
+    const saved = Object.fromEntries(Array.from(document.querySelectorAll("#facts dt"), dt =>
+      [dt.textContent, dt.nextElementSibling?.textContent]));
+    if (saved["Sample requests"] !== "1" || saved["Model requests"] !== "0" || saved["Requested model"] ||
+        !saved.Record?.includes("No AI model ran.")) return { error: "identifying a saved sample" };
     return { verified: !find("#report").hidden && find("#status").className === "ok" };
   }
   if (!await wait(() => find('[data-trial-station="health"]'))) return { error: "opening the task builder" };

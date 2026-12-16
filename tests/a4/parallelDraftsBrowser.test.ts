@@ -206,7 +206,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         await page.goto(link);
         const panel = page.locator("#trialResult .try-assess:not(#replyChecks)");
         await check(panel).toBeVisible({ timeout: 30_000 });
-        if (!index) {
+        if (!model) {
+          // A free sample has no personal assessment to load or retry.
+          expect(failedNote).toBe(false);
+          await check(page.locator("#trialReceipt")).toContainText("Free sample · No AI model ran.");
+          await check(panel.locator('[data-trial="accept"], [data-trial="revise"], [data-trial="retry-assessment"]')).toHaveCount(0);
+        } else if (!index) {
           expect(failedNote).toBe(true);
           await check(panel).toContainText("Assessment unavailable");
           await check(panel.locator('[data-trial="accept"], [data-trial="revise"]')).toHaveCount(0);

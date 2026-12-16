@@ -1,5 +1,5 @@
 import { esc } from "./a4View.js";
-import { originalReplyRules, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels } from "./a4TrialChecks.js";
+import { originalReplyRules, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
@@ -185,7 +185,7 @@ export function pairResult(result, request, receipt, pack, draft) {
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>
     <p>Save the draft if you need the reply itself. It is plain text. The signed evidence leaves out your prompt and the reply text.</p>
-    ${result.children.map((row, i) => `<section class="try-export"><h3>Draft ${i + 1}</h3>
+    ${result.children.map((row, i) => `<section class="try-export"><h3>Draft ${i + 1}</h3>${sampleNotice(request.provider)}
       <div class="try-actions">${button("Save draft " + (i + 1) + " as text", "pair-text-" + i, true)}
       ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}</div>
       <div id="pairProof${i}" hidden>

@@ -580,12 +580,16 @@ test("sample checks label copied words beside each passing result, including a p
   expect(sample).not.toContain("Meets my check");
   expect(show("stub", "met")).not.toContain("Meets my check");
   expect(show("llamacpp")).not.toContain(label);
-  const pair = (provider: string) => pairResult({
-    children: [1, 2].map(i => ({ text: example, file: i + ".txt", replySha256: "a".repeat(64), check })),
+  const pair = (provider: string, checked: number) => pairResult({
+    children: [1, 2].map(i => ({ text: example, file: i + ".txt", replySha256: "a".repeat(64), check: i <= checked ? check : null })),
     state: "separate", parentTaskId: "b".repeat(64)
-  }, { provider, drafts: [pack.example, example].map(text => ({ example: text, checks: wording })) }, null, pack, draft);
-  expect.soft(pair("stub").split(label)).toHaveLength(3);
-  expect(pair("llamacpp")).not.toContain(label);
+  }, { provider, drafts: [pack.example, example].map((text, index) => ({ example: text, checks: index < checked ? wording : null })) }, null, pack, draft);
+  for (const checked of [0, 1, 2]) {
+    const [results, records] = pair("stub", checked).split("<summary>See the records</summary>");
+    expect.soft(results.split(label)).toHaveLength(1 + checked);
+    expect.soft(records.split(label)).toHaveLength(3);
+    expect(pair("llamacpp", checked)).not.toContain(label);
+  }
 });
 
 test("a reopened draft uses the verified example and never offers to overwrite an unreadable assessment", async () => {
