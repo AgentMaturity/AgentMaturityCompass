@@ -2,6 +2,7 @@ import { renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import * as reader from "../../src/session/sessionEventHistory.js";
+import { SessionHistoryRefused } from "../../src/session/sessionHistoryReader.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { trialHistory } from "../../src/studio/nativePractice.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -27,6 +28,22 @@ test("a reply check allows verified appends without accepting a different sessio
     const next = trialHistory(ws, task, trust, first);
     expect(next.storeHeadEventHash).not.toBe(first.storeHeadEventHash);
     expect(next.historySha256).toBe(first.historySha256);
+    const racing = vi.spyOn(reader, "loadSessionEventHistoryWithTrust");
+    const changed = () => { throw new SessionHistoryRefused("CHANGED", "A sibling wrote during this read."); };
+    try {
+      racing.mockImplementationOnce(changed);
+      expect(trialHistory(ws, task, trust, first).historySha256).toBe(first.historySha256);
+      expect(racing).toHaveBeenCalledTimes(2);
+      racing.mockClear().mockImplementationOnce(changed);
+      expect(() => trialHistory(ws, task, trust, { ...first, historySha256: sha256Hex("unrelated") })).toThrow(/history changed/);
+      expect(racing).toHaveBeenCalledTimes(2);
+      racing.mockClear().mockImplementationOnce(() => { throw new SessionHistoryRefused("UNREADABLE", "Untrusted."); });
+      expect(() => trialHistory(ws, task, trust, first)).toThrow(/Untrusted/);
+      expect(racing).toHaveBeenCalledOnce();
+      racing.mockClear().mockImplementation(changed);
+      expect(() => trialHistory(ws, task, trust, first)).toThrow(/sibling/);
+      expect(racing).toHaveBeenCalledTimes(3);
+    } finally { racing.mockRestore(); }
     const moved = { ...first, verification: { ...first.verification, checkedStoreEventCount: next.verification.checkedStoreEventCount } };
     const differentRoot = { ...first.verification.trustRoot, monitorFingerprint: sha256Hex("changed") };
     for (const prior of [moved, { ...first, storeHeadEventHash: next.storeHeadEventHash },

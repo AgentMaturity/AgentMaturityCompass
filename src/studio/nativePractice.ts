@@ -6,6 +6,7 @@ import { reservePractice } from "../diagnostic/practice/recorder.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory, loadSessionEventHistoryWithTrust, type SessionEventHistory } from "../session/sessionEventHistory.js";
+import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
@@ -38,7 +39,22 @@ export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor,
   if (!sessionId) throw new Error("Trial session unavailable.");
   const canonical = realpathSync(workspace);
   if (previous && previous.workspace !== canonical) throw new Error("Trial history changed while checking the reply.");
-  const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
+  const snapshot = () => loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
+  // A sibling may finish while SQLite is being read. Discard a moving snapshot, never the previous
+  // checkpoint. Retry only the read, never the model call, signing operation or evidence write.
+  const fresh = () => {
+    if (previous) {
+      for (let retry = 0; retry < 2; retry++) {
+        try { return snapshot(); }
+        catch (error) {
+          if (!(error instanceof SessionHistoryRefused) || error.code !== "CHANGED" || realpathSync(workspace) !== canonical)
+            throw error;
+        }
+      }
+    }
+    return snapshot();
+  };
+  const { history, verifiedStore } = fresh();
   if (history.workspace !== canonical || realpathSync(workspace) !== canonical)
     throw new Error("Trial history changed while checking the reply.");
   if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
