@@ -7,7 +7,7 @@
 
 **Claim:** Self-reported · **Result:** not evaluated (no applicability decision is recorded) · **Evidence:** incomplete · **Enforcement:** none · **Review:** pending · **Applicability:** unresolved
 
-Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 461 (433 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
+Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 459 (433 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
 
 ## How to read this calendar
 
@@ -406,8 +406,6 @@ One row per dated event in `src/compliance/regulatory/register.json`. Source che
 | 2026-09-16 | `intl-iso-9001` | ISO 9001:2026 published (transition to 2029-09-30 per mobility digest) | no | <https://www.iso.org/news/2026/04/iso-14001-2026-published>, retrieved 2026-10-03 |
 | 2026-09-27 | `eu-ecgt-green-claims` | Member States must apply those national measures from this date. | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-12-16 |
 | 2026-09-29 | `us-eo-14434` | EO 14434 signed | yes | <https://www.federalregister.gov/api/v1/documents/2026-20321.json>, retrieved 2026-10-04T05:05:00Z |
-| 2026-10-03 | `intl-iso-22301` | Revision in progress (ISO/CD 22301) at retrieval | no | <https://www.iso.org/standard/75106.html>, retrieved 2026-10-03 |
-| 2026-10-03 | `intl-iso-iec-25012` | Review date: edition and status could not be confirmed | no | <https://www.iso.org/standard/35736.html>, retrieved 2026-10-04 |
 | 2026-10-07 | `us-fmcsa-ads` | Conditional warning device exemption effective | yes | <https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm>, retrieved 2026-12-16 |
 | 2026-10-09 | `us-fmcsa-ads` | Conditional exemption published | yes | <https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20734.htm>, retrieved 2026-12-16 |
 | 2026-10-19 | `us-genius-act` | Comment deadline for Treasury NPRM | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |

@@ -100,9 +100,15 @@ describe("regulatory calendar renderer", () => {
     const section = load().split("## Sourced register key dates")[1]!.split("\n## ")[0]!;
     const rows = section.split("\n").filter((l) => /^\| \d{4}(-\d{2}){0,2} \|/.test(l));
     expect(keyDateCount).toBeGreaterThan(0);
-    const observation = REGULATORY_REGISTER.entries.flatMap(entry => entry.keyDates).find(item => item.id === "rescissionSeen");
-    expect(observation?.observation).toBe(true);
-    expect(section).not.toContain(observation!.event);
+    for (const [entryId, dateId] of [
+      ["us-ed-ai-resources-2024", "rescissionSeen"],
+      ["intl-iso-iec-25012", "reviewNoEdition"],
+      ["intl-iso-22301", "revision"]
+    ]) {
+      const date = REGULATORY_REGISTER.entries.find(entry => entry.id === entryId)?.keyDates.find(item => item.id === dateId);
+      expect(date?.observation, entryId).toBe(true);
+      expect(section).not.toContain(date!.event);
+    }
     expect(rows).toHaveLength(keyDateCount);
     expect(rows.filter((r) => r.includes("| yes |"))).toHaveLength(registerEvents.filter(date => date.verified).length);
     expect(load()).toContain(`Register key dates: ${keyDateCount} `);

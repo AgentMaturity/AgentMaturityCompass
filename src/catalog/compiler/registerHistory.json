@@ -1,5 +1,48 @@
 [
   {
+    "digest": "sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83",
+    "entries": {
+      "intl-iso-iec-25012": {
+        "keyDates": [
+          {
+            "id": "reviewNoEdition",
+            "date": "2026-10-03",
+            "event": "Review date: edition and status could not be confirmed",
+            "verified": false,
+            "url": "https://www.iso.org/standard/35736.html",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org returned HTTP 403; the governance digest has no edition or date; url is the entry's primary source; the date is not stated on this page."
+          }
+        ]
+      },
+      "intl-iso-22301": {
+        "keyDates": [
+          {
+            "id": "amd1",
+            "date": "2024",
+            "event": "Amd 1:2024 published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/75106.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          },
+          {
+            "id": "revision",
+            "date": "2026-10-03",
+            "event": "Revision in progress (ISO/CD 22301) at retrieval",
+            "verified": false,
+            "url": "https://www.iso.org/standard/75106.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ]
+      }
+    }
+  },
+  {
     "digest": "sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131",
     "policy": {
       "reviewWindowDays": 90,

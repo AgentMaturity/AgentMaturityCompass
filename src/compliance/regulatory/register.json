@@ -2782,7 +2782,7 @@
         { "ref": "ISO/IEC 25012", "summary": "Data quality characteristics for data used by agents.", "verified": false, "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read" }
       ],
       "keyDates": [
-        { "id": "reviewNoEdition", "date": "2026-10-03", "event": "Review date: edition and status could not be confirmed", "verified": false, "url": "https://www.iso.org/standard/35736.html", "retrievedAt": "2026-10-04", "basis": "not confirmed", "note": "iso.org returned HTTP 403; the governance digest has no edition or date; url is the entry's primary source; the date is not stated on this page." }
+        { "id": "reviewNoEdition", "date": "2026-10-03", "event": "Review date: edition and status could not be confirmed", "observation": true, "verified": false, "url": "https://www.iso.org/standard/35736.html", "retrievedAt": "2026-10-04", "basis": "not confirmed", "note": "iso.org returned HTTP 403; the governance digest has no edition or date; url is the entry's primary source; the date is not stated on this page." }
       ],
       "sources": [
         { "title": "ISO catalogue page (iso-iec-25012)", "url": "https://www.iso.org/standard/35736.html", "publisher": "ISO", "retrievedAt": "2026-10-04", "fetched": false, "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03" }
@@ -2808,7 +2808,7 @@
       ],
       "keyDates": [
         { "id": "amd1", "date": "2024", "event": "Amd 1:2024 published", "verified": false, "url": "https://www.iso.org/standard/75106.html", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]", "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read" },
-        { "id": "revision", "date": "2026-10-03", "event": "Revision in progress (ISO/CD 22301) at retrieval", "verified": false, "url": "https://www.iso.org/standard/75106.html", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]", "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read" }
+        { "id": "revision", "date": "2026-10-03", "event": "Revision in progress (ISO/CD 22301) at retrieval", "observation": true, "verified": false, "url": "https://www.iso.org/standard/75106.html", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]", "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read" }
       ],
       "sources": [
         { "title": "ISO 22301:2019 page", "url": "https://www.iso.org/standard/75106.html", "publisher": "ISO", "retrievedAt": "2026-10-03", "fetched": false, "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03" }

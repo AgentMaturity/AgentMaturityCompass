@@ -154,7 +154,7 @@ describe("round-2 refuter fixes are applied", () => {
 
   it("retrieval observations are flagged so the calendar can skip them", () => {
     const observed = entries.flatMap((e) => e.keyDates.filter((k) => k.observation).map((k) => e.id));
-    expect(observed.sort()).toEqual(["us-bsa-sar", "us-ed-ai-resources-2024", "us-eeoc-ai-ta", "us-fda-ai-dsf-draft", "us-glba-safeguards", "us-hipaa-rules", "us-qmsr", "us-reg-e"]);
+    expect(observed.sort()).toEqual(["intl-iso-22301", "intl-iso-iec-25012", "us-bsa-sar", "us-ed-ai-resources-2024", "us-eeoc-ai-ta", "us-fda-ai-dsf-draft", "us-glba-safeguards", "us-hipaa-rules", "us-qmsr", "us-reg-e"]);
   });
 
   it("the withdrawn AI Liability Directive proposal is not presented as in force", () => {
