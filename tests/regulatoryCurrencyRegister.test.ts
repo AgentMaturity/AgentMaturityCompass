@@ -214,7 +214,12 @@ describe("round-2 refuter fixes are applied", () => {
     expect(claims.agentObligations[0]?.summary).toMatch(/relevant to a generic claim/);
     const wallet = getRegisterEntry("eu-eidas2")!;
     expect(wallet.keyDates.slice(3).map(d => d.date)).toEqual(["2026-12-24", "2027-12-24"]);
-    expect(wallet.keyDates.slice(3).every(d => d.verified && /Calculated/.test(d.event))).toBe(true);
+    expect(wallet.keyDates[3]).toMatchObject({ verified: true, url: expect.stringContaining("52026SC0156") });
+    expect(wallet.keyDates[4]).toMatchObject({ verified: false, event: expect.stringMatching(/Calculated/) });
+    expect(wallet.verified).toBe(false);
+    for (const law of ["eu-machinery", "eu-iuu", "eu-ecgt-green-claims", "eu-eidas2"]) {
+      expect(getRegisterEntry(law)!.keyDates[0]?.url).toContain("/ALL/?uri=");
+    }
     expect(wallet.agentObligations[2]?.summary).toMatch(/contractual.+voluntarily.+small enterprises are excluded/);
   });
 

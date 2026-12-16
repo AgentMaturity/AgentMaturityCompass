@@ -387,13 +387,13 @@ The 4 October 2026 review covered 176 entries. Seven US entries joined the regis
 
 <!-- register-table:begin -->
 
-The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 138 entries. Another 46 entries have open questions or unconfirmed details.
+The register covers 184 entries across 20 jurisdictions. The listed facts were checked against official sources for 137 entries. Another 47 entries have open questions or unconfirmed details.
 
 The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the source register](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.
 
 | Jurisdiction | Entries | Verified |
 |---|---|---|
-| EU | 61 | 57 |
+| EU | 61 | 56 |
 | US | 65 | 57 |
 | International (ISO) | 22 | 0 |
 | US-CO | 3 | 3 |
@@ -464,7 +464,7 @@ The table links one official source per entry. A failed retrieval is labeled. Da
 | Product Liability Directive (software and AI as products) — Directive (EU) 2024/2853 (CELEX 32024L2853) | EU | in-force | 2024-12-08, 2026-12-09 | [Official Journal of the European Union](https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853) | 2026-12-15 | yes | `eu-pld` |
 | Energy Performance of Buildings Directive (recast) — Directive (EU) 2024/1275 (CELEX 32024L1275) | EU | in-force | 2024-05-28, 2026-05-29, 2026-05-30, 2028-01-01, 2029-12-31, 2030-01-01 | [Publications Office of the EU](https://publications.europa.eu/resource/celex/32024L1275) | 2026-10-04 | yes | `eu-epbd` |
 | Construction Products Regulation — Regulation (EU) 2024/3110 (CELEX 32024R3110) | EU | partially-applicable | 2025-01-07, 2026-01-08, 2027-01-08 | [Publications Office of the EU](https://publications.europa.eu/resource/celex/32024R3110) | 2026-10-04 | yes | `eu-cpr` |
-| European Digital Identity Framework (eIDAS 2) — Regulation (EU) 2024/1183 (CELEX 32024R1183) amending Regulation (EU) No 910/2014; Implementing Regulation (EU) 2026/1731 | EU | in-force | 2024-05-20, 2024-12-24, 2026-08-11, 2026-12-24, 2027-12-24 | [European Union](https://publications.europa.eu/resource/celex/32024R1183) | 2026-12-16 | yes | `eu-eidas2` |
+| European Digital Identity Framework (eIDAS 2) — Regulation (EU) 2024/1183 (CELEX 32024R1183) amending Regulation (EU) No 910/2014; Implementing Regulation (EU) 2026/1731 | EU | in-force | 2024-05-20, 2024-12-24, 2026-08-11, 2026-12-24, 2027-12-24 (unconfirmed) | [European Union](https://publications.europa.eu/resource/celex/32024R1183) | 2026-12-16 | no | `eu-eidas2` |
 | Digital Services Act — Regulation (EU) 2022/2065 (CELEX 32022R2065) | EU | in-force | 2022-11-16, 2024-02-17, 2025-07-01, 2025-12-05 | [Publications Office of the EU](https://publications.europa.eu/resource/celex/32022R2065) | 2026-10-04 | yes | `eu-dsa` |
 | Digital Markets Act — Regulation (EU) 2022/1925 (CELEX 32022R1925) | EU | in-force | 2022-11-01, 2023-05-02, 2025-04-23, 2026-07-23 | [Publications Office of the EU](https://publications.europa.eu/resource/celex/32022R1925) | 2026-10-04 | yes | `eu-dma` |
 | European Media Freedom Act — Regulation (EU) 2024/1083 (CELEX 32024R1083) | EU | partially-applicable | 2025-08-08, 2027-05-08 | [Publications Office of the EU](https://publications.europa.eu/resource/celex/32024R1083) | 2026-10-04 | yes | `eu-emfa` |

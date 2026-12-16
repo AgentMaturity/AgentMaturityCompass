@@ -112,7 +112,7 @@
     "register": {
       "path": "src/compliance/regulatory/register.json",
       "schemaVersion": 1,
-      "digest": "sha256:8300d8f0ad60c7c094734824aba21c2e14f81609b93d968257b9255df87ef22f"
+      "digest": "sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131"
     },
     "producers": {
       "digest": "sha256:466909cd3b69596c461ef973080917aed7c76a1abc1c620e243d70687b56d33c"
@@ -1059,5 +1059,5 @@
       }
     ]
   },
-  "digest": "sha256:30d4fb49ee983faf535cc033cf743476895ba6b6337b4235a9f55d4d4a99eb44"
+  "digest": "sha256:4a9b1d6d27e2e7c5f66ad13143bb9c93ffc958a651f027b87d44e629cae173cd"
 }
