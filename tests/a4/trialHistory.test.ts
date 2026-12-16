@@ -40,6 +40,13 @@ test("a reply check allows verified appends without accepting a different sessio
       racing.mockClear().mockImplementationOnce(() => { throw new SessionHistoryRefused("UNREADABLE", "Untrusted."); });
       expect(() => trialHistory(ws, task, trust, first)).toThrow(/Untrusted/);
       expect(racing).toHaveBeenCalledOnce();
+      // The first sealed read can also collide with the other draft's close.
+      racing.mockClear().mockImplementationOnce(changed);
+      expect(trialHistory(ws, task, trust).historySha256).toBe(first.historySha256);
+      expect(racing).toHaveBeenCalledTimes(2);
+      racing.mockClear().mockImplementationOnce(() => { throw new SessionHistoryRefused("TAMPERED", "Signature mismatch."); });
+      expect(() => trialHistory(ws, task, trust)).toThrow(/Signature mismatch/);
+      expect(racing).toHaveBeenCalledOnce();
       racing.mockClear().mockImplementation(changed);
       expect(() => trialHistory(ws, task, trust, first)).toThrow(/sibling/);
       expect(racing).toHaveBeenCalledTimes(3);

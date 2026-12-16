@@ -43,16 +43,13 @@ export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor,
   // A sibling may finish while SQLite is being read. Discard a moving snapshot, never the previous
   // checkpoint. Retry only the read, never the model call, signing operation or evidence write.
   const fresh = () => {
-    if (previous) {
-      for (let retry = 0; retry < 2; retry++) {
-        try { return snapshot(); }
-        catch (error) {
-          if (!(error instanceof SessionHistoryRefused) || error.code !== "CHANGED" || realpathSync(workspace) !== canonical)
-            throw error;
-        }
+    for (let attempt = 1; ; attempt++) {
+      try { return snapshot(); }
+      catch (error) {
+        if (attempt >= 3 || !(error instanceof SessionHistoryRefused) || error.code !== "CHANGED" || realpathSync(workspace) !== canonical)
+          throw error;
       }
     }
-    return snapshot();
   };
   const { history, verifiedStore } = fresh();
   if (history.workspace !== canonical || realpathSync(workspace) !== canonical)
