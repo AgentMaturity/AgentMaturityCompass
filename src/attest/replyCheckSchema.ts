@@ -7,6 +7,15 @@ export const checkerLifetime = 10 * 60_000;
 export const REPLY_TYPE = "application/vnd.amc.reply-check.v1+json";
 export const ruleKinds = ["exact", "include", "avoid", "maxCharacters", "requiredTerms", "startsWith"] as const;
 const phrase = z.string().trim().min(1).max(240).refine(value => !/[\p{Cc}\p{Cf}]/u.test(value));
+// Newlines used to be invalid here. Keep one rule and the same canonical
+// bytes for every previously accepted single phrase.
+const avoided = z.string().trim().min(1).max(240)
+  .transform(value => value.split(/\r?\n/u).map(line => line.trim()).join("\n"))
+  .refine(value => {
+    const lines = value.normalize("NFKC").toLowerCase().split("\n");
+    return lines.length <= 8 && new Set(lines).size === lines.length &&
+      lines.every(line => line.length > 0 && !/[\p{Cc}\p{Cf}]/u.test(line));
+  }, "Use one distinct phrase per line, up to eight lines.");
 const terms = z.string().min(1).max(240).refine(value => {
   const lines = value.normalize("NFKC").toLowerCase().split("\n");
   return lines.length <= 8 && new Set(lines).size === lines.length &&
@@ -14,7 +23,7 @@ const terms = z.string().min(1).max(240).refine(value => {
 }, "Use one distinct word or whole number per line, up to eight lines.");
 export const replyRules = z.strictObject({
   exact: z.string().min(1).max(2000).refine(value => !!value.trim()).optional(),
-  include: phrase.optional(), avoid: phrase.optional(),
+  include: phrase.optional(), avoid: avoided.optional(),
   requiredTerms: terms.optional(), startsWith: phrase.optional(),
   maxCharacters: z.number().int().min(1).max(8192).optional()
 }).refine(value => ruleKinds.some(kind => value[kind] !== undefined), "Choose a reply check.");

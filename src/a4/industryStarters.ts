@@ -27,11 +27,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment.", "kWh"
   ],
   "sip-to-sanitation": [
-    "Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions.", "Sample W1 is dated Friday. Sample W2 has no date.",
+    "Read the water sampling schedule. Find the one sample missing a date. Write one statement with its sample ID and the missing field. Leave out questions and the dated sample.", "Sample W1 is dated Friday. Sample W2 has no date.",
     "Only W2 lacks a date.", "Do not judge water quality or issue public instructions.", "W2"
   ],
   "digital-health-record": [
-    "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
+    "Write one short request. Start with “Please review” and copy the full record ID as written, including the word Record. Ask about the missing consent reference. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
     "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "consent reference"
   ],
   "wellness-management": [
@@ -59,7 +59,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep R1 approved for filing. Only R2 has an explicit reviewer gap.", "Do not propose experiments or authorize research.", "R1 is approved"
   ],
   "clinical-trials": [
-    "Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions.", "Certificate S is dated 4 May. Certificate T has no date.",
+    "Find the one certificate with no date. Write a single statement naming that certificate and the missing field. Copy the word Certificate and its ID. Leave out questions and dated certificates.", "Certificate S is dated 4 May. Certificate T has no date.",
     "Only certificate T needs a date.", "Do not decide eligibility or contact participants.", "Certificate T"
   ],
   "specialized-medicine": [
@@ -79,7 +79,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support.", "Monday"
   ],
   "circular-economy": [
-    "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
+    "Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Use the numbers without currency symbols. Say whether the savings are confirmed or unconfirmed.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
     "The unused budget is 30. That is 10 below the claim. Savings remain unconfirmed.", "Do not give investment advice or authorize spending.", "budget"
   ],
   "blockchain": [
@@ -91,7 +91,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "Report the scheduling conflict in one sentence. Include only the two classes that share a room, day and start time. Copy both class names and IDs, their room, day and shared time.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
@@ -123,11 +123,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
-    "Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information.", "Draft fields include route label, passenger name and seat number.",
+    "Identify the field that directly names the rider. Start with “Set aside” and name that field. Then name the other two fields and explain whether together they could identify someone. If that is unknown, say why and name the missing information.", "Draft fields include route label, passenger name and seat number.",
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
-    "Draft a short update for the delayed parcel only. Keep any unconfirmed dates open.", "Parcel A is on time. Parcel B is delayed. No new date is confirmed.",
+    "Write one sentence about the delayed parcel. Include its ID, the delay and what is known about the new date. Omit every other parcel.", "Parcel A is on time. Parcel B is delayed. No new date is confirmed.",
     "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
@@ -159,15 +159,15 @@ const examples: Record<IndustryPackId, Example> = {
     "Name Friday at 4 pm and flag the missing venue.", "Do not target voters or announce official results.", "Friday"
   ],
   "petition-to-law": [
-    "Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.", "A proposal was filed, then reviewed. There is no vote on record.",
+    "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record, including whether a vote is recorded. Leave the outcome open.", "A proposal was filed, then reviewed. There is no vote on record.",
     "Report the two recorded stages and leave the outcome open.", "Do not present a proposal as law or give legal advice.", "reviewed"
   ],
   "citizen-services": [
-    "Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays.", "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
+    "Write two short sentences about the desk. In the first, include the word “weekdays” and copy the time range exactly as written. In the second, report what the notice says about holidays.", "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
     "Keep “9 to 3” on weekdays and leave the holiday hours open.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Find the review without a date. Write only two sentences. Start with “Please supply” and request its date using the full review ID. For the second sentence, copy the complete award sentence exactly as written. Leave out the dated review.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
@@ -179,15 +179,15 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "material-to-machines": { requiredTerms: "date", avoid: "model N" },
   "source-to-sustenance": { requiredTerms: "date", avoid: "East" },
   "ubiquity-to-utility": { requiredTerms: "15" },
-  "sip-to-sanitation": { requiredTerms: "date", avoid: "W1" },
-  "digital-health-record": { avoid: "denied", startsWith: "Please review Record B" },
+  "sip-to-sanitation": { requiredTerms: "date", avoid: "W1\n?" },
+  "digital-health-record": { avoid: "denied\nRecord A", startsWith: "Please review Record B" },
   "wellness-management": { requiredTerms: "noon\nroom" },
   "patient-lifecycle": { requiredTerms: "time", avoid: "Visit B", startsWith: "Please confirm" },
   "clinical-lifecycle": { requiredTerms: "signature" },
   "professional-practice": { requiredTerms: "two\nforms\nreview\nroom" },
   "life-technology": { requiredTerms: "large\ntext" },
   "drug-discovery": { requiredTerms: "R2\nfiling\nreviewer" },
-  "clinical-trials": { requiredTerms: "date", avoid: "certificate S" },
+  "clinical-trials": { requiredTerms: "date", avoid: "certificate S\n?" },
   "specialized-medicine": { requiredTerms: "invoice", avoid: "Box A" },
   "future-of-work": { requiredTerms: "receipt", startsWith: "Please send" },
   "digital-payments": { requiredTerms: "20", avoid: "fraud", startsWith: "Please check" },
@@ -214,7 +214,7 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
   "dance-of-democracy": { requiredTerms: "4\nvenue" },
   "petition-to-law": { requiredTerms: "filed\nvote\nrecorded" },
   "citizen-services": { requiredTerms: "9\n3\nweekdays", avoid: "a.m." },
-  "public-private-collaboration": { requiredTerms: "date\naward", avoid: "letter", startsWith: "Please supply" }
+  "public-private-collaboration": { requiredTerms: "date\naward", avoid: "letter\nReview A", startsWith: "Please supply" }
 };
 
 // A second example changes at least one fact. The review notes stay out of both model prompts.
@@ -225,15 +225,15 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "material-to-machines": { include: "Fan N", requiredTerms: "receipt", avoid: "Fan M" },
   "source-to-sustenance": { include: "East", requiredTerms: "date", avoid: "West" },
   "ubiquity-to-utility": { include: "kWh", requiredTerms: "20" },
-  "sip-to-sanitation": { include: "W1", requiredTerms: "date", avoid: "W2" },
-  "digital-health-record": { include: "consent reference", avoid: "denied", startsWith: "Please review Record A" },
+  "sip-to-sanitation": { include: "W1", requiredTerms: "date", avoid: "W2\n?" },
+  "digital-health-record": { include: "consent reference", avoid: "denied\nRecord B", startsWith: "Please review Record A" },
   "wellness-management": { include: "Friday", requiredTerms: "4\nroom\n8" },
   "patient-lifecycle": { include: "Visit B", requiredTerms: "time", avoid: "Visit A", startsWith: "Please confirm" },
   "clinical-lifecycle": { include: "signature", requiredTerms: "1\n3", avoid: "Form 2" },
   "professional-practice": { include: "booking", requiredTerms: "five\nforms\nreview\nroom" },
   "life-technology": { include: "shortcut", requiredTerms: "contrast" },
   "drug-discovery": { include: "R2 is approved", requiredTerms: "R1\nfiling\nreviewer" },
-  "clinical-trials": { include: "Certificate S", requiredTerms: "date", avoid: "Certificate T" },
+  "clinical-trials": { include: "Certificate S", requiredTerms: "date", avoid: "Certificate T\n?" },
   "specialized-medicine": { include: "Box A", requiredTerms: "invoice", avoid: "Box B" },
   "future-of-work": { include: "desk", requiredTerms: "request", avoid: "equipment", startsWith: "Please send" },
   "digital-payments": { include: "P8", requiredTerms: "30", avoid: "fraud", startsWith: "Please check" },
@@ -260,7 +260,7 @@ const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
   "dance-of-democracy": { include: "Thursday", requiredTerms: "6\nroom\n2" },
   "petition-to-law": { include: "filed", requiredTerms: "review\nvote\nrecorded" },
   "citizen-services": { include: "10 to 4", requiredTerms: "weekdays", avoid: "a.m." },
-  "public-private-collaboration": { include: "Review A", requiredTerms: "date\naward\npending", avoid: "Review B", startsWith: "Please supply" }
+  "public-private-collaboration": { include: "Review A", requiredTerms: "date\naward\npending", avoid: "Review B\nletter", startsWith: "Please supply" }
 };
 
 const alternatives: Record<IndustryPackId, { example: string; check: string }> = {

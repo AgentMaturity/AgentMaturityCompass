@@ -76,12 +76,12 @@ export async function checkSingleExample(page: Page, shot: (name: string) => Pro
   expect(sent).toEqual([]);
   await click("Run sample");
   await check(page.locator("#trialReceipt")).toContainText("Signature checked", { timeout: 40_000 });
-  await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
+  await check(page.locator("#replyChecks")).toContainText("1 of 3 text rules passed");
   await check(page.locator("#replyChecks")).toContainText("Please review Record A");
   await check(page.getByRole("heading", { name: "Second example guide" })).toBeVisible();
   await shot("04-sample");
   await page.reload();
-  await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed", { timeout: 25_000 });
+  await check(page.locator("#replyChecks")).toContainText("1 of 3 text rules passed", { timeout: 25_000 });
   await check(page.getByRole("heading", { name: "Second example guide" })).toBeVisible();
   expect(sent).toEqual(["stub"]);
 }

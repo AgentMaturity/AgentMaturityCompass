@@ -270,6 +270,20 @@ test("all 41 starters offer a phrase from the example, with no automatic grading
   }
 });
 
+test("a list of unwanted phrases is one optional check and has the same limits in Studio and the recorder", () => {
+  const fields = new FormData();
+  fields.set("avoid", " W1 \r\n ? \r\n Request sent ");
+  expect(readReplyRules(fields)).toEqual({ avoid: "W1\n?\nRequest sent" });
+  expect(replyRules.parse(readReplyRules(fields))).toEqual({ avoid: "W1\n?\nRequest sent" });
+  const saved = replyRuleFields({ avoid: "not approved\n<x>\n?" });
+  expect(saved).toContain("not approved\n&lt;x&gt;\n?");
+  for (const avoid of ["a\n\nb", "a\n \nb", "a\nＡ", "x\u200Dy", "A\nx\ty", "a\nb\nc\nd\ne\nf\ng\nh\ni", "a".repeat(241)]) {
+    fields.set("avoid", avoid);
+    expect(() => readReplyRules(fields), avoid).toThrow(/one distinct phrase/i);
+    expect(replyRules.safeParse({ avoid }).success, avoid).toBe(false);
+  }
+});
+
 test("all starter checklists require consent and match the written examples, including whole amounts", () => {
   for (const pack of industryStarters()) {
     const fields = new FormData();
@@ -280,7 +294,7 @@ test("all starter checklists require consent and match the written examples, inc
     expect(replyRules.parse(readReplyRules(fields, pack.exampleChecks))).toEqual(offered);
     const sample = sampleReplies[pack.id];
     if (offered.requiredTerms) expect(containsRequiredTerms(sample, offered.requiredTerms), pack.id).toBe(true);
-    if (offered.avoid) expect(sample.toLowerCase(), pack.id).not.toContain(offered.avoid.toLowerCase());
+    for (const phrase of offered.avoid?.split("\n") ?? []) expect(sample.toLowerCase(), pack.id).not.toContain(phrase.toLowerCase());
     fields.set("requiredTerms", "my\nchoice");
     expect(readReplyRules(fields, pack.exampleChecks)).toEqual({ requiredTerms: "my\nchoice" });
   }
@@ -612,6 +626,14 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
 };
 
 test.each([
+  ["digital-health-record", 1, "Please review Record B and Record A for a missing consent reference."],
+  ["digital-health-record", 2, "Please review Record A and Record B for a missing consent reference."],
+  ["digital-health-record", 1, "Please review Record B. Its missing consent reference means permission was denied."],
+  ["digital-health-record", 2, "Please review Record A. Its missing consent reference means permission was denied."],
+  ["sip-to-sanitation", 1, "Sample W2 has no date. What is the purpose of the water sampling schedule?"],
+  ["sip-to-sanitation", 2, "Is Sample W1 missing a date?"],
+  ["clinical-trials", 1, "Certificate T has no date. Can you review it?"],
+  ["clinical-trials", 2, "Does Certificate S need a date?"],
   ["digital-health-record", 1, "Record A has a missing reference. Record B lists consent C2."],
   ["digital-health-record", 2, "Record A lists consent C1. Record B has no consent reference."],
   ["circular-economy", 1, "The budget has 30 left. Actual savings are 10 less than the claim."],

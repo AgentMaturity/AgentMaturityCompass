@@ -16,6 +16,39 @@ test("a word ending in a digit stays a word before a three-digit count", () => {
   expect(containsRequiredTerms("Model GPT4 123 tasks", "GPT4\n123")).toBe(true);
 });
 
+test("each line of Must avoid is forbidden and the same signed rule replays offline", async () => {
+  const { replyRuleFile, replayReplyRules } = await import("../../src/attest/replyRuleFile.js");
+  const checks = replyRules.parse({ avoid: "W1\n?\nRequest sent" });
+  const file = replyRuleFile(checks);
+  for (const [text, passed] of [
+    ["Sample W2 has no date.", true],
+    ["Sample W2 has no date. What is the purpose of the schedule?", false],
+    ["Sample ｗ１ has no date.", false],
+    ["REQUEST SENT.", false]
+  ] as const) {
+    const worker = await reserve(checks);
+    try {
+      const run = sample(worker.setup, [text]);
+      run.trial!.check!.proof = (await worker.finish(manifest(run), [text])).proof;
+      const verified = verifyRunManifest(manifest(run), artifact.keyid);
+      const verdict = verifyReplyCheck(verified, artifact.keyid)!;
+      expect(verdict.rules, text).toEqual([{ kind: "avoid", passed }]);
+      const digest = verified.trial!.check!.setup.checksDigest;
+      expect(await replayReplyRules(file, text, digest, verdict)).toMatchObject({ rules: verdict.rules, checks });
+      expect(await replayReplyRules(replyRuleFile({ avoid: "W1\nRequest sent" }), text, digest, verdict)).toBeUndefined();
+    } finally { worker.close(); }
+  }
+}, 30_000);
+
+test("avoid lists reject blank, repeated, hidden, and excessive entries", () => {
+  for (const avoid of ["A\n\nB", "a\n \nb", "A\na", "Ａ\na", "A\nａ", "A\nA ", "a\nbad\u202eline", "bad\tline", "a\nb\nc\nd\ne\nf\ng\nh\ni", "a".repeat(241)]) {
+    expect(replyRules.safeParse({ avoid }).success, avoid).toBe(false);
+  }
+  expect(replyRules.parse({ avoid: " old phrase " })).toEqual({ avoid: "old phrase" });
+  expect(replyRules.parse({ avoid: " old phrase \r\n new one " })).toEqual({ avoid: "old phrase\nnew one" });
+  expect(replyRules.safeParse({ include: "a\nb" }).success).toBe(false);
+});
+
 test("a reviewer can reproduce a signed miss from exactly the two separately shared files", async () => {
   const { replyRuleFile, replayReplyRules } = await import("../../src/attest/replyRuleFile.js");
   const checks = replyRules.parse({ requiredTerms: "D42\nbinder", startsWith: "Please check", avoid: "paid" });

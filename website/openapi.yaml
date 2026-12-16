@@ -4813,6 +4813,8 @@ components:
                     type: string
                     minLength: 1
                     maxLength: 240
+                    description: Up to eight distinct phrases, one per line. Any substring match fails this single rule. NFKC and
+                      lowercase apply.
                   exact:
                     type: string
                     minLength: 1
@@ -4908,6 +4910,8 @@ components:
                     type: string
                     minLength: 1
                     maxLength: 240
+                    description: Up to eight distinct phrases, one per line. Any substring match fails this single rule. NFKC and
+                      lowercase apply.
                   exact:
                     type: string
                     minLength: 1
@@ -5011,6 +5015,8 @@ components:
                     type: string
                     minLength: 1
                     maxLength: 240
+                    description: Up to eight distinct phrases, one per line. Any substring match fails this single rule. NFKC and
+                      lowercase apply.
                   exact:
                     type: string
                     minLength: 1
@@ -5080,6 +5086,8 @@ components:
               type: string
               minLength: 1
               maxLength: 240
+              description: Up to eight distinct phrases, one per line. Any substring match fails this single rule. NFKC and
+                lowercase apply.
             exact:
               type: string
               minLength: 1
@@ -5542,6 +5550,8 @@ components:
               type: string
               minLength: 1
               maxLength: 240
+              description: Up to eight distinct phrases, one per line. Any substring match fails this single rule. NFKC and
+                lowercase apply.
             exact:
               type: string
               minLength: 1

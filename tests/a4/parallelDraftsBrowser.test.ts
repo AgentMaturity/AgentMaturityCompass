@@ -132,7 +132,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           await check(page.locator("#trialAlert")).toContainText("Draft 2");
           expect(sent).toEqual([]);
           await secondRules.getByLabel("Required words or numbers").fill("Wednesday");
-          await secondRules.getByLabel("Must avoid").fill("<img src=x>");
+          await check(secondRules.getByLabel("Must avoid")).toHaveValue("denied\nRecord B");
+          await secondRules.getByLabel("Must avoid").fill("New\nnew");
+          await click("Review both drafts");
+          await check(page.locator("#trialAlert")).toContainText("Draft 2");
+          await check(page.locator("#trialAlert")).toContainText("one distinct phrase");
+          expect(sent).toEqual([]);
+          await secondRules.getByLabel("Must avoid").fill("<img src=x>\nC2");
           await check(offered).toBeHidden();
           if (requestZip) await page.getByRole("checkbox", { name: "Offer to save both replies together" }).check();
         }
@@ -148,6 +154,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         else await check(page.locator("#checkPreview2")).toContainText("Record A");
         if (checks === "custom") {
           await check(page.locator("#checkPreview2")).toContainText("Wednesday");
+          await check(page.locator("#checkPreview2")).toContainText("<img src=x> · C2");
           await check(page.locator(".try-forge img")).toHaveCount(0);
           await check(page.locator("#checkPreview2")).toContainText("<img src=x>");
         }
@@ -169,11 +176,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         else await check(page.locator("#replyChecks2")).toContainText("A separate checker signed these results.");
         if (!model) {
           // The practice provider repeats the input with a label. It did not draft a request.
-          await check(page.locator("#replyChecks1")).toContainText("2 of 3 text rules passed");
-          if (checks === "pack") await check(page.locator("#replyChecks2")).toContainText("2 of 3 text rules passed");
+          await check(page.locator("#replyChecks1")).toContainText("1 of 3 text rules passed");
+          if (checks === "pack") await check(page.locator("#replyChecks2")).toContainText("1 of 3 text rules passed");
         }
         if (checks === "custom") {
-          await check(page.locator("#replyChecks2")).toContainText("2 of 4 text rules passed");
+          await check(page.locator("#replyChecks2")).toContainText("1 of 4 text rules passed");
           await check(page.locator("#replyChecks2")).toContainText("Wednesday");
           await check(page.locator(".try-forge img")).toHaveCount(0);
           if (requestZip) await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");

@@ -125,7 +125,7 @@ For a message you can send, write the instruction in the job. For example, “As
 | Choose | What AMC compares |
 |---|---|
 | Must include | Look for a phrase anywhere in the reply. |
-| Must avoid | Flag a phrase anywhere in the reply, even inside another word. |
+| Must avoid | Enter up to eight phrases, one per line. A match anywhere in the reply, even inside a word, fails this one check. |
 | Required words or numbers | Enter one word or unsigned whole number per line, up to eight. Each must appear separately. A check for 10 ignores 100, 10.5, −10 and ID10. |
 | First words | Match the start of the entire reply. AMC ignores leading spaces and capitalization. A word must end at a word boundary. “Please check” fails on “Please checkout” or a heading before the request. |
 | Character limit | Count Unicode code points, including spaces and line breaks. Some emoji contain several code points. |

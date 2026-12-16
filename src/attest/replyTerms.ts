@@ -38,6 +38,11 @@ export function containsRequiredTerms(text: string, terms: string): boolean {
 
 const fold = (text: string) => text.normalize("NFKC").toLowerCase();
 
+function avoidsAll(text: string, phrases: string): boolean {
+  const value = fold(text);
+  return phrases.split("\n").every(phrase => !value.includes(fold(phrase)));
+}
+
 /** Check the entire reply's opening, including any status preamble. A match cannot end inside a word. */
 function hasOpening(text: string, phrase: string): boolean {
   const value = fold(text).trimStart(), prefix = fold(phrase.trim());
@@ -50,7 +55,7 @@ export function matchReplyRules(text: string, checks: ReplyRules): ReplyVerdict[
   return [
     ...(checks.exact !== undefined ? [{ kind: "exact" as const, passed: text === checks.exact }] : []),
     ...(checks.include !== undefined ? [{ kind: "include" as const, passed: fold(text).includes(fold(checks.include)) }] : []),
-    ...(checks.avoid !== undefined ? [{ kind: "avoid" as const, passed: !fold(text).includes(fold(checks.avoid)) }] : []),
+    ...(checks.avoid !== undefined ? [{ kind: "avoid" as const, passed: avoidsAll(text, checks.avoid) }] : []),
     ...(checks.maxCharacters !== undefined ? [{ kind: "maxCharacters" as const, passed: [...text].length <= checks.maxCharacters }] : []),
     ...(checks.requiredTerms !== undefined ? [{ kind: "requiredTerms" as const, passed: containsRequiredTerms(text, checks.requiredTerms) }] : []),
     ...(checks.startsWith !== undefined ? [{ kind: "startsWith" as const, passed: hasOpening(text, checks.startsWith) }] : [])

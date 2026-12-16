@@ -6,7 +6,7 @@ export const replyRuleLabels = {
 };
 export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(name => name !== "maxCharacters"));
 const numberOf = rules => rules.filter(item => item.passed).length;
-const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
+const readable = (name, value) => name === "requiredTerms" || name === "avoid" ? value.split("\n").join(" · ") : String(value);
 
 export const originalReplyRules = pack => ({ include: pack.examplePhrase, ...pack.exampleChecks });
 
@@ -15,7 +15,7 @@ export function replySuggestion({ checks: extra, changed }, selected = false) {
   return `<label class="try-phrase"><input type="checkbox" id="trialSuggested" data-changed="${changed}" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
     <p id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — <b>${esc(readable("requiredTerms", extra.requiredTerms))}</b>. ` : ""}
-      ${extra.avoid ? `Flag any mention of “${esc(extra.avoid)}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>`;
+      ${extra.avoid ? `Flag any mention of “${extra.avoid.split("\n").map(esc).join("” or “")}”. ` : ""}Optional. A correct answer in different words can miss a check. Review the facts yourself.</p>`;
 }
 
 export function replyRuleFields(checks = {}, { pack = {}, selected = false, choice } = {}) {
@@ -36,8 +36,8 @@ export function replyRuleInputs(custom = {}, prefix = "", label = "Optional rule
     <label for="${prefix}trialInclude">Must include</label>
     <input id="${prefix}trialInclude" name="${prefix}include" maxlength="240" autocomplete="off" value="${esc(custom.include || "")}" placeholder="For example, needs review">
     <label for="${prefix}trialAvoid">Must avoid</label>
-    <input id="${prefix}trialAvoid" name="${prefix}avoid" maxlength="240" autocomplete="off" value="${esc(custom.avoid || "")}" placeholder="For example, approved">
-    <p>AMC ignores case for both phrases. It checks for the letters even inside another word.</p>
+    <textarea id="${prefix}trialAvoid" name="${prefix}avoid" rows="2" maxlength="240" autocapitalize="off" autocomplete="off" aria-describedby="${prefix}trialAvoidHint" placeholder="approved&#10;sent">${esc(custom.avoid || "")}</textarea>
+    <p id="${prefix}trialAvoidHint">One phrase per line, up to eight. Any match fails this check. Both phrase checks ignore capitals and can match part of a word.</p>
     <label for="${prefix}trialTerms">Required words or numbers</label>
     <textarea id="${prefix}trialTerms" name="${prefix}requiredTerms" rows="2" maxlength="240" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="30&#10;10">${esc(custom.requiredTerms || "")}</textarea>
     <p>One word or whole number per line, up to eight. Each must appear separately. For example, 100 does not count as 10.</p>
@@ -55,6 +55,15 @@ export function readReplyRules(fields, extra = {}, prefix = "") {
     const text = fields.get(prefix + key);
     if (!text?.trim()) continue;
     checks[key] = key === "maxCharacters" ? Number(text) : key === "exact" ? text : text.trim();
+  }
+  if (checks.avoid) {
+    const lines = checks.avoid.split(/\r?\n/u).map(line => line.trim());
+    if (checks.avoid.length > 240 || lines.length > 8 ||
+        new Set(lines.map(line => line.normalize("NFKC").toLowerCase())).size !== lines.length ||
+        lines.some(line => !line || /[\p{Cc}\p{Cf}]/u.test(line))) {
+      throw new Error("For Must avoid, enter one distinct phrase per line, up to eight lines.");
+    }
+    checks.avoid = lines.join("\n");
   }
   if (checks.requiredTerms) {
     const terms = checks.requiredTerms.normalize("NFKC").toLowerCase().split("\n");
