@@ -5,8 +5,9 @@ import { providerLabel } from "./nativeTasksView.js";
 
 /** Display overrides and non-printing controls as markers in the review, leaving the source record intact. */
 export function reviewText(text) {
-  const shown = visible(text);
-  if (shown === String(text ?? "")) return esc(shown);
+  const normalized = String(text ?? "").replaceAll("\r\n", "\n");
+  const shown = visible(normalized);
+  if (shown === normalized) return esc(shown);
   return '<span class="try-hidden-note">Hidden characters appear as [U+…] so you can see where they occur.</span>' + esc(shown);
 }
 

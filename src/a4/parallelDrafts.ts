@@ -2,6 +2,8 @@ import YAML from "yaml";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
+import { replyFileTarget } from "../attest/runManifestSchema.js";
+import { readReplyText } from "../attest/replyTextFile.js";
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { assertActionPolicyWriterReady, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
@@ -82,10 +84,11 @@ async function reply(route: A4Route, projectId: string, child: Plan["pair"][numb
     const { textBlocks } = readTrialReply(route.workspace, descriptor, run);
     const text = textBlocks.join("");
     // This endpoint and the ZIP both contain the original bytes. Never return text hidden by Studio.
-    if (!text.trim() || /[\0\u202a-\u202e\u2066-\u2069]/u.test(text) || Buffer.byteLength(text) > 65_536 ||
-        text !== Buffer.from(text).toString() || redactSdkText(text) !== text) throw changed();
+    const replySha256 = sha256Hex(text);
+    if (readReplyText(Buffer.from(text)) !== text || redactSdkText(text) !== text ||
+        replyFileTarget(run)?.digest !== replySha256) throw changed();
     assertNoSecrets({ text }, "This draft");
-    return { taskId, sessionId, file, text, replySha256: sha256Hex(text), sealEventHash: run.sealEventHash };
+    return { taskId, sessionId, file, text, replySha256, sealEventHash: run.sealEventHash };
   } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined."); }
 }
 

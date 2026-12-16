@@ -6,8 +6,7 @@ import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, rece
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, pairMessage, pairResult, reviewPair, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
-import { exactReplyBytes } from "./replyTextFile.js";
+import { changedExample, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -75,7 +74,7 @@ export async function mountTrial(session) {
   async function prepareReplyFile(button, expected, runCode) {
     button.hidden = true;
     button.onclick = null;
-    const bytes = await exactReplyBytes(displayedReplies.get(button), expected).catch(() => undefined);
+    const bytes = await checkedReplyFile(displayedReplies.get(button), expected);
     if (!editorActive() || button !== el("trialReplyFile")) return;
     el("trialReplyHint").textContent = bytes ? "Includes the entire reply. Check the text before sharing it."
       : "Studio could not match the displayed reply to the record. Some text may be hidden. Keep the signed record.";

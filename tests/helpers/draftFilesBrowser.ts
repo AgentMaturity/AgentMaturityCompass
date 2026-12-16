@@ -63,7 +63,8 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       }
       await select(Buffer.concat([row.text, Buffer.from("\r\n")]));
       await check(result).toContainText("Different text");
-      for (const bad of [Buffer.alloc(0), Buffer.alloc(65537, 65), Buffer.from([0xff]), Buffer.from([0]), Buffer.from([0xef, 0xbb, 0xbf, 65])]) {
+      for (const bad of [Buffer.alloc(0), Buffer.alloc(65537, 65), Buffer.from([0xff]), Buffer.from([0]), Buffer.from([0xef, 0xbb, 0xbf, 65]),
+        Buffer.from("draft\u202e01")]) {
         await select(bad);
         await check(result).toContainText("Cannot check this file");
         await check(result).not.toContainText("matches");

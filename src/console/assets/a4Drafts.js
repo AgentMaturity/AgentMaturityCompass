@@ -1,4 +1,3 @@
-import { exactReplyBytes } from "./replyTextFile.js";
 import { esc } from "./a4View.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -101,8 +100,15 @@ export function saveFile(bytes, name, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
 }
 
+export async function checkedReplyFile(text, expected) {
+  try {
+    const { exactReplyBytes } = await import("./a4LocalChecks.js");
+    return await exactReplyBytes(text, expected);
+  } catch { return; }
+}
+
 export async function saveReplyText(text, expected, name) {
-  const bytes = await exactReplyBytes(text, expected);
+  const bytes = await checkedReplyFile(text, expected);
   if (!bytes) throw new Error("This reply cannot be saved as an exact plain text file. Keep the signed record.");
   saveFile(bytes, name, "text/plain;charset=utf-8");
 }

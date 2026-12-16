@@ -218,7 +218,7 @@ el("replyText").addEventListener("change", async () => {
   result.className = "";
   const expected = target;
   if (!selected || !expected) return;
-  const invalidText = "Cannot check this file. Use the original UTF-8 text file from Studio, up to 64 KB.";
+  const invalidText = "Cannot check this file. Use the original UTF-8 text file from Studio, up to 64 KB. Files with hidden control characters are not supported.";
   if (!selected.size || selected.size > AMCManifest.replyFileLimit) {
     result.textContent = invalidText;
     return;
