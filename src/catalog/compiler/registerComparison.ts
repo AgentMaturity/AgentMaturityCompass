@@ -30,11 +30,11 @@ function restoreRegister(digest: string): RegulatoryRegister {
   throw new Error("Unrecognized register revision");
 }
 
-function changedFields(before: Entry | undefined, after: Entry) {
+function changedFields<T extends Entry | RegulatoryRegister["policy"]>(before: T | undefined, after: T) {
   const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after)]);
   return [...keys].sort().flatMap(field => {
-    const previous: unknown = before?.[field as keyof Entry] ?? null;
-    const updated: unknown = after[field as keyof Entry] ?? null;
+    const previous: unknown = before?.[field as keyof T] ?? null;
+    const updated: unknown = after[field as keyof T] ?? null;
     return digestOf(previous) === digestOf(updated) ? [] : [{ field, previous, updated }];
   });
 }
@@ -53,5 +53,6 @@ export function compareRegisters(original: string, updated: string) {
   if (previous.size) throw new Error("A removed reference needs a full review");
   const addedHosts = current.policy.officialHosts.filter(host => !prior.policy.officialHosts.includes(host));
   const removedHosts = prior.policy.officialHosts.filter(host => !current.policy.officialHosts.includes(host));
-  return { original, updated, addedHosts, removedHosts, changes };
+  const policyChanges = changedFields(prior.policy, current.policy).filter(item => item.field !== "officialHosts");
+  return { original, updated, addedHosts, removedHosts, policyChanges, changes };
 }

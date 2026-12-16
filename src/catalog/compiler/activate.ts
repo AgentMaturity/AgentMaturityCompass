@@ -7,7 +7,9 @@
  * profile: one that does not verify refuses the session. Signatures checked against the workspace's own keys are a
  * local audit trail, not portable trust (P0-09).
  */
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { journalEntrySchema, signedControlJournalEntryPath } from "../../lifecycle/signedControlJournalRecords.js";
 import { consumeApprovedExecution, verifyApprovalForExecution } from "../../approvals/approvalEngine.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { appendSignedControlJournal, controlCheckpointDir, readSignedControlJournal, SignedControlJournalError,
@@ -20,7 +22,7 @@ import { loadAdmittedCatalog } from "../admission/gate.js";
 import { verifyCatalogLock } from "../lockfile.js";
 import { shownReviewStatus } from "../governance/support.js";
 import type { ControlRecord, EnforcementPoint } from "../types.js";
-import { assertCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
+import { assertCatalogRefresh, assertRecordedCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
 import { inspectPlanStorage } from "../../residency/checkEgress.js";
 import { PARAMETERS } from "./runtimePolicy.js";
 import { CONTROL_PLAN_REVIEW_TOOL, assertSignedPlan, planReviewIntent, planWeakenings } from "./sign.js";
@@ -125,11 +127,42 @@ export function activeControlPlan(workspace: string): CompiledPlan | null {
   return readJournal(workspace).payload?.plan ?? null;
 }
 
-/** Read the verified, signed activation and its exact predecessor token together. */
-export function activeControlSnapshot(workspace: string): { signed: Activation; entrySha256: string } | null {
+/**
+ * The journal reader has already verified the entire signature chain, host checkpoint and signer.
+ * Follow that exact head back through consecutive refreshes only. Check the reread bytes against
+ * the pinned predecessor hash at every step so a concurrent replacement cannot supply the origin.
+ */
+function originalActivation(workspace: string, latest: Activation, head: string, revision: number): Activation {
+  if (!latest.refresh) return latest;
+  const dir = join(root(workspace), "heads");
+  let expected = head, child: Activation | undefined;
+  for (let number = revision; number > 0; number--) {
+    const bytes = readFileSync(signedControlJournalEntryPath(dir, number));
+    if (sha256Hex(bytes) !== expected) throw new Error("The activation journal changed during review");
+    const entry = journalEntrySchema.parse(JSON.parse(bytes.toString("utf8")));
+    if (entry.controlKind !== KIND || entry.revision !== number) throw new Error("Wrong activation revision");
+    const current = child ? verifiedActivation(workspace, entry.payload) : latest;
+    if (child) {
+      if (child.refresh?.previousPlanDigest !== current.plan.digest) throw new Error("Wrong previous activation");
+      assertRecordedCatalogRefresh(current.plan, child.plan);
+    }
+    if (!current.refresh) return current;
+    const { projectId, gateId, previousEntrySha256 } = current.refresh;
+    if (!gateId || !projectId || projectId !== latest.refresh.projectId || gateId !== latest.refresh.gateId ||
+        projectId !== current.plan.profile.deployment?.deploymentId || !entry.previousEntrySha256 ||
+        previousEntrySha256 !== entry.previousEntrySha256) throw new Error("The catalog review changed its project, gate or predecessor");
+    expected = entry.previousEntrySha256;
+    child = current;
+  }
+  throw new Error("Missing original activation");
+}
+
+/** Keep the latest review separate from the signed activation that completed the project's original gate. */
+export function activeControlSnapshot(workspace: string): { signed: Activation; original: Activation; entrySha256: string } | null {
   assertCheckpointRootOutside(workspace);
-  const snapshot = readJournal(workspace);
-  return snapshot.payload && snapshot.entrySha256 ? { signed: snapshot.payload, entrySha256: snapshot.entrySha256 } : null;
+  const { payload: signed, entrySha256, revision } = readJournal(workspace);
+  if (!signed || !entrySha256) return null;
+  return { signed, entrySha256, original: originalActivation(workspace, signed, entrySha256, revision) };
 }
 
 /**

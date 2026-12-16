@@ -111,6 +111,21 @@ async function activatedFinanceProject(prepare?: (workspace: string) => Promise<
   return j;
 }
 
+test("a register-only update keeps the publisher policy wording beside the changed domains", async () => {
+  const { compareRegisters } = await import("../../src/catalog/compiler/registerComparison.js");
+  const { REGULATORY_REGISTER } = await import("../../src/compliance/regulatory/index.js");
+  const current = digestOf(REGULATORY_REGISTER);
+  const view = compareRegisters("sha256:966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676", current);
+  expect(view.changes).toHaveLength(22);
+  expect(view.policyChanges).toEqual([{
+    field: "officialHostsNote", previous: expect.not.stringContaining("Singapore"), updated: REGULATORY_REGISTER.policy.officialHostsNote
+  }]);
+  expect(view.policyChanges[0]?.updated).toContain("Singapore");
+  expect(compareRegisters(current, current)).toMatchObject({ policyChanges: [], changes: [] });
+  expect(() => compareRegisters("sha256:" + "3".repeat(64), current)).toThrow();
+  expect(() => compareRegisters(current, "sha256:" + "4".repeat(64))).toThrow();
+});
+
 test("only a reviewed same-policy catalog refresh can release the storage hold", async () => {
   const j = await activatedFinanceProject();
   const { workspace, alice, bob, owner } = j.t;
@@ -210,6 +225,55 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   expect((await j.p.get(alice, "/verify")).body.data).toMatchObject({ report: { integrity: { status: "pass" } } });
 });
 
+// Optional upgrade qualification. Use a real, independently installed earlier AMC (0.1.10 with the earlier register).
+// Only the initial 0.1.7 lock uses the fixture above. Both reviews cross the full API, approvals and signed journal.
+if (process.env.AMC_PREVIOUS_CATALOG_RUNTIME) test("the original project can approve a second reference update without replacing its first gate", async () => {
+  const { pathToFileURL } = await import("node:url");
+  const prior = await import(pathToFileURL(join(process.env.AMC_PREVIOUS_CATALOG_RUNTIME!, "dist/a4/a4Router.js")).href) as
+    typeof import("../../src/a4/a4Router.js");
+  const j = await activatedFinanceProject();
+  const { workspace, alice, bob, owner } = j.t;
+  const original = activeControlPlan(workspace)!;
+  const apply = async (router?: typeof prior.handleA4Route) => {
+    const send = async (who: Who, fields?: Record<string, unknown>) => {
+      const result = await a4(workspace, who, fields ? "POST" : "GET", route, fields, { router });
+      expect(result.status, JSON.stringify(result.body).slice(0,320)).toBe(200);
+      return result.body.data!;
+    };
+    const preview = await send(alice);
+    expect(preview.canRequest).toBe(true);
+    if (!router) {
+      expect(preview).toMatchObject({ before:"0.1.10", after:"0.1.10", sourceChanges:[] });
+      expect((preview.registerChange as { changes:unknown[] }).changes).toHaveLength(22);
+    }
+    const {reviewDigest} = preview;
+    const {approvalRequestId, requestDigest} = await send(alice,{action:"request",reviewDigest});
+    const keys = {reviewDigest,approvalRequestId,requestDigest};
+    await send(bob,{...keys,action:"approve"});
+    await send(owner,{...keys,action:"approve"});
+    expect((await send(alice,{...keys,action:"apply"})).status).toBe("APPLIED");
+    return keys;
+  };
+  const first = await apply(prior.handleA4Route);
+  const middle = activeControlPlan(workspace)!;
+  expect(middle.lock.catalog.version).toBe("0.1.10");
+  expect(middle.lock.register.digest).toBe("sha256:966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676");
+  expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
+  const second = await apply();
+  expect(first.reviewDigest).not.toBe(second.reviewDigest);
+  expect(first.approvalRequestId).not.toBe(second.approvalRequestId);
+  const active = activeControlPlan(workspace)!;
+  expect(active.profile).toEqual(original.profile);
+  expect(active.runtimePolicy).toEqual(original.runtimePolicy);
+  expect(loadActiveCompiledPolicy(workspace)).toMatchObject({ revision: 3 });
+  expect(() => assertStorageAdmission(workspace)).not.toThrow();
+  const store = openA4Store(workspace);
+  try {
+    const state = loadA4State(store, j.p.projectId, Date.now());
+    expect(signAdaptPlan(workspace, state, active).previousPlanDigest).toBe(active.digest);
+  } finally { store.close(); }
+}, 240_000);
+
 // The built server has no historical mocks. Three fresh browser contexts use real
 // fixture accounts and owner factors. Only the local Studio origin is allowed.
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people update the catalog from the held Studio home", async () => {
@@ -254,6 +318,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
       }
       const requester = await enter("alice", "p235-alice-password", ownerWidth);
       await requester.getByText("Check what changed", { exact: true }).click();
+      await check(requester.locator("#catalogReview")).toContainText("Updated publisher policy");
+      await check(requester.locator("#catalogReview")).toContainText("Singapore");
       const updates = requester.locator("#catalogReview .catalog-rule-change");
       await check(updates).toHaveCount(33);
       const wallet = updates.filter({ hasText: "eu-eidas2" });
@@ -333,8 +399,14 @@ test.each([false, true])("CLI owners can inspect and request the same held revie
       expect((preview as unknown as { registerChange: { changes: unknown[] } }).registerChange.changes).toHaveLength(22);
       const plain = new Command().exitOverride();
       registerA4Commands(plain);
+      log.mockClear();
       await plain.parseAsync(["node", "amc", "a4", "catalog-refresh", "--session-token-file", tokenFile]);
-      expect(log.mock.calls.flat().join("\n")).toContain("eu-eidas2");
+      const shown = log.mock.calls.flat().join("\n");
+      expect(shown).toContain("eu-eidas2");
+      expect(shown).toContain("Previous keyDates");
+      expect(shown).toContain("Updated keyDates");
+      expect(shown).toContain("Previous officialHostsNote");
+      expect(shown).toMatch(/Updated officialHostsNote.*Singapore/);
     }
     const request = await run("request", "--review-digest", preview.reviewDigest);
     expect(request.status).toBe("PENDING");

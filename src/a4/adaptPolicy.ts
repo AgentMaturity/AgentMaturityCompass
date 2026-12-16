@@ -7,7 +7,6 @@
  * the engine request signPlan files when an owner opens the effect gate, and activateControlPlan consumes that grant
  * itself. Every catalog record is experimental (D-08); nothing here says a requirement is met.
  */
-import { assertCatalogRefresh } from "../catalog/compiler/catalogRefresh.js";
 import { activateControlPlan, activeControlPlan, activeControlSnapshot, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { compilePlan, parseDeploymentProfile } from "../catalog/compiler/compile.js";
 import { diffPlans } from "../catalog/compiler/diff.js";
@@ -217,12 +216,13 @@ function inForcePlan(workspace: string, state: A4ReadinessState, planDigest: str
     if (plan === null || build === null || plan.digest === planDigest || !activated.has(`activate-${hexOf(plan.digest).slice(0, 32)}`)) continue;
     const original: SignedPlan = { plan, compiledAt: build.compiledAt, diff: null, signature: build.signature as SignedPlan["signature"],
       review: { status: "pending", approvalRequestId: null } };
-    const active = activeControlSnapshot(workspace)?.signed;
-    if (active?.refresh?.previousPlanDigest !== plan.digest || active.refresh.projectId !== state.project.project_id) return original;
-    // Keep the original approval immutable. Only a signed refresh of that exact
-    // baseline can carry the updated catalog into a subsequent Adapt build.
+    const snapshot = activeControlSnapshot(workspace);
+    if (!snapshot?.signed.refresh || snapshot.original.plan.digest !== plan.digest ||
+        snapshot.signed.refresh.projectId !== state.project.project_id) return original;
+    // Only a verified chain back to the same completed gate can supply a newer baseline.
     assertSignedPlan(workspace, original);
-    assertCatalogRefresh(plan, active.plan);
+    if (!activatedGateOf(state, snapshot)) throw fail(409, "PLAN_LOCK_MISMATCH", "Cannot verify the original plan approval.");
+    const active = snapshot.signed;
     return { plan: active.plan, compiledAt: active.compiledAt, signature: active.signature, diff: null,
       review: { status: "pending", approvalRequestId: active.approvalRequestId } };
   }
@@ -286,13 +286,15 @@ export const activationExecutionId = (plan: Pick<CompiledPlan, "digest">): strin
 
 /** A plan may have been activated outside this project. Match the signed activation to its completed project effect. */
 export function activatedGateOf(state: A4ReadinessState, snapshot: NonNullable<ReturnType<typeof activeControlSnapshot>>) {
-  const { chain } = state, before = snapshot.signed.plan;
+  const { chain } = state, before = snapshot.original.plan;
   const finished = chain.find(link => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID &&
-    link.body.executionId === activationExecutionId(before) && link.body.approvalRequestId === snapshot.signed.approvalRequestId);
+    link.body.executionId === activationExecutionId(before) && link.body.approvalRequestId === snapshot.original.approvalRequestId);
   const started = finished && chain.find(link => link.kind === "EFFECT_STARTED" && link.body.effectId === finished.body.effectId &&
     link.body.effect === ACTIVATE_PLAN_EFFECT_ID && link.body.executionId === finished.body.executionId);
   const gate = started && state.gates.find(row => row.gate_id === started.body.gateId);
   if (!gate || gate.stage !== "adapt" || gate.gate !== "completion") return null;
+  const refresh = snapshot.signed.refresh;
+  if (refresh && (refresh.gateId !== gate.gate_id || refresh.projectId !== state.project.project_id)) return null;
   return boundPlanOf(state, gate).plan.digest === before.digest ? gate : null;
 }
 

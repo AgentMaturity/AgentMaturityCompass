@@ -22,10 +22,14 @@ function guidance(view) {
     "A workspace owner can request a review. Sign in again once it is open.");
 }
 
+function publisherLink(url) {
+  return /^https:\/\/[^\s]+$/i.test(url)
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(url)}</a>`
+    : esc(url);
+}
+
 function source(label, row) {
-  const link = /^https:\/\/[^\s]+$/i.test(row.url)
-    ? `<a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(row.url)}</a>`
-    : esc(row.url);
+  const link = publisherLink(row.url);
   return `<p><strong>${label}</strong> · ${esc(row.edition)}<br>${link}<br>
     ${row.sha256 ? `Retrieved ${esc(row.retrievedAt)} · SHA-256<br><code>${esc(row.sha256)}</code>` : "No retrieved copy was verified."}</p>`;
 }
@@ -39,7 +43,7 @@ function reference({ previous, updated, applicability, inScope }) {
     ${source("Previous source", previous)}${source("Updated source", updated)}</details>`;
 }
 
-const referenceLabels = { keyDates: "dates", agentObligations: "duties", openQuestions: "open questions", sources: "sources",
+const referenceLabels = { officialHostsNote: "publisher policy", reviewWindowDays: "review period in days", note: "note", keyDates: "dates", agentObligations: "duties", openQuestions: "open questions", sources: "sources",
   citation: "citation", lastReviewed: "review date", instrument: "title", bindingForce: "legal force", verified: "verification",
   taskStatus: "review status", affectedPacks: "packs", provenance: "source notes", codeSurfaces: "features", digestRows: "records",
   catalogueIds: "catalog IDs", ref: "reference", retrievedAt: "retrieved", fetched: "retrieved successfully", id: "ID" };
@@ -51,11 +55,16 @@ function referenceValue(value) {
     ? `<ul>${value.map(item => `<li>${referenceValue(item)}</li>`).join("")}</ul>` : "None recorded";
   if (typeof value === "object") return Object.entries(value).map(([key, item]) => {
     const label = referenceLabels[key] ?? key;
-    if (key === "url" && /^https:\/\/[^\s]+$/i.test(item))
-      return `<a href="${esc(item)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(item)}</a>`;
+    if (key === "url") return publisherLink(item);
     return `<span><strong>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</strong> ${referenceValue(item)}</span>`;
   }).join("<br>");
   return esc(value);
+}
+
+function comparisonFields(fields) {
+  return fields.map(({ field, previous, updated }) => `<div class="catalog-comparison">
+    <div><h4>Previous ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(previous)}</div>
+    <div><h4>Updated ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(updated)}</div></div>`).join("");
 }
 
 function registerReview(change) {
@@ -66,10 +75,10 @@ function registerReview(change) {
     ${change.changes.map(row => `<details class="catalog-rule-change">
       <summary>${row.added ? "Added · " : ""}${esc(row.title)} · ${esc(row.id)}</summary>
       <p>${esc(row.stations.join(" · "))}</p>
-      ${row.fields.map(({ field, previous, updated }) => `<div class="catalog-comparison">
-        <div><h4>Previous ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(previous)}</div>
-        <div><h4>Updated ${esc(referenceLabels[field] ?? field)}</h4>${referenceValue(updated)}</div></div>`).join("")}
+      ${comparisonFields(row.fields)}
     </details>`).join("")}
+    ${change.policyChanges?.length ? `<details class="catalog-register-policy"><summary>Changes to the register policy</summary>
+      ${comparisonFields(change.policyChanges)}</details>` : ""}
     ${change.addedHosts.length ? `<p>New publisher domains · ${esc(change.addedHosts.join(", "))}</p>` : ""}
     ${change.removedHosts.length ? `<p>Removed publisher domains · ${esc(change.removedHosts.join(", "))}</p>` : ""}
     <p>Previous register<br><code>${esc(change.original)}</code><br>Updated register<br><code>${esc(change.updated)}</code></p>`;
@@ -86,7 +95,7 @@ function details(view) {
     <p>All ${esc(view.requirementCount)} decisions match. The catalog is experimental. A source may have changed meaning even if AMC reached the same decision.</p>
     ${view.sourceChanges.length ? `<h3>${view.sourceChanges.length} source changes across the catalog</h3>
       <p>Expand a reference to compare editions. Links open the publisher’s site in a new tab.</p>
-      ${view.sourceChanges.map(reference).join("")}` : "<p>The source references are unchanged.</p>"}
+      ${view.sourceChanges.map(reference).join("")}` : "<p>The control citations are unchanged.</p>"}
     ${registerReview(view.registerChange)}
     <ul class="a4-rows">${hashes.map(([label, value]) => `<li>${label}<br><code>${esc(value)}</code></li>`).join("")}</ul></details>`;
 }

@@ -55,7 +55,7 @@ function context(workspace: string, who: Who, executionAllowed: boolean): Native
 
 /** One request through the A4 HTTP entry; a body is sent as JSON bytes. */
 export async function a4(workspace: string, who: Who, method: string, path: string, body?: unknown,
-  options: { executionAllowed?: boolean; rawBody?: string; local?: boolean; cookie?: string } = {}): Promise<Reply> {
+  options: { executionAllowed?: boolean; rawBody?: string; local?: boolean; cookie?: string; router?: typeof handleA4Route } = {}): Promise<Reply> {
   const text = options.rawBody ?? (body === undefined ? null : JSON.stringify(body));
   const req = Object.assign(Readable.from(text === null ? [] : [Buffer.from(text, "utf8")]), {
     socket: options.local ? { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 4321 } : {},
@@ -65,7 +65,7 @@ export async function a4(workspace: string, who: Who, method: string, path: stri
   const res = { headersSent: false, setHeader: () => undefined, getHeader: () => undefined,
     writeHead(code: number) { status = code; this.headersSent = true; return this; },
     end(chunk?: string) { out += chunk ?? ""; } };
-  const handled = await handleA4Route(new URL(path, "http://a4.test").pathname, method, req as unknown as IncomingMessage, res as unknown as ServerResponse,
+  const handled = await (options.router ?? handleA4Route)(new URL(path, "http://a4.test").pathname, method, req as unknown as IncomingMessage, res as unknown as ServerResponse,
     { workspace, nativeTasks: context(workspace, who, options.executionAllowed ?? true), revalidateAuthority: () => true });
   if (!handled) throw new Error(`${method} ${path} is not an A4 route`);
   return { status, body: out === "" ? {} : JSON.parse(out) as Reply["body"] };

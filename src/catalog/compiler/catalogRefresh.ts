@@ -14,13 +14,17 @@ import { managedApprovalRule } from "../../managed/managedFloorMerge.js";
 import { CONTROL_PLAN_REVIEW_TOOL, planReviewIntent } from "./sign.js";
 import type { CompiledPlan } from "./types.js";
 
-const PREDECESSORS = new Set([
+const ORIGINAL_PREDECESSORS = new Set([
   "sha256:c3b70947c90d1efa77b39ca21ae95e4d263459d47b1d565632a881070720bff9",
   "sha256:35aa006f5148edd9f773a90019cedf9390186202321baaf2801dc9bfb6940645",
   "sha256:f017a3a762384b313308ddb4579ba723845d4980ffd2a2f81536cc70094c6d89",
   "sha256:800b950606feb79c861cfa87f621dbd01beec9eb4db0d1b985c99d2d2118a91b",
+]);
+const PRIOR_TARGET = "sha256:faf0623a83ff7118126a59f5732bd702b9a908371d7eef23844c56ce6da4c974";
+const PREDECESSORS = new Set([
+  ...ORIGINAL_PREDECESSORS,
   // Catalog 0.1.10, four register snapshots before the December 16 reference update.
-  "sha256:faf0623a83ff7118126a59f5732bd702b9a908371d7eef23844c56ce6da4c974",
+  PRIOR_TARGET,
   "sha256:568babb56f9591f34e96d41eb12a917251b15f0b0d49b848bcc1aa0d3397d435",
   "sha256:05769bbb77c87ee6b28020cdf7af78d79a5b3f3a6143f2f033dc7708916589b1",
   "sha256:e3cb93568f00929f10fbe7c680f997a2fa3c454de912b004e54cb93603075c04"
@@ -56,6 +60,19 @@ export function knownCatalogUpdate(previous: CompiledPlan, next: CompiledPlan["l
 
 export function assertCatalogRefresh(previous: CompiledPlan, next: CompiledPlan): void {
   if (!knownCatalogUpdate(previous, next.lock)) throw new Error("Unknown catalog transition");
+  requireSameDecisions(previous, next);
+}
+
+/** Historical targets are valid only while checking an already committed journal. New writes still require TARGET. */
+export function assertRecordedCatalogRefresh(previous: CompiledPlan, next: CompiledPlan): void {
+  if (lockPin(next.lock) === PRIOR_TARGET && ORIGINAL_PREDECESSORS.has(lockPin(previous.lock))) {
+    requireSameDecisions(previous, next);
+    return;
+  }
+  assertCatalogRefresh(previous, next);
+}
+
+function requireSameDecisions(previous: CompiledPlan, next: CompiledPlan): void {
   if (policyDecision(previous) !== policyDecision(next)) throw new Error("The compiled decisions changed");
 }
 

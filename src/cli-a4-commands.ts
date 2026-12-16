@@ -334,12 +334,16 @@ function registerReads(a4: Command): void {
         if (register.original !== register.updated) {
           console.log(`Register ${safe(register.original)} → ${safe(register.updated)}`);
           console.log(`Added publisher domains · ${safe(register.addedHosts)}  Removed · ${safe(register.removedHosts)}`);
-          for (const item of register.changes as Data[]) {
-            console.log(`${safe(item.id)}  ${safe(item.title)}`);
-            for (const field of item.fields as Data[]) {
+          const showFields = (fields: Data[]) => {
+            for (const field of fields) {
               console.log(`  Previous ${safe(field.field)} · ${safe(JSON.stringify(field.previous))}`);
               console.log(`  Updated ${safe(field.field)} · ${safe(JSON.stringify(field.updated))}`);
             }
+          };
+          showFields(register.policyChanges as Data[]);
+          for (const item of register.changes as Data[]) {
+            console.log(`${safe(item.id)}  ${safe(item.title)}`);
+            showFields(item.fields as Data[]);
           }
         }
         for (const row of (result.sourceChanges as Data[])) {
