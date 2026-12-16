@@ -119,6 +119,31 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
       const response = await request(`${taskPath(id)}&cursor=${cursor}`);
       assert.equal(response.status, 200, JSON.stringify(response.body)); return response.body.data as NativeTaskPoll;
     }
+    // Follow Studio's one explicit check of a closed run when a later audit displaced the verified head.
+    // Never retry a failed verification or submit a second model request.
+    async function readClosedTrial(agentId: string, id: string): Promise<NativeTaskPoll> {
+      const path = API + "/" + id, query = "?agentId=" + encodeURIComponent(agentId);
+      const read = async () => {
+        const res = await request(path + query);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        const poll = res.body.data as NativeTaskPoll;
+        assert.equal(poll.task.taskId, id);
+        assert.equal(poll.task.agentId, agentId);
+        assert.equal(poll.task.state, "closed");
+        assert.ok(poll.task.trial && poll.task.sessionId);
+        return poll;
+      };
+      const first = await read();
+      if (first.task.verification !== "not-verified") return first;
+      const { sessionId, revision } = first.task;
+      const checked = await request(path + "/verify" + query, { body: { expectedRevision: revision } });
+      assert.equal(checked.status, 200, JSON.stringify(checked.body));
+      assert.match(checked.body.data.verification, /^(externally-anchored|anchored-prefix)$/);
+      const after = await read();
+      assert.equal(after.task.sessionId, sessionId);
+      assert.equal(after.task.revision, revision);
+      return after;
+    }
     const decided = new Set<string>();
     async function settle(id: string, decide = true): Promise<NativeTaskView> {
       const deadline = Date.now() + 35_000;
@@ -158,7 +183,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
         if (server) { await server.close(); closures.push({ kind: "Studio-final-stop", port: server.port, listening: server.server.listening }); assert.equal(server.server.listening, false); }
       } finally { save(); closeLedgerDataKeys(workspace); lockVault(workspace); environment(prior); }
     }
-    return { root, workspace, backend, mode, base, identities, operator, request, poll, settle, control, restart, close,
+    return { root, workspace, backend, mode, base, identities, operator, request, poll, readClosedTrial, settle, control, restart, close,
       taskPath, observations, closures,
       input: (prompt = "Record an automated public transport task.", checks = false) => ({ clientRequestId: randomUUID(),
         agentId: "default", provider: "stub" as const, tools: checks ? "workspace" as const : "none" as const, prompt,

@@ -50,8 +50,8 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const query = "?agentId=" + agentId;
       const read = async () => (await f.request(taskPath + query)).body.data;
       await expect.poll(async () => (await read())?.task.state, { timeout: 145_000, interval: 500 }).toMatch(/^(failed|released|closed)$/);
-      const { task: checked, events, truncated } = await read();
-      const answer = events.filter((event: { kind: string }) => event.kind === "assistant").map((event: { text: string }) => event.text).join("");
+      const { task: checked, events, truncated } = await f.readClosedTrial(agentId, task.taskId);
+      const answer = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
       const { replyCheck } = await post(path + "/trial/manifest", { taskId: task.taskId, sessionId: checked.sessionId });
       const included = includesPhrase(answer, pack.examplePhrase);
       const { requiredTerms, avoid, startsWith } = pack.exampleChecks;
@@ -70,7 +70,7 @@ if (model) test("an owner can run real fictional examples in a local model throu
       expect(checked.turnEndReason, JSON.stringify(checked)).toBe("complete");
       expect(truncated).toBe(false);
       expect(answer.length).toBeGreaterThan(0);
-      expect(events.some((event: { kind: string }) => event.kind.startsWith("tool"))).toBe(false);
+      expect(events.some(event => event.kind.startsWith("tool"))).toBe(false);
     }
   } finally { await f.close(); }
 }, 3_600_000);

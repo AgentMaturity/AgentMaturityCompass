@@ -67,12 +67,15 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     // The earlier verified history must still be present, and no model call may be retried.
     const verifier = await import(pathToFileURL(resolve("dist/agent/runReport.js")).href) as typeof import("../../src/agent/runReport.js");
     const verify = verifier.verifyAgentRun;
-    const interleave = checked ? vi.spyOn(verifier, "verifyAgentRun").mockImplementationOnce(async (...args) => {
-      const report = await verify(...args);
+    const publishAudit = () => {
       const audit = new SessionService(f.workspace);
       audit.open({ agentId: "scheduler", harnessVersion: "timer", compositionDigest: sha256Hex("timer"), policyDigest: sha256Hex("read") });
       audit.recordProjectedEvidence({ eventType: "audit", payload: "timer", meta: { auditType: "SCHEDULED_OBSERVATION" } });
       audit.close({ reason: "completed" });
+    };
+    const interleave = checked ? vi.spyOn(verifier, "verifyAgentRun").mockImplementationOnce(async (...args) => {
+      const report = await verify(...args);
+      publishAudit();
       return report;
     }) : null;
     const start = await submit();
@@ -92,7 +95,14 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     const closed = await f.request(taskPath + "/verify" + query, { body: { expectedRevision: 1 } });
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
     expect(closed.body.data.verification, JSON.stringify(closed.body.data)).toMatch(/^(externally-anchored|anchored-prefix)$/);
-    const { task: current, events } = (await poll()).body.data;
+    if (checked) {
+      // Another signed audit can also arrive after the task is verified and before the owner reads it.
+      publishAudit();
+      expect((await poll()).body.data.task.verification).toBe("not-verified");
+    }
+    const { task: current, events } = await f.readClosedTrial(agentId, task.taskId);
+    expect(current.verification).toMatch(/^(externally-anchored|anchored-prefix)$/);
+    expect(current).toMatchObject({ taskId: task.taskId, revision: closed.body.data.revision, sessionId: closed.body.data.sessionId });
     expect(current.state).toBe("closed");
     const history = loadSessionEventHistory({ workspace: f.workspace, sessionId: current.sessionId, agentId, requireSealed: true });
     const submitted = foldSurfaceEntries(history.events).filter(entry => entry.role === "system" || entry.role === "user")
