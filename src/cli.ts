@@ -5359,7 +5359,7 @@ program
       const compare = async (runId: string | undefined, failedChecks: boolean) => {
         if (!regression) return undefined;
         const { diagnosticRegression, renderRegression } = await import("./unified/regressionGate.js");
-        const gate = diagnosticRegression({ workspace, agentId, runId, failedChecks, baselineSha256: opts.baselineSha256 });
+        const gate = diagnosticRegression({ workspace, agentId, runId, questionSet: opts.questionSet, failedChecks, baselineSha256: opts.baselineSha256 });
         if (!gate.passed) process.exitCode = 1;
         if (!opts.json) console.log(renderRegression(gate, opts.ci, opts.scoreOnly));
         return gate;

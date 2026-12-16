@@ -5,7 +5,7 @@ branding:
   color: "green"
 inputs:
   fail-below:
-    description: "Use regression to compare every applicable question with verified prior results, or set a minimum overall letter grade."
+    description: "Use regression to compare previously measured levels for the same agent, or set a minimum overall letter grade."
     required: false
     default: "regression"
   baseline-sha256:

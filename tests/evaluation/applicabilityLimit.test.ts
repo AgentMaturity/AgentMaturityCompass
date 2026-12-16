@@ -31,19 +31,19 @@ const many = bank.filter(q => q.layerName === "Skills").slice(0, 49);
 const agentId = "default";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-function seed(all: boolean | "per-question" = false) {
+function seed(all: boolean | "per-question" = false, owner = agentId, skip?: string, sessionId = "coverage") {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-applicability-test");
   const workspace = mkdtempSync(join(tmpdir(), "amc-applicability-grade-"));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(workspace);
-  const ledger = openLedger(workspace), sessionId = "coverage";
+  const ledger = openLedger(workspace);
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "test" });
     // One covered question in the excluded set and one outside it. An ignored list must preserve both.
-    const groups = all === "per-question" ? bank.map(q => [q.id]) : [all ? bank.map(q => q.id) : [many[0]!.id, layer[0]!.id]];
+    const groups = all === "per-question" ? bank.map(q => [q.id]) : [all ? bank.filter(q => q.id !== skip).map(q => q.id) : [many[0]!.id, layer[0]!.id]];
     for (const questionIds of groups) for (const eventType of ["stdout", "artifact"] as const)
       ledger.appendEvidence({ sessionId, runtime: "unknown", eventType,
-        payload: "fixture " + questionIds[0], inline: true, meta: { questionIds, trustTier: "OBSERVED", agentId } });
+        payload: "fixture " + questionIds[0], inline: true, meta: { questionIds, trustTier: "OBSERVED", agentId: owner } });
     ledger.sealSession(sessionId);
   } finally { ledger.close(); }
   const mark = (qs: typeof bank) => qs.forEach(question => setQuestionApplicability({ workspace, agentId, question, reason: "Out of scope" }));
@@ -82,6 +82,8 @@ test("the root action compares 244 signed questions through the built CLI, with 
   const rejected = execute();
   expect(rejected.status).toBe(1);
   expect(rejected.text).toMatch(/incomplete.*49|49.*incomplete/i);
+  expect(rejected.text).toMatch(/reference ceiling.*244.*119.*1235/i);
+  expect(rejected.text).toMatch(/L2\D+4\b.*L3\D+1\b/i);
 }, 240_000);
 
 
@@ -121,6 +123,75 @@ test("a changed scope needs its own reviewed baseline and an untrusted history b
   expect(check(second.runId, revised.reportJsonSha256).passed).toBe(false);
 }, 90_000);
 
+
+test("a signed exclusion does not require an observation on the excluded question", async () => {
+  const omitted = bank.find(q => q.id === "AMC-5.29")!;
+  const { workspace, mark } = seed(true, agentId, omitted.id);
+  mark([omitted]);
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const score = () => runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  await score();
+  const current = await score();
+  expect(current.questionExplainability?.replayable).toBe(false);
+  expect(diagnosticRegression({ workspace, agentId, runId: current.runId, failedChecks: false }))
+    .toMatchObject({ passed: true, compared: 243, applicable: 243 });
+}, 60_000);
+
+test.each([["different", "coverage"], [agentId, "system"], ["", "coverage"]])(
+  "signed evidence belonging to owner %s in session %s cannot earn a regression pass", async (owner, sessionId) => {
+  const { workspace } = seed(true, owner, undefined, sessionId);
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const score = () => runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  await score();
+  const current = await score();
+  expect(diagnosticRegression({ workspace, agentId, runId: current.runId, failedChecks: false }))
+    .toMatchObject({ passed: false, reason: expect.stringMatching(/observations?/i) });
+}, 60_000);
+
+test("one previously measured question falling to zero cannot be replaced by new coverage", async () => {
+  const { workspace } = seed();
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const score = () => runDiagnostic({ workspace, agentId, window: "4d", targetName: "default", claimMode: "auto" });
+  const first = await score();
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 86_400_000);
+  try {
+    const ledger = openLedger(workspace), sessionId = "replacement-coverage";
+    try {
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "test" });
+      const questionIds = bank.filter(q => q.id !== many[0]!.id).map(q => q.id);
+      for (const eventType of ["stdout", "artifact"] as const)
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType, payload: "new window", inline: true,
+          meta: { questionIds, trustTier: "OBSERVED", agentId } });
+      ledger.sealSession(sessionId);
+    } finally { ledger.close(); }
+    const last = await score();
+    expect(first.questionScores.find(q => q.questionId === many[0]!.id)?.finalLevel).toBe(1);
+    expect(last.questionScores.find(q => q.questionId === many[0]!.id)?.finalLevel).toBe(0);
+    expect(diagnosticRegression({ workspace, agentId, runId: last.runId, failedChecks: false }))
+      .toMatchObject({ passed: false, compared: 2, unmeasured: 1,
+        losses: [{ id: many[0]!.id, previous: 1, level: 0 }] });
+  } finally { now.mockRestore(); }
+}, 60_000);
+
+test.each(["LIMITED", "INSUFFICIENT_EVIDENCE"])("a decline in evidence readiness to %s blocks unchanged answers", async status => {
+  const { workspace } = seed(true);
+  const { diagnosticRegression } = await import("../../src/unified/regressionGate.js");
+  const score = () => runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+  const prior = await score();
+  expect(prior.evidenceReadiness?.status).toBe("READY");
+  const ledger = openLedger(workspace), sessionId = "evidence-quality-change";
+  try {
+    ledger.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: "test" });
+    for (const auditType of ["BUDGET_EXCEEDED", "NETWORK_EGRESS_BLOCKED", ...(status === "LIMITED" ? [] : ["LEASE_INVALID_OR_MISSING"])])
+      for (let i = 0; i < 5; i++) ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit",
+        payload: "fixture", inline: true, meta: { agentId, trustTier: "OBSERVED", auditType } });
+    ledger.sealSession(sessionId);
+  } finally { ledger.close(); }
+  const last = await score();
+  expect(last.evidenceReadiness?.status).toBe(status);
+  expect(diagnosticRegression({ workspace, agentId, runId: last.runId, failedChecks: false }))
+    .toMatchObject({ passed: false, compared: 244, losses: [], readinessFell: true });
+}, 60_000);
 
 test("one imported answer cannot substitute for observed evidence even at L1", async () => {
   const { workspace } = seed();

@@ -303,6 +303,27 @@ describe("writer signatures for level evidence", () => {
 });
 
 describe("owner rule through the real toolset and runner", () => {
+  test("normal recorded tools can be compared without fabricating observations for unrelated questions", async () => {
+    const fixture = workspaceFixture();
+    const { workspace } = fixture, agentId = "default";
+    await recordSessions(fixture, agentId, 1);
+    const prior = await runDiagnostic({ workspace, agentId, window: "14d", targetName: "default", claimMode: "auto" });
+    const { spawnSync } = await import("node:child_process");
+    const { resolve } = await import("node:path");
+    const child = spawnSync(process.execPath, [resolve("dist/amc.js"), "run", "--ci", "--score-only",
+      "--fail-below", "regression", "--json"], { cwd: workspace, encoding: "utf8", maxBuffer: 12 * 1024 * 1024, timeout: 90_000 });
+    expect(child.error).toBeUndefined();
+    const gate = JSON.parse(child.stdout).gate;
+    const observed = prior.questionScores.filter(q => q.finalLevel > 0).map(q => q.questionId);
+    expect(gate.evidenceStatus).toBe(prior.evidenceReadiness?.status);
+    expect(gate.evidenceStatus).toBe("INSUFFICIENT_EVIDENCE");
+    expect(child.status, child.stderr + JSON.stringify(gate)).toBe(0);
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.length).toBeLessThan(244);
+    expect(gate).toMatchObject({ passed: true, applicable: 244, compared: observed.length,
+      unmeasured: 244 - observed.length, comparedIds: [...observed].sort() });
+  }, 90_000);
+
   test("rerunning a drop cannot lower the signed regression baseline", async () => {
     const fixture = workspaceFixture();
     const { workspace } = fixture, agentId = "default";

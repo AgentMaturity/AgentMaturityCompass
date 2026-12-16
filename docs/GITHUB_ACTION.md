@@ -38,7 +38,11 @@ An unset or empty variable selects the history comparison. If a fixed reference 
 
 ## Read the result
 
-A passing comparison means each applicable question retained at least its earlier level. Both assessments need accepted observations on every applicable question and at least L1. An imported answer alone cannot satisfy the observation requirement. AMC checks the agent, target profile, methodology, question set, window length and exclusions. The check can pass using the same evidence twice. It does not prove that the agent did new work.
+A passing comparison means the agent kept every level it previously demonstrated on the questions AMC could measure. At least one applicable question must have reached L1 or higher. For each positive level, AMC needs an accepted observation that matches an original ledger entry signed by an admitted writer for this agent. An import, a system record or a different agent’s record alone cannot qualify. L1 remains a declaration. Observing an event cannot prove that the answer was correct.
+
+AMC checks the agent, target profile, methodology, question set, window length and exclusions. The output lists how many questions are still at L0. A question that falls back to L0 blocks the job, even if another question improves. Questions with no prior positive level cannot earn comparison credit. An approved exclusion requires no observation. Use `--json` to inspect `gate.comparedIds`, `gate.unmeasured`, `gate.losses` and `gate.evidenceStatus`.
+
+Two runs can reuse the same evidence. A passing check can cover just one question or carry a low-integrity warning. Use it to spot a change internally. A decline in evidence readiness blocks the comparison, and invalid signatures, a failed required proof or a trust violation also block it. Review the evidence and required controls separately before authorizing deployment.
 
 The job blocks when the current report is incomplete, the history cannot be verified, a comparable baseline is missing or a level falls. More than 20% excluded, or an entire layer excluded, makes the assessment incomplete. For the default 244 questions, the 49th exclusion exceeds the limit. If the set of applicable questions changes, review a comparable assessment and use its digest.
 

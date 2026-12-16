@@ -167,11 +167,11 @@ function table(title, questions) {
   }
 }
 table("Default bank (amc-legacy-240-v1)", getQuestionSet().questions);
-const { referenceCeiling } = await import(dist("unified/gradeReach.js"));
+const { referenceCeiling, referenceCeilingLine } = await import(dist("unified/gradeReach.js"));
 const { listAssurancePacks } = await import(dist("assurance/packs/index.js"));
 const ceiling = referenceCeiling(getQuestionSet().questions, listAssurancePacks());
 const gate = parse(readFileSync(join(root, "action.yml"), "utf8")).inputs["fail-below"].default;
-console.log(`Calculated upper bound ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This assumes six perfect modules.`);
+console.log(referenceCeilingLine(ceiling, false));
 const { REGRESSION_GATE } = await import(dist("unified/grades.js"));
 if (gate !== REGRESSION_GATE) fail("The root action must check signed question regressions by default.");
 table("Lifecycle set (amc-lifecycle-2026-v1)", lifecycle);

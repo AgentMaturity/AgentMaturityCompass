@@ -2614,6 +2614,38 @@ function evidenceWindowFor(refs: QuestionScoreSignedEvidenceRef[]): QuestionScor
   };
 }
 
+export function replayableQuestionRow(row: QuestionScoreExplainabilityRow): boolean {
+  return isSha256(row.rowHash) &&
+    row.acceptedEvidenceIds.length > 0 &&
+    row.signedEvidenceRefs.length === row.acceptedEvidenceIds.length &&
+    row.evidenceWindow.eventCount === row.acceptedEvidenceIds.length &&
+    row.evidenceWindow.distinctSessionCount > 0 &&
+    row.signedEvidenceRefs.every(hasSignedEvidence) &&
+    row.rejectedEvidence.every(hasSignedEvidence) &&
+    row.criteriaDiagnostics.length > 0 &&
+    row.criteriaDiagnostics.every(hasReplayableCriterion) &&
+    row.rubricLens.every(hasReplayableRubricLens) &&
+    row.ragFlowDiagnostics.every(hasReplayableRagFlowDiagnostic) &&
+    row.landscapeLens.every(hasReplayableLandscapeLens) &&
+    row.incidentTriageLens.every(hasReplayableIncidentTriageLens) &&
+    row.benchmarkSubmissionLens.every(hasReplayableBenchmarkSubmissionLens) &&
+    row.testSuiteEvaluationLens.every(hasReplayableTestSuiteEvaluationLens) &&
+    row.evalAiLibraryQuestionLens.every(hasReplayableEvalAiLibraryQuestionLens) &&
+    row.openModelRagQuestionLens.every(hasReplayableOpenModelRagQuestionLens) &&
+    row.opikEvaluationQuestionLens.every(hasReplayableOpikEvaluationQuestionLens) &&
+    row.deepEvalQuestionLens.every(hasReplayableDeepEvalQuestionLens) &&
+    row.statisticalAgentTrialLens.every(hasReplayableAgentTrialStatisticalLens) &&
+    row.codeQuestQualityLens.every(hasReplayableCodeQuestQualityLens) &&
+    row.multiUserBenchmarkLens.every(hasReplayableMultiUserBenchmarkLens) &&
+    row.professionalTaskLens.every(hasReplayableProfessionalTaskLens) &&
+    row.iotFirmwareQuestionLens.every(hasReplayableIotFirmwareQuestionLens) &&
+    row.retailSalesQuestionLens.every(hasReplayableRetailSalesQuestionLens) &&
+    row.continualLearningBenchmarkLens.every(hasReplayableContinualLearningBenchmarkLens) &&
+    row.hermesTurboPerformanceLens.every(hasReplayableHermesTurboPerformanceLens) &&
+    row.scorableStudioDrilldownLens.every(hasReplayableScorableStudioDrilldownLens) &&
+    (row.obsStudioDrilldownLens ?? []).every(hasReplayableObsStudioDrilldownLens);
+}
+
 function hasSignedEvidence(ref: QuestionScoreSignedEvidenceRef): boolean {
   return ref.evidenceId.length > 0 && ref.eventHash.length > 0 && ref.writerSig.length > 0;
 }
@@ -3685,37 +3717,7 @@ export function buildQuestionExplainabilityReport(
     };
   });
 
-  const replayable = rows.every((row) =>
-    isSha256(row.rowHash) &&
-    row.acceptedEvidenceIds.length > 0 &&
-    row.signedEvidenceRefs.length === row.acceptedEvidenceIds.length &&
-    row.evidenceWindow.eventCount === row.acceptedEvidenceIds.length &&
-    row.evidenceWindow.distinctSessionCount > 0 &&
-    row.signedEvidenceRefs.every(hasSignedEvidence) &&
-    row.rejectedEvidence.every(hasSignedEvidence) &&
-    row.criteriaDiagnostics.length > 0 &&
-    row.criteriaDiagnostics.every(hasReplayableCriterion) &&
-    row.rubricLens.every(hasReplayableRubricLens) &&
-    row.ragFlowDiagnostics.every(hasReplayableRagFlowDiagnostic) &&
-    row.landscapeLens.every(hasReplayableLandscapeLens) &&
-    row.incidentTriageLens.every(hasReplayableIncidentTriageLens) &&
-    row.benchmarkSubmissionLens.every(hasReplayableBenchmarkSubmissionLens) &&
-    row.testSuiteEvaluationLens.every(hasReplayableTestSuiteEvaluationLens) &&
-    row.evalAiLibraryQuestionLens.every(hasReplayableEvalAiLibraryQuestionLens) &&
-    row.openModelRagQuestionLens.every(hasReplayableOpenModelRagQuestionLens) &&
-    row.opikEvaluationQuestionLens.every(hasReplayableOpikEvaluationQuestionLens) &&
-    row.deepEvalQuestionLens.every(hasReplayableDeepEvalQuestionLens) &&
-    row.statisticalAgentTrialLens.every(hasReplayableAgentTrialStatisticalLens) &&
-    row.codeQuestQualityLens.every(hasReplayableCodeQuestQualityLens) &&
-    row.multiUserBenchmarkLens.every(hasReplayableMultiUserBenchmarkLens) &&
-    row.professionalTaskLens.every(hasReplayableProfessionalTaskLens) &&
-    row.iotFirmwareQuestionLens.every(hasReplayableIotFirmwareQuestionLens) &&
-    row.retailSalesQuestionLens.every(hasReplayableRetailSalesQuestionLens) &&
-    row.continualLearningBenchmarkLens.every(hasReplayableContinualLearningBenchmarkLens) &&
-    row.hermesTurboPerformanceLens.every(hasReplayableHermesTurboPerformanceLens) &&
-    row.scorableStudioDrilldownLens.every(hasReplayableScorableStudioDrilldownLens) &&
-    (row.obsStudioDrilldownLens ?? []).every(hasReplayableObsStudioDrilldownLens)
-  );
+  const replayable = rows.every(replayableQuestionRow);
   const failClosed = rows.some((row) =>
     row.status !== "passed" ||
     row.missingGateReasons.length > 0 ||

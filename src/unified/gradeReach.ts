@@ -1,4 +1,4 @@
-import { layerScore, overallScore, reachableLevel } from "../diagnostic/levelSemantics.js";
+import { layerScore, levelReach, overallScore, reachableLevel } from "../diagnostic/levelSemantics.js";
 import type { DiagnosticQuestion, LayerScore } from "../types.js";
 import { scoreToGrade } from "./grades.js";
 import { INDUSTRY_ASSURANCE_PACK_IDS } from "../domains/domainRegistry.js";
@@ -55,10 +55,11 @@ export function referenceCeiling(questions: readonly DiagnosticQuestion[], packs
   const shield = Math.round(percent);
   const limits: Record<string, number> = { Score: diagnostic, Shield: shield };
   const score = weightedScore(Object.keys(MODULE_WEIGHTS).map(name => ({ name, score: limits[name] ?? 100 })));
-  return { score, grade: scoreToGrade(score), questions: questions.length, diagnostic, shield, unscored, scenarios };
+  return { score, grade: scoreToGrade(score), canReach: levelReach(questions).canReach, questions: questions.length, diagnostic, shield, unscored, scenarios };
 }
 
 export function referenceCeilingLine(ceiling: ReturnType<typeof referenceCeiling>, ci: boolean): string {
   const title = ci ? "::notice title=AMC Reference ceiling::" : "AMC reference ceiling ";
-  return title + `${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This arithmetic upper bound assumes six perfect modules. A workspace may never reach it.`;
+  const reach = Object.entries(ceiling.canReach).map(([level, count]) => `${level} ${count}`).join(", ");
+  return title + `${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This arithmetic upper bound assumes six perfect modules. A workspace may never reach it. Question counts by reachable level are ${reach}.`;
 }
