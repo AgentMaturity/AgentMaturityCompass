@@ -285,6 +285,12 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           io.error("The selected signed preset changed before this turn. Start a new chat after reviewing its current composition."); io.fail(); return;
         }
         (opts.json ? io.error : io.log)(chalk.dim(`composed from preset "${preset.id}": ${preset.description}`));
+        if (preset.toolNames && (opts.approvalMode !== undefined || opts.approvalException !== undefined ||
+            (opts.approveTools !== undefined && opts.approveTools.trim().toUpperCase() !== preset.approveTools) ||
+            (opts.approveRisk !== undefined && opts.approveRisk.trim().toLowerCase() !== "high"))) {
+          io.error("This A4 preset requires its reviewed approval policy. Remove the approval options or review a new plan in A4.");
+          io.fail(); return;
+        }
         // Apply preset approval before constructing policy controls.
         // An explicit --approval-mode replaces the preset's approveTools gate (the mode composes its own); the two flags together are refused below.
         if (opts.approvalMode !== undefined && opts.approveTools === undefined && preset.approveTools !== undefined) {
@@ -431,6 +437,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       }
       const toolMode = opts.tools ?? preset?.tools ?? (providerId === STUB_PROVIDER_ID ? "echo" : "none");
       const wantsDelegation = opts.delegate === true;
+      if (preset?.toolNames && toolMode === "workspace" &&
+          (wantsDelegation || mcpServers.length || opts.toolMode === "code" || (trust.toolsDigest !== null && trust.toolsDigest !== preset.toolsDigest))) {
+        io.error("This preset needs its reviewed native tool selection and matching signed policy. Review the current grants in A4.");
+        io.fail(); return;
+      }
       const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode });
       if (continuity === null) return;
       opts = { ...opts, session: continuity.session };
@@ -526,7 +537,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(dispatchMode === "code" ? { mode: dispatchMode } : {}),
           ...(continuity.planMode ? { planMode: true } : {}),
           ...(approvalMode === undefined ? {} : { approvalMode }),
-          ...(trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
+          ...(preset?.toolNames ? { toolNames: preset.toolNames, expectedToolsDigest: preset.toolsDigest! }
+            : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
           ...breadth.toolset,
           ...shellOptIn
         });

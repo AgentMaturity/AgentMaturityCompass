@@ -284,7 +284,7 @@ function mountProject(projectId, options, session) {
     // under the next one. The header says when the project is at another stage (movedNote).
     const viewStage = stage ?? (view.STAGES.includes(params.get("stage")) ? params.get("stage")
       : view.STAGES.includes(project.stage) ? project.stage : "activate");
-    const [readiness, gates, revision, revisions, headReadiness] = await Promise.all([
+    const [readiness, gates, revision, revisions, headReadiness, toolScope] = await Promise.all([
       apiNativeRequest(projectPath(`/readiness?stage=${viewStage}`)).then((data) => one(data, "readiness")),
       apiNativeRequest(projectPath("/gates")).then((data) => listOf(data, "gates")),
       // The resolved view (P2-42): Adapt's derived parts put back and checked by Studio; the stored form binds them by sha256.
@@ -292,7 +292,12 @@ function mountProject(projectId, options, session) {
       apiNativeRequest(projectPath("/revisions")).then((data) => listOf(data, "revisions")),
       // Viewing another stage, the route draws the project's own stage from that stage's readiness (a hold, a release
       // this Studio cannot make), as Home and the Build page do; a failed read only leaves that waypoint less precise.
-      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), error => optionalRead(error, null))
+      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), error => optionalRead(error, null)),
+      viewStage === "assemble" && project.agentId
+        ? apiNativeRequest("/api/v1/native-tasks/options?agentId=" + encodeURIComponent(project.agentId))
+          .then(data => data?.agentId === project.agentId && data.executionBlocked === false && !data.demo &&
+            Array.isArray(data.scope?.tools) ? data.scope : null, error => optionalRead(error, null))
+        : null
     ]);
     // A revision past the head read above landed between the reads; the next load shows it.
     const atStage = revisions.filter((row) => row.stage === viewStage && Number.isSafeInteger(row.revisionNo) && row.revisionNo <= project.revisionNo)
@@ -302,7 +307,7 @@ function mountProject(projectId, options, session) {
       : one(await apiNativeRequest(projectPath(`/revisions/${stageNo}/resolved`)), "revision");
     // Whether Studio's recorded understanding was made for the answers shown: after a reload Confirm binds the head shown then.
     const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
-    return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent };
+    return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent, toolScope };
   }
   async function readLater(project) {
     // The first panel is actionable before the slower detail requests finish.
@@ -503,6 +508,10 @@ function mountProject(projectId, options, session) {
         const edited = [...scope.querySelectorAll("form[data-a4-answers] textarea[name]")]
           .filter((field) => field.value.trim() !== field.defaultValue.trim());
         if (edited.length === 0) throw new Error("No answer was changed. Nothing was sent.");
+        if (stage === "assemble" && value("path") === "native" && value("autonomy") === "act_with_approval" &&
+            (!value("tools") || value("tools") === "[]" || !state.toolScope?.ready)) {
+          throw new Error("Choose the tools this task needs or select Give advice only. Nothing was sent.");
+        }
         return { ...post("Save answers", stagePath("answers"), { expectedHeadSeq: answerBase ?? state.project.headSeq, clientRequestId: uuid(),
           answers: edited.map((field) => ({ questionId: field.name, value: field.value.trim() ? answerValue(field) : null })) }, [], () => dropAnswerDrafts(card)), answers: true };
       }

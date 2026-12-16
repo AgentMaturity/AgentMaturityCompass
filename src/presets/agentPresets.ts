@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -82,6 +83,9 @@ const presetSchema = z
     compaction: compactionPolicySchema.optional(),
     /** Which tool seam the run composes. Closed on purpose. */
     tools: z.enum(["workspace", "echo", "none"]).optional(),
+    /** A4 pins both the signed policy and the names selected from it. Omitted on legacy presets. */
+    toolNames: toolNamesSchema.optional(),
+    toolsDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     /** How a tool call is dispatched. */
     toolMode: z.enum(["native", "code"]).optional(),
     persona: z.string().min(1).optional(),
@@ -94,6 +98,9 @@ const presetSchema = z
   // `.strict()` is the load-bearing call in this file. See the module note.
   .strict()
   .superRefine((preset, context) => {
+    if ((preset.toolNames !== undefined) !== (preset.toolsDigest !== undefined) ||
+        (preset.toolNames && (preset.tools !== "workspace" || preset.approveTools !== "WRITE_HIGH" || preset.delegate?.enabled || preset.toolMode === "code")))
+      context.addIssue({ code: "custom", path: ["toolNames"], message: "A tool selection needs a pinned native workspace, WRITE_HIGH approval and no delegation." });
     const ids = [preset.providerId, ...(preset.fallbacks ?? []).map(route => route.providerId)];
     if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path: ["fallbacks"], message: "each fallback must use a provider the preset does not already name" });
   });

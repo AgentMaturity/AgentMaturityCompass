@@ -13,6 +13,7 @@ import { NATIVE_AUDIO_INPUT_FORMAT, type NativeAudioPart } from "../attachments/
 import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } from "../acp/acpAudioInput.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
 import { nativeSdkLaunch, studioPersonWaitCheck } from "./nativeSdkLaunch.js";
 import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
@@ -69,6 +70,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly trustWorkspace?: boolean;
   /** Pin the signed workspace tool policy for every native tool dispatch. */
   readonly expectedToolsDigest?: string;
+  readonly toolNames?: readonly string[];
   /** Operator-owned file and explicit check IDs; ACP prompts cannot supply commands. */
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
@@ -263,6 +265,12 @@ export class AMCNativeClient {
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
       ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));
+    }
+    if (options.toolNames !== undefined) {
+      const names = toolNamesSchema.safeParse(options.toolNames);
+      if (options.tools !== "workspace" || !options.expectedToolsDigest || !names.success)
+        throw new AMCNativeInputError("Select one or more distinct tools from a pinned workspace policy.");
+      for (const name of names.data) args.push("--workspace-tool", name);
     }
     args.push(...launch.mcpArgs);
     for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace]] as const) if (on === true) args.push(flag);

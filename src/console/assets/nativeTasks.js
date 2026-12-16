@@ -245,12 +245,18 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     }
     for(const check of el("nativeTaskValidationSetup").querySelectorAll("[data-native-validation-id]")) {
       check.disabled = Boolean(task) || mutation || inspecting || reconciling || Boolean(pending) || config.demo || !config.validation.ready
-        || el("nativeTaskTools").value !== "workspace" || !config.scope.ready || !config.scope.tools.some(tool => tool.name === "bash");
+        || el("nativeTaskTools").value !== "workspace" || !config.scope.ready || !canRunCheck(check.dataset.nativeValidationId);
     }
     el("nativeTaskModel").disabled = Boolean(task) || !chosen || chosen.model === "fixed" || mutation || inspecting || reconciling || Boolean(pending);
     // The model name is asked only once a provider that needs one is chosen (the stand-in model has one fixed model).
     el("nativeTaskModel").closest("label").hidden = !chosen || chosen.model === "fixed";
     el("nativeTaskTools").querySelector('option[value="workspace"]').disabled = config.demo || !config.scope.ready;
+  }
+  function canRunCheck(id) {
+    const check = config.validation.checks.find(item => item.id === id);
+    if (!check) return false;
+    const needed = check.requiredTool ?? "bash"; // Older services offered command checks.
+    return (!task?.toolNames || task.toolNames.includes(needed)) && config.scope.tools.some(tool => tool.name === needed);
   }
   function controls() {
     if (disposed) return;
@@ -261,7 +267,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
         && (!task || task.toolsDigest === config.scope.digest)))
       && (!(task?.validationSelection || selectedChecks.length) || (config.validation.ready
         && (task?.validationSelection?.configSha256 || selectedChecksDigest) === config.validation.configSha256
-        && el("nativeTaskTools").value === "workspace" && config.scope.tools.some(tool => tool.name === "bash")));
+        && el("nativeTaskTools").value === "workspace" && (task?.validationSelection?.checkIds || selectedChecks).every(canRunCheck)));
     const detached = el("nativeTaskDetached");
     const optional = config?.detachedAvailable === true && !task;
     el("nativeTaskDetachedChoice").hidden = !optional;

@@ -32,6 +32,7 @@ export interface NativeTaskStart {
   readonly model?: string;
   readonly tools: "none" | "workspace";
   readonly toolsDigest?: string;
+  readonly toolNames?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
   readonly prompt: string;
   readonly maxSteps?: number;
@@ -62,7 +63,7 @@ export interface NativeTaskInputCapabilities {
 export interface NativeTaskValidationSelection { readonly configSha256: string; readonly checkIds: readonly string[] }
 export interface NativeTaskValidationConfiguration {
   readonly ready: boolean; readonly configSha256: string | null;
-  readonly checks: readonly { readonly id: string; readonly title: string }[]; readonly message: string;
+  readonly checks: readonly { readonly id: string; readonly title: string; readonly requiredTool: "fs.read" | "bash" }[]; readonly message: string;
 }
 export interface NativeTaskValidationOutput {
   readonly checkId: string; readonly outputEventId: string; readonly payloadSha256: string;
@@ -136,6 +137,7 @@ export interface NativeTaskView {
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
   readonly toolsDigest: string | null;
+  readonly toolNames?: readonly string[];
   readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;
   readonly validationSelection: NativeTaskValidationSelection | null;
   readonly validation: NativeValidationResult;

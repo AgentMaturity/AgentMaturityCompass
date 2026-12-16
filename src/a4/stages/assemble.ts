@@ -15,6 +15,7 @@ import { checkToolsetReadiness } from "../../agent/agentToolset.js";
 import { loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
 import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus } from "../../enforce/resourceManifest.js";
 import { typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
+import { toolNamesSchema } from "../../agent/nativeToolSelection.js";
 import { isActionClass } from "../../governor/actionCatalog.js";
 import { openLedger } from "../../ledger/ledger.js";
 import { listMechanicProfiles } from "../../mechanic/profiles.js";
@@ -131,7 +132,7 @@ async function understandFacts(ctx: A4ProducerContext) {
     scope: { ready: configuration.scope.ready, digest: configuration.scope.digest, message: configuration.scope.message.slice(0, 300),
       tools: configuration.scope.tools.map((tool) => ({ name: tool.name, actionClass: tool.actionClass })) },
     limits: configuration.limits,
-    validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map((check) => check.id) },
+    validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map(({ id, requiredTool }) => ({ id, requiredTool })) },
     shellOptIn: ctx.native?.service.shellOptIn ?? null
   };
   const outcomeUnknown = attempt(() => {
@@ -262,12 +263,15 @@ function explainStep(ctx: A4ProducerContext): A4ProducerResult {
 }
 
 /** Aspire's typed-graph draft with the agent node's permissions and capabilities for this plan. */
-function revisedGraph(ctx: A4ProducerContext, tools: "none" | "workspace", scopeTools: ReadonlyArray<{ actionClass: string }>, capabilities: readonly string[]) {
+function revisedGraph(ctx: A4ProducerContext, tools: "none" | "workspace", scopeTools: ReadonlyArray<{ name: string; actionClass: string }>, capabilities: readonly string[], digest?: string) {
   const parsed = typedMultiAgentGraphSchema.safeParse(aspireSpecOf(ctx.state).spec.graph);
   if (!parsed.success) throw fail(409, "A4_NOT_READY", "Aspire's solution sketch is not a typed multi-agent graph; reopen Aspire.", { reasonCodes: ["TYPED_GRAPH_INVALID"] });
   const permissions = tools === "none" ? ["READ_ONLY"] : [...new Set(["READ_ONLY", ...scopeTools.map((tool) => tool.actionClass).filter(isActionClass)])];
+  const selected = digest ? { tools: scopeTools.map(tool => ({
+    toolId: tool.name, permission: tool.actionClass, policyRefs: ["tools.yaml:sha256:" + digest]
+  })) } : {};
   return typedMultiAgentGraphSchema.parse({ ...parsed.data, createdAt: new Date(ctx.now).toISOString(),
-    nodes: parsed.data.nodes.map((node) => node.nodeId === "agent" ? { ...node, permissions, description: capabilities.join("; ").slice(0, 2000) || node.description } : node) });
+    nodes: parsed.data.nodes.map((node) => node.nodeId === "agent" ? { ...node, permissions, ...selected, description: capabilities.join("; ").slice(0, 2000) || node.description } : node) });
 }
 
 /**
@@ -299,12 +303,23 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     throw fail(409, "A4_NOT_READY", `Studio does not offer the provider ${provider.provider}.`, { reasonCodes: ["ANSWER_INVALID:providers"] });
   }
   const capabilities = listValue(values.get("capabilities"));
-  const scopeTools = config?.scope.tools ?? [];
+  const available = config?.scope.tools ?? [];
+  const chosenTools = listValue(values.get("tools"));
+  // Pin names as well as the policy. A later change in runtime support must never expand a reviewed build.
+  const restricted = native && tools === "workspace";
+  const scopeTools = restricted && chosenTools.length ? available.filter(tool => chosenTools.includes(tool.name)) : available;
+  const toolNames = scopeTools.map(tool => tool.name).sort();
+  const digest = config?.scope.digest;
+  if (restricted && (!digest || !toolNamesSchema.safeParse(toolNames).success ||
+      (chosenTools.length > 0 && chosenTools.length !== toolNames.length))) {
+    throw fail(409, "A4_NOT_READY", "Choose available signed tools or select Give advice only. Review each tool once, then propose again.",
+      { reasonCodes: ["ANSWER_INVALID:tools"] });
+  }
+  const selection = restricted ? { toolNames, toolsDigest: digest, approveTools: "WRITE_HIGH" } : {};
   const askedChecks = listValue(values.get("validation"));
-  // Checks run as public checks with the signed workspace bash: without it, or absent from the operator's config, a check
-  // is listed unsupported and left out of the plan, so an acknowledged one is really skipped (never a start Studio refuses).
-  const bash = scopeTools.some((tool) => tool.name === "bash");
-  const checkIds = askedChecks.filter((id) => bash && (config?.validation.checks ?? []).includes(id));
+  // A file check only needs fs.read. Never widen a selection to run a requested check.
+  const requiredTool = (id: string) => config?.validation.checks.find(check => check.id === id)?.requiredTool;
+  const checkIds = askedChecks.filter(id => scopeTools.some(tool => tool.name === requiredTool(id)));
   const limits = config?.limits ?? null;
   const brief = (aspireSpecOf(ctx.state).spec.brief ?? {}) as { agentName?: unknown };
   const agentName = typeof brief.agentName === "string" ? brief.agentName : agentId;
@@ -314,7 +329,6 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     ...capabilities.map((capability) => `- ${promptText(capability)}`)].join("\n")).slice(0, 4000).join("");
   const declared = workflowPlanOf(values.get("workflow"), values.get("autonomy"));
   const workflow = declared === null || "error" in declared ? null : workflowTask(declared, facts.workflowTool, native);
-  const chosenTools = listValue(values.get("tools"));
   const framework = SCAFFOLD_FRAMEWORK[claim.path];
   const unsupported = [
     // A foreign child runs only under spawnSubagent from a parent session; Studio's native tasks compose no delegation.
@@ -323,12 +337,11 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     ...listValue(values.get("connectors")).map((name) => ({ id: `connector:${name.slice(0, 64)}`, what: `MCP connector ${name}`, key: "NOT_MOUNTED_IN_NATIVE_TASKS" })),
     ...chosenTools.filter((name) => !scopeTools.some((tool) => tool.name === name))
       .map((name) => ({ id: `tool:${name.slice(0, 64)}`, what: `tool ${name}`, key: "NOT_IN_SIGNED_SCOPE" })),
-    // The session, the preset and the graph's permissions all take the whole signed scope: a narrower list is not enforced.
-    ...(tools === "workspace" && chosenTools.length > 0 && scopeTools.some((tool) => !chosenTools.includes(tool.name))
-      ? [{ id: "tool-subset", what: `the listed tools (${chosenTools.length}) are not enforced as a subset: the graph's permissions and the build session take all ${scopeTools.length} tools of the signed scope`,
-        key: "NATIVE_TASKS_WHOLE_SCOPE" }] : []),
+    // A hand-off to another runtime has no AMC build session to enforce a narrower list.
+    ...(!native && tools === "workspace" && chosenTools.length > 0
+      ? [{ id: "tool-subset", what: "This external integration must enforce its own tool selection.", key: "EXTERNAL_TOOL_SELECTION" }] : []),
     ...askedChecks.filter((id) => !checkIds.includes(id)).map((id) => ({ id: `check:${id.slice(0, 64)}`, what: `validation check ${id}`,
-      key: (config?.validation.checks ?? []).includes(id) ? "VALIDATION_SCOPE_REQUIRED" : "NOT_IN_VALIDATION_CONFIG" })),
+      key: requiredTool(id) ? "VALIDATION_SCOPE_REQUIRED" : "NOT_IN_VALIDATION_CONFIG" })),
     ...(workflow === null ? [] : [{ id: "workflow", what: `workflow ${workflow.plan.id} (${workflow.agents} delegated task(s))`, key: workflow.key }])
   ];
   const plan = [
@@ -358,13 +371,13 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     : { state: status.state, manifestId: status.active?.manifestId ?? null, resourcesSha256: status.active?.resourcesSha256 ?? null, nextAction: status.nextAction };
   const { build: _build, review: _review, ...carried } = spec;
   const next = { ...carried, answers, schema: ASSEMBLE_SPEC_SCHEMA, answersDigest: answersDigestOf(answers), path: claim.path, claim,
-    graph: revisedGraph(ctx, tools, scopeTools, capabilities),
+    graph: revisedGraph(ctx, tools, scopeTools, capabilities, restricted ? digest ?? undefined : undefined),
     preset: native ? { id: presetIdOf(agentId), description: `A4 Assemble preset for agent ${agentId}`, model: provider.model ?? "stub", providerId: provider.provider,
-      maxSteps: limits?.maxSteps ?? 8, maxTokens: limits?.maxTokens ?? 1024, tools, toolMode: "native" } : null,
-    session: native ? { provider: provider.provider, model: provider.model, tools, toolsDigest: tools === "workspace" ? config!.scope.digest : null,
+      maxSteps: limits?.maxSteps ?? 8, maxTokens: limits?.maxTokens ?? 1024, tools, toolMode: "native", ...selection } : null,
+    session: native ? { provider: provider.provider, model: provider.model, tools, toolsDigest: restricted ? digest : null, ...(restricted ? { toolNames } : {}),
       maxSteps: limits?.maxSteps ?? 8, maxTokens: limits?.maxTokens ?? 1024 } : null,
     plan, unsupported,
-    resourcePlan: { kinds: ["graph"], note: "A build session with workspace tools may change any resource its signed scope allows; Review lists Enforce's diff." },
+    resourcePlan: { kinds: ["graph"], note: restricted ? "This session can use only the listed tools within the signed policy. Review the changes before approval." : "Check the proposed graph and changes before approval." },
     validationPlan: { checkIds, configSha256: checkIds.length > 0 ? config?.validation.configSha256 ?? null : null },
     notes: { existingSystems: listValue(values.get("existingSystems")), budget: textValue(values.get("budget")) },
     baseline, claimBoundary: ASSEMBLE_CLAIM_BOUNDARY };

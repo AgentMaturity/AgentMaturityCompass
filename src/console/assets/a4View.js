@@ -341,6 +341,8 @@ export function renderConversation(ctx) {
   const understand = stepOffer(allowed.understand, ctx, "understand");
   const answered = new Map(answers.map((answer) => [answer.questionId, answer]));
   const open = questions.filter((question) => !answered.has(question.id));
+  const inMainForm = question => question.required !== false || (ctx.stage === "assemble" && question.id === "tools");
+  const optional = open.filter(question => !inMainForm(question));
   const field = (question) => {
     const answer = answered.get(question.id);
     const lines = Array.isArray(answer?.value) && answer.value.every(entry => typeof entry === "string" && !/[\r\n]/.test(entry));
@@ -371,8 +373,8 @@ export function renderConversation(ctx) {
   return `${staleBanner}<h4>Ask</h4>
     ${answers.length ? `<details data-a4-open="answers"><summary>${answers.length} answered (${notMine} carried or inferred);
       ${open.length} still need an answer</summary>${list(answers.map(answerRow), "")}</details>` : ""}
-    <form class="a4-form" data-a4-answers>${open.filter((question) => question.required !== false).map(field).join("")}${open.some((question) => question.required === false)
-      ? `<details class="more-info" data-a4-open="optional"><summary>Optional questions (${open.filter((question) => question.required === false).length})</summary>${open.filter((question) => question.required === false).map(field).join("")}</details>` : ""}${change.length
+    <form class="a4-form" data-a4-answers>${open.filter(inMainForm).map(field).join("")}${optional.length
+      ? `<details class="more-info" data-a4-open="optional"><summary>Optional questions (${optional.length})</summary>${optional.map(field).join("")}</details>` : ""}${change.length
       ? `<details data-a4-open="change-answers"><summary>Change my answers</summary>${change.map(field).join("")}</details>` : ""}
       ${answerDrift ? `<p class="status-bad">${ANSWER_CHANGED}.</p>` : ""}
       <details class="more-info" data-a4-open="saving"><summary>What happens when I save?</summary><p class="muted">${RESTARTS} ${IN_RECORD}</p>${ctx.exampleOffered && open.length

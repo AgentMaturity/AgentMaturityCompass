@@ -107,6 +107,82 @@ async function idle(s: NativeTaskService, id: string, who = actor): Promise<Nati
   }
 }
 
+test("Studio refuses invalid tool choices before starting or signing a task", async () => {
+  const policy = defaultToolsConfig();
+  policy.tools.allowedTools = [{ name: "fs.read", actionClass: "READ_ONLY" }];
+  initToolsConfig(root, policy);
+  initBudgets(root, "default"); initApprovalPolicy(root);
+  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+  const owner = { ...actor, demo: false };
+  const s = service();
+  const { scope } = await s.configuration(owner);
+  expect(scope.ready).toBe(true);
+  const selection = { ...input(), tools: "workspace" as const, toolsDigest: scope.digest!, toolNames: ["fs.read"] };
+  for (const invalid of [{ ...input(), toolNames: ["fs.read"] }, { ...selection, toolNames: [] },
+    { ...selection, toolNames: ["fs.read", "fs.read"] }, { ...selection, toolNames: [""] }, { ...selection, detached: true as const }])
+    await expect(s.start(owner, invalid)).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+  for (const stale of [{ ...selection, toolNames: ["fs.write"] }, { ...selection, toolNames: ["fs.read", "fs.write"] },
+    { ...selection, toolsDigest: "0".repeat(64) }])
+    await expect(s.start(owner, stale)).rejects.toMatchObject({ code: "NATIVE_SCOPE_CHANGED" });
+  expect(s.list(owner)).toEqual([]);
+  expect(rows().filter(row => row.event_type === "request/header")).toHaveLength(0);
+}, 30_000);
+
+test("a checked tool selection narrows the actual model request, including restart and fork", async () => {
+  const { readEventPayload } = await import("../src/session/eventPayload.js");
+  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
+  const policy = defaultToolsConfig();
+  policy.tools.allowedTools = [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "glob", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ];
+  initToolsConfig(root, policy);
+  initBudgets(root, "default"); initApprovalPolicy(root);
+  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+  const owner = { ...actor, demo: false };
+  const s = service();
+  const { scope } = await s.configuration(owner);
+  expect(scope.ready).toBe(true);
+  expect(scope.tools.map(t => t.name).sort()).toEqual(["fs.read", "fs.write", "glob"]);
+  const selected = ["fs.read"];
+  const request = { ...input(), tools: "workspace" as const, toolsDigest: scope.digest!, toolNames: selected };
+  const starting = s.start(owner, request);
+  selected.push("fs.write");
+  const task = await starting;
+  const { parseRequestHeaderMeta } = await import("../src/session/requestHeaderMeta.js");
+  const recorded = (id: string | null) => {
+    const events = rows(id);
+    return events.filter(item => item.event_type === "request/header").map(header => {
+      const item = parseRequestHeaderMeta(header.meta_json);
+      const row = events.find(e => e.event_type === "request/tools" && e.id === item?.toolSchemaEventId);
+      if (!row) throw new Error("Missing requested tool list");
+      expect(row.writer_sig).not.toBe("unsigned");
+      expect(row.payload_sha256).toBe(item?.toolSchemaSha256);
+      const raw = readEventPayload(root, row, { maxBytes: 4_000_000 });
+      if (raw.status !== "ok") throw new Error("Missing request tools");
+      return parseToolSchemas(raw.bytes)?.map(tool => tool.name);
+    });
+  };
+  const first = await idle(s, task.taskId, owner);
+  expect(first.toolNames).toEqual(["fs.read"]);
+  expect(recorded(first.sessionId)).toEqual([["fs.read"]]);
+  await expect(s.start(owner, request)).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+  await s.release(owner, task.taskId, first.revision);
+  await s.close();
+  const next = service();
+  const resumed = await next.resume(owner, task.taskId, first.revision);
+  expect(resumed.toolNames).toEqual(["fs.read"]);
+  await next.turn(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: resumed.revision, prompt: "One more fictional request." });
+  const after = await idle(next, task.taskId, owner);
+  expect(recorded(after.sessionId)).toEqual([["fs.read"], ["fs.read"]]);
+  const child = await next.fork(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: after.revision });
+  expect(child.toolNames).toEqual(["fs.read"]);
+  await next.turn(owner, child.taskId, { clientRequestId: randomUUID(), expectedRevision: child.revision, prompt: "A third fictional request." });
+  expect(recorded((await idle(next, child.taskId, owner)).sessionId).flat()).toEqual(["fs.read"]);
+  expect((await next.configuration(owner)).scope.tools).toEqual(scope.tools);
+}, 120_000);
+
 test.each(["sqlite", "jsonl"] as const)("Studio resume reports unrelated orphan sessions on %s", async backend => {
   openSessionEventStore(root, backend).close();
   const s = service();

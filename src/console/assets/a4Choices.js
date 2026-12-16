@@ -28,6 +28,7 @@ const help = {
   stations: "Choose every sector this agent will work in. Use a second sector if the work crosses industries.",
   governance: "Choose regulated for a high or critical risk project that needs stronger review.",
   autonomy: "Start with advice if the agent only needs to answer. Tools can change things in your workspace.",
+  tools: "With approval, select only what the agent needs. Every tool call needs approval. Give advice only uses no tools.",
   path: "Choose the way this agent will run. Check which actions AMC can see and stop before you rely on it.",
   target: "AMC prepares the deployment files. A person still needs to apply them.",
   jurisdictions: "Leave this blank to use the markets from Aspire. Choose “I’m not sure” to record that the location needs checking.",
@@ -44,6 +45,29 @@ const title = value => value.charAt(0).toUpperCase() + value.slice(1);
 const words = term => Object.hasOwn(labels, term) ? labels[term] : title(term.replaceAll("_", " ").replaceAll("-", " "));
 export const labelFor = term => term.includes(".") ? term.split(".").map(words).join(" · ") : words(term);
 
+const toolLabels = {
+  "fs.read": "Read files", "fs.write": "Write files", "fs.edit": "Edit files", apply_patch: "Apply file changes",
+  ls: "List a folder", glob: "Find files by name", grep: "Search text in files", bash: "Run a command",
+  tool_search: "Find tools", memory_search: "Search memory", ask_user: "Ask you a question",
+  web_fetch: "Read a web page", web_search: "Search the web", todo: "Track tasks", plan: "Plan work",
+  plan_exit: "Ask to finish planning", "skill.load": "Read a skill", get_goal: "Read the current goal",
+  job_start: "Start a job", job_list: "List jobs", job_output: "Read job output", job_kill: "Stop a job",
+  terminal_open: "Open a terminal", terminal_list: "List terminals", terminal_read: "Read terminal output",
+  terminal_send: "Send terminal input", terminal_signal: "Signal a terminal", terminal_resize: "Resize a terminal",
+  terminal_close: "Close a terminal", acp_delegate: "Ask another agent", acp_delegate_permission: "Review another agent’s request"
+};
+export const toolLabel = name => Object.hasOwn(toolLabels, name) ? toolLabels[name] + " (" + name + ")" : name;
+const choiceLabel = (id, name) => id === "tools" ? toolLabel(name) : labelFor(name);
+
+function toolDetails(ctx, name) {
+  const tool = ctx.toolScope.tools.find(item => item.name === name);
+  if (!tool) return "";
+  const limits = [["Paths", tool.paths], ["Excluded", tool.deniedPaths], ["Hosts", tool.hosts], ["Programs", tool.binaries]]
+    .filter(([, items]) => Array.isArray(items) && items.length)
+    .map(([label, items]) => label + " " + items.join(", "));
+  return '<small class="a4-q-help muted">' + [tool.actionClass, ...limits].map(esc).join(" · ") + "</small>";
+}
+
 function entries(raw) {
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split("\n") : [];
   return list.filter(value => typeof value === "string").map(value => value.trim()).filter(Boolean);
@@ -51,6 +75,10 @@ function entries(raw) {
 
 function choices(ctx, question) {
   const id = question.id;
+  if (ctx.stage === "assemble" && id === "tools") {
+    const values = ctx.toolScope?.ready ? ctx.toolScope.tools.map(tool => tool.name) : [];
+    return { values, single: false, uncertain: false };
+  }
   if (ctx.stage === "adapt" && id === "primaryStation") {
     const carried = entries(ctx.answers.find(row => row.questionId === "stations")?.value);
     const stations = ctx.options?.choices?.aspire?.stations ?? [];
@@ -78,6 +106,8 @@ export function choiceField(ctx, question, answer, label) {
   const spec = choices(ctx, question);
   if (!spec || !canDisplay(answer, spec)) return null;
   const id = esc(question.id);
+  if (id === "tools" && !spec.values.length) return `<div class="a4-q-label">${esc(label)}</div>
+    <p class="muted">No approved tools are available. Choose Give advice only or ask an owner to check workspace setup.</p>`;
   if (spec.values.length === 0) return `<div class="a4-q-label">${esc(label)}</div><p class="muted">${question.id === "primaryStation" ?
     "Finish Understand to bring over your sectors from Aspire. Then choose the main one here." : "There are no choices for this question yet."}</p>`;
   const options = spec.uncertain ? [...spec.values, "unknown"] : spec.values;
@@ -89,10 +119,10 @@ export function choiceField(ctx, question, answer, label) {
       ${options.map(value => `<option value="${esc(value)}">${esc(labelFor(value))}</option>`).join("")}</select>`
     : `<details data-a4-open="choice-${id}"><summary><span data-choice-summary>Choose all that apply</span></summary>
       <div class="a4-choice-list">${options.map(value => `<label><input type="checkbox" data-choice data-choice-focus="${id}-${esc(value)}"
-        value="${esc(value)}"${value === required ? " disabled data-pack-station" : ""}><span>${esc(labelFor(value))}${value === required ? " (required by this pack)" : ""}</span></label>`).join("")}</div>
+        value="${esc(value)}"${value === required ? " disabled data-pack-station" : ""}><span>${esc(choiceLabel(id, value))}${id === "tools" ? toolDetails(ctx, value) : ""}${value === required ? " (required by this pack)" : ""}</span></label>`).join("")}</div>
       <button class="secondary" type="button" data-choice-clear data-choice-focus="${id}-clear">${required ? "Clear other selections" : "Clear selection"}</button></details>`;
   return `<fieldset class="a4-choices" data-choice-group="${id}"><legend><span class="a4-q-label" id="a4-choice-${id}">${esc(label)}</span>
-    ${question.required ? "(required)" : "(optional)"}</legend>
+    ${question.required ? "(required)" : id === "tools" ? "(for tool use)" : "(optional)"}</legend>
     ${hint ? `<small class="a4-q-help muted">${esc(hint)}</small>` : ""}${field}${body}</fieldset>`;
 }
 
@@ -101,7 +131,7 @@ export function answerSummary(ctx, answer) {
   if (answer.value == null) return "No answer yet";
   const question = ctx.questions.find(row => row.id === answer.questionId);
   const spec = question && choices(ctx, question);
-  if (spec && canDisplay(answer, spec)) return entries(answer.value).map(labelFor).join(", ");
+  if (spec && canDisplay(answer, spec)) return entries(answer.value).map(value => choiceLabel(question.id, value)).join(", ");
   if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return answer.value.join(", ");
   return shown(answer.value);
 }
@@ -138,7 +168,7 @@ export function bindChoices(root, focus) {
       if (select) select.value = current[0] ?? "";
       else {
         for (const item of items) item.checked = current.includes(item.value);
-        summary.textContent = current.length ? current.map(labelFor).join(", ") : "Choose all that apply";
+        summary.textContent = current.length ? current.map(value => choiceLabel(group.dataset.choiceGroup, value)).join(", ") : "Choose all that apply";
         clear.disabled = !current.some(value => value !== required);
       }
     };

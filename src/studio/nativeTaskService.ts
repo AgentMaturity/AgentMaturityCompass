@@ -18,6 +18,7 @@ import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credenti
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
+import { matchesToolSelection } from "../agent/nativeToolSelection.js";
 import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
@@ -143,10 +144,13 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     }
   }
   function assertToolPin(d: NativeTaskDescriptor): void {
-    assertNativeTaskValidationPin(validationConfig, d.validation);
+    const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
-      if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
+      const names = d.toolNames;
+      if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest ||
+          (names && (!matchesToolSelection(snapshot, d.toolsDigest ?? undefined, names) ||
+            needed?.some(name => !names.includes(name))))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
         "The signed workspace tool scope changed. Review the current scope and create a new task; this task cannot silently adopt new grants.");
     }
   }
@@ -196,7 +200,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // P2-25: that user roots the signed delegation chain the lease binds (lease v2).
       lease = issueSessionLease({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: d.agentId, workOrderId: d.taskId,
         principalKey: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : null,
-        ttlMs: LIMITS.lifetimeMs, scopes: ["toolhub:execute"], executeActionClasses: [...new Set(scope.tools.map(t => t.actionClass).filter(isActionClass))],
+        ttlMs: LIMITS.lifetimeMs, scopes: ["toolhub:execute"], executeActionClasses: [...new Set(scope.tools
+          .filter(tool => !d.toolNames || d.toolNames.includes(tool.name)).map(t => t.actionClass).filter(isActionClass))],
         routeAllowlist: ["/native-task"], modelAllowlist: [d.model ?? d.provider], maxTokensPerMinute: d.maxTokens, maxRequestsPerMinute: d.maxSteps, maxCostUsdPerDay: null });
     } catch (error) {
       if (error instanceof LeasePrincipalRefused) throw new NativeTaskServiceError("PRINCIPAL_UNRESOLVED", 409, `${error.message}. Nothing was started. Sign in as an active workspace user.`);
@@ -257,6 +262,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
 
 
     const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
@@ -337,6 +343,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.tools === "workspace" ? { approveTools: "WRITE_HIGH", approveRisk: "high" as const } : {}),
       ...(trial || d.detached ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
+      ...(d.toolNames ? { toolNames: d.toolNames } : {}),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: amcHome, credentialsFile: file,
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId), () => ({ workspace, ...entry.descriptor })));
@@ -520,10 +527,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         preparedInput = prepareNativeTaskInput(input, input.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
         const needed = assertNativeTaskValidationPin(validationConfig, input.validation);
-        if (input.validation) {
+        if (input.validation || input.toolNames) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
-          if (actor.demo || input.tools !== "workspace" || !tools.signatureValid || tools.digestSha256 !== input.toolsDigest
-            || !needed?.every(name => selectSupportedNativeTools(tools).some(tool => tool.name === name)))
+          if (input.toolNames && !matchesToolSelection(tools, input.toolsDigest, input.toolNames))
+            throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "Choose tools from the current signed workspace policy.");
+          if (input.validation && (actor.demo || input.tools !== "workspace" || !tools.signatureValid || tools.digestSha256 !== input.toolsDigest
+            || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && selectSupportedNativeTools(tools).some(tool => tool.name === name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
         }
         assertNativeStorageAdmission(workspace); capacity();
@@ -535,6 +544,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
+          ...(input.toolNames ? { toolNames: [...input.toolNames] } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
@@ -715,6 +725,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
           sessionId: null, provider: parent.provider, model: parent.model, tools: parent.tools, toolsDigest: parent.toolsDigest,
+          ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
           ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps, maxTokens: parent.maxTokens,
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId: parentSession },
           submissions: [{ clientRequestId, bodyHash, revision: 1 }] };

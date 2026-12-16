@@ -40,7 +40,7 @@ export function a4Workspace(options: { solo?: boolean } = {}): A4Workspace {
 
 /** One Studio native task service per workspace, as Studio holds one (Assemble's Understand and Build read it). */
 const services = new Map<string, NativeTaskService>();
-function serviceFor(workspace: string): NativeTaskService {
+export function serviceFor(workspace: string): NativeTaskService {
   if (!services.has(workspace)) services.set(workspace, createNativeTaskService({ workspace }));
   return services.get(workspace)!;
 }

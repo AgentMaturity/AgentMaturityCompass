@@ -1,12 +1,49 @@
 // Run a task (studio-ui "run" slice): the task's route comes from the task's own fields only, and the result's chips
 // open the full notices.
 import { describe, expect, test } from "vitest";
-import { taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
+import { choiceField, answerSummary } from "../../src/console/assets/a4Choices.js";
+import { renderTaskScope, taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
   STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel, renderTaskVerification } from "../../src/console/assets/nativeTasksView.js";
 import { nativeEvidenceVerdict } from "../../src/studio/nativeTaskVerdict.js";
 
 const base = { state: "idle", turnEndReason: "complete", approvals: [], history: { status: "authenticated" }, verification: "not-verified" };
 const states = (task: unknown, options?: { stale?: boolean }) => taskRouteSteps(task, options).map((step: { state: string }) => step.state);
+
+const readTools = [
+  { name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/notes/**"] },
+  { name: "fs.write", actionClass: "WRITE_LOW", paths: ["./workspace/output/**"] }
+].map(tool => ({ ...tool, deniedPaths: [], hosts: [], binaries: [] }));
+
+test("A4 shows only the current signed choices and the exact tools covered by approval", () => {
+  const tools = { id: "tools", required: false };
+  const ctx = { stage: "assemble", toolScope: { ready: true, tools: readTools }, questions: [tools] };
+  const saved = { questionId: "tools", value: ["fs.read"] };
+  const picker = choiceField(ctx, tools, saved, "Tools");
+  expect(picker).toContain('data-choice-group="tools"');
+  expect(picker).toContain("Read files");
+  expect(picker).toContain('value="fs.read"');
+  expect(picker).toContain('value="fs.write"');
+  expect(picker).not.toContain('value="bash"');
+  expect(picker).toContain("./workspace/notes/**");
+  expect(picker).toContain("WRITE_LOW");
+  expect(answerSummary(ctx, saved)).toBe("Read files (fs.read)");
+  expect(choiceField({ ...ctx, toolScope: null }, tools, null, "Tools")).toContain("Give advice only");
+  expect(choiceField({ ...ctx, toolScope: { ready: false, tools: readTools } }, tools, null, "Tools")).not.toContain('value="fs.write"');
+});
+
+test("a selected read-only task shows no other grants or paths after reopening", () => {
+  const task = { ...base, tools: "workspace", toolNames: ["fs.read"], toolsDigest: "a".repeat(64) };
+  const config = { scope: { digest: task.toolsDigest, tools: readTools, message: "Signed policy available" } };
+  const html = renderTaskScope(config, "workspace", task);
+  expect(renderTaskIdentity(task)).toContain("fs.read");
+  expect(html).toContain("fs.read");
+  expect(html).toContain("./workspace/notes/**");
+  expect(html).not.toMatch(/fs\.write|workspace\/output/);
+  expect(renderTaskScope(config, "workspace")).toContain("fs.write");
+  const drift = renderTaskScope({ scope: { ...config.scope, digest: "b".repeat(64) } }, "workspace", task);
+  expect(drift).toContain("differs");
+  expect(drift).not.toContain("workspace/notes");
+});
 
 describe("submitButtonLabel", () => {
   test("says Awaiting admission only until Studio acknowledges the submission, then that status is loading", () => {

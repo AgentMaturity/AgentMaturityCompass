@@ -22,6 +22,7 @@ import { resolveCompactionConfig } from "../agent/compaction/promptPressure.js";
 import type { CompactionConfig } from "../agent/loopTypes.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { matchesToolSelection, toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "../setup/nativeMcpConfig.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -141,6 +142,7 @@ export interface AcpStdioInit {
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
+  readonly toolNames?: readonly string[];
   /** A lease the spawning composer minted for this process (P1-67, Studio native tasks); see `AgentToolsetOptions.leaseToken`. */
   readonly leaseToken?: string;
   /** Who started this runtime (P1-78): Studio's task principal; absent, the OS user running it, self-reported. */
@@ -238,7 +240,7 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
 }
 
 function recoveryOnly(session: AgentSessionInit & { sessionId: string }): AgentSessionInit & { sessionId: string } {
-  const { expectedToolsDigest: _pin, validation: _validation, ...base } = session;
+  const { expectedToolsDigest: _pin, toolNames: _tools, validation: _validation, ...base } = session;
   return { ...base, tools: "none", maxSteps: 1, fixedContext: true };
 }
 
@@ -251,6 +253,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const tools = init.tools ?? "none";
   if (tools !== "none" && tools !== "workspace") throw new Error("ACP --tools must be none or workspace.");
   if (init.expectedToolsDigest !== undefined && (tools !== "workspace" || !/^[a-f0-9]{64}$/.test(init.expectedToolsDigest))) throw new Error("A tool policy pin requires workspace tools and an exact SHA-256 digest.");
+  const toolNames = init.toolNames === undefined ? undefined : toolNamesSchema.parse(init.toolNames);
+  if (toolNames && !init.expectedToolsDigest) throw new Error("Choose the signed workspace policy before selecting individual tools.");
+  // Include the exact reviewed names in both identities. Omitting them preserves existing session digests.
+  const toolScope = init.expectedToolsDigest === undefined ? {} :
+    { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}) };
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : 8);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
@@ -289,6 +296,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   let shellRefusal: string | null = null;
   if (tools === "workspace") {
     const snapshot = loadVerifiedToolsConfigSnapshot(init.workspace);
+    if (toolNames && !matchesToolSelection(snapshot, init.expectedToolsDigest, toolNames))
+      throw new Error("A selected tool is no longer available under the signed policy.");
     const additionalCapabilities = mcp.flatMap(entry => entry.review.capabilities);
     const readiness = checkToolsetReadiness(init.workspace, { snapshot, additionalCapabilities, ...shellOptIn });
     shellRefusal = readiness.shell.offered ? null : readiness.shell.reason;
@@ -365,11 +374,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
         ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
         ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
-        ...(init.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: init.expectedToolsDigest }) })),
+        ...toolScope })),
       policyDigest: sha256Hex(JSON.stringify({ tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
-        ...(init.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: init.expectedToolsDigest }) })),
-      tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...(init.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: init.expectedToolsDigest }),
+        ...toolScope })),
+      tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),

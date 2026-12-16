@@ -72,6 +72,7 @@ import type { AgentToolSeam } from "./toolSeam.js";
 import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
 import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
+import { matchesToolSelection, toolNamesSchema } from "./nativeToolSelection.js";
 import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
 export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
 
@@ -104,6 +105,8 @@ export interface AgentToolsetOptions {
   readonly agentId: string;
   /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
   readonly expectedToolsDigest?: string;
+  /** Optional exact names within the reviewed signed scope, independent of the model's instructions. */
+  readonly toolNames?: readonly string[];
   readonly journalAllCalls?: true;
   /** Reviewed implementations mounted by this caller after composition; never inferred from arbitrary policy names. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
@@ -266,6 +269,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // and src/agent/delegationIdentity.ts. Passing `runAs` reads more natural and
   // is the escape; tests/subagentSpawn.test.ts turns red if it happens.
   const { workspace, agentId } = options;
+  const toolNames = options.toolNames === undefined ? undefined : toolNamesSchema.parse(options.toolNames);
+  if (toolNames && !matchesToolSelection(loadVerifiedToolsConfigSnapshot(workspace), options.expectedToolsDigest, toolNames))
+    throw new Error("Choose tools from the reviewed signed workspace policy before starting this task.");
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
   const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
@@ -304,6 +310,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });
   const registry = new ToolRegistry();
+  // Keep this restriction for the registry's lifetime. Late registrations must obey it too.
+  if (toolNames) registry.restrict({ allow: new Set(toolNames) });
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",

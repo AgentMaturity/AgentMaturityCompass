@@ -83,6 +83,51 @@ const reviewer = (over: Record<string, unknown> = {}) => ({
   ...over
 });
 
+it("runs a signed A4 selection under its reviewed approval policy and refuses a changed policy", async () => {
+  const { initApprovalPolicy } = await import("../src/approvals/approvalPolicyEngine.js");
+  const { initBudgets } = await import("../src/budgets/budgets.js");
+  const { writeRuntimeFirewallPolicy } = await import("../src/runtime/firewall.js");
+  const { defaultToolsConfig } = await import("../src/toolhub/toolsSchema.js");
+  const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../src/toolhub/toolhubValidators.js");
+  const { STUB_PROVIDER_MODEL } = await import("../src/agent/stubProvider.js");
+  const { openLedger } = await import("../src/ledger/ledger.js");
+  const { readEventPayload } = await import("../src/session/eventPayload.js");
+  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
+  const cwd = workspace();
+  const config = defaultToolsConfig();
+  config.tools.allowedTools = [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ];
+  initToolsConfig(cwd, config);
+  initBudgets(cwd, "default");
+  initApprovalPolicy(cwd);
+  writeRuntimeFirewallPolicy({ workspace: cwd, mode: "observe" });
+  const toolsDigest = loadVerifiedToolsConfigSnapshot(cwd).digestSha256;
+  const preset = reviewer({ providerId: "stub", model: STUB_PROVIDER_MODEL, toolNames: ["fs.read"], toolsDigest, approveTools: "WRITE_HIGH" });
+  savePresets(cwd, [preset]);
+  const run = (...args: string[]) => spawnSync(process.execPath, [resolve("dist/cli.js"), "agent-loop", "run", "hello",
+    "--preset", "reviewer", "--trust-workspace", ...args], { cwd, encoding: "utf8", timeout: 45_000 });
+  const first = run();
+  expect(first.status, first.stderr + first.stdout).toBe(0);
+  const changedGate = run("--approval-mode", "accept-edits");
+  expect(changedGate.status, changedGate.stderr).toBe(1);
+  expect(changedGate.stderr).toMatch(/reviewed approval/i);
+  config.tools.allowedTools.pop();
+  initToolsConfig(cwd, config);
+  const stale = run();
+  expect(stale.status, stale.stderr).toBe(1);
+  expect(stale.stderr).toMatch(/reviewed (native tool selection|signed workspace policy)/i);
+  const ledger = openLedger(cwd, { readonly: true });
+  try {
+    const requests = ledger.getAllEvents().filter(row => row.event_type === "request/tools");
+    expect(requests).toHaveLength(1);
+    const payload = readEventPayload(cwd, requests[0]!, { maxBytes: 4_000_000 });
+    if (payload.status !== "ok") throw new Error("Missing signed tool list");
+    expect(parseToolSchemas(payload.bytes)?.map(t => t.name)).toEqual(["fs.read"]);
+  } finally { ledger.close(); }
+}, 180_000);
+
 describe("the file that composes agents is signed", () => {
   it("reads presets from a signed file", () => {
     const dir = workspace();

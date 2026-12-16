@@ -627,8 +627,20 @@ framework through a scaffold, connect instructions and a trace import.
   enforces and blocks on failure and a conformance receipt backs the pinned harness versions (the path table names
   them), `preview` when the manifest does not back that claim, `unsupported` when there is no manifest; the framework
   paths are gateway-only previews (P1-54). An unsupported path or plan item stays listed with its
-  key, and the stage completes only after an owner acknowledges it out of scope with a reason. A `tools` answer narrower
-  than the signed scope is listed too (`NATIVE_TASKS_WHOLE_SCOPE`): a native session is granted the whole scope.
+  key, and the stage completes only after an owner acknowledges it out of scope with a reason.
+- **Choose the least access.** Start with **Give advice only** for a writing task. To work with files, choose
+  **Use tools with approval** and select the tools you need. For example, pick **Read files** to check a document.
+  A file digest check needs `fs.read`. A command check needs `bash`. A missing tool never gets added just to run a check.
+  Review the names on the native plan before approving it. Each tool call still needs the signed approval quorum.
+- **What stays fixed.** Native Assemble records the chosen names and signed policy digest in the graph, saved preset and
+  task. The task keeps this limit on resume and fork. A changed policy calls for a new review. A plan created before
+  individual tool selection that asked for fewer tools must be proposed again. Older API clients that omit `tools`
+  with `act_with_approval` request all supported signed tools. New plans list each one. External runtimes must enforce
+  their own selection. A text reply by itself cannot establish that the agent used a tool.
+- **For integrations.** `POST /api/v1/native-tasks` accepts an optional `toolNames` array for an interactive task with
+  `tools: "workspace"` and the matching `toolsDigest`. Use 1 to 64 distinct supported names. An empty selection is invalid.
+  To request no tools, send `tools: "none"` and omit both fields. In ACP, repeat `--workspace-tool` with
+  `--expected-tools-digest`. A saved A4 selection requires the original high-risk approval setting when run from the CLI.
 - **Propose** records the plan: the typed graph with the agent's permissions, tasks by executor (`deterministic`,
   `native_turn`, `workflow`, `human`; `human` is a command for you to run, never run by AMC), the preset, the build session, the
   validation plan and the baseline Enforce manifest, which must be ACTIVE: pending Enforce drift is reviewed in Enforce

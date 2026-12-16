@@ -8,6 +8,7 @@ import { apiNativeRequest } from "./api.js";
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
+import { toolLabel } from "./a4Choices.js";
 import { itemWithRecord, record, say, short } from "./a4Plain.js";
 import { validateNativeTaskPoll } from "./nativeTasks.js";
 
@@ -90,7 +91,11 @@ function renderPlan(ctx) {
   const node = list(spec.graph?.nodes).find((entry) => entry.nodeId === "agent");
   const workflow = list(spec.plan).find((task) => task?.executor === "workflow");
   const steps = list(spec.plan).map((task) => `${task.title}${task.executor === "human" ? " (you do this; AMC never runs it)" : ""}${task.supported ? "" : " (not supported yet)"}`);
-  return `<p>What AMC will do when you press Build:</p>${bullets(steps, "Nothing.")}
+  const access = !spec.session ? "" : spec.session.tools === "none" ? "<p><strong>Advice only</strong> · No workspace tools.</p>"
+    : list(spec.session.toolNames).length
+      ? `<p><strong>Selected tools</strong> · Each call needs approval.</p>${bullets(spec.session.toolNames.map(toolLabel), "")}`
+      : '<p class="status-bad">This earlier plan uses the entire signed tool list. Propose again to choose individual tools.</p>';
+  return `<p>What AMC will do when you press Build:</p>${bullets(steps, "Nothing.")}${access}
     ${list(spec.unsupported).length ? `<p>${list(spec.unsupported).length} part(s) are not supported yet; the record lists them.</p>` : ""}
     ${["plan_proposed", "baseline_manifest", "toolset_ready", "signed_configs_trusted"].map((id) => status(ctx, id)).join("")}
     ${record(`<p class="muted">${esc(spec.claimBoundary ?? "")}</p>
@@ -98,6 +103,7 @@ function renderPlan(ctx) {
     <p class="muted">A human task is a command for you to run; AMC never runs it.</p>${workflow ? renderWorkflow(workflow) : ""}
     <h4>Unsupported items (listed with their key, never hidden)</h4>
     ${table(["Item", "What", "Key"], list(spec.unsupported).map((entry) => [`<code>${esc(entry.id)}</code>`, esc(entry.what), `<code>${esc(entry.key)}</code>`]), "None.")}
+    ${spec.session?.toolsDigest ? `<p>Reviewed tool policy <code>${esc(spec.session.toolsDigest)}</code></p>` : ""}
     <p><strong>Agent permissions in the typed graph:</strong> ${codes(node?.permissions)}</p>
     ${spec.session ? `<p><strong>Build session:</strong> <code>${esc(spec.session.provider)}</code>${spec.session.model ? ` <code>${esc(spec.session.model)}</code>` : ""}
       tools <code>${esc(spec.session.tools)}</code>, at most ${esc(spec.session.maxSteps)} steps per turn</p>` : ""}

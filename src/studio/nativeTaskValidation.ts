@@ -10,6 +10,8 @@ import { loadNativeValidationConfiguration, selectNativeValidationChecks } from 
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import { NativeTaskServiceError, type NativeTaskValidationConfiguration, type NativeTaskValidationSelection, type NativeTaskValidationOutput } from "./nativeTaskTypes.js";
 
+const requiredValidationTool = (command: string) => fileExpectation(command) ? "fs.read" as const : "bash" as const;
+
 export const nativeTaskValidationSelectionSchema = z.object({
   configSha256: z.string().regex(/^[a-f0-9]{64}$/),
   checkIds: z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)).min(1).max(8)
@@ -21,7 +23,7 @@ export function inspectNativeTaskValidation(path: string | undefined, demo: bool
   if (!path) return { ready: false, configSha256: null, checks: [], message: "No public checks are configured by the Studio operator. Validation will be not requested." };
   try {
     const loaded = loadNativeValidationConfiguration(path);
-    return { ready: true, configSha256: loaded.sha256, checks: loaded.config.checks.map(({ id, title }) => ({ id, title })),
+    return { ready: true, configSha256: loaded.sha256, checks: loaded.config.checks.map(({ id, title, command }) => ({ id, title, requiredTool: requiredValidationTool(command) })),
       message: "Select optional public checks. They run after a completed turn using signed tool policy, budgets and approvals. A pass covers only the checks you chose." };
   } catch {
     return { ready: false, configSha256: null, checks: [], message: "The operator's public-check configuration is unavailable. No check commands were exposed or executed." };
@@ -34,7 +36,7 @@ export function assertNativeTaskValidationPin(path: string | undefined, selectio
   if (!path) throw new NativeTaskServiceError("VALIDATION_CHANGED", 409, "The task's public-check configuration is no longer available. Review setup and create a new task.");
   try {
     const plan = selectNativeValidationChecks(loadNativeValidationConfiguration(path, selection.configSha256), selection.checkIds);
-    return plan.checks.map(check => fileExpectation(check.command) ? "fs.read" : "bash");
+    return plan.checks.map(check => requiredValidationTool(check.command));
   }
   catch { throw new NativeTaskServiceError("VALIDATION_CHANGED", 409, "The selected checks no longer match their pinned configuration. Review setup and create a new task; no replacement check was executed."); }
 }

@@ -31,7 +31,7 @@ const refusal = /signed workspace tool policy changed or cannot be verified/;
 const read: ToolDefinition = { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } };
 const write: ToolDefinition = { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } };
 
-function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolean; grants?: ToolDefinition[] } = {}) {
+function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolean; grants?: ToolDefinition[]; toolNames?: readonly string[] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-pinned-tool-schemas-")));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, "project"); mkdirSync(workspace);
@@ -57,6 +57,7 @@ function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolea
   session.startTurn({ trigger: "user" }); session.startStep();
   const tools = agentToolset({ workspace, agentId: "default", sessionId: session.sessionId, recorder: session,
     ...(options.pinned === false ? {} : { expectedToolsDigest: pin }),
+    ...(options.toolNames ? { toolNames: options.toolNames } : {}),
     ...(options.code ? { mode: "code" as const } : {}),
     ...(options.extension ? { additionalCapabilities: [extension] } : {}) });
   cleanups.push(() => tools.close());
@@ -74,6 +75,16 @@ function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolea
   return { workspace, config, pin, session, tools, prepare, step, call,
     names: () => tools.seam.schemas()?.map(schema => schema.name).sort() ?? [] };
 }
+
+test("a named read grant excludes other signed tools from both the offer and execution", async () => {
+  const names = ["fs.read"];
+  const f = fixture({ grants: [write], toolNames: names });
+  names.push("fs.write");
+  expect(f.names()).toEqual(["fs.read"]);
+  expect((await f.call("fs.read", { path: "workspace/review.txt" })).outcome).toBe("OK");
+  expect((await f.call("fs.write", { path: "workspace/copy.txt", content: "Fictional request to copy." })).outcome).toBe("DENIED");
+  expect(existsSync(join(f.workspace, "workspace", "copy.txt"))).toBe(false);
+});
 
 test("an unchanged signed read-only pin still offers and executes its actual read capability", async () => {
   const f = fixture(); const before = readFileSync(toolsConfigPath(f.workspace));

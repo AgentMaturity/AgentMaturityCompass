@@ -13,6 +13,8 @@ const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
 const provider = { type: "string", enum: STUDIO_NATIVE_PROVIDERS };
 const tools = { type: "string", enum: ["none", "workspace"] };
+const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
+  minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
 const prompt = { type: "string", minLength: 1, maxLength: 16384,
   description: "Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected." };
@@ -111,7 +113,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },
     NativeTaskStart: { ...object({ clientRequestId: uuid, agentId: agent, provider, model: { ...string, minLength: 1, maxLength: 200 },
-      tools, toolsDigest: digest, validation: ref("NativeTaskValidationSelection"),
+      tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
@@ -159,7 +161,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         checksDigest: digest, priceDigest: digest, practice: { type: "string", pattern: "^[a-f0-9]{24}$" }, repeatOf: digest,
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
-      toolsDigest: { ...digest, type: ["string", "null"] },
+      toolsDigest: { ...digest, type: ["string", "null"] }, toolNames,
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
         reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 } }),
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
@@ -181,7 +183,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage", "trial", "pendingExampleStart", "queue", "completion", "verificationReason"]),
+    }, undefined, ["plans", "usage", "trial", "toolNames", "pendingExampleStart", "queue", "completion", "verificationReason"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -207,7 +209,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         status: { type: "string", enum: ["pending", "passed", "failed", "unavailable"] }, callId: nullableString,
         exitCode: { type: ["integer", "null"] }, timedOut: bool, reason: nullableString, outputEventId: nullableString }) } }),
     NativeTaskValidationConfiguration: object({ ready: bool, configSha256: { ...digest, type: ["string", "null"] },
-      checks: { type: "array", maxItems: 8, items: object({ id: string, title: string }) }, message: string }),
+      checks: { type: "array", maxItems: 8, items: object({ id: string, title: string, requiredTool: { type: "string", enum: ["fs.read", "bash"] } }) }, message: string }),
     NativeTaskValidationOutput: { ...object({ checkId: string, outputEventId: string, payloadSha256: digest,
       status: { type: "string", enum: ["available", "unavailable", "pruned"] }, text: nullableString,
       truncated: bool, redacted: bool, bytes: { type: ["integer", "null"], minimum: 0 } }),

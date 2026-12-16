@@ -23,10 +23,20 @@ function fixture() {
   const bytes = readFileSync(path), configSha256 = createHash("sha256").update(bytes).digest("hex");
   return { root, path, config, bytes, selection: { configSha256, checkIds: ["public_unit"] } };
 }
+test("a signed file check identifies the read tool without disclosing the operator file or digest", () => {
+  const f = fixture();
+  const digest = "a".repeat(64);
+  f.config.checks[0]!.command = "amc:sha256 " + digest + " team/receipt.md";
+  writeFileSync(f.path, JSON.stringify(f.config));
+  const setup = inspectNativeTaskValidation(f.path, false);
+  expect(setup.checks).toEqual([{ id: "public_unit", title: "Public unit checks", requiredTool: "fs.read" }]);
+  expect(JSON.stringify(setup)).not.toMatch(/team\/receipt|aaaaaaa/);
+});
+
 test("public setup returns only catalogue identity and never executes or discloses its operator command", () => {
   const f = fixture();
   expect(inspectNativeTaskValidation(f.path, false)).toMatchObject({ ready: true, configSha256: f.selection.configSha256,
-    checks: [{ id: "public_unit", title: "Public unit checks" }] });
+    checks: [{ id: "public_unit", title: "Public unit checks", requiredTool: "bash" }] });
   const publicJson = JSON.stringify(inspectNativeTaskValidation(f.path, false));
   expect(publicJson).not.toContain(f.path); expect(publicJson).not.toContain(f.config.checks[0]!.command);
   expect(readFileSync(f.path)).toEqual(f.bytes);

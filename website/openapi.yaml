@@ -2484,6 +2484,16 @@ components:
         toolsDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
+        toolNames:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9_.-]{0,127}$
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          description: Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting
+            this list keeps the full signed scope.
         validation:
           $ref: "#/components/schemas/NativeTaskValidationSelection"
         detached:
@@ -3081,6 +3091,16 @@ components:
           type: string
           pattern: ^[a-f0-9]{64}$
           nullable: true
+        toolNames:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9_.-]{0,127}$
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          description: Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting
+            this list keeps the full signed scope.
         completion:
           type: object
           additionalProperties: false
@@ -3530,11 +3550,17 @@ components:
             required:
               - id
               - title
+              - requiredTool
             properties:
               id:
                 type: string
               title:
                 type: string
+              requiredTool:
+                type: string
+                enum:
+                  - fs.read
+                  - bash
         message:
           type: string
     NativeTaskValidationOutput:

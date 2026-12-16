@@ -39,6 +39,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--ask-user", "Send ask_user to the client as _amc/ask_user and sign its answer host-side; requires workspace tools")
     .option("--web-search-searxng <origin>", "Opt-in web_search provider: a SearXNG JSON origin, also granted under web_search in the signed tools policy")
     .option("--expected-tools-digest <sha256>", "Refuse any workspace tool call after its signed policy digest changes")
+    .option("--workspace-tool <name>", "Limit a pinned workspace to these tools. Repeat once per name.", (name: string, prior: string[] = []) => [...prior, name])
     .option("--validation-config <path>", "Operator JSON containing named public checks")
     .option("--validation-config-sha256 <digest>", "Pin exact reviewed validation configuration bytes")
     .option("--validation-repair <json>", "Explicit bounded repair policy for selected public checks, including allowed edit paths")
@@ -78,6 +79,7 @@ export function registerAcpCommands(program: Command): void {
       askUser?: boolean;
       webSearchSearxng?: string;
       expectedToolsDigest?: string;
+      workspaceTool?: string[];
       validationConfig?: string;
       validationConfigSha256?: string;
       validationRepair?: string;
@@ -130,6 +132,7 @@ export function registerAcpCommands(program: Command): void {
           ...(opts.askUser === true ? { askUser: true } : {}),
           ...(opts.webSearchSearxng === undefined ? {} : { webSearchSearxng: opts.webSearchSearxng }),
           ...(opts.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: opts.expectedToolsDigest }),
+          ...(opts.workspaceTool === undefined ? {} : { toolNames: opts.workspaceTool }),
           ...(opts.validationConfig === undefined ? {} : { validationConfig: opts.validationConfig }),
           ...(opts.validationConfigSha256 === undefined ? {} : { validationConfigSha256: opts.validationConfigSha256 }),
           ...(opts.validationRepair === undefined ? {} : { validationRepair: opts.validationRepair }),

@@ -74,7 +74,7 @@ interface PlannedSession {
   readonly ownerUsername: string;
   readonly start: NativeTaskStartRequest;
 }
-type Session = { provider: NativeTaskStartRequest["provider"]; model: string | null; tools: "none" | "workspace"; toolsDigest: string | null; maxSteps: number; maxTokens: number };
+type Session = { provider: NativeTaskStartRequest["provider"]; model: string | null; tools: "none" | "workspace"; toolsDigest: string | null; toolNames?: string[]; maxSteps: number; maxTokens: number };
 
 /**
  * P1-78 before Build writes anything: a workspace-tools session under a plan whose identity-binding requires an agent
@@ -109,7 +109,7 @@ function assertSessionPrincipal(workspace: string, principalId: string): void {
  * must still offer the approved provider (credential configured), tool scope (same digest) and validation config (same
  * sha256). Read-only.
  */
-async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unknown>): Promise<PlannedSession> {
+async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unknown>, requested: string[]): Promise<PlannedSession> {
   const native = requireNative(ctx);
   const agentId = ctx.state.project.agent_id;
   const session = spec.session as Session;
@@ -134,19 +134,28 @@ async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unkno
   if (session.tools === "workspace" && (!config.scope.ready || config.scope.digest !== session.toolsDigest)) {
     throw fail(409, "A4_NOT_READY", "The signed tool scope is not ready or changed since the plan was approved; propose again.", { reasonCodes: ["SCOPE_CHANGED"] });
   }
+  const preset = spec.preset as Session & { approveTools?: string };
+  if (session.tools === "workspace" &&
+      ((requested.length && canonicalize(session.toolNames ?? []) !== canonicalize(requested)) ||
+        (session.toolNames && (preset.approveTools !== "WRITE_HIGH" || session.toolsDigest !== preset.toolsDigest ||
+          canonicalize(session.toolNames) !== canonicalize(preset.toolNames ?? []) ||
+          session.toolNames.some(name => !config.scope.tools.some(tool => tool.name === name)))))) {
+    throw fail(409, "A4_NOT_READY", "This plan cannot enforce your tool selection. Propose the build again and review the list before approval.",
+      { reasonCodes: ["SCOPE_CHANGED"] });
+  }
   const plan = spec.validationPlan as { checkIds: string[]; configSha256: string | null };
   if (plan.checkIds.length > 0 && (!config.validation.ready || config.validation.configSha256 !== plan.configSha256)) {
     throw fail(409, "A4_NOT_READY", "The validation config is not ready or changed since the plan was approved; propose again.", { reasonCodes: ["VALIDATION_CONFIG_CHANGED"] });
   }
-  // Every check must be one the operator's config offers, and checks run with the signed workspace bash (the service's own refusals).
-  if (plan.checkIds.some((id) => !config.validation.checks.some((check) => check.id === id))
-    || (plan.checkIds.length > 0 && !config.scope.tools.some((tool) => tool.name === "bash"))) {
-    throw fail(409, "A4_NOT_READY", "A selected validation check is not in the operator's config, or checks are selected without the signed workspace bash; change the validation answer.",
+  const allowed = session.toolNames ?? config.scope.tools.map(tool => tool.name);
+  if (plan.checkIds.some(id => !config.validation.checks.some(check => check.id === id && allowed.includes(check.requiredTool)))) {
+    throw fail(409, "A4_NOT_READY", "A selected check is unavailable or needs a tool outside this plan. Review the checks and selected tools.",
       { reasonCodes: ["ANSWER_INVALID:validation"] });
   }
   const clientRequestId = randomUUID();
   const start: NativeTaskStartRequest = { clientRequestId, agentId, provider: session.provider, ...(session.model === null ? {} : { model: session.model }),
     tools: session.tools, ...(session.tools === "workspace" ? { toolsDigest: session.toolsDigest! } : {}),
+    ...(session.toolNames ? { toolNames: session.toolNames } : {}),
     ...(plan.checkIds.length > 0 ? { validation: { configSha256: plan.configSha256!, checkIds: plan.checkIds } } : {}),
     prompt: task.prompt, maxSteps: Math.min(session.maxSteps, config.limits.maxSteps), maxTokens: Math.min(session.maxTokens, config.limits.maxTokens) };
   // The body Studio's service parses: one it would refuse is never journaled (Review could never pass on it).
@@ -202,7 +211,7 @@ export async function buildAssemble(ctx: A4ProducerContext): Promise<A4ProducerR
   const preview = enforcePreview(workspace, agentId);
   const presets = native ? readPresets(workspace) : null;
   if (presets !== null && !presets.ok) throw fail(409, "A4_NOT_READY", "The workspace presets file does not verify; restore it or re-sign it.", { reasonCodes: ["PRESETS_UNTRUSTED"] });
-  const planned = native ? await plannedSession(ctx, spec) : null;
+  const planned = native ? await plannedSession(ctx, spec, listValue(answerValues(answers).get("tools")).sort()) : null;
   const graph = writeTypedMultiAgentGraph({ workspace, graph: spec.graph });
   const files = [{ writer: "typed-graph", path: relPath(workspace, graph.graphPath), sha256: sha256Hex(readFileSync(graph.graphPath)) }];
   let preset: { id: string; sha256: string } | null = null;
@@ -372,9 +381,9 @@ function bindingMismatch(view: NativeTaskView, start: NativeTaskStartRequest): s
   const selection = (value: { configSha256: string; checkIds: readonly string[] } | null | undefined) =>
     value === null || value === undefined ? null : canonicalize({ configSha256: value.configSha256, checkIds: [...value.checkIds] });
   const expected: Record<string, unknown> = { clientRequestId: start.clientRequestId, agentId: start.agentId, provider: start.provider, model: start.model ?? null,
-    tools: start.tools, toolsDigest: start.toolsDigest ?? null, validationSelection: selection(start.validation), maxSteps: start.maxSteps, maxTokens: start.maxTokens };
+    tools: start.tools, toolsDigest: start.toolsDigest ?? null, toolNames: canonicalize(start.toolNames ?? null), validationSelection: selection(start.validation), maxSteps: start.maxSteps, maxTokens: start.maxTokens };
   const actual: Record<string, unknown> = { clientRequestId: view.clientRequestId, agentId: view.agentId, provider: view.provider, model: view.model, tools: view.tools,
-    toolsDigest: view.toolsDigest, validationSelection: selection(view.validationSelection), maxSteps: view.maxSteps, maxTokens: view.maxTokens };
+    toolsDigest: view.toolsDigest, toolNames: canonicalize(view.toolNames ?? null), validationSelection: selection(view.validationSelection), maxSteps: view.maxSteps, maxTokens: view.maxTokens };
   return Object.keys(expected).filter((key) => expected[key] !== actual[key]);
 }
 /** This binds the admitted request only. Later turns and provider-side processing remain separate evidence. */

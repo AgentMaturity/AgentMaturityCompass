@@ -111,6 +111,7 @@ export interface AgentSessionInit {
   /** ACP explicitly defaults to none; existing direct callers retain workspace tools. */
   readonly tools?: "none" | "workspace";
   readonly expectedToolsDigest?: string;
+  readonly toolNames?: readonly string[];
   /** A detached writer must journal even low impact writes and reads. */
   readonly journalAllCalls?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
@@ -273,6 +274,9 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       throw new Error("The native tool policy pin does not match the consented workspace policy.");
     }
     const expectedToolsDigest = init.expectedToolsDigest ?? consentedDigest ?? undefined;
+    if (init.toolNames !== undefined && (init.tools !== "workspace" || !expectedToolsDigest))
+      throw new Error("Named tools require the signed workspace tools policy.");
+    const toolNames = init.toolNames === undefined ? undefined : [...init.toolNames];
     if (init.maxSteps !== undefined && (!Number.isSafeInteger(init.maxSteps) || init.maxSteps < 1 || init.maxSteps > 1024)) throw new Error("Native maxSteps must be an integer from 1 through 1024.");
     if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
     const compaction = init.compaction;
@@ -305,6 +309,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
+      ...(toolNames === undefined ? {} : { toolNames }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
       ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),

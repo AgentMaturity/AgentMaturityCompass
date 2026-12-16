@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -19,6 +20,7 @@ export const taskDescriptorSchema = z.object({
   model: z.string().min(1).max(200).nullable(), tools: z.enum(["none", "workspace"]),
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
+  toolNames: toolNamesSchema.optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
@@ -41,6 +43,7 @@ export const taskDescriptorSchema = z.object({
     || new Set(value.submissions.map(s => s.clientRequestId)).size !== value.submissions.length
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
+    || (value.toolNames && (value.tools !== "workspace" || value.detached))
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
     || (value.detached && (value.demo || value.trial || value.forkedFrom || isTrialOnlyProvider(value.provider)))

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
@@ -42,6 +43,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   provider: z.enum(STUDIO_TRIAL_PROVIDERS),
   model: z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value)).optional(),
   tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
   maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: z.number().int().min(1).max(1024).optional()
@@ -49,6 +51,8 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   exactlyOne(value, context);
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });
+  if (value.toolNames && (value.tools !== "workspace" || value.detached))
+    context.addIssue({ code: "custom", message: "Choose individual tools only for an interactive workspace task." });
   if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
   if (value.acceptanceChecks && (!value.detached || value.validation)) context.addIssue({ code: "custom", message: "Choose one signed set of checks for a detached task." });
   if (value.detached && (value.input || isTrialOnlyProvider(value.provider))) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
