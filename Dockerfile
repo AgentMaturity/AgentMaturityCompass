@@ -21,6 +21,8 @@ COPY packages/ packages/
 COPY scripts/ scripts/
 RUN pnpm install --frozen-lockfile
 COPY src/ src/
+# The build exports the same Python client as an installed AMC package.
+COPY sdk/python/ sdk/python/
 COPY website/tokens.css website/
 COPY api/ api/
 COPY fixtures/policy/ fixtures/policy/

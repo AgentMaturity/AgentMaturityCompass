@@ -243,7 +243,7 @@ export function renderRegisterTable(guide, entries) {
   const rows = [
     begin, "",
     `The register covers ${entries.length} entries across ${jurisdictions.size} jurisdictions. The listed facts were checked against official sources for ${checked} entries. Another ${entries.length - checked} entries have open questions or unconfirmed details.`, "",
-    "The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the register](../src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.", "",
+    "The table links one official source per entry. A failed retrieval is labeled. Dates of research are excluded from the deadlines. Use the entry ID in [the source register](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/src/compliance/regulatory/register.json) to see the basis for each date and any limits on applicability.", "",
     "| Jurisdiction | Entries | Verified |", "|---|---|---|",
     ...Array.from(jurisdictions, ([name, counts]) => `| ${cell(name)} | ${counts.total} | ${counts.checked} |`), "",
     "| Instrument | Jurisdiction | Status | Key dates | Official source | Retrieved or attempted | Verified | Entry ID |",
