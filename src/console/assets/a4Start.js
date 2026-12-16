@@ -306,7 +306,7 @@ function gateMove(ctx, kind) {
         why: WAITING_HOW, act: COPY_LINK };
     }
     if (decision) return decision.approved
-      ? { now: "The plan and its storage settings are approved. Finishing now applies these rules to every agent in the workspace.",
+      ? { now: "Plan and storage approved. Apply these rules to every agent in this workspace?",
         act: { label: decision.label, press: "complete" } }
       : { now: "Check the latest plan review before continuing.", waits: true };
     return { now: `Approved. Complete ${title(stage)} to move the project on.`, act: { label: `Complete ${title(stage)}`, press: "complete" } };

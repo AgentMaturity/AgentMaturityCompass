@@ -240,7 +240,13 @@ function mountProject(projectId, options) {
     if (!await storageAccountCurrent()) return;
     render(true);
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
-    Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: plainErrorText(error) })));
+    const details = await readLater(state.project);
+    if (!details) {
+      // A browser prompt can cancel the navigation. Re-check the account and reload the current revision.
+      if (await waitForPage() && await storageAccountCurrent()) loadAgain = true;
+      return;
+    }
+    Object.assign(state, details);
     if (!await storageAccountCurrent()) return;
     render();
     void startFromPack();
@@ -273,10 +279,32 @@ function mountProject(projectId, options) {
     const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
     return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent };
   }
-  const readLater = (project) => Promise.all([apiNativeRequest(projectPath("/comments")).then((data) => listOf(data, "comments")),
-    apiNativeRequest(projectPath("/members")).catch((error) => ({ error: errorText(error) })), project.revisionNo < 2 ? null
-      : apiNativeRequest(projectPath(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`)).catch((error) => ({ error: errorText(error) })),
-    apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs"))]).then(([comments, members, diff, refs]) => ({ comments, members, diff, refs }));
+  async function readLater(project) {
+    // The first panel is actionable before the slower detail requests finish.
+    // Abandon only these optional GETs when leaving. Do not cancel a vote or an action.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const leaving = () => controller.abort();
+    const detail = path => apiNativeRequest(projectPath(path), { signal });
+    window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pagehide", leaving);
+    try {
+      const [comments, members, diff, refs] = await Promise.all([
+        detail("/comments").then(data => listOf(data, "comments")),
+        detail("/members").catch(error => ({ error: errorText(error) })),
+        project.revisionNo < 2 ? null : detail(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`).catch(error => ({ error: errorText(error) })),
+        detail(`/evidence?revision=${project.revisionNo}`).then(data => listOf(data, "refs"))
+      ]);
+      return signal.aborted ? null : { comments, members, diff, refs, laterRead: true, laterError: null };
+    } catch (error) {
+      if (signal.aborted) return null;
+      if (state.laterRead) showError(error);
+      return { laterError: plainErrorText(error) };
+    } finally {
+      window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pagehide", leaving);
+    }
+  }
 
   function render(readingDetails = false) {
     if (holding) return;

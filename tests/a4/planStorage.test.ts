@@ -683,6 +683,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for
     await check(names).toContainText("a4-owner", { timeout: 24_000 });
     await check(guide).toBeEnabled();
     await check(apply).toBeEnabled();
+
     // This changes the workspace role only. It does not append an A4 project transition or replace the request.
     setUserRoles({ workspace, username: "a4-owner", roles: ["VIEWER"] });
     const after = await project();
@@ -692,6 +693,50 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for
     await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
     await check(guide).toHaveCount(0);
     expect(activeControlPlan(workspace)).toBeNull();
+  });
+}, 180_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("leaving the project cancels the four optional reads and a cancelled navigation recovers", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const { j } = await storageForVote();
+  await studioProject(j, "activation", async (page, check) => {
+    await page.addInitScript(() => {
+      const request = window.fetch.bind(window);
+      const seen = new Set<string>();
+      const stopped = new Set<string>();
+      const done = new Set<string>();
+      const mark = (tag: string, count: number) => document.documentElement.setAttribute(tag, String(count));
+      window.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+        if (!/\/api\/v1\/a4\/projects\/[^/]+\/(comments|evidence|members|revisions\/diff)$/.test(path)) return request(input, init);
+        if (seen.has(path)) {
+          const result = await request(input, init);
+          if (result.ok) { done.add(path); mark("data-refreshed", done.size); }
+          return result;
+        }
+        seen.add(path);
+        mark("data-started", seen.size);
+        // Keep the first four detail reads in flight until navigation. Do not touch any write.
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 7500);
+          const stop = () => {
+            clearTimeout(timer);
+            stopped.add(path);
+            mark("data-stopped", stopped.size);
+            resolve();
+          };
+          if (init?.signal?.aborted) stop();
+          else init?.signal?.addEventListener("abort", stop, { once: true });
+        });
+        return request(input, init);
+      };
+    });
+    await page.reload();
+    await check(page.locator("html")).toHaveAttribute("data-started", "4", { timeout: 15_000 });
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+    await check(page.locator("html")).toHaveAttribute("data-stopped", "4", { timeout: 2000 });
+    await check(page.locator("html")).toHaveAttribute("data-refreshed", "4", { timeout: 15_000 });
+    await check(page.locator('[data-card="activation"]')).toBeVisible();
   });
 }, 180_000);
 
