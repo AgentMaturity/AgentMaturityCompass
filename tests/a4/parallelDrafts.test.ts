@@ -1,8 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { existsSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { expect, test, vi } from "vitest";
 import { defaultActionPolicy, initActionPolicy, actionPolicyPath } from "../../src/governor/actionPolicyStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { taskQueue } from "../../src/studio/taskQueueStore.js";
@@ -34,11 +36,51 @@ async function project(f: Fixture) {
   return { body, send };
 }
 
+/** Observe the actual two worker callbacks during the HTTP merge. Keep all
+ * queue reads, approval checks, Git writes and the merge on their real paths. */
+async function observeDraftMerge<T>(send: () => Promise<T>) {
+  const queues = await import(pathToFileURL(resolve("dist/studio/taskQueueStore.js")).href) as typeof import("../../src/studio/taskQueueStore.js");
+  const trees = await import(pathToFileURL(resolve("dist/a4/draftWorktrees.js")).href) as typeof import("../../src/a4/draftWorktrees.js");
+  const open = queues.taskQueue, combine = trees.combineDrafts;
+  const observations: { index: number; workspace: string; id: string; parent: string | null; policy?: string; level?: string }[] = [];
+  const checkouts: { path: string; base: string; common: string }[] = [];
+  let child: number | undefined;
+  const queueCalls = vi.spyOn(queues, "taskQueue").mockImplementation(workspace => {
+    const actual = open(workspace);
+    return { ...actual, read(id, repair) {
+      const head = actual.read(id, repair);
+      if (child !== undefined && head) observations.push({ index: child, workspace, id, parent: head.admission.parentTaskId,
+        policy: head.admission.draft?.policyDigest, level: head.admission.draft?.level });
+      return head;
+    } };
+  });
+  const combining = vi.spyOn(trees, "combineDrafts").mockImplementation((replies, register, beforeWrite) => {
+    let root = "";
+    return combine(replies, identity => {
+      register(identity);
+      root = join(identity.parent!, identity.name);
+    }, index => {
+      const path = join(root, "child-" + index);
+      const [common, base] = execFileSync("/usr/bin/git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "HEAD"], {
+        cwd: path, env: { HOME: root, PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }, encoding: "utf8"
+      }).trim().split("\n");
+      checkouts.push({ path, base: base!, common: common! });
+      child = index;
+      try { beforeWrite(index); } finally { child = undefined; }
+    });
+  });
+  try {
+    const response = await send();
+    return { response, observations: observations.sort((a, b) => a.index - b.index), checkouts };
+  } finally { combining.mockRestore(); queueCalls.mockRestore(); }
+}
+
 test("two reviewed drafts use one ledger, separate worktrees and a second owner approval", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
-    initActionPolicy(f.workspace, defaultActionPolicy());
+    const policy = { ...defaultActionPolicy(), parallelDrafts: "review-merge" as const };
+    initActionPolicy(f.workspace, policy);
     const preview = await send("review", body);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     const { reviewDigest, parentTaskId, children } = preview.body.data;
@@ -70,9 +112,21 @@ test("two reviewed drafts use one ledger, separate worktrees and a second owner 
     const merge = { ...approved, mergeDigest: seen.mergeDigest };
     initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "separate" });
     expect((await send("merge", merge)).status).toBe(409);
-    initActionPolicy(f.workspace, defaultActionPolicy());
-    const out = await send("merge", merge);
+    initActionPolicy(f.workspace, policy);
+    const { response: out, observations, checkouts } = await observeDraftMerge(() => send("merge", merge));
     expect(out.status, JSON.stringify(out.body)).toBe(200);
+    expect(observations).toEqual(ids.map((id: string, index: number) => ({
+      index, id, parent: parentTaskId, workspace: f.workspace, level: "review-merge", policy: preview.body.data.policyDigest
+    })));
+    expect(preview.body.data.policyDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(new Set(checkouts.map(entry => entry.path)).size).toBe(2);
+    expect(new Set(checkouts.map(entry => entry.common)).size).toBe(1);
+    expect(new Set(checkouts.map(entry => entry.base)).size).toBe(1);
+    for (const item of checkouts) {
+      expect(item.base).toMatch(/^[a-f0-9]{40,64}$/);
+      expect(item.common.endsWith(join("review", ".git"))).toBe(true);
+      expect(existsSync(item.path)).toBe(false);
+    }
     const data = out.body.data;
     expect(data.state).toBe("combined");
     expect(new Set(data.commits).size).toBe(2);
