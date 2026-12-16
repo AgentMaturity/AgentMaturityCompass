@@ -16,8 +16,9 @@ const invalid = { status: 400, body: { error: "Check the setup code, username an
 
 /** Scoped to one listening Studio instance. Only the local parent receives the raw code, never an HTTP response. */
 export function firstOwnerSetup(options: {
-  workspace: string; address: string; port: number; terminal?: (code: string) => void; allowed: () => boolean;
+  workspace: string; address: string; port: number; terminal?: (code: string, expiresAtMs: number) => void; allowed: () => boolean;
   consumeFirstOwnerPermit?: () => true;
+  firstOwnerResult?: (created: boolean) => void;
 }) {
   const { workspace, address, port, allowed } = options;
   let closed = false;
@@ -35,7 +36,7 @@ export function firstOwnerSetup(options: {
   if (options.terminal && available()) {
     const code = randomBytes(24).toString("base64url");
     digest = Buffer.from(sha256Hex(code), "hex");
-    options.terminal(code);
+    options.terminal(code, deadline);
   }
   return async (req: IncomingMessage, read: () => Promise<string>) => {
     const host = req.headers.host;
@@ -64,12 +65,19 @@ export function firstOwnerSetup(options: {
       // The permit callback receives no credentials. Fail closed before writing an account.
       if (options.consumeFirstOwnerPermit) {
         assertAuthorized();
-        if (options.consumeFirstOwnerPermit() !== true) return refused;
+        if (options.consumeFirstOwnerPermit() !== true) throw new Error("First account setup closed");
       }
       const { owner } = await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
       issueOwnerLink({ root: workspace, kind: "workspace", userId: owner.userId, username: owner.username }, code);
+    } catch {
       closed = true;
-      return { status: 201, body: { created: true } };
-    } catch { return refused; }
+      options.firstOwnerResult?.(false);
+      return refused;
+    }
+    // The launcher may clear its code only after both publications. Spending
+    // the permit alone does not establish that the operator can finish pairing.
+    closed = true;
+    options.firstOwnerResult?.(true);
+    return { status: 201, body: { created: true } };
   };
 }

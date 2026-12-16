@@ -479,6 +479,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
   } finally { await server.close(); }
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal from details or presence retires project actions before the next poll", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const j = await financeProject();
+  await studioProject(j, "activation", async (page, check) => {
+    const url = page.url();
+    const hidden = (value: boolean) => page.evaluate(next => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: next });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+    for (const endpoint of ["members", "presence"]) {
+      await page.goto("about:blank");
+      await page.route("**/" + endpoint, async route => {
+        await hidden(true);
+        await route.fulfill({ status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage review on " + endpoint } });
+      }, { times: 1 });
+      const refused = page.waitForResponse(reply => reply.url().endsWith("/" + endpoint) && reply.status() === 403);
+      await page.goto(url);
+      await refused;
+      const hold = page.locator("#a4StorageHold");
+      await check(hold).toHaveCount(1, { timeout: 12_000 });
+      await check(hold).toBeHidden();
+      await check(page.locator("[data-a4-action]")).toHaveCount(0);
+      await hidden(false);
+      await check(hold).toBeVisible();
+      await check(page.locator("#app")).toContainText("Storage review on " + endpoint);
+    }
+  });
+}, 120_000);
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only choice cannot consume a newer plan approval while refreshing", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { pathToFileURL } = await import("node:url");

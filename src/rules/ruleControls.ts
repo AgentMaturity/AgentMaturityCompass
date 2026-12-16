@@ -107,8 +107,8 @@ function commandToolVerdict(tool: ToolDefinition, command: string): Verdict | nu
   const verdict = commandVerdict(tool, args);
   if (!verdict.ok && verdict.kind === "required" && nativeBash(tool)) return { refuses: false, detail: BINARIES_GAP, blanket: false, gap: BINARIES_GAP };
   if (verdict.ok || verdict.kind === "required") return allows(`${tool.name} allows this command`);
-  // ToolHub matches a deny pattern on command, argv, args and binary joined, and the process.spawn, git.push and git.commit
-  // executors each ignore some of them: an anchored pattern is passed by a call that adds an ignored argument (HL-77).
+  // The structured tools reject conflicting inputs. A pattern over joined
+  // strings still does not prove refusal across equivalent argument forms.
   // Only the native bash entry, whose shell reader also judges the command line itself, counts by its deny patterns.
   // The binaries allowlist of process.spawn holds.
   if (verdict.kind === "deny" && !nativeBash(tool)) return allows(`${tool.name} deny patterns are not counted in this version`);

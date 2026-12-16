@@ -1,10 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, renameSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { prepareNewDesktopSettings, DESKTOP_SESSION_PROTOCOL } from "../src/studio/studioSettings.js";
+import { initUsersConfig } from "../src/auth/authApi.js";
+import { initPluginWorkspace } from "../src/plugins/pluginApi.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import * as gateway from "../src/gateway/server.js";
+import * as trust from "../src/trust/trustConfig.js";
 import { initHostDb } from "../src/workspaces/hostDb.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import { runStudioForeground } from "../src/studio/studioSupervisor.js";
@@ -62,6 +68,56 @@ function listening(port: number): Promise<boolean> {
 }
 
 const others = { gatewayPort: 0, proxyPort: 0, dashboardPort: 0 };
+
+describe("desktop admission before any service starts", () => {
+  test("only a fresh desktop can publish defaults and claim an owner, then reopen with signed settings", async () => {
+    const root = workspace();
+    expect(DESKTOP_SESSION_PROTOCOL).toBe((JSON.parse(readFileSync("package.json", "utf8")) as { amcDesktopProtocol: string }).amcDesktopProtocol);
+    await prepareNewDesktopSettings(root);
+    await expect(prepareNewDesktopSettings(root)).rejects.toThrow(/desktop.*settings/i);
+    const settings = { workspace: root, env: { AMC_STUDIO_DESKTOP: "1" }, apiHost: "127.0.0.1", apiPort: 0, metricsPort: 0, ...others };
+    const offer = vi.fn();
+    const owner = await runStudioForeground({ ...settings, consumeFirstOwnerPermit: () => true, firstOwnerTerminal: offer });
+    try {
+      expect(owner.state.untrustedConfig).toBe(false);
+      expect(offer).toHaveBeenCalledTimes(1);
+    } finally { await owner.stop(); }
+    await expect(runStudioForeground(settings)).rejects.toThrow(/desktop.*settings/i);
+    initUsersConfig({ workspace: root, username: "desktop-user", password: "desktop-fixture-2026" });
+    await expect(runStudioForeground({ ...settings, consumeFirstOwnerPermit: () => true, firstOwnerTerminal: offer }))
+      .rejects.toThrow(/desktop.*settings/i);
+    const reopened = await runStudioForeground(settings);
+    try {
+      expect(reopened.state.untrustedConfig).toBe(false);
+      expect(offer).toHaveBeenCalledTimes(1);
+    } finally { await reopened.stop(); }
+  }, 120_000);
+
+  test.each(["missing approval", "damaged approval", "incomplete plugins", "notary unavailable"])("refuses %s without initializing or opening listeners", async fault => {
+    const root = workspace();
+    initPluginWorkspace({ workspace: root });
+    const file = join(root, ".amc", "approval-policy.yaml");
+    if (fault !== "missing approval") initApprovalPolicy(root);
+    if (fault === "damaged approval") writeFileSync(file, "damaged signed file");
+    if (fault === "incomplete plugins") renameSync(join(root, ".amc", "plugins", "installed.lock.json"), join(root, "saved-lock"));
+    const notary = fault === "notary unavailable" ? vi.spyOn(trust, "checkNotaryTrust").mockRejectedValue(new Error("fixture unavailable")) : null;
+    const gatewayLaunch = vi.spyOn(gateway, "startGateway").mockRejectedValue(new Error("gateway called"));
+    const offer = vi.fn();
+    try {
+      await expect(runStudioForeground({ workspace: root, env: { AMC_STUDIO_DESKTOP: "1" }, firstOwnerTerminal: offer,
+        consumeFirstOwnerPermit: () => true, apiPort: 0, metricsPort: 0, ...others }))
+        .rejects.toThrow(/desktop.*settings/i);
+      expect(gatewayLaunch).not.toHaveBeenCalled();
+      expect(offer).not.toHaveBeenCalled();
+      if (fault === "missing approval") expect(existsSync(file)).toBe(false);
+      if (fault === "incomplete plugins") expect(existsSync(join(root, ".amc", "plugins", "installed.lock.json"))).toBe(false);
+      if (fault === "notary unavailable") expect(notary).toHaveBeenCalled();
+    } finally {
+      notary?.mockRestore();
+      gatewayLaunch.mockRestore();
+    }
+  }, 60_000);
+});
 
 describe("single-workspace port policy", () => {
   test("a busy AMC_STUDIO_PORT is refused by name before anything starts", async () => {

@@ -54,7 +54,6 @@ function consumePermit(hash, sealed) {
   }
   checkState(hash);
   renameSync(next, state);
-  reply({ kind: "claimed" });
   return true;
 }
 
@@ -65,9 +64,12 @@ async function foreground() {
   process.chdir(workspace);
   Object.assign(process.env, {
     AMC_HOME: join(root, "home"), AMC_CONTROL_CHECKPOINT_DIR: join(root, "checkpoints"),
-    AMC_VAULT_REMEMBER: "0", AMC_NO_AUTO_REBUILD: "1", NODE_DISABLE_COMPILE_CACHE: "1",
+    AMC_STUDIO_DESKTOP: "1", AMC_VAULT_REMEMBER: "0", AMC_NO_AUTO_REBUILD: "1", NODE_DISABLE_COMPILE_CACHE: "1",
     AMC_VAULT_PASSPHRASE: vault
   });
+  phase = "engine";
+  const supervisor = await import("./runtime/node_modules/agent-maturity-compass/dist/studio/studioSupervisor.js");
+  requireState(supervisor.DESKTOP_SESSION_PROTOCOL === "amc-studio-desktop/1");
   if (!pin) {
     phase = "initialize";
     requireState(!readdirSync(workspace).length);
@@ -98,19 +100,23 @@ async function foreground() {
   }
 
   phase = "studio";
-  const { runStudioForeground } = await import("./runtime/node_modules/agent-maturity-compass/dist/studio/studioSupervisor.js");
-  let code;
-  studio = await runStudioForeground({
+  let code, expiresAtMs;
+  studio = await supervisor.runStudioForeground({
     workspace, apiHost: loopback, gatewayHost: loopback, metricsHost: loopback,
     apiPort: 33232, gatewayPort: 33230, proxyPort: 33231, dashboardPort: 34193, metricsPort: 39464, env: process.env,
     ...(setup ? {
-      firstOwnerTerminal: value => { code = value; },
-      consumeFirstOwnerPermit: () => consumePermit(digest, sealed)
+      firstOwnerTerminal: (value, deadline) => { code = value; expiresAtMs = deadline; },
+      consumeFirstOwnerPermit: () => consumePermit(digest, sealed),
+      firstOwnerResult: created => reply(created ? { kind: "claimed" } : { kind: "failure", phase: "enrollment" })
     } : {})
+  }).catch(error => {
+    if (error instanceof supervisor.DesktopSettingsError) phase = "policy";
+    throw error;
   });
   delete process.env.AMC_VAULT_PASSPHRASE;
-  requireState(studio.state.host === loopback && (!setup || /^[a-zA-Z0-9_-]{32}$/.test(code)));
-  reply({ kind: "ready", port: studio.state.apiPort, code });
+  requireState(studio.state.host === loopback && (!studio.state.untrustedConfig || studio.state.catalogRecovery) &&
+    (!setup || (/^[a-zA-Z0-9_-]{32}$/.test(code) && Number.isSafeInteger(expiresAtMs) && expiresAtMs > Date.now())));
+  reply({ kind: "ready", port: studio.state.apiPort, code, expiresAtMs });
   code = undefined;
   phase = "close";
   await input.next(); // stdin EOF or stop message. The parent's Windows job also covers abrupt launcher termination.

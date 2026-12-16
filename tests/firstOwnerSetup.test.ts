@@ -7,13 +7,15 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initUsersConfig, usersConfigSigPath, listUsers, verifyUsersConfigSignature } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import * as ownerPairing from "../src/auth/ownerLink.js";
 import { authenticatorCode } from "../src/auth/totp.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
-async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string }) => Promise<void>, terminal = true, consumeFirstOwnerPermit?: () => true) {
+async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string; expiresAt: number }) => Promise<void>, terminal = true, consumeFirstOwnerPermit?: () => true,
+  firstOwnerResult?: (created: boolean) => void) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-owner-")));
   const workspace = join(dir, "ws"), token = randomUUID();
-  let code = "";
+  let code = "", expiresAt = 0;
   vi.stubEnv("AMC_HOME", join(dir, "home"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(dir, "checkpoints"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
@@ -21,9 +23,9 @@ async function fresh(run: (ctx: { workspace: string; base: string; code: string;
   try {
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     pinWorkspaceMonitor(workspace);
-    server = await startStudioApiServer({ workspace, token, consumeFirstOwnerPermit, host: "127.0.0.1", port: 0,
-      ...(terminal ? { firstOwnerTerminal: (value: string) => { code = value; } } : {}) });
-    await run({ workspace, base: server.url, code, token });
+    server = await startStudioApiServer({ workspace, token, consumeFirstOwnerPermit, firstOwnerResult, host: "127.0.0.1", port: 0,
+      ...(terminal ? { firstOwnerTerminal: (value: string, deadline: number) => { code = value; expiresAt = deadline; } } : {}) });
+    await run({ workspace, base: server.url, code, token, expiresAt });
   } finally {
     await server?.close();
     vi.unstubAllEnvs();
@@ -52,13 +54,35 @@ test("a desktop owner must consume the local setup permission before the account
 
 test("a live one-time desktop permit creates exactly one signed owner", async () => {
   const consume = vi.fn(() => true as const);
-  await fresh(async ({ workspace, base, code }) => {
+  const recorded: boolean[] = [];
+  await fresh(async ({ workspace, base, code, expiresAt }) => {
+    expect(expiresAt).toBeGreaterThan(Date.now());
+    expect(expiresAt).toBeLessThanOrEqual(Date.now() + 600_000);
+    expect(recorded).toEqual([]);
     expect((await claim(base, code, "desk")).status).toBe(201);
+    expect(recorded).toEqual([true]);
     expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
     expect((await claim(base, code, "again")).status).toBe(403);
     expect(consume).toHaveBeenCalledTimes(1);
     expect(listUsers(workspace).map(user => user.username)).toEqual(["desk"]);
-  }, true, consume);
+    expect(recorded).toEqual([true]);
+  }, true, consume, value => { recorded.push(value); });
+});
+
+test("a spent setup permit cannot report a successful sign-in link when pairing failed", async () => {
+  const events: string[] = [];
+  const link = vi.spyOn(ownerPairing, "issueOwnerLink").mockImplementationOnce(() => {
+    events.push("link");
+    throw new Error("fixture unavailable");
+  });
+  try {
+    await fresh(async ({ workspace, base, code }) => {
+      expect((await claim(base, code, "desk")).status).toBe(403);
+      expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
+      expect((await claim(base, code, "again")).status).toBe(403);
+      expect(events).toEqual(["spent", "link", "closed"]);
+    }, true, () => { events.push("spent"); return true; }, created => { events.push(created ? "claimed" : "closed"); });
+  } finally { link.mockRestore(); }
 });
 
 test("only a local first owner can consume the terminal code, once", async () => {

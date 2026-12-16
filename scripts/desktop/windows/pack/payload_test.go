@@ -12,13 +12,13 @@ import (
 	"testing"
 )
 
-func archive(t *testing.T, name string, kind byte) []byte {
+func archive(t *testing.T, name string, kind byte, manifest string) []byte {
 	t.Helper()
 	var output bytes.Buffer
 	g := gzip.NewWriter(&output)
 	tr := tar.NewWriter(g)
 	for _, f := range []string{"package/package.json", name} {
-		data := []byte(`{"name":"example","version":"1.0.0"}`)
+		data := []byte(manifest)
 		h := &tar.Header{Name: f, Size: int64(len(data)), Mode: 0644}
 		if f == name && kind != 0 {
 			h.Typeflag = kind
@@ -39,6 +39,37 @@ func archive(t *testing.T, name string, kind byte) []byte {
 	return output.Bytes()
 }
 
+func TestProductRequiresDesktopProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		marker string
+		ok     bool
+	}{
+		{"previous build with the same version", "", false},
+		{"different launcher", `,"amcDesktopProtocol":"amc-studio-desktop/2"`, false},
+		{"current launcher", `,"amcDesktopProtocol":"amc-studio-desktop/1"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := `{"name":"agent-maturity-compass","version":"1.2.0"` + tc.marker + "}"
+			data := archive(t, "package/dist/studio/studioSupervisor.js", 0, manifest)
+			path := filepath.Join(t.TempDir(), "product.tgz")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			hash := sha512.Sum512(data)
+			c := component{Name: product, Location: product, Version: "1.2.0", Integrity: "sha512-" + base64.StdEncoding.EncodeToString(hash[:]), File: path}
+			var buffer bytes.Buffer
+			out := zip.NewWriter(&buffer)
+			if err := writePackage(out, c); (err == nil) != tc.ok {
+				t.Fatalf("accepted %v: %v", err == nil, err)
+			}
+			if err := out.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestVerifiedPackage(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -51,7 +82,7 @@ func TestVerifiedPackage(t *testing.T) {
 		{"package/node.exe", 0, false}, {"package/sub/x.dll", 0, false}, {"package/m", tar.TypeSymlink, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := archive(t, tc.name, tc.code)
+			data := archive(t, tc.name, tc.code, `{"name":"example","version":"1.0.0"}`)
 			path := filepath.Join(t.TempDir(), "component.tgz")
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)

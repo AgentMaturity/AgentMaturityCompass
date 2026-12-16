@@ -11,7 +11,7 @@ import {
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
-import { commandArgumentError } from "./commandArguments.js";
+import { commandArgumentError, commandInputs } from "./commandArguments.js";
 import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { controlNoteFields } from "../governor/controlNote.js";
@@ -643,6 +643,15 @@ export function commandVerdict(tool: ToolDefinition, args: Record<string, unknow
     }
     const argvCheck = argvAllowed(tool, commandText);
     if (!argvCheck.ok) return argvCheck;
+    // Preserve existing denials and also check the text in execution order.
+    // The generic command roles collect argv before the binary.
+    if (tool.name === "process.spawn") {
+      const spawn = commandInputs["process.spawn"].safeParse(args);
+      if (spawn.success) {
+        const exact = argvAllowed(tool, [spawn.data.binary, ...spawn.data.argv]);
+        if (!exact.ok) return exact;
+      }
+    }
   }
 
   const command = args.command;

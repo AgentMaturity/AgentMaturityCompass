@@ -129,6 +129,8 @@ Both action/result events include receipts.
 - Set `cwd` to a string or omit it. ToolHub uses the workspace when `cwd` is missing, null or empty. A relative folder starts at the workspace.
 - Use a string or a list of strings for arguments checked by path, host, binary or command rules. The native shell requires a text command when command rules apply. Other tools can still define their own fields.
 - For `git.commit` and `git.push`, send `args` as a list of strings. For `process.spawn`, supply one binary name, text arguments in `argv` and only text values in `env`. These built-in checks apply even if the tool has no command deny list. Invalid requests receive a refusal without an approval request. Valid arrays keep their order, repeated items and empty strings.
+- Use only the documented input fields. For `git.commit`, you may supply one text `message` in place of `args`. Omit an unused message. Remove nulls, numbers and extra fields. For the fixed ToolHub `git.status` check, omit `args` to request `--porcelain`. Native Git status accepts its own text argument list.
+- Existing `process.spawn` clients can attach text fields named `secret` and `credential` for the approval record. AMC excludes them from the command, arguments and process environment. Keep real credentials in the credential store.
 - optional per-tool execution ticket requirement
 
 ### Filesystem calls

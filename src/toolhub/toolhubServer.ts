@@ -1,5 +1,5 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { commandArgumentError, commitArguments, gitArguments, spawnArguments } from "./commandArguments.js";
+import { commandArgumentError, commandInputs, commitWords, statusInput } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadTargetProfile } from "../targets/targetProfile.js";
@@ -415,7 +415,7 @@ export class ToolHubService {
     }
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
-    const invalid = commandArgumentError(tool.name, input.args);
+    const invalid = commandArgumentError(tool.name, input.args, "toolhub");
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -677,7 +677,7 @@ export class ToolHubService {
     }
 
     // Refuse malformed saved intents as well, before considering an approval or ticket.
-    const invalid = commandArgumentError(tool.name, intent.request.args);
+    const invalid = commandArgumentError(tool.name, intent.request.args, "toolhub");
     if (invalid) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", invalid,
       { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
@@ -901,19 +901,18 @@ export class ToolHubService {
     }
 
     if (toolName === "git.status") {
-      const out = executeGit({ subcommand: "status", args: ["--porcelain"], cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
+      const out = executeGit({ subcommand: "status", args: statusInput.parse(args).args, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.commit") {
-      const request = commitArguments.parse(args);
-      const commitArgs = request.args ?? ["-m", request.message ?? "amc commit"];
+      const commitArgs = commitWords(commandInputs[toolName].parse(args), ["-m", "amc commit"]);
       const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.push") {
-      const pushArgs = gitArguments.parse(args).args;
+      const pushArgs = commandInputs[toolName].parse(args).args;
       const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
@@ -941,7 +940,7 @@ export class ToolHubService {
     }
 
     if (toolName === "process.spawn") {
-      const { binary, argv, env } = spawnArguments.parse(args);
+      const { binary, argv, env } = commandInputs[toolName].parse(args);
       const out = executeProcessSpawn({
         binary,
         argv,

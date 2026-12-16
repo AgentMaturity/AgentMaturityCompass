@@ -56,7 +56,11 @@ func TestSessionSubprocess(t *testing.T) {
 		printlnFrame(event{Kind: "recorder", Fingerprint: strings.Repeat("2", 64)})
 		os.Exit(2)
 	}
-	printlnFrame(event{Kind: "ready", Port: 33232, Code: strings.Repeat("a", 32)})
+	deadline := time.Now().Add(7 * time.Minute).UnixMilli()
+	if mode == "no-deadline" {
+		deadline = 0
+	}
+	printlnFrame(event{Kind: "ready", Port: 33232, Code: strings.Repeat("a", 32), ExpiresAtMs: deadline})
 	if mode == "crash" {
 		os.Exit(1)
 	}
@@ -85,7 +89,7 @@ func TestSession(t *testing.T) {
 	}{
 		{"normal", ""}, {"early", "studio"}, {"bad", "studio"}, {"error", "recorder"}, {"timeout", "startup"},
 		{"hung-after-eof", "close"},
-		{"wrong-port", "studio"}, {"no-code", "studio"}, {"duplicate", "studio"}, {"crash", "studio"}, {"claim-twice", "studio"}, {"restrict", "isolate"},
+		{"wrong-port", "studio"}, {"no-code", "studio"}, {"no-deadline", "studio"}, {"duplicate", "studio"}, {"crash", "studio"}, {"claim-twice", "studio"}, {"restrict", "isolate"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -110,6 +114,9 @@ func TestSession(t *testing.T) {
 			seen := ""
 			notify := func(f event) {
 				seen += f.Kind
+				if f.Kind == "ready" && (f.ExpiresAtMs == 0 || tc.mode == "no-deadline") {
+					t.Error("missing or invented deadline")
+				}
 				if f.Kind == "ready" && f.Fingerprint != strings.Repeat("2", 64) {
 					t.Error("missing the verified recorder identity")
 				}

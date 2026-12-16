@@ -434,7 +434,8 @@ interface StudioApiOptions {
   gatewayListenerUrl?: string;
   /** Require the same verified head the supervisor selected before starting any service. */
   expectedCatalogRecoveryHead?: string;
-  firstOwnerTerminal?: (code: string) => void;
+  firstOwnerTerminal?: (code: string, expiresAtMs: number) => void;
+  firstOwnerResult?: (created: boolean) => void;
   consumeFirstOwnerPermit?: () => true;
   workspace: string;
   host: string;
@@ -8367,7 +8368,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     const host = typeof address === "object" && address ? address.address : options.host;
     const port = typeof address === "object" && address ? address.port : options.port;
     if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
-      consumeFirstOwnerPermit: options.consumeFirstOwnerPermit,
+      consumeFirstOwnerPermit: options.consumeFirstOwnerPermit, firstOwnerResult: options.firstOwnerResult,
       allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
         !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
     if (!recoveryHead) {

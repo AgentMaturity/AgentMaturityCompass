@@ -188,6 +188,9 @@ function mountProject(projectId, options, session) {
           loadAgain = false;
           await loadOnce();
         } while (loadAgain && !stopped());
+      } catch (error) {
+        if (!isA4StorageHold(error)) throw error;
+        await refreshFailure(error);
       } finally {
         loading = null;
         setClaimSink(null);
@@ -260,6 +263,13 @@ function mountProject(projectId, options, session) {
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
   }
 
+  // Missing secondary data can leave its panel unavailable. An explicit
+  // storage refusal instead stops every project action immediately.
+  function optionalRead(error, fallback) {
+    if (isA4StorageHold(error)) throw error;
+    return fallback;
+  }
+
   async function readProject() {
     const project = one(await apiNativeRequest(projectPath("")), "project");
     // The page keeps the stage it opened on: following the head would put one stage's drafts, answers and statements
@@ -274,7 +284,7 @@ function mountProject(projectId, options, session) {
       apiNativeRequest(projectPath("/revisions")).then((data) => listOf(data, "revisions")),
       // Viewing another stage, the route draws the project's own stage from that stage's readiness (a hold, a release
       // this Studio cannot make), as Home and the Build page do; a failed read only leaves that waypoint less precise.
-      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), () => null)
+      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), error => optionalRead(error, null))
     ]);
     // A revision past the head read above landed between the reads; the next load shows it.
     const atStage = revisions.filter((row) => row.stage === viewStage && Number.isSafeInteger(row.revisionNo) && row.revisionNo <= project.revisionNo)
@@ -298,12 +308,13 @@ function mountProject(projectId, options, session) {
     try {
       const [comments, members, diff, refs] = await Promise.all([
         detail("/comments").then(data => listOf(data, "comments")),
-        detail("/members").catch(error => ({ error: errorText(error) })),
-        project.revisionNo < 2 ? null : detail(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`).catch(error => ({ error: errorText(error) })),
+        detail("/members").catch(error => optionalRead(error, { error: errorText(error) })),
+        project.revisionNo < 2 ? null : detail(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`).catch(error => optionalRead(error, { error: errorText(error) })),
         detail(`/evidence?revision=${project.revisionNo}`).then(data => listOf(data, "refs"))
       ]);
       return signal.aborted ? null : { comments, members, diff, refs, laterRead: true, laterError: null };
     } catch (error) {
+      if (isA4StorageHold(error)) { controller.abort(); throw error; }
       if (signal.aborted) return null;
       controller.abort(); // One failed detail can leave its siblings pending after the listeners are removed.
       if (state.laterRead) showError(error);
@@ -768,6 +779,7 @@ function mountProject(projectId, options, session) {
       presence = view.presenceRows(data?.presence);
       presenceError = "";
     } catch (error) {
+      if (isA4StorageHold(error)) return refreshFailure(error);
       presenceError = errorText(error);
     }
     renderPresenceChips();
@@ -788,7 +800,7 @@ function mountProject(projectId, options, session) {
     if (button.dataset.a4Copy) { void navigator.clipboard?.writeText(button.dataset.a4Copy).catch(showError); return; }
     const card = button.closest("[data-card]")?.dataset.card;
     if (card) focusCard(card);
-    void guarded(() => act(button.dataset.a4Action, button)).catch(showError);
+    void guarded(() => act(button.dataset.a4Action, button)).catch(refreshFailure);
   });
   root.addEventListener("focusin", (event) => {
     const card = event.target.closest?.("[data-card]")?.dataset.card;

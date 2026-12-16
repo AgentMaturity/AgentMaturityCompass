@@ -4,7 +4,6 @@ import "time"
 
 type screen struct {
 	current           event
-	deadline          time.Time
 	finished, closing bool
 }
 
@@ -14,13 +13,10 @@ type page struct {
 	open              bool
 }
 
-func (s *screen) receive(e event, now time.Time) {
+func (s *screen) receive(e event) {
 	s.current = e
 	if e.Kind == "finished" {
 		s.finished = true
-	}
-	if e.Kind == "ready" && e.Code != "" {
-		s.deadline = now.Add(10 * time.Minute)
 	}
 }
 
@@ -30,6 +26,8 @@ func (s *screen) close() {
 }
 
 var failureText = map[string]string{
+	"enrollment": "Setup stopped before AMC could confirm the first account and its sign-in link. Keep your protected profile and workspace together. Recover the account before trying to sign in.",
+	"policy":     "Studio could not verify your workspace settings. Keep your records intact. Restore the matching signed settings from a trusted backup before opening AMC again.",
 	"profile":    "Sign in to Windows with the account you used for AMC. Keep the entire AMC Preview folder together, including preview.dat. Restore a matching backup if files are missing.",
 	"accounts":   "AMC could not verify the saved accounts. First setup stays closed. Restore the matching workspace and protected profile from a trusted backup.",
 	"recorder":   "The recorder could not prove its identity. Your records stay in place. Check that this workspace and its Windows profile came from the same backup.",
@@ -66,7 +64,7 @@ func (s screen) content(now time.Time) page {
 		if s.current.Code == "" {
 			return page{title: "Your workspace is ready", body: "Open AMC to sign in and choose an Industry Pack. Keep this window open while you work. Stop AMC when you finish.", open: true}
 		}
-		if !now.Before(s.deadline) {
+		if now.UnixMilli() >= s.current.ExpiresAtMs {
 			return page{title: "Your setup code expired", body: "Stop AMC and open it again for a fresh code. Your workspace will be here when you return."}
 		}
 		return page{title: "Set up your first account", body: "Copy this private code with Ctrl+C. Open AMC and paste it into the setup form within 10 minutes. Choose a password and pair your authenticator.", code: s.current.Code, open: true}

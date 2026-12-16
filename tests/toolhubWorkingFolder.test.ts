@@ -164,12 +164,12 @@ describe("a ToolHub call's working folder", () => {
 });
 
 describe("the folder a ToolHub call runs in", () => {
-  it("is the workspace, not converted text, when a working folder that is not a string gets past the validator", async () => {
+  it("refuses a non-text working folder even when the shared policy validator is bypassed", async () => {
     vi.spyOn(validators, "validateToolRequest").mockReturnValue({ ok: true });
     const git = vi.spyOn(gitExecutor, "executeGit");
     const { execution } = await run("git.status", { cwd: [outside] });
-    expect(git).toHaveBeenCalledTimes(1);
-    expect(git.mock.calls[0]![0].cwd).toBe(workspace);
+    expect(git).not.toHaveBeenCalled();
+    expect(execution.allowed).toBe(false);
     expect(JSON.stringify(execution.result)).not.toContain(MARKER);
   });
 });
@@ -338,6 +338,27 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
     expect(git).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["git.push", { argv: ["origin", "fixture"] }],
+    ["git.push", { args: ["fixture"], argv: [] }],
+    ["git.push", { cwd: 7 }],
+    ["git.commit", { message: null }],
+    ["git.commit", { message: 123, args: ["-m", "fixture"] }],
+    ["git.commit", { argv: ["-m", "fixture"] }],
+    ["process.spawn", { binary: "node", args: ["--version"] }]
+  ] as const)("refuses ambiguous %s inputs before an approval or dispatch, %j", async (tool, args) => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    const result = await throughRoutes(tool, args, spawnTicket(tool));
+    expect(result.request).toMatchObject({ allowed: false, approvalRequired: false });
+    expect(result.request.approvalRequestId).toBeUndefined();
+    expect(result.execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
+    expect(result.execution.resultReceipt).toBeUndefined();
+    expect(successfulResultEvents(result.intentId)).toBe(0);
+    expect(git).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it("preserves the order, whitespace, empty arguments and duplicates of a valid argument list", async () => {
     const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
     const args = ["-m", "two  words", "-m", "", "-m", "two  words"];
@@ -456,6 +477,15 @@ describe("the value a ToolHub call runs with when an argument that is not text g
     await runTool("http.fetch", { url: nested("https://api.github.com/") });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy.mock.calls[0]![0].url).toBe("");
+  });
+
+  it("keeps private approval metadata out of the executable and its environment", async () => {
+    const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
+    const input = { binary: "node", argv: ["--version"], secret: "private-fixture-only", credential: "account-fixture-only" };
+    await runTool("process.spawn", input);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]![0]).toMatchObject({ binary: "node", argv: ["--version"] });
+    expect(JSON.stringify(spawn.mock.calls)).not.toMatch(/private-fixture-only|account-fixture-only/);
   });
 
   it("refuses a malformed executable, argument or environment at dispatch", async () => {

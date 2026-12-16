@@ -6,4 +6,6 @@ ToolHub checks the working folder and the input a tool uses before it runs. Omit
 
 For Git commit and push, send `args` as an array of strings. For a process, send one binary name, an array of strings in `argv` and text values in `env`. AMC refuses malformed commands before asking for approval. It preserves empty and repeated arguments.
 
+For a Git commit, use a text `message` or an `args` list. Omit an unused message. Remove null or numeric messages and extra fields from built-in commands. Omit `args` for the fixed ToolHub Git status check. AMC also checks process rules in execution order, starting with the binary.
+
 Check existing integrations before upgrading. Use a string or a list of strings for each argument a path, host, binary or command rule reads. The native shell needs a text command when command rules apply. Extra fields on other tools still follow their own schemas.

@@ -161,9 +161,16 @@ func writePackage(out *zip.Writer, c component) error {
 		file := path.Join("runtime/node_modules", c.Location, name)
 		if name == "package.json" {
 			manifest, err := io.ReadAll(reader)
-			var meta struct{ Name, Version string }
+			var meta struct {
+				Name, Version   string
+				DesktopProtocol string `json:"amcDesktopProtocol"`
+			}
 			if err != nil || json.Unmarshal(manifest, &meta) != nil || meta.Name != c.Name || meta.Version != c.Version || checked {
 				return fmt.Errorf("different manifest for %s", c.Name)
+			}
+			// Package versions can be shared by incompatible local preview builds.
+			if c.Name == product && meta.DesktopProtocol != "amc-studio-desktop/1" {
+				return fmt.Errorf("AMC package does not support this desktop setup protocol")
 			}
 			checked = true
 			if err = add(out, file, bytes.NewReader(manifest)); err != nil {

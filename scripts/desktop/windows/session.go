@@ -18,6 +18,7 @@ type event struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Port        int    `json:"port,omitempty"`
 	Code        string `json:"code,omitempty"`
+	ExpiresAtMs int64  `json:"expiresAtMs,omitempty"`
 }
 
 const studioPort = 33232
@@ -120,14 +121,16 @@ func serveSession(ctx context.Context, cmd *exec.Cmd, p *profile, attach func(*o
 				}
 				accepted = true
 			case "ready":
-				if !accepted || ready || message.Port != studioPort || (p.Setup && !challenge.MatchString(message.Code)) || (!p.Setup && message.Code != "") {
+				if !accepted || ready || message.Port != studioPort ||
+					(p.Setup && (!challenge.MatchString(message.Code) || message.ExpiresAtMs <= 0)) ||
+					(!p.Setup && (message.Code != "" || message.ExpiresAtMs != 0)) {
 					return "studio"
 				}
 				deadline.Stop()
 				ready = true
 				stop = ctx.Done()
 				if ctx.Err() == nil {
-					notify(event{Kind: "ready", Port: studioPort, Code: message.Code, Fingerprint: p.Pin})
+					notify(event{Kind: "ready", Port: studioPort, Code: message.Code, ExpiresAtMs: message.ExpiresAtMs, Fingerprint: p.Pin})
 				}
 			case "claimed":
 				if !ready || !p.Setup || claimed {

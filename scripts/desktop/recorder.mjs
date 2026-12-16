@@ -10,7 +10,11 @@ if (!lstatSync(".amc").isDirectory()) throw new Error("The workspace directory i
 const { fingerprint } = workspaceMonitorKey(workspace);
 const publicKey = createPublicKey(getSigningKey(workspace, "ledger-row")).export({ type: "spki", format: "pem" });
 if (signingKeyId(publicKey) !== fingerprint || !/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error("Recorder identity mismatch.");
-if (process.argv[2] === "new") process.stdout.write(fingerprint);
-else if (process.argv[2] !== "check" || process.env.AMC_EXPECTED_MONITOR_FINGERPRINT !== fingerprint) {
+if (process.argv[2] === "new") {
+  // Only the first launch of a newly initialized workspace may publish defaults.
+  const { prepareNewDesktopSettings } = await import("./runtime/node_modules/agent-maturity-compass/dist/studio/studioSettings.js");
+  await prepareNewDesktopSettings(workspace);
+  process.stdout.write(fingerprint);
+} else if (process.argv[2] !== "check" || process.env.AMC_EXPECTED_MONITOR_FINGERPRINT !== fingerprint) {
   throw new Error("Unknown recorder. No change to the trusted key.");
 }

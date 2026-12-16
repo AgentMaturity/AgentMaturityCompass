@@ -123,7 +123,7 @@ func windowProc(hwnd uintptr, id uint32, wp, lp uintptr) uintptr {
 		case wmTimer:
 			select {
 			case e := <-w.queue:
-				w.model.receive(e, time.Now())
+				w.model.receive(e)
 				if e.Kind == "finished" && e.Phase == "" {
 					destroyWindow.Call(hwnd)
 					return 0

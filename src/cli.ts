@@ -3675,7 +3675,13 @@ program
       if (!listener.catalogRecovery) throw new Error("This workspace changed. Check Studio status before starting again.");
       return console.log(catalogRecoveryMessage(listener));
     }
-    await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    if (process.env.AMC_STUDIO_DESKTOP === "1") {
+      // The signed desktop launcher already initialized this workspace. Never
+      // repair missing controls on the way to checking their signatures.
+      await (await import("./studio/studioSettings.js")).assertDesktopSettings(workspace, "existing");
+    } else {
+      await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    }
     const actionPolicyFile = join(workspace, ".amc", "action-policy.yaml");
     if (!pathExists(actionPolicyFile)) {
       if (process.stdin.isTTY) {

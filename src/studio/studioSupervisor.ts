@@ -2,11 +2,10 @@ import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
-import { initActionPolicyAsync, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
-import { initToolsConfigAsync, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
-import { createFirstApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { verifyAgentConfigSignature, verifyFleetConfigSignature } from "../fleet/registry.js";
+import { loadGatewayConfig } from "../gateway/config.js";
+import { initActionPolicyAsync } from "../governor/actionPolicyEngine.js";
+import { initToolsConfigAsync } from "../toolhub/toolhubValidators.js";
+import { createFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { getWorkspacePaths } from "../workspace.js";
 import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
 import { adaptersConfigPath, initAdaptersConfigAsync } from "../adapters/adapterConfigStore.js";
@@ -20,18 +19,15 @@ import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadLanMode, verifyLanModeSignature } from "../pairing/lanMode.js";
-import { verifyUsersConfigSignature } from "../auth/authApi.js";
-import { initOpsPolicyAsync, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
+import { initOpsPolicyAsync, opsPolicyPath } from "../ops/policy.js";
 import { initForecastPolicyAsync } from "../forecast/forecastPublication.js";
 import { forecastPolicyPath } from "../forecast/forecastStore.js";
 import { loadValuePolicyAsync, valuePolicyPath } from "../value/valueStore.js";
-import { initPluginWorkspaceAsync, verifyPluginWorkspace } from "../plugins/pluginApi.js";
-import { checkNotaryTrust, verifyTrustConfigSignature } from "../trust/trustConfig.js";
+import { initPluginWorkspaceAsync } from "../plugins/pluginApi.js";
+import { checkNotaryTrust } from "../trust/trustConfig.js";
 import { initMechanicWorkspaceForAuthority } from "../mechanic/mechanicSettingsPublication.js";
-import { mechanicTargetsPath, verifyMechanicTargetsSignature } from "../mechanic/targetsStore.js";
-import { verifyMechanicProfilesSignature } from "../mechanic/profiles.js";
-import { verifyMechanicTuningSignature } from "../mechanic/tuningStore.js";
-import { ensurePromptDirs, initPromptPolicy, loadPromptPolicyAttemptAsync, promptPolicyPath, verifyPromptPolicySignature } from "../prompt/promptPolicyStore.js";
+import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
+import { ensurePromptDirs, initPromptPolicy, loadPromptPolicyAttemptAsync, promptPolicyPath } from "../prompt/promptPolicyStore.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import {
   clearStudioState,
@@ -43,6 +39,8 @@ import {
   writeStudioState,
   type StudioState
 } from "./studioState.js";
+import { assertDesktopSettings, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
+export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError } from "./studioSettings.js";
 import { catalogRecoveryHead } from "./catalogRecovery.js";
 import { startStudioApiServer } from "./studioServer.js";
 import { startMetricsServer } from "../ops/metrics/metricsServer.js";
@@ -161,62 +159,15 @@ async function ensureWorkspace(workspace: string): Promise<void> {
 }
 
 function writeConfigSignatureAudit(workspace: string, agentId: string): void {
-  const gatewaySig = verifyGatewayConfigSignature(workspace);
-  const actionPolicySig = verifyActionPolicySignature(workspace);
-  const toolsSig = verifyToolsConfigSignature(workspace);
-  const approvalPolicySig = verifyApprovalPolicySignature(workspace);
-  const opsPolicySig = verifyOpsPolicySignature(workspace);
-  const fleetSig = verifyFleetConfigSignature(workspace);
-  const agentSig = verifyAgentConfigSignature(workspace, agentId);
-  const usersSig = verifyUsersConfigSignature(workspace);
-  const lanSig = verifyLanModeSignature(workspace);
-  const plugins = verifyPluginWorkspace({ workspace });
-  const mechanicTargetsSig = verifyMechanicTargetsSignature(workspace);
-  const mechanicProfilesSig = verifyMechanicProfilesSignature(workspace);
-  const mechanicTuningSig = verifyMechanicTuningSignature(workspace);
-  const promptPolicySig = verifyPromptPolicySignature(workspace);
-  const trustSig = verifyTrustConfigSignature(workspace);
-  const invalid =
-    !gatewaySig.valid ||
-    !actionPolicySig.valid ||
-    !toolsSig.valid ||
-    !approvalPolicySig.valid ||
-    !opsPolicySig.valid ||
-    !fleetSig.valid ||
-    !agentSig.valid ||
-    !trustSig.valid ||
-    !promptPolicySig.valid ||
-    !mechanicTargetsSig.valid ||
-    !mechanicProfilesSig.valid ||
-    !mechanicTuningSig.valid ||
-    (usersSig.signatureExists && !usersSig.valid) ||
-    !lanSig.valid ||
-    !plugins.ok;
-  if (!invalid) {
-    return;
-  }
+  const { trusted, policyReady, audit } = studioSignatures(workspace, agentId);
+  if (trusted && policyReady) return;
   const ledger = openLedger(workspace);
   const sessionId = `studio-config-${Date.now()}`;
   const payload = JSON.stringify({
         auditType: "CONFIG_SIGNATURE_INVALID",
         severity: "HIGH",
         agentId,
-        gatewayValid: gatewaySig.valid,
-        actionPolicyValid: actionPolicySig.valid,
-        toolsValid: toolsSig.valid,
-        approvalPolicyValid: approvalPolicySig.valid,
-        opsPolicyValid: opsPolicySig.valid,
-        fleetValid: fleetSig.valid,
-        agentValid: agentSig.valid,
-        trustValid: trustSig.valid,
-        promptPolicyValid: promptPolicySig.valid,
-        mechanicTargetsValid: mechanicTargetsSig.valid,
-        mechanicProfilesValid: mechanicProfilesSig.valid,
-        mechanicTuningValid: mechanicTuningSig.valid,
-        usersValid: usersSig.valid,
-        lanValid: lanSig.valid,
-        pluginsValid: plugins.ok,
-        pluginErrors: plugins.errors
+        ...audit
   });
   try {
     ledger.startSession({
@@ -334,7 +285,8 @@ export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPor
 
 
 export async function runStudioForeground(params: {
-  firstOwnerTerminal?: (code: string) => void;
+  firstOwnerTerminal?: (code: string, expiresAtMs: number) => void;
+  firstOwnerResult?: (created: boolean) => void;
   consumeFirstOwnerPermit?: () => true;
   workspace: string;
   hostDir?: string;
@@ -438,7 +390,9 @@ export async function runStudioForeground(params: {
   const workspace = params.workspace;
   const recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
   if (recoveryHead) return startCatalogListener(params, recoveryHead);
-  await ensureWorkspace(workspace);
+  const desktop = params.env?.AMC_STUDIO_DESKTOP === "1" || !!params.consumeFirstOwnerPermit;
+  if (desktop) await assertDesktopSettings(workspace, params.consumeFirstOwnerPermit ? "setup" : "existing");
+  else await ensureWorkspace(workspace);
   enforceStudioLogRetention(workspace, params.dataRetentionDays ?? 30);
   const agentId = resolveAgentId(workspace);
 
@@ -454,18 +408,18 @@ export async function runStudioForeground(params: {
     unlockVault(workspace, passphrase);
   }
 
-  if (!existsSync(join(workspace, ".amc", "plugins", "registries.yaml")) || !existsSync(join(workspace, ".amc", "plugins", "installed.lock.json"))) {
+  if (!desktop && (!existsSync(join(workspace, ".amc", "plugins", "registries.yaml")) || !existsSync(join(workspace, ".amc", "plugins", "installed.lock.json")))) {
     await initPluginWorkspaceAsync({ workspace });
   }
 
   const token = ensureAdminToken(workspace);
-  if (!existsSync(join(workspace, ".amc", "action-policy.yaml"))) {
+  if (!desktop && !existsSync(join(workspace, ".amc", "action-policy.yaml"))) {
     await initActionPolicyAsync(workspace, undefined, { onlyIfMissing: true });
   }
-  if (!existsSync(join(workspace, ".amc", "tools.yaml"))) {
+  if (!desktop && !existsSync(join(workspace, ".amc", "tools.yaml"))) {
     await initToolsConfigAsync(workspace, undefined, { onlyIfMissing: true });
   }
-  if (!existsSync(join(workspace, ".amc", "approval-policy.yaml"))) {
+  if (!desktop && !existsSync(join(workspace, ".amc", "approval-policy.yaml"))) {
     await createFirstApprovalPolicy(workspace);
   }
   const lan = loadLanMode(workspace);
@@ -541,39 +495,21 @@ export async function runStudioForeground(params: {
     start: (port) => serveDashboard({ workspace, agentId, port, outDir: dashboardOut }) }));
   started.push(() => dashboard.close());
 
+  const signatures = await guard(async () => studioSignatures(workspace, agentId, desktop));
+  const trustCheck = await checkNotaryTrust(workspace).catch(() => null);
+  const untrustedConfig = !signatures.trusted || (trustCheck ? !trustCheck.ok : desktop);
+  if (desktop && untrustedConfig) return closeStartedThenThrow(started, new DesktopSettingsError());
+
   const portNotes: string[] = []; // repeated by `amc up`, whose daemon's console is only the log
   const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
       firstOwnerTerminal: params.firstOwnerTerminal, consumeFirstOwnerPermit: params.consumeFirstOwnerPermit,
+      firstOwnerResult: params.firstOwnerResult,
       gatewayListenerUrl: gateway.listenerUrl,
       trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
   started.push(() => api.close());
 
-  const gatewaySig = verifyGatewayConfigSignature(workspace);
-  const actionPolicySig = verifyActionPolicySignature(workspace);
-  const toolsSig = verifyToolsConfigSignature(workspace);
-  const approvalPolicySig = verifyApprovalPolicySignature(workspace);
-  const opsPolicySig = verifyOpsPolicySignature(workspace);
-  const fleetSig = verifyFleetConfigSignature(workspace);
-  const agentSig = verifyAgentConfigSignature(workspace, agentId);
-  const usersSig = verifyUsersConfigSignature(workspace);
-  const trustSig = verifyTrustConfigSignature(workspace);
-  const plugins = verifyPluginWorkspace({ workspace });
-  const trustCheck = await checkNotaryTrust(workspace).catch(() => null);
-  const untrustedConfig =
-    !gatewaySig.valid ||
-    !actionPolicySig.valid ||
-    !toolsSig.valid ||
-    !approvalPolicySig.valid ||
-    !opsPolicySig.valid ||
-    !fleetSig.valid ||
-    !agentSig.valid ||
-    !trustSig.valid ||
-    (trustCheck ? !trustCheck.ok : false) ||
-    (usersSig.signatureExists && !usersSig.valid) ||
-    !lanSig.valid ||
-    !plugins.ok;
   if (untrustedConfig) {
     await guard(async () => writeConfigSignatureAudit(workspace, agentId));
   }
@@ -633,7 +569,10 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   assertStandaloneWorkspace(workspace);
   if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
   const recovery = !options.hostDir && catalogRecoveryHead(workspace, "127.0.0.1", false);
-  if (!options.hostDir && !recovery) await ensureWorkspace(workspace);
+  if (!options.hostDir && !recovery) {
+    if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopSettings(workspace, "existing");
+    else await ensureWorkspace(workspace);
+  }
   if (!recovery) enforceStudioLogRetention(workspace, 30);
   ensureDir(studioDir(workspace));
   ensureDir(studioLogsDir(workspace));
