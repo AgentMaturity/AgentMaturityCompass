@@ -441,6 +441,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await scope.selectOption("US-TX");
     const texas = results.locator('[data-entry="us-tx-sb1188"]');
     await texas.locator("summary").click();
+    await check(texas.locator("[data-source-question]")).toContainText("Which clinician will review");
     const official = texas.getByRole("link").first();
     await check(official).toHaveAttribute("href", /^https:\/\/capitol\.texas\.gov\//u);
     await check(official).toHaveAttribute("rel", "noopener noreferrer");
@@ -476,6 +477,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(copy).not.toContain("Health records desk");
     expect(copy).not.toContain("Flag anything unclear");
     expect(copy).toContain("Digital Personal Data Protection");
+    expect(copy).toContain("Which personal details does the agent collect in India");
+    expect(copy).not.toContain("Which clinician will review");
     // WebKit's network emulation also refuses file URLs. Block every network request in
     // both engines and keep Chromium's additional offline flag for the local-file test.
     const offlineFiles = { offline: browser.browserType().name() !== "webkit", serviceWorkers: "block" as const };

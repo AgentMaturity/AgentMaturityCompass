@@ -9,6 +9,31 @@ const date = "2026-12-15", starters = industryStarters();
 const directory = packGuidance(starters, undefined, Date.parse(date));
 const health = starters.find(row => row.id === "digital-health-record")!;
 
+it("has a plain reviewer question for every source entry without copying project data or internal notes", () => {
+  expect(directory.length).toBe(REGULATORY_REGISTER.entries.length);
+  expect(new Set(directory.map(item => item.reviewQuestion)).size).toBe(directory.length);
+  for (const row of directory) {
+    expect(row.reviewQuestion, row.id).toMatch(/^[A-Z][^\n;:]{18,149}\?$/);
+    expect(row).not.toHaveProperty("openQuestions");
+    expect(row).not.toHaveProperty("agentObligations");
+    const html = reviewSheet(health, [row], row.jurisdiction, date);
+    expect(html).toContain("Ask your reviewer");
+    expect(html).toContain(esc(row.reviewQuestion));
+    expect(html).not.toMatch(/program-records|root ruling/i);
+  }
+  const india = directory.find(item => item.id === "in-dpdp")!;
+  const copy = reviewSheet(health, [india], "IN", date);
+  expect(copy).toContain("Needs review");
+  expect(copy).toContain("Which personal details");
+  const tx = directory.find(item => item.id === "us-tx-sb1188")!;
+  expect(tx.reviewQuestion).toMatch(/clinician.*review/i);
+  const unsafe = '<script>ask("reviewer")</script>';
+  const saved = reviewSheet(health, [{ ...tx, reviewQuestion: unsafe }], "US-TX", date);
+  expect(saved).toContain(esc(unsafe));
+  expect(saved).not.toContain(unsafe);
+});
+
+
 it("builds an unsigned review for each pack with the supplied example, limits and only linked source titles", () => {
   expect(starters).toHaveLength(41);
   const questions = new Set<string>();

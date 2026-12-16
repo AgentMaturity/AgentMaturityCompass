@@ -2,6 +2,7 @@ import {
   REGULATORY_REGISTER, isOfficialSourceUrl,
   type RegulatoryRegisterEntry, type RegisterSource
 } from "../compliance/regulatory/index.js";
+import { questionForSource } from "./packReviewQuestions.js";
 
 const day = 86_400_000;
 
@@ -29,6 +30,6 @@ export function packGuidance(starters: readonly { id: string }[], entries: reado
     const sourceUnavailable = !completeList || sources.some(source => !source.fetched);
     const verified = entry.verified && !entry.openQuestions?.length && completeList;
     return { id, packIds, instrument, jurisdiction, lastReviewed, reviewThrough, verified, stale, sourceUnavailable, bindingForce, status,
-      withdrawn: entry.taskStatus === "withdrawn", sources };
+      reviewQuestion: questionForSource(id), withdrawn: entry.taskStatus === "withdrawn", sources };
   });
 }

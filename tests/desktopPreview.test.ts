@@ -217,7 +217,7 @@ fi
     const [sheet] = await Promise.all([page.waitForEvent("download"), click("Save review sheet")]);
     expect(sheet.suggestedFilename()).toBe("amc-review-digital-health-record-linked.txt");
     const textSheet = readFileSync(await sheet.path(), "utf8");
-    for (const text of ["Digital Health Record", "Who can stop the agent", "https://capitol.texas.gov/", "Unsigned worksheet"])
+    for (const text of ["Digital Health Record", "Who can stop the agent", "Ask your reviewer", "Which clinician will review", "https://capitol.texas.gov/", "Unsigned worksheet"])
       expect(textSheet).toContain(text);
     expect(textSheet).not.toContain("<!doctype");
     await page.locator("#trialSources > summary").click();

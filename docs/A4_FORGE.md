@@ -91,7 +91,7 @@ An owner can set `parallelDrafts` in the signed Action Policy. `deny` disables t
 
 When you choose or edit an Industry Pack, open **Find official sources**. Entries under **Linked to this pack** have an explicit link in AMC’s register. Use **Browse official sources** to look across a region. Entries under **Wider register** have no direct link to this pack. Choosing a region here only filters the list.
 
-Select a title to see the publisher, the website and when someone last read or tried to read the source. Opening a link takes you to that site. AMC shows the list from its local register and keeps it out of model requests. **Needs review** means some facts remain open. **Review overdue** means the review date has fallen outside the allowed window. A proposal, a voluntary standard and a current obligation carry different weight.
+Select a title and read **Ask your reviewer**. Each question helps you decide what to check for that task. It leaves your agent’s instructions and permissions unchanged. The question appears on the saved sheet with the publisher, website and last review date. Opening a link takes you to that site. AMC shows the list from its local register and keeps it out of model requests. **Needs review** means some facts remain open. **Review overdue** means the review date has fallen outside the allowed window. A proposal, a voluntary standard and a current obligation carry different weight.
 
 **Source unavailable** means at least one original link was missing, unreadable or unsuitable to display when the list was prepared. Other links can still work. Confirm the dates and scope with the publisher.
 

@@ -59,6 +59,7 @@ function entry(item, print, date) {
   return `<${name} data-entry="${esc(item.id)}"><${heading}>${esc(item.instrument)}
     <span>${esc(region(item.jurisdiction))} · ${esc(state)}${item.bindingForce === "voluntary" ? " · Voluntary" : ""}</span>
     <span>${flags(item, links, date)} · Last reviewed ${esc(item.lastReviewed)}</span></${heading}>
+    ${item.reviewQuestion ? `<p data-source-question><strong>Ask your reviewer</strong> ${esc(item.reviewQuestion)}</p>` : ""}
     ${links.some(Boolean) ? `<ul>${links.join("")}</ul>` : "<p>No official link available. Ask a qualified reviewer.</p>"}</${name}>`;
 }
 
@@ -161,7 +162,7 @@ export function mountSources(panel, pack, directory, saveFile, read, check) {
       <optgroup label="Across the register">${names.map(id => `<option value="${esc(id)}">${esc(region(id))}</option>`).join("")}</optgroup></select>
     <details class="review-list"><summary>What should I ask a reviewer?</summary>${checklist(pack)}</details>
     <button type="button" id="trialSourceSave" aria-describedby="trialSheetContents">Save review sheet</button>
-    <p id="trialSheetContents">Print the starter example, five questions and the sources shown below. Your edits stay out of the file. Links open another site.</p>
+    <p id="trialSheetContents">Save the starter example, the checklist and a question for each source shown below. Your edits stay out of the file. Links open another site.</p>
     <div id="trialSourceResults"></div>`;
   mountUpdates(panel.querySelector("#trialUpdates"), read, check);
   const select = panel.querySelector("select");
