@@ -245,7 +245,7 @@ const PUBLIC_DOC_IDS = new Set([
   'adapters/generic-cli', 'adapters/langchain-node', 'adapters/langchain-python',
   'adapters/langgraph-python', 'adapters/llamaindex', 'adapters/openai-agents-sdk',
   'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/semantic-kernel',
-  'PROVIDERS', 'SDK', 'SDK_VERSIONING', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'CONNECTORS', 'integrations/ci-cd',
+  'PROVIDERS', 'SDK', 'SDK_VERSIONING', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'CONNECT', 'CONNECTORS', 'integrations/ci-cd',
 
   // Score and metric validity
   'AMC_QUESTIONS_IN_DEPTH', 'QUESTION_BANK', 'SCORING_METHODOLOGY', 'source-reviews/TRACE_EVALUATION_ARCHIVE', 'EVALUATOR_REGISTRY', 'ARCHETYPES',

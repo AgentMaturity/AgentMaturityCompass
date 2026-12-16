@@ -1,54 +1,32 @@
-# CONNECT
+# Connect an agent you already use
 
-`amc connect` sets up an agent to send its work through AMC: it watches Claude Code or Codex with a hook, or writes the gateway and proxy environment for any other agent.
+Start with a fictional task. Choose the kind of connection you need before sharing any real data.
 
-## Command
+- **Watch tool calls.** In Studio, open **Other ways in** and choose **Watch an agent I already use**. Open **Connections** to check the provider and mode. An observe hook records events that reach it. It cannot stop the tool.
+- **Run a task in AMC.** Follow [Sign in with ChatGPT or use Claude](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for account, API and local model options. Signing in to a coding tool does not give AMC permission to reuse that tool’s private credentials.
+- **Enforce a rule.** Check [which controls each connection supports](adapters/CONTROL_MATRIX.md). Test an allowed action and a harmless action your policy should block. Open **Records** and check who recorded each result. An action outside the controlled path can escape both checks and recording.
 
-```bash
-amc connect
-amc connect --agent <agentId>
-amc connect --agent <agentId> --mode supervise
-amc connect --agent <agentId> --mode sandbox
-amc connect --agent <agentId> --adapter claude-cli
-amc connect --agent <agentId> --print-env
-amc connect --agent <agentId> --print-cmd
+## Watch Claude Code or Codex from a terminal
+
+Start Studio in the project folder with `amc up`. In another terminal in the same folder, run `amc connect`. If AMC finds a supported signed-in tool, choose it. Review the proposed change to `.claude/settings.local.json` or `.codex/hooks.json` before agreeing.
+
+Ask the tool to read a fictional sample file. Look for that action in AMC. Check the hook again after changes to the project or tool.
+
+```sh
+amc connect hooks status --provider codex
 ```
 
-## In a terminal: watch Claude Code or Codex first
+## Route another runtime through the gateway
 
-Run with no `--mode`, `--adapter`, `--print-env` or `--print-cmd` in a terminal, `amc connect` first lists the coding agents you are signed in to:
+Choose **Another agent** or specify an adapter. If AMC finds no supported signed-in tool, it skips the watch menu. Replace the values in angle brackets with your agent and adapter names.
 
-```text
-? What do you want AMC to watch?
-❯ Watch Claude Code (signed in)
-  Watch Codex (signed in)
-  Another agent: write the gateway environment for it
+```sh
+amc connect --agent <agentId> --adapter <adapterId>
+amc connect --status --agent <agentId>
 ```
 
-Choosing Claude Code or Codex asks `Add an AMC observe hook to .claude/settings.local.json in this folder? It records Claude Code's tool calls and blocks nothing.` (`.codex/hooks.json` for Codex). On yes it installs the observe-mode hook, pointed at this folder's own running AMC; start it first with `amc up`. "Another agent" continues with the steps below. When nothing is signed in, the list is skipped.
+The first command prints the gateway address, a suggested command and examples for Node and Python. For a compatible shell, use the generated `source` line in the same shell that will start the agent. Use the address AMC shows for this workspace. The second command checks progress without issuing another lease.
 
-## Output
+**Keep the settings private.** The environment file contains a temporary gateway credential. Keep it out of source control, chat and screenshots. The `--print-env` option prints the credential in the terminal instead of writing that file.
 
-The wizard prints:
-- the gateway route, and one `source` line such as `source .amc/studio/connect/<agentId>.env`. The environment exports (`AMC_LEASE` with a 60-minute gateway lease, `OPENAI_BASE_URL`, `AMC_LLM_BASE_URL`, proxy variables) are written to that file, which only you can read (mode 0600), so the lease does not land in your terminal scrollback. Run the `source` line in the shell that starts your agent. `--print-env` prints the exports instead, and writes no file.
-- recommended supervise/sandbox command
-- adapter-aware one-liner when `--adapter` is provided:
-  - `amc adapters run --agent <agentId> --adapter <adapterId> -- <cmd...>`
-- Node snippet using `wrapFetch`
-- Python snippet capturing receipt headers and trace line
-
-The addresses use the ports this folder's AMC runs on. When the `amc` menu started this folder on its own ports, because another AMC folder holds the default ones, the route shows that folder's gateway port.
-
-## Supervise Example
-
-```bash
-amc supervise --agent <agentId> --route http://127.0.0.1:3210/openai -- <cmd...>   # 3210 is the default gateway port
-```
-
-## Sandbox Example
-
-```bash
-amc sandbox run --agent <agentId> -- <cmd...>
-```
-
-If an agent bypasses gateway/proxy, observed evidence drops and high maturity levels are capped by gates.
+For advanced setup, `--mode supervise` and `--mode sandbox` select the command AMC suggests. Check the platform and adapter support before relying on isolation.

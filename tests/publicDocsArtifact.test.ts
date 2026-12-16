@@ -76,6 +76,7 @@ describe("public Docs Pages artifact", () => {
     expect([...api.menu].sort()).toEqual(publicDocs);
     await api.warm();
     expect([...api.matches("revocation list signature")]).toContain("CONSOLE");
+    expect([...api.matches("watch tool calls")]).toContain("CONNECT");
     expect(api.opened()).toHaveLength(0);
     expect(requests).toEqual(["./content-manifest.json", "./content/search.json"]);
     writeFileSync(join(output, "docs/content/search.json"), "{}");

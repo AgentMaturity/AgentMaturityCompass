@@ -62,6 +62,16 @@ describe("AMC public Docs graph", () => {
     expect(resolveGuideLink("EVAL_SUITES", "../tests/fixtures/private.json")).toMatch(/^INVALID:/);
   });
 
+  test("the public SDK shows the same paths and grants as the installed Python guide", () => {
+    const table = (text: string) => text.match(/\| Task \| Python method \|[^\n]+(?:\n\|[^\n]+)+/)?.[0];
+    const client = table(readFileSync(resolve("sdk/python/BRIDGE.md"), "utf8"));
+    expect(client).toContain("/openai/v1/images/generations");
+    expect(table(readFileSync(resolve(docsRoot, "SDK.md"), "utf8"))).toBe(client);
+    for (const source of ["LEASES", "PROMPT_POLICY"]) {
+      expect(readFileSync(resolve(docsRoot, source + ".md"), "utf8")).toContain("(SDK.md#speech-image-and-embedding-requests)");
+    }
+  });
+
   test("every promoted guide has a repository Markdown source", () => {
     expect(Array.from(publicDocs).filter(doc => !allDocs.has(doc))).toEqual([]);
     expect(Array.from(publicDocs).filter(doc => internalDocs.has(doc))).toEqual([]);

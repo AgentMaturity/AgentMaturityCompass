@@ -41,7 +41,7 @@ Use this permission for small text requests up to 512 KiB of UTF-8 JSON. The gat
 
 ## Give an application one speech, image or embedding operation
 
-An owner first reviews the [signed operation policy](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). A separate, short-lived `gateway:inference` grant is required for each exact path and model in the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings). For example, an owner using the Studio API can submit this body to `POST /agents/default/lease` after replacing the example model ID.
+An owner first reviews the [signed operation policy](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). A separate, short-lived `gateway:inference` grant is required for each exact path and model in the [operation table](SDK.md#speech-image-and-embedding-requests). For example, an owner using the Studio API can submit this body to `POST /agents/default/lease` after replacing the example model ID.
 
 ```json
 {

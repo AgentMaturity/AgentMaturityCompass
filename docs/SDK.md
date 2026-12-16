@@ -157,7 +157,15 @@ const response = await openai.chat.completions.create({
 
 ### Speech, image and embedding requests
 
-Use the [operation table](../sdk/python/BRIDGE.md#speech-images-and-embeddings) for Python methods, request limits and the exact route to grant. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). Use the Bridge and gateway in the same Studio process. The Bridge refuses a text or chat grant on these paths. The gateway refuses direct requests with a single-operation grant.
+Grant only the path and model you reviewed. Use non-streaming JSON requests of up to 512 KiB.
+
+| Task | Python method | Operation in the signed policy | Path to grant |
+| --- | --- | --- | --- |
+| Read text aloud | `openai_audio_speech` | `audio` | `/openai/v1/audio/speech` |
+| Create one image | `openai_images` | `images` | `/openai/v1/images/generations` |
+| Get vectors for text | `openai_embeddings` | `embeddings` | `/openai/v1/embeddings` |
+
+The table lists the Python methods. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). Use the Bridge and gateway in the same Studio process. The Bridge refuses a text or chat grant on these paths. The gateway refuses direct requests with a single-operation grant.
 
 A successful audio response in Node has a `Uint8Array` body. Use `reply.contentType` to identify the format. The OpenAI fetch transport and instrumented speech method return an audio `Response`. Errors can have a JSON body. Check the status before reading audio. The digest in `reply.bodySha256` covers the original bytes. Compare it with a verified monitor receipt. Keep the original reply for fetch adapters. A copy can lose access to the exact signed bytes and the adapter then omits the receipt header. The digest cannot establish that the content is safe. `reply.outputValidation` is `unchecked` on these successful operations.
 
