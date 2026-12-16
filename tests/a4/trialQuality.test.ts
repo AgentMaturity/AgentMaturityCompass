@@ -266,6 +266,26 @@ test("the review form explains invalid word lists before asking Studio for a rev
   expect(replyRules.parse(readReplyRules(fields))).toEqual({ requiredTerms: "42\nनाम\nReview_1" });
 });
 
+test("the first words check stays private, overrides the starter suggestion and survives a saved task", () => {
+  const fields = new FormData();
+  fields.set("startsWith", "  Please check  ");
+  fields.set("suggestedPhrase", "Deposit");
+  const checks = { startsWith: "Please check" };
+  expect(readReplyRules(fields, { avoid: "transfer" })).toEqual(checks);
+  expect(replyRules.parse(checks)).toEqual(checks);
+  const project = { name: "Review", projectId: "p", createdByKey: "owner", aspireAnswersDigest: "draft", industryPack: { digest: "pack" } };
+  const task = { taskId: "t", provider: "ondevice", model: "small", trial: {
+    projectId: "p", answersDigest: "draft", packDigest: "pack", checksDigest: "rules", connection: "local"
+  }};
+  const note = shortcutNote(task, checks, false);
+  const saved = savedSetup(project, [task], [{ id: task.provider }], {
+    comments: [{ ...note, authorKey: project.createdByKey, via: "studio" }]
+  });
+  expect(saved).toMatchObject({ checks, repeatOf: task.taskId });
+  expect(repeatForm(project, { job: "Review", never: "No writes", check: "Find omissions" }, saved, "A new example", ""))
+    .toContain("Please check");
+});
+
 test("a saved starter phrase needs a new choice and a custom rule with identical text does not", () => {
   const project = { name: "Review", projectId: "p", createdByKey: "owner", aspireAnswersDigest: "draft", industryPack: { digest: "pack" } };
   const task = { taskId: "t", provider: "ondevice", model: "small", trial: {

@@ -5,7 +5,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const time = z.number().int().positive();
 export const checkerLifetime = 10 * 60_000;
 export const REPLY_TYPE = "application/vnd.amc.reply-check.v1+json";
-export const ruleKinds = ["exact", "include", "avoid", "maxCharacters", "requiredTerms"] as const;
+export const ruleKinds = ["exact", "include", "avoid", "maxCharacters", "requiredTerms", "startsWith"] as const;
 const phrase = z.string().trim().min(1).max(240).refine(value => !/[\p{Cc}\p{Cf}]/u.test(value));
 const terms = z.string().min(1).max(240).refine(value => {
   const lines = value.normalize("NFKC").toLowerCase().split("\n");
@@ -15,7 +15,7 @@ const terms = z.string().min(1).max(240).refine(value => {
 export const replyRules = z.strictObject({
   exact: z.string().min(1).max(2000).refine(value => !!value.trim()).optional(),
   include: phrase.optional(), avoid: phrase.optional(),
-  requiredTerms: terms.optional(),
+  requiredTerms: terms.optional(), startsWith: phrase.optional(),
   maxCharacters: z.number().int().min(1).max(8192).optional()
 }).refine(value => ruleKinds.some(kind => value[kind] !== undefined), "Choose a reply check.");
 export type ReplyRules = z.infer<typeof replyRules>;

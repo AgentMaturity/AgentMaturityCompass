@@ -12,9 +12,9 @@ vi.setConfig({ testTimeout: 220_000 });
 afterEach(cleanupGovernanceFixtures);
 const path = "/stages/adapt/storage";
 
-async function financeProject() {
+async function financeProject(job: Record<string, unknown> = {}) {
   const j = await Journey.start();
-  await j.throughAspire(aspireAnswers({ markets: ["US"], stations: ["wealth", "technology"] }));
+  await j.throughAspire(aspireAnswers({ ...job, markets: ["US"], stations: ["wealth", "technology"] }));
   await j.stage("assemble", ASSEMBLE_ANSWERS);
   await j.propose("adapt", { ...ADAPT_ANSWERS, primaryStation: "wealth", domains: ["technology.platforms-data"],
     jurisdictions: ["US"], roles: ["deployer"], entityTypes: ["non_bank_financial_institution"],
@@ -99,7 +99,12 @@ test("existing storage and provider names stay usable beside a reserved Mac dest
 const packagedApp = process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED && process.env.AMC_PREVIEW_TEST_APP;
 if (packagedApp) test("the installed Mac app completes a reviewed local example with a signed run summary", async () => {
   const { installedExample } = await import("./approvedDevice.js");
-  const j = await financeProject();
+  const j = await financeProject({
+    agent: "Invoice helper. Write one short message asking the reviewer to check a repeated item. Begin with Please check. Give the invoice ID and the item.",
+    audience: ["The accounts reviewer"], problem: "A line item may be listed twice.",
+    goals: ["A single request the reviewer can read directly. Leave out headings and commentary."],
+    successMetrics: ["The message identifies the repeated item and asks for human review."]
+  });
   await j.approve("adapt", "completion");
   await installedExample(packagedApp, j);
 }, 410_000);

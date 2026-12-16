@@ -23,7 +23,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     const save = await f.request(path + "/stages/aspire/answers",
       { body: { clientRequestId: randomUUID(), expectedHeadSeq: create.body.data.seq, answers: aspireAnswers() } });
     expect(save.status, JSON.stringify(save.body)).toBe(201);
-    const checks = { include: "secret-free-purple-lantern", avoid: "medieval castle", maxCharacters: 4000 };
+    const checks = { include: "secret-free-purple-lantern", avoid: "medieval castle", maxCharacters: 4000, startsWith: "private opening words" };
     const body = { expectedHeadSeq: save.body.data.seq, clientRequestId: randomUUID(), provider: "stub",
       ...(checked ? { checks } : {}),
       connection: "sample", example: "A fictional invoice is missing a date." };
@@ -45,14 +45,16 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     expect(review.status, JSON.stringify(review.body)).toBe(200);
     expect(review.body.data.systemPrompt).toContain("Use plain sentences unless the job or a required output contract specifies another format.");
     expect(review.body.data.systemPrompt).toContain("Do not invent a risk tier, an approval decision or a tool result.");
+    expect(review.body.data.systemPrompt).toContain("Give the actual words to the recipient.");
     if (checked) {
       expect(review.body.data.prompt).not.toContain(checks.include);
+      expect(review.body.data.prompt + review.body.data.systemPrompt).not.toContain(checks.startsWith);
       expect(review.body.data.checksDigest).toMatch(/^[0-9a-f]{64}$/);
       for (const invalid of [{}, { include: " " }, { command: "example" }, { maxCharacters: 0 }, { maxCharacters: 8193 }]) {
         const res = await f.request(path + "/trial/review", { body: { ...body, checks: invalid } });
         expect(res.status).toBe(400);
       }
-      for (const changed of [undefined, { ...checks, maxCharacters: 2000 }]) {
+      for (const changed of [undefined, { ...checks, maxCharacters: 2000 }, { ...checks, startsWith: "different opening" }]) {
         const res = await f.request(path + "/trial/run", { body: { ...body, checks: changed, confirmed: true,
           reviewDigest: review.body.data.reviewDigest } });
         expect(res.status).toBe(409);
@@ -118,11 +120,13 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(proof).toBeDefined();
       const verdict = JSON.parse(Buffer.from(proof!.payload, "base64").toString("utf8"));
       expect(verdict).toMatchObject({ role: "verifier", status: "did-not-pass", rules: [
-        { kind: "include", passed: false }, { kind: "avoid", passed: true }, { kind: "maxCharacters", passed: true }
+        { kind: "include", passed: false }, { kind: "avoid", passed: true }, { kind: "maxCharacters", passed: true },
+        { kind: "startsWith", passed: false }
       ] });
       expect(response.body.data.replyCheck).toEqual(verdict);
       expect(JSON.stringify(task)).not.toContain(checks.include);
       expect(JSON.stringify(response.body.data)).not.toContain(checks.include);
+      expect(JSON.stringify([task, response.body.data])).not.toContain(checks.startsWith);
       expect((await download()).body.data.runCode).toBe(response.body.data.runCode);
       const rows = openLedger(f.workspace, { readonly: true });
       try {

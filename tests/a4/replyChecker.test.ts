@@ -56,6 +56,36 @@ test("signed term checks distinguish amounts, words and split text blocks", asyn
   }
 }, 60_000);
 
+test("first words distinguish a requested draft from a claim about writing it, without certifying its facts", async () => {
+  // Condensed from a real offline miss. Repeating the prompt at the start counts as a miss too.
+  for (const [text, passed] of [
+    ["Fictional invoice D42 lists a binder twice.\nAction: Request drafted for internal verification.", false],
+    ["Request drafted. Status: Please check the two identical binder entries on D42.", false],
+    ["Please checkout a binder for D42.", false],
+    ["Please check2 the binder on D42.", false],
+    ["Please check\u0301 the binder on D42.", false],
+    ["Please check_list entries for D42 and the binder.", false],
+    ["\n  PLEASE CHECK whether the binder was listed twice on D42.", true],
+    ["Ｐｌｅａｓｅ check: is the binder entry on D42 a duplicate?", true],
+    ["Please check the binder on D42.", true]
+  ] as const) {
+    const rules = replyRules.parse({ requiredTerms: "D42\nbinder", startsWith: "Please check" });
+    const worker = await reserve(rules);
+    try {
+      const parts = [text.slice(0, 4), text.slice(4)];
+      const run = sample(worker.setup, parts);
+      const { proof, verdict } = await worker.finish(manifest(run), parts);
+      expect(verdict.rules, text).toEqual([{ kind: "requiredTerms", passed: true }, { kind: "startsWith", passed }]);
+      run.trial!.check!.proof = proof;
+      expect(verifyReplyCheck(verifyRunManifest(manifest(run), artifact.keyid), artifact.keyid)?.status)
+        .toBe(passed ? "passed" : "did-not-pass");
+    } finally { worker.close(); }
+  }
+  for (const startsWith of ["", "  ", "bad\nline", "ok\u202eval", "p".repeat(241), 1]) {
+    expect(replyRules.safeParse({ startsWith }).success).toBe(false);
+  }
+});
+
 test("one checker signs only a matching observation once, and the operator signature cannot replace it", async () => {
   expect(() => getPrivateKeyPem(".", "verifier")).toThrow(/one-use/);
   expect(() => getPublicKeyPem(".", "verifier")).toThrow(/reservation/);

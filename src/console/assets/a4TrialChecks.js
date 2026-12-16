@@ -2,7 +2,7 @@ import { esc } from "./a4Html.js";
 
 export const replyRuleLabels = {
   include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit", exact: "Exact reply",
-  requiredTerms: "Required words or numbers"
+  requiredTerms: "Required words or numbers", startsWith: "First words"
 };
 const numberOf = rules => rules.filter(item => item.passed).length;
 const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
@@ -19,6 +19,9 @@ export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {
   return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>
     <p>Choose any text rules. AMC checks them on this computer after the reply arrives. These fields stay out of the prompt.</p>
     <fieldset id="checkFields"><legend>Optional rules</legend>
+    <label for="trialOpening">First words</label>
+    <input id="trialOpening" name="startsWith" maxlength="240" autocomplete="off" value="${esc(custom.startsWith || "")}" placeholder="For example, Please check" aria-describedby="trialOpeningHint">
+    <p id="trialOpeningHint">Want a message you can send? Tell the agent how to begin in the job. Enter those words here too. AMC ignores capitals and leading spaces. An introduction before the words fails this check.</p>
     <label for="trialInclude">Must include</label>
     <input id="trialInclude" name="include" maxlength="240" autocomplete="off" value="${esc(custom.include || "")}" placeholder="For example, needs review">
     <label for="trialAvoid">Must avoid</label>
@@ -50,7 +53,7 @@ export function readReplyRules(fields, extra = {}) {
     }
   }
   const phrase = fields.get("suggestedPhrase");
-  if (phrase && !checks.include && !checks.avoid && !checks.exact && !checks.requiredTerms) {
+  if (phrase && !checks.include && !checks.avoid && !checks.exact && !checks.requiredTerms && !checks.startsWith) {
     checks.include = phrase;
     if (extra.requiredTerms) checks.requiredTerms = extra.requiredTerms;
     if (extra.avoid) checks.avoid = extra.avoid;

@@ -205,7 +205,7 @@ export async function mountTrial() {
     if (!option) return;
     // The suggestion belongs to this fictional input only. Custom rules always win.
     const hide = el("checkFields").disabled || el("trialExample").value.trim() !== pack.example ||
-      ["trialInclude", "trialAvoid", "trialExact", "trialTerms"].some(id => el(id).value.trim());
+      ["trialInclude", "trialAvoid", "trialExact", "trialTerms", "trialOpening"].some(id => el(id).value.trim());
     el("trialSuggestion").hidden = option.disabled = hide;
     if (hide) option.checked = false;
   }

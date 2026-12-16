@@ -40,7 +40,7 @@ function parseRules(value) {
   if (!entries.length) return;
   for (const [key, field] of entries) {
     if (key === "maxCharacters" && Number.isInteger(field) && field >= 1 && field <= 8192) continue;
-    if (!["include", "avoid", "exact", "requiredTerms"].includes(key) || typeof field !== "string" || !field.trim() ||
+    if (!["include", "avoid", "exact", "requiredTerms", "startsWith"].includes(key) || typeof field !== "string" || !field.trim() ||
         field.length > (key === "exact" ? 2000 : 240)) return;
   }
   return Object.fromEntries(entries);

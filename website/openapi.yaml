@@ -4983,6 +4983,12 @@ components:
               minLength: 1
               maxLength: 240
               description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
+            startsWith:
+              type: string
+              minLength: 1
+              maxLength: 240
+              description: Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must
+                end on a word boundary.
             maxCharacters:
               type: integer
               minimum: 1
@@ -5155,7 +5161,7 @@ components:
                 rules:
                   type: array
                   minItems: 1
-                  maxItems: 5
+                  maxItems: 6
                   items:
                     type: object
                     additionalProperties: false
@@ -5171,6 +5177,7 @@ components:
                           - avoid
                           - maxCharacters
                           - requiredTerms
+                          - startsWith
                       passed:
                         type: boolean
                 status:
@@ -5217,7 +5224,7 @@ components:
                         - changed
                     rulesLost:
                       type: array
-                      maxItems: 5
+                      maxItems: 6
                       items:
                         type: string
                         enum:
@@ -5226,9 +5233,10 @@ components:
                           - avoid
                           - maxCharacters
                           - requiredTerms
+                          - startsWith
                     rulesGained:
                       type: array
-                      maxItems: 5
+                      maxItems: 6
                       items:
                         type: string
                         enum:
@@ -5237,6 +5245,7 @@ components:
                           - avoid
                           - maxCharacters
                           - requiredTerms
+                          - startsWith
                   description: Exact request body and reply text comparisons and changed rule results for two verified runs. No
                     conclusion about cause.
                 now:
@@ -5436,6 +5445,12 @@ components:
               minLength: 1
               maxLength: 240
               description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
+            startsWith:
+              type: string
+              minLength: 1
+              maxLength: 240
+              description: Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must
+                end on a word boundary.
             maxCharacters:
               type: integer
               minimum: 1

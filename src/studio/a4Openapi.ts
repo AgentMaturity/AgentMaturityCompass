@@ -230,6 +230,7 @@ export function a4Schemas(): Record<string, unknown> {
   const phrase = { type: "string", minLength: 1, maxLength: 240 };
   const checks = { ...object({ include: phrase, avoid: phrase, exact: { type: "string", minLength: 1, maxLength: 2000 },
     requiredTerms: { ...phrase, description: "Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms." },
+    startsWith: { ...phrase, description: "Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must end on a word boundary." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
   const exampleOrPractice = { oneOf: [{ required: ["example"], not: { required: ["practice"] } },

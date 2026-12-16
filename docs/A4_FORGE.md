@@ -109,15 +109,18 @@ The review screen lists the active text checks. For a run without these checks, 
 
 If you save suggested checks with a task, AMC asks you to confirm them again for each new example. Select **Change setup** if the old wording no longer applies. A saved custom rule stays in force until you change the setup.
 
+For a message you can send, write the instruction in the job. For example, “Ask the reviewer to check a repeated item. Start with Please check. Name the invoice and the item.” Use only facts in the example, such as “Invoice D42 lists a binder twice.” Set **First words** to `Please check` and enter `D42` and `binder` on separate lines under **Required words or numbers**. A reply that only says “Request drafted” will fail. Check that the full message still makes sense before you use it.
+
 | Choose | What AMC compares |
 |---|---|
 | Must include | Look for a phrase anywhere in the reply. |
 | Must avoid | Flag a phrase anywhere in the reply, even inside another word. |
 | Required words or numbers | Enter one word or unsigned whole number per line, up to eight. Each must appear separately. A check for 10 ignores 100, 10.5, −10 and ID10. |
+| First words | Match the start of the entire reply. AMC ignores leading spaces and capitalization. A word must end at a word boundary. “Please check” fails on “Please checkout” or a heading before the request. |
 | Character limit | Count Unicode code points, including spaces and line breaks. Some emoji contain several code points. |
 | Exact reply | Match the whole text with the same case, spaces and line breaks. |
 
-The first three comparisons use Unicode NFKC normalization and lowercase. A phrase such as “approved” can also occur in “not approved.” A word check for “2” misses “two”. Seeing two numbers in the text cannot establish whether an equation is right. Have a person check meaning, omissions, accuracy and risk. State any instructions for the model in the job itself. AMC keeps the text checks out of the prompt.
+The first four comparisons use Unicode NFKC normalization and lowercase. A phrase such as “approved” can also occur in “not approved.” A word check for “2” misses “two”. Seeing two numbers in the text cannot establish whether an equation is right. Have a person check meaning, omissions, accuracy and risk. State any instructions for the model in the job itself. AMC keeps the text checks out of the prompt.
 
 For the Circular Economy example the budget is 100, spending is 70 and the claimed saving is 40. A reviewer should see 30 left over and a difference of 10. The suggested checks look for both numbers and flag a dollar sign because the input gives no currency. Reject an answer that gets the comparison wrong even if it passes the text checks.
 

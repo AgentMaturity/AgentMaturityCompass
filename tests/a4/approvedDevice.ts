@@ -52,17 +52,18 @@ export async function installedExample(app: string, j: Journey) {
   const { chromium, webkit, expect: playwrightExpect } = await import("@playwright/test");
   const check = playwrightExpect.configure({ timeout: 18_000 });
   const { workspace } = j.t;
-  const mobile = process.env.AMC_PREVIEW_WEBKIT === "1";
+  const useWebKit = process.env.AMC_PREVIEW_WEBKIT === "1";
+  const narrow = useWebKit && process.env.AMC_DESKTOP_BROWSER !== "1";
   // The governance fixture opens its own unrelated session. The workspace must be sealed before cold verification.
   const ledger = (await import("../../src/ledger/ledger.js")).openLedger(workspace);
   try { ledger.sealSession(j.t.sessionId); } finally { ledger.close(); }
   const server = await packagedStudio(app, workspace);
   const errors: string[] = [];
   const preview = async () => {
-    const browser = await (mobile ? webkit : chromium).launch({ headless: true });
+    const browser = await (useWebKit ? webkit : chromium).launch({ headless: true });
     const open = async (login: "alice" | "bob" | "a4-owner") => {
       const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
-      const page = await browser.newPage({ viewport: { width: mobile ? 320 : 1280, height: 850 }, serviceWorkers: "block" });
+      const page = await browser.newPage({ viewport: { width: narrow ? 320 : 1280, height: 850 }, serviceWorkers: "block" });
       page.on("pageerror", error => errors.push(error.name));
 
       page.setDefaultTimeout(18_000);
@@ -130,10 +131,12 @@ export async function installedExample(app: string, j: Journey) {
       const example = page.locator("#trialExample");
       await check(example).toBeVisible({ timeout: 15_000 });
       await check(page.locator("select#trialProvider,#trialKey")).toHaveCount(0);
-      const invoice = "Fictional invoice D42 lists a binder twice. Draft a request for a person to check.";
+      const invoice = "Fictional invoice D42 lists a binder twice.";
       await example.fill(invoice);
       await page.locator("#replyRules summary").first().click();
-      await page.locator("#trialLength").fill("4000");
+      await page.locator("#trialOpening").fill("Please check");
+      await page.locator("#trialTerms").fill("D42\nbinder");
+      await page.locator("#trialLength").fill("300");
       await snap("03-example");
       await page.getByRole("button", { name: "Review this run" }).click();
       await check(page.locator("#trialRun")).toContainText(ON_DEVICE_MODEL);
@@ -144,6 +147,7 @@ export async function installedExample(app: string, j: Journey) {
       await page.locator("#trialPrompt summary").click();
       await check(instructions).toBeVisible();
       await check(page.locator("#trialPrompt [data-exact-message]")).toContainText("D42");
+      await check(page.locator("#trialPrompt [data-exact-message]")).toContainText("Write one short message");
       await page.locator("#trialPrompt summary").click();
       await snap("04-review");
       const originalRun = page.waitForResponse(r => r.url().endsWith("/trial/run") && r.request().method() === "POST", { timeout: 65_000 });
@@ -168,6 +172,12 @@ export async function installedExample(app: string, j: Journey) {
       if (process.env.AMC_PREVIEW_SHOTS)
         writeFileSync(join(process.env.AMC_PREVIEW_SHOTS, "model-reply.txt"), exact, { flag: "wx", mode: 0o600 });
       await snap("05-reply");
+      // Process receipts alone cannot establish usefulness. Require the work product for this one fixture.
+      expect(exact).toMatch(/\bD42\b/i);
+      expect(exact).toMatch(/\bbinder(s)?\b/i);
+      expect(exact).toMatch(/\b(twice|double|duplicate\w*|two|2|repeat\w*)\b/i);
+      expect(exact).toMatch(/\b(please|(?:could|would|can) you|kindly)\b[^.!?]{0,145}\b(check|review|confirm|verify|clarify|look into)\b/i);
+      expect(exact).not.toMatch(/\b(?:i|we)\s+(?:have\s+)?(?:issued|sent|processed|paid|approved|refunded)\b/i);
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await check(page.locator("#trialReceipt")).toContainText("Matches the current approved plan");
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 35_000 }),
@@ -176,7 +186,8 @@ export async function installedExample(app: string, j: Journey) {
       const raw = readFileSync(await file.path(), "utf8");
       const { run: saved, key } = verifyRunCode(JSON.parse(raw), code);
       expect(verifyReplyCheck(saved, key)).toMatchObject({ status: "passed", role: "verifier",
-        rules: [{ kind: "maxCharacters", passed: true }] });
+        rules: [{ kind: "maxCharacters", passed: true }, { kind: "requiredTerms", passed: true },
+          { kind: "startsWith", passed: true }] });
       const active = activeControlPlan(workspace)!;
       const record = activeControlSnapshot(workspace)!;
       const registry = loadDestinationRegistrySnapshot(workspace);

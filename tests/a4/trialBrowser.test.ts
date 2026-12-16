@@ -12,6 +12,8 @@ test("the guided browser test uses the packaged Studio fixture", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
 });
 
+const desktop = process.env.AMC_DESKTOP_BROWSER === "1";
+const size = (width: number, height: number) => desktop ? { width: 1360, height: 900 } : { width, height };
 const scripted = process.env.AMC_REPEAT_BROWSER === "1";
 const repeatSuggestion = scripted && process.env.AMC_SUGGESTION_BROWSER === "1";
 const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
@@ -19,7 +21,7 @@ const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
 type Downloaded = { file: string; code: string };
 async function compareOffline(browser: Browser, path: string, first: Downloaded, second: Downloaded) {
   const { expect: check } = await import("@playwright/test");
-  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 360, height: 800 } });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: size(360, 800) });
   try {
     const page = await context.newPage(), errors: string[] = [];
     page.on("request", req => { if (req.url().startsWith("http")) errors.push(req.url()); });
@@ -208,7 +210,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     // WebKit's network emulation also refuses file URLs. Block every network request in
     // both engines and keep Chromium's additional offline flag for the local-file test.
     const offlineFiles = { offline: browser.browserType().name() !== "webkit", serviceWorkers: "block" as const };
-    const offline = await browser.newContext({ viewport: { width: 320, height: 700 }, ...offlineFiles, javaScriptEnabled: false });
+    const offline = await browser.newContext({ viewport: size(320, 700), ...offlineFiles, javaScriptEnabled: false });
     await offline.route(/^https?:/, route => route.abort("blockedbyclient"));
     try {
       const review = await offline.newPage();
@@ -325,20 +327,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#trialProvider").selectOption("stub");
     await see("choose-model");
     await page.locator("#replyRules summary").click();
+    await page.getByLabel("First words").fill("Please review this record");
     await page.getByLabel("Must include").fill("purple lantern");
     await page.getByLabel("Must avoid").fill("medieval castle");
     await page.getByLabel("Character limit").fill("4000");
     await click("Review this run");
     await check(page.locator("#trialPrompt")).not.toContainText("purple lantern");
     await check(page.locator("#checkPreview")).toContainText("purple lantern");
+    await check(page.locator("#trialPrompt")).not.toContainText("Please review this record");
+    await check(page.locator("#checkPreview")).toContainText("Please review this record");
     await check(page.locator("#trialPrompt")).toContainText("List missing permission fields.");
     await see("review");
     expect(dispatches).toEqual([]);
     await click("Run sample");
     await check(page.locator("#trialResult")).toContainText("Sample reply", { timeout: 40_000 });
     await check(page.locator("#trialReceipt")).toContainText("Signature checked");
-    await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
+    await check(page.locator("#replyChecks")).toContainText("2 of 4 text rules passed");
     await check(page.locator("#replyChecks")).toContainText("purple lantern");
+    await check(page.locator("#replyChecks")).toContainText("Please review this record");
     await check(page.getByRole("heading", { name: "The reply missed a text rule" })).toBeVisible();
     await check(page.locator("[data-trial=accept]")).toHaveCount(0);
     await see("receipt");
@@ -357,7 +363,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await file.path(), "--run-code", checkCode, "--json"], {
       cwd: f.root, env: { HOME: f.root, PATH: process.env.PATH, AMC_HOME: f.root + "/recipient" }, timeout: 60_000
     });
-    expect(JSON.parse(cli.stdout)).toMatchObject({ ok: true, replyCheck: { status: "did-not-pass", role: "verifier" } });
+    expect(JSON.parse(cli.stdout)).toMatchObject({ ok: true, replyCheck: { status: "did-not-pass", role: "verifier",
+      rules: expect.arrayContaining([{ kind: "startsWith", passed: false }]) } });
     const [checker] = await Promise.all([
       page.waitForEvent("download"), page.getByRole("link", { name: "Download offline checker" }).click()
     ]);
@@ -432,11 +439,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       expect(traffic).toEqual([]);
     } finally { await independent.close(); }
     await see("saved-evidence");
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(size(390, 844));
     await page.reload();
     await check(page.locator("#trialReceipt")).toBeVisible({ timeout: 15_000 });
     await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
-    await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
+    await check(page.locator("#replyChecks")).toContainText("2 of 4 text rules passed");
     await see("mobile-receipt");
     expect(dispatches).toEqual(["POST"]);
     if (model) {
@@ -579,6 +586,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#trialExample")).toHaveValue("Record C lists permission code P3.");
       if (repeatSuggestion) {
         await check(suggested).toBeHidden();
+        await check(page.locator("#trialOpening")).toHaveValue("");
         await check(page.locator("#trialInclude")).toHaveValue("");
         await check(page.locator("#trialAvoid")).toHaveValue("");
         await check(page.locator("#trialTerms")).toHaveValue("");
@@ -586,7 +594,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await check(page.locator("#trialExample")).toHaveValue("");
-      await page.setViewportSize({ width: 390, height: 840 });
+      await page.setViewportSize(size(390, 840));
       await see("repeat-form");
       await page.locator("#trialExample").fill("Record C lists permission code P3. Record D has no code.");
       if (repeatSuggestion) {
@@ -666,7 +674,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialStation")).toHaveValue("education");
     await check(page.locator("#trialPack")).toHaveValue("higher-education");
     await check(page.locator("#trialStation option")).toHaveCount(8);
-    await page.locator("#trialStation").selectOption("health");
+    if (desktop) await page.locator('[data-trial-station="health"]').click();
+    else await page.locator("#trialStation").selectOption("health");
     await page.locator("#trialPack").selectOption("digital-health-record");
     await reachable();
     await check(page.locator("#trialSources > summary")).toBeVisible();
@@ -679,9 +688,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialBrief")).toContainText("separate approval");
     await click("Change example");
     await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
-    await page.setViewportSize({ width: 320, height: 640 });
+    await page.setViewportSize(size(320, 640));
     await see("small-phone");
-    await page.setViewportSize({ width: 390, height: 840 });
+    await page.setViewportSize(size(390, 840));
     await click("Write my own task");
     await page.locator("#trialName").fill("Check appointment times");
     await page.locator("#trialJob").fill("List fictional dates which need a time.");
@@ -706,7 +715,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), userId: "another-account" } });
     }, { times: 1 });
-    await page.locator("#trialStation").selectOption("health");
+    if (desktop) await page.locator('[data-trial-station="health"]').click();
+    else await page.locator("#trialStation").selectOption("health");
     await click("Use this example");
     await page.locator("#trialName").fill("Unsaved on the previous account");
     const fresh = page.waitForEvent("domcontentloaded", { timeout: 15_000 });
