@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { revokeUser } from "../src/auth/authApi.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
-import { taskQueue } from "../src/studio/taskQueueStore.js";
+import { queueTerminal, taskQueue } from "../src/studio/taskQueueStore.js";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 
 const API = "/api/v1/native-tasks";
@@ -14,7 +14,14 @@ test("an owner can stop a background task, and revoking another owner or stoppin
     expect(r.status, JSON.stringify(r.body)).toBe(202);
     return r.body.data.taskId as string;
   };
-  const wait = (id: string) => expect.poll(() => queue.read(id)?.state, { interval: 400, timeout: 30_000 }).toBe("CANCELLED");
+  const wait = async (id: string) => {
+    await expect.poll(() => {
+      const head = queue.read(id);
+      return !!head && queueTerminal(head.state);
+    }, { interval: 400, timeout: 30_000 }).toBe(true);
+    const head = queue.read(id)!;
+    expect(head.state, head.reason ?? "No queue reason").toBe("CANCELLED");
+  };
   try {
     const options = await f.request(API + "/options?agentId=default");
     expect(options.body.data.detachedAvailable).toBe(true);
@@ -25,6 +32,8 @@ test("an owner can stop a background task, and revoking another owner or stoppin
     expect(queue.read(id)?.reason).toBe("OWNER_CANCELLED");
     expect(queue.read(id)?.teardown).toBeTruthy();
     const revoked = await start("other");
+    // Revoke while the worker is being prepared, before the signed RUNNING transition.
+    await expect.poll(() => queue.read(revoked)?.state, { interval: 30, timeout: 15_000 }).toBe("CLAIMED");
     revokeUser({ workspace: f.workspace, username: f.identities.other!.username });
     await wait(revoked);
     expect(queue.read(revoked)?.reason).toBe("AUTHORITY_REVOKED");

@@ -139,6 +139,16 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     if (Date.now() - head.createdTs > 24 * 3600_000 || head.createdTs > Date.now() + 5000)
       no("This task is outside its dispatch window. Review a new task.");
   }
+  // A worker may spend several seconds starting. Losing authority in that window
+  // must enter the same signed cancellation and teardown path as a queued stop.
+  // A claim never covers a new prompt after authority has been withdrawn.
+  function requireClaimAuthority(d: NativeTaskDescriptor, head: QueueHead): void {
+    try { admitDispatch(d, head); }
+    catch (error) {
+      if (!closing) store.advance(head, "CANCELLING", { reason: "AUTHORITY_REVOKED" });
+      throw error;
+    }
+  }
   function beforeSend(d: NativeTaskDescriptor) {
     const head = checked(d);
     if (head.state !== "CLAIMED" || held.get(d.taskId) !== head.claimId) no("The queue claim is no longer current.");
@@ -148,7 +158,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     // No prompt has left Studio. Only this exact point, before the signed RUNNING transition, may defer a start.
     if (closing && head.attempt === 1 && head.seq === 1 && unsentText(d, head, status)) throw new ClosingBeforeFirstSend();
     if (head.reason === "START_CONTINUING" && !unsentText(d, head, status)) return no("Review the changed task before continuing.");
-    admitDispatch(d, head);
+    requireClaimAuthority(d, head);
     const verifier = checkers.get(d.taskId)?.setup;
     store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch, ...(verifier ? { verifier } : {}) });
   }
@@ -228,14 +238,14 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const claimed = store.advance(head, "CLAIMED", deferred ? { reason: "START_CONTINUING" } : {});
     held.set(d.taskId, claimed.claimId!);
     try {
-      admitDispatch(d, claimed);
+      requireClaimAuthority(d, claimed);
       if (!d.sessionId || deferred) {
         if (d.validation) {
           const checker = await reserveFiles(workspace, hooks.operatorTrust(), hooks.validationConfig, claimed);
           if (checker) {
             checkers.set(d.taskId, checker);
             if (checked(d).digest !== claimed.digest) { discard(d.taskId); return; }
-            admitDispatch(d, claimed);
+            requireClaimAuthority(d, claimed);
           }
         }
         await hooks.start(actor, d, claimed.admission.input);
