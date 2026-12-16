@@ -38,6 +38,14 @@ export function assuranceRunOperations(): Paths {
 
 export function firstApprovalOperations(): Paths {
   return protectedEndpoints("Workspace policy", [
+    { method: "POST", path: "/policy/drift/init", summary: "Review the first local drift rules",
+      description: "A signed-in owner can preview this preset without writing anything. Send its digest as approve to create the signed rules once. No webhook is created. Requires the Studio origin and session proof.",
+      sessionOnly: true, nativeIntent: true,
+      body: { ...object({ preset: { const: "local-score-v1" }, approve: { ...text, pattern: "^[a-f0-9]{64}$" } }, ["preset"]), additionalProperties: false },
+      data: object({ saved: flag, digest: text, config: object({ alerts: object({}) }, ["alerts"]) }, ["saved", "digest", "config"]),
+      responses: { ...invalid, "201": { description: "Signed and saved. Same response fields as the preview with saved set to true." },
+        "409": { description: "Review the current owner, settings and signed history." } } },
+
     { method: "POST", path: "/policy/approval/init", status: 201, summary: "Save the first signed approval rules",
       description: "A signed-in owner in a writable workspace may create the standard rules once. Requires the Studio origin and session proof. This action cannot replace or repair an existing policy.",
       sessionOnly: true, nativeIntent: true, bodyOptional: true, body: { ...object({}), additionalProperties: false },

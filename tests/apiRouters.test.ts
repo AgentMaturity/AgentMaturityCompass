@@ -718,6 +718,7 @@ vi.mock("../src/drift/driftDetector.js", () => ({ lastDriftCheckSummary: m.lastD
 vi.mock("../src/drift/alerts.js", () => ({
   initAlertsConfig: m.initAlertsConfig,
   initAlertsConfigAsync: m.initAlertsConfigAsync,
+  driftSetupStatus: () => "new",
   verifyAlertsConfigSignature: m.verifyAlertsConfigSignature,
   sendTestAlert: m.sendTestAlert
 }));
@@ -1524,6 +1525,8 @@ describe("AMC API routers", () => {
     const refused = await callRoute(handleComplianceRoute, request);
     expect(refused).toMatchObject({ handled: true, status: 403, json: { ok: false } });
     expect(m.createFirstApprovalPolicy).not.toHaveBeenCalled();
+    const noOwner = await callRoute(handleComplianceRoute, { ...request, pathname: "/api/v1/policy/drift/init", body: { preset: "local-score-v1" } });
+    expect(noOwner).toMatchObject({ handled: true, status: 403, json: { ok: false } });
     const signed = await callRoute((path, method, req, res, ws) =>
       handleComplianceRoute(path, method, req, res, ws, () => true, "account-07"), request);
     expect(signed).toMatchObject({ handled: true, status: 201, json: { ok: true } });
@@ -1716,6 +1719,14 @@ describe("AMC API routers", () => {
     expect(m.runDoctorCli).toHaveBeenLastCalledWith(ws, { strict: true });
     await assertJsonRoute(handleConfigRoute, { pathname: "/api/v1/config/version", method: "GET", workspace: ws });
     await assertJsonRoute(handleConfigRoute, { pathname: "/api/v1/config/status", method: "GET", workspace: ws });
+  });
+
+  test("an unreadable freeze returns unavailable and never signals permission to execute", async () => {
+    m.freezeStatusCli.mockImplementationOnce(() => { throw new Error("fixture unavailable"); });
+    const result = await callRoute(handleDriftRoute, { pathname: "/api/v1/drift/freeze/status", method: "GET", workspace: workspace() });
+    expect(result.status).toBe(503);
+    expect(result.body).not.toContain('"active":false');
+    expect(result.body).not.toContain("fixture unavailable");
   });
 
   test("drift router covers drift, freeze, and alerts routes", async () => {

@@ -12,7 +12,10 @@ import { getVaultSecret, setVaultSecret } from "../vault/vault.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { captureRawConfigPairForAsync } from "../config/configSignaturePair.js";
+import { captureRawConfigPairForAsync, withConfigSignaturePairLock } from "../config/configSignaturePair.js";
+import { firstPolicyAvailable, hasPolicyReceipt } from "../config/firstSignedPolicy.js";
+import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
+import { assertOwnerMode } from "../mode/mode.js";
 import { captureOrgPairs } from "../org/preparedOrgPairs.js";
 import { vaultStatus } from "../vault/vault.js";
 
@@ -37,6 +40,7 @@ const alertsSchema = z.object({
           correlationDropBelow: z.number().min(0).max(1),
           assuranceDropBelow: z.record(z.string(), z.number().min(0).max(100)).default({})
         }),
+        recordOnly: z.literal(true).optional(),
         actions: z.array(z.enum(["ALERT_OWNER", "FREEZE_EXECUTE", "CREATE_INCIDENT"])).min(1),
         freezeActionClasses: z
           .array(
@@ -53,7 +57,8 @@ const alertsSchema = z.object({
             ])
           )
           .optional()
-      })
+      }).refine(rule => !rule.recordOnly || (rule.actions.length === 1 && rule.actions[0] === "CREATE_INCIDENT"
+        && rule.freezeActionClasses?.length === 0), "A record-only rule must only record an incident.")
     )
   })
 });
@@ -108,6 +113,73 @@ export function defaultAlertsConfig(): AlertsConfig {
   });
 }
 
+const driftMarker = "# AMC drift setup v1 ";
+const signedEvent = "DRIFT_POLICY_SIGNED";
+const policyId = "drift-policy";
+
+export class DriftSetupConflict extends Error {
+  readonly code = "DRIFT_SETUP_CONFLICT";
+}
+
+function requireFirstRules(workspace: string) {
+  if (firstPolicyAvailable(workspace, alertsPath(workspace), [signedEvent, "POLICY_PACK_APPLIED"])) return;
+  if (verifyAlertsConfigSignature(workspace).valid)
+    throw new DriftSetupConflict("This workspace already has drift rules. Reload to see them.");
+  throw new DriftSetupConflict("Recover the signed drift rules and their history before trying again.");
+}
+
+function localRuleBytesForDigest(owner: string) {
+  const config = alertsSchema.parse({ alerts: {
+    version: 1, channels: [],
+    rules: [{ id: "local-score-v1", recordOnly: true, actions: ["CREATE_INCIDENT"], freezeActionClasses: [],
+      when: { overallDropGte: 0.5, layerDropGte: 0.7, integrityDropGte: 0.15, correlationDropBelow: 0, assuranceDropBelow: {} } }]
+  } });
+  const bytes = Buffer.from(driftMarker + "owner-sha256=" + owner + "\n" + YAML.stringify(config));
+  return { bytes, config };
+}
+
+export function driftSetupStatus(workspace: string): "new" | "repair" | "ready" | "local" {
+  if (firstPolicyAvailable(workspace, alertsPath(workspace), [signedEvent, "POLICY_PACK_APPLIED"])) return "new";
+  try {
+    const { bytes } = captureAlertsPair(workspace);
+    const config = alertsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
+    if (!config.alerts.rules.length) return "repair";
+    const marker = bytes.toString("utf8").split("\n", 1)[0]!;
+    const owner = marker.startsWith(driftMarker + "owner-sha256=") ? marker.slice((driftMarker + "owner-sha256=").length) : "";
+    if (/^[a-f0-9]{64}$/.test(owner) && bytes.equals(localRuleBytesForDigest(owner).bytes)) return "local";
+    return "ready";
+  } catch { return "repair"; }
+}
+
+/** Approval is over the exact bytes, including this account's fingerprint. A preview
+ * neither reserves a path nor signs a policy. A failed append leaves a held pair. */
+export async function reviewLocalDriftRules(workspaceInput: string, ownerId: string, checkActor: () => void, approve?: string) {
+  const workspace = resolve(workspaceInput);
+  const beforePublish = () => {
+    checkActor();
+    if (!ownerId || process.env.AMC_NO_SIGN === "1") throw new DriftSetupConflict("A signed-in owner and a writable signing workspace are required.");
+    assertOwnerMode(workspace, "alerts init");
+  };
+  beforePublish();
+  requireFirstRules(workspace);
+  const { bytes, config } = localRuleBytesForDigest(sha256Hex(ownerId));
+  const digest = sha256Hex(bytes);
+  if (approve === undefined) return { saved: false, digest, config };
+  if (approve !== digest) throw new DriftSetupConflict("These rules or the owner changed. Review the rules again.");
+  const path = alertsPath(workspace), previous = captureOrgPairs([path]);
+  if (previous.members.some(member => member.bytes !== null)) throw new DriftSetupConflict("Reload and check the existing drift rules.");
+  const pair = await captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish }).prepare();
+  requireFirstRules(workspace);
+  pair.publish();
+  const current = () => { beforePublish(); pair.assertCurrent(); };
+  current();
+  await appendTransparencyEntryAttemptAsync({ workspace, type: signedEvent, agentId: "system",
+    artifact: { kind: "policy", sha256: digest, id: policyId } }, { beforeCommit: current, beforeMember: current });
+  current();
+  if (driftSetupStatus(workspace) !== "local") throw new DriftSetupConflict("Reload and verify the saved drift rules before continuing.");
+  return { saved: true, digest, config };
+}
+
 export function loadAlertsConfig(workspace: string): AlertsConfig {
   const path = alertsPath(workspace);
   if (!pathExists(path)) {
@@ -146,7 +218,14 @@ function captureAlertsPair(workspace: string): { bytes: Buffer; assertCurrent():
   }
   if (typeof payload.signature !== "string" || !verifyHexDigestAny(payload.digestSha256, payload.signature, keys))
     throw new Error("signature verification failed");
+  const assertSetup = () => {
+    if (bytes.subarray(0, driftMarker.length).equals(Buffer.from(driftMarker)) &&
+      !hasPolicyReceipt(workspace, signedEvent, policyId, payload.digestSha256))
+      throw new Error("The local drift rules have no verified signing event. Recover the signed history.");
+  };
+  assertSetup();
   return { bytes, assertCurrent() {
+    assertSetup();
     let current: Buffer, signature: Buffer;
     try { current = readFileSync(path); signature = readFileSync(sigPath); }
     catch (cause) { throw new Error("alerts configuration pair changed or became unreadable while freeze signing was prepared", { cause }); }
@@ -175,19 +254,15 @@ function secretKeyFromRef(ref: string): string {
 }
 
 export function initAlertsConfig(workspace: string): { configPath: string; sigPath: string } {
-  ensureDir(join(workspace, ".amc"));
-  const path = alertsPath(workspace);
-  const config = defaultAlertsConfig();
-  for (const channel of config.alerts.channels) {
-    const secret = randomBytes(16).toString("hex");
-    setVaultSecret(workspace, secretKeyFromRef(channel.secretRef), secret);
-  }
-  writeFileAtomic(path, YAML.stringify(config), 0o644);
-  const sigPath = signAlertsConfig(workspace);
-  return {
-    configPath: path,
-    sigPath
-  };
+  return withConfigSignaturePairLock(workspace, () => {
+    assertOwnerMode(workspace, "alerts init");
+    requireFirstRules(workspace);
+    const path = alertsPath(workspace), config = defaultAlertsConfig();
+    for (const channel of config.alerts.channels)
+      setVaultSecret(workspace, secretKeyFromRef(channel.secretRef), randomBytes(16).toString("hex"), null);
+    writeFileAtomic(path, YAML.stringify(config), 0o644);
+    return { configPath: path, sigPath: signAlertsConfig(workspace) };
+  });
 }
 
 /** Actual existing-file raw config-purpose signer; no body is rewritten. */
@@ -215,10 +290,12 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
   const workspace = resolve(workspaceInput), caller = beforePublish;
   const maySign = () => {
     caller?.();
+    assertOwnerMode(workspace, "alerts init");
     if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize alerts configuration signing");
   };
   maySign();
   const path = alertsPath(workspace), previous = captureOrgPairs([path]), config = defaultAlertsConfig();
+  requireFirstRules(workspace);
   const bytes = Buffer.from(YAML.stringify(config)), selected = new Map<string, string>();
   const attempted: string[] = [], returned: string[] = [];
   try {
@@ -226,7 +303,7 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
     for (const channel of config.alerts.channels) {
       maySign();
       const key = secretKeyFromRef(channel.secretRef), secret = randomBytes(16).toString("hex");
-      attempted.push(key); setVaultSecret(workspace, key, secret); returned.push(key); selected.set(key, secret);
+      attempted.push(key); setVaultSecret(workspace, key, secret, null); returned.push(key); selected.set(key, secret);
     }
     const assertInputsCurrent = () => {
       maySign();
@@ -235,7 +312,9 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
         throw new Error("the selected alerts secret changed while configuration signing was prepared");
     };
     const pair = captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish: assertInputsCurrent });
-    const prepared = await pair.prepare(), result = prepared.publish(); prepared.assertCurrent();
+    const prepared = await pair.prepare();
+    requireFirstRules(workspace);
+    const result = prepared.publish(); prepared.assertCurrent();
     return { configPath: result.path, sigPath: result.sigPath };
   } catch (cause) {
     if (attempted.length === 0) throw cause;

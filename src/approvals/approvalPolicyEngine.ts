@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { getSigningKey, getPublicKeyHistory, getAuthenticatedKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
@@ -6,15 +6,15 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import type { ActionClass } from "../types.js";
 import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type ApprovalClassPolicy, type ApprovalPolicy } from "./approvalPolicySchema.js";
-import { merkleCurrentRootPath, merkleCurrentRootSigPath, merkleRootsPath } from "../transparency/merklePaths.js";
-import { appendTransparencyEntry, transparencyLogPath, transparencySealPath, transparencySealSigPath } from "../transparency/logChain.js";
+import { firstPolicyAvailable, hasPolicyReceipt } from "../config/firstSignedPolicy.js";
+import { appendTransparencyEntry } from "../transparency/logChain.js";
 
 import { captureRawConfigPairForAsync, withConfigSignaturePairLock, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
 import { assertOwnerMode } from "../mode/mode.js";
-import { appendTransparencyEntryAttemptAsync, captureReceiptOwnerPredecessor } from "../transparency/asyncWorkspaceAppend.js";
+import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
 
 interface SignaturePayload {
   digestSha256: string;
@@ -171,15 +171,7 @@ export class ApprovalSetupConflict extends Error {
 /** A missing policy can be a broken installation. Never seed defaults over an
  * orphaned member, a prior signing entry, or history we cannot verify. */
 export function canCreateFirstApprovalPolicy(workspace: string): boolean {
-  try {
-    const present = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
-    if (present(approvalPolicyPath(workspace)) || present(approvalPolicySigPath(workspace))) return false;
-    if (![transparencyLogPath(workspace), transparencySealPath(workspace), transparencySealSigPath(workspace)].some(present))
-      return ![merkleCurrentRootPath(workspace), merkleCurrentRootSigPath(workspace), merkleRootsPath(workspace)].some(present);
-    const history = captureReceiptOwnerPredecessor(workspace);
-    return history.signedRootLeafCount === history.entries.length &&
-      !history.entries.some(row => row.type === "APPROVAL_POLICY_SIGNED");
-  } catch { return false; }
+  return firstPolicyAvailable(workspace, approvalPolicyPath(workspace), ["APPROVAL_POLICY_SIGNED"]);
 }
 
 export function requireFirstApprovalPolicy(workspace: string): void {
@@ -197,9 +189,7 @@ export function firstPolicyBytes(studioOwnerId?: string, policy?: ApprovalPolicy
  * predecessor as the writer. Older standalone policies have no setup marker. */
 function assertSetupComplete(workspace: string, bytes: Buffer, digest: string): void {
   if (!bytes.subarray(0, firstRules.length).equals(Buffer.from(firstRules))) return;
-  const history = captureReceiptOwnerPredecessor(workspace);
-  if (!history.entries.some((row, index) => index < history.signedRootLeafCount && row.type === "APPROVAL_POLICY_SIGNED"
-    && row.artifact.id === "approval-policy" && row.artifact.sha256 === digest))
+  if (!hasPolicyReceipt(workspace, "APPROVAL_POLICY_SIGNED", "approval-policy", digest))
     throw new Error("The first approval policy has no verified signing event. Recover the signed history before using it.");
 }
 

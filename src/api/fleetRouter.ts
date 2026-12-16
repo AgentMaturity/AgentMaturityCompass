@@ -6,7 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { answerFreezeLiftError } from './driftRouter.js';
+import { answerFreezeLiftError, answerFreezeUnavailable } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
 
 export async function handleFleetRoute(
@@ -294,8 +294,8 @@ export async function handleFleetRoute(
       const { activeFreezeStatus } = await import('../drift/freezeEngine.js');
       const status = activeFreezeStatus(workspace, agentId);
       apiSuccess(res, { agentId, ...status });
-    } catch (err) {
-      apiSuccess(res, { ok: true, active: false, agentId: queryParam(req.url ?? '', 'agentId') ?? 'default' });
+    } catch {
+      answerFreezeUnavailable(res);
     }
     return true;
   }

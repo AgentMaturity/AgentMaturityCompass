@@ -2,6 +2,22 @@
 
 AMC detects maturity/integrity regressions across runs and can freeze EXECUTE for risky action classes until recovery.
 
+## Start in Studio
+
+Open **Drift** for your agent. When a workspace has no drift rules, sign in as its owner and choose **Review local rules**. Read the thresholds and the workspace scope. To keep them, choose **Sign and save local rules**. **Cancel** leaves everything unchanged.
+
+The local starter compares each agent’s own full scores. It records a signed incident for a qualifying drop in the overall average (0.5 points), any layer (0.7 points), or evidence integrity (15 percentage points). With fewer than five prior scores, AMC compares the last two runs and marks a trigger unconfirmed. Once five prior scores are available it compares the latest score with their median and checks the uncertainty of the change.
+
+The starter sets no delivery channels. It does not change vault secrets, automatically pause actions, check separate assurance packs, set a minimum trace correlation, start a recurring monitor or lift an existing pause. Existing controls still apply. The check can miss important changes. Choose tools, tests, technical limits and human review for the specific job before using live data.
+
+Choose **Check for drift now** after two full scores. Read the incident and the independent pause status. A pause applies only to operations routed through the relevant AMC controls. See [Fleet](FLEET.md) for how to review and lift a pause.
+
+### What the owner signs
+
+`POST /api/v1/policy/drift/init` uses the authenticated Studio owner, the Studio origin and the current browser proof. The preview takes `{"preset":"local-score-v1"}`. To accept, resubmit the same preset with the returned `digest` as `approve`. The digest covers the settings and a fingerprint of the owner account. Studio rejects another owner’s preview and any extra fields. The signing record has type `DRIFT_POLICY_SIGNED` and refers to the exact file digest.
+
+A lost response is a reason to reload and check the signed status. Setup never replaces an existing file or signature. If a signed setup lacks a verified signing event, recover the rules and history from a trusted backup. The older `amc alerts init` command creates a development webhook and has a separate purpose. Use it only when starting a new webhook configuration. It cannot replace existing rules or an existing channel secret.
+
 ## Config
 
 Files:
@@ -83,8 +99,8 @@ While frozen:
 ## When Drift Cannot Be Evaluated
 
 Drift compares only the agent's trusted runs. When its run history is not whole (the ledger cannot be read, a run file the ledger records is deleted, hidden or unverifiable, or a ledger run cannot be attributed to an agent on disk) the check reports `INSUFFICIENT_EVIDENCE` and decides nothing. That is never a clean result:
-- `amc drift check` dispatches an owner alert with rule `drift-not-evaluated` and exits 3 (2 is a triggered drift). An alert that cannot be delivered is added to the result as `ALERT_NOT_DELIVERED: <reason>`.
-- The continuous monitor (`amc monitor start`, `amc watch start`) sends the same alert and counts the check in its `driftNotEvaluated` metric.
+- With verified channels, `amc drift check` dispatches an owner alert with rule `drift-not-evaluated` and exits 3 (2 is a triggered drift). An alert that cannot be delivered is added to the result as `ALERT_NOT_DELIVERED: <reason>`.
+- The continuous monitor (`amc monitor start`, `amc watch start`) counts the check in its `driftNotEvaluated` metric. It attempts the same alert if webhook delivery is enabled and verified channels are configured.
 
 A run another agent's sealed file on disk accounts for never counts against this agent. A ledger run whose file is gone cannot be attributed to any agent, so it still blocks every agent's drift check, which now alerts instead of passing silently.
 

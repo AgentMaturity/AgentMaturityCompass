@@ -1,4 +1,5 @@
 import { driftResult } from "./driftView.js";
+import { showDriftSetup } from "./driftSetup.js";
 import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } from "./experimentComparison.js";
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
@@ -4096,9 +4097,11 @@ async function renderPage() {
         <p class="muted">Compare the latest full score with earlier scores. AMC checks your alert rules and can pause actions if the rules require it.</p>
         ${jsonDetails(runStateSummary(agentId, status.latestRun), status)}
         ${runStateWarning(status.latestRun)}
+        <div id="driftSetup" aria-live="polite"><p>Checking drift rules…</p></div>
         <button id="driftCheck" data-roles="OWNER,OPERATOR">Check for drift now</button>
         <div id="driftOut" aria-live="polite"></div>
       `);
+      void showDriftSetup(document.getElementById("driftSetup"), getCurrentUser());
       const check = document.getElementById("driftCheck");
       const output = document.getElementById("driftOut");
       onAction(check, "click", async () => {

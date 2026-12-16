@@ -42,6 +42,67 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
+  test("a workspace owner reviews local drift rules on a phone and another tab cannot replace them", async () => {
+    await withStudio(async (page, base, workspace) => {
+      const { loadAlertsConfig, verifyAlertsConfigSignature } = await import("../../src/drift/alerts.js");
+      const { getVaultSecret } = await import("../../src/vault/vault.js");
+      const { sha256Hex } = await import("../../src/utils/hash.js");
+      const route = base + "/api/v1/policy/drift/init";
+      const path = join(workspace, ".amc", "alerts.yaml");
+      const secret = () => getVaultSecret(workspace, "alerts/local-dev");
+      const before = secret();
+      const preset = "local-score-v1";
+      const review = async (tab: typeof page) => {
+        await tab.setViewportSize({ width: 320, height: 810 });
+        await tab.goto(base + "/console/drift?agent=default");
+        await tab.getByRole("button", { name: "Review local rules" }).click({ timeout: 8000 });
+        const button = tab.getByRole("button", { name: "Sign and save local rules" });
+        await button.waitFor({ timeout: 8000 });
+        const terms = await tab.locator("#driftSetup").innerText();
+        for (const phrase of ["all agents", "0.5", "0.7", "15 percentage points", "does not pause", "sends no notifications"])
+          expect(terms).toContain(phrase);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        return button;
+      };
+      const first = await review(page);
+      expect((await page.request.post(route, { data: { preset } })).status()).toBe(403);
+      const me = await (await page.request.get(base + "/auth/me")).json();
+      const headers = { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": me.nativeCsrfToken ?? me.data.nativeCsrfToken };
+      const forged = await page.request.post(route, { headers, data: { preset, approve: "a".repeat(64) } });
+      expect(forged.status()).toBe(409);
+      expect((await page.request.post(route, { headers, data: { preset, channels: [] } })).status()).toBe(400);
+      const other = await page.context().newPage();
+      const stale = await review(other);
+      expect(existsSync(path)).toBe(false);
+      expect(existsSync(path + ".sig")).toBe(false);
+      expect(secret()).toEqual(before);
+      const [saved] = await Promise.all([page.waitForResponse(r => r.url() === route), first.click()]);
+      expect(saved.status()).toBe(201);
+      await page.getByText(/Local drift rules are signed/).first().waitFor({ timeout: 8000 });
+      const bytes = readFileSync(path, "utf8");
+      expect(bytes).toMatch(/^# AMC drift setup v1 owner-sha256=[a-f0-9]{64}\n/);
+      expect((await saved.json()).data.digest).toBe(sha256Hex(bytes));
+      expect(verifyAlertsConfigSignature(workspace).valid).toBe(true);
+      expect(loadAlertsConfig(workspace).alerts).toMatchObject({ channels: [], rules: [{
+        actions: ["CREATE_INCIDENT"], freezeActionClasses: [], recordOnly: true,
+        when: { overallDropGte: 0.5, layerDropGte: 0.7, integrityDropGte: 0.15, correlationDropBelow: 0, assuranceDropBelow: {} }
+      }] });
+      const signature = readFileSync(path + ".sig", "utf8");
+      await stale.click();
+      await other.getByText(/already has drift rules/).first().waitFor({ timeout: 8000 });
+      await other.close();
+      const legacy = await page.request.post(base + "/api/v1/drift/alerts/init", { headers, data: {} });
+      expect(legacy.status()).toBe(409);
+      expect(readFileSync(path, "utf8")).toBe(bytes);
+      expect(readFileSync(path + ".sig", "utf8")).toBe(signature);
+      expect(secret()).toEqual(before);
+      appendFileSync(path, "\n# fixture change\n");
+      await page.reload();
+      await page.getByText(/Recover the signed drift rules/).first().waitFor({ timeout: 8000 });
+      expect(await page.getByRole("button", { name: "Review local rules" }).count()).toBe(0);
+    });
+  }, 120000);
+
   test("the owner sees the approval rules before saving, and a second tab cannot replace them", async () => {
     await withStudio(async (page, base, workspace) => {
       const first = base + "/console/a4?new=1&pack=digital-health-record";
@@ -431,6 +492,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
             headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token }, data: {}
           });
           expect(rules.status()).toBe(403);
+          for (const route of ["/api/v1/policy/drift/init", "/api/v1/drift/alerts/init"]) {
+            expect((await page.request.post(base + route, {
+              headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
+              data: { preset: "local-score-v1" }
+            })).status()).toBe(403);
+          }
+
           const denied = await page.request.delete(base + "/api/v1/memory?agentId=default", {
             headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
             data: { memoryId: randomUUID(), reviewEventId: randomUUID() }

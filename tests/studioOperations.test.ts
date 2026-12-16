@@ -29,6 +29,23 @@ function body(path: string, status?: string) {
 }
 
 describe("published Studio operations", () => {
+  test("the first drift rules require a signed-in owner and accept only the local preview and its exact digest", () => {
+    const path = "/policy/drift/init";
+    const row = operation(path);
+    expect(row.security).toEqual([{ sessionCookie: [] }]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.responses).toHaveProperty("409");
+    expect(row.responses).toHaveProperty("201");
+    const accepts = body(path);
+    const valid = { preset: "local-score-v1" };
+    expect(accepts(valid)).toBe(true);
+    expect(accepts({ ...valid, approve: "a".repeat(64) })).toBe(true);
+    for (const invalid of [{}, { preset: "other" }, { ...valid, approve: true }, { ...valid, channels: [] }])
+      expect(accepts(invalid)).toBe(false);
+    for (const url of ["/api/v1/policy/drift/init", "/api/v1/drift/alerts/init"])
+      expect(resolveApiRolePolicy(url, "POST").roles).toEqual(["OWNER"]);
+  });
+
   test("only a signed-in owner can save the first rules with a session proof", () => {
     const path = "/policy/approval/init";
     const row = operation(path, "post", "201");

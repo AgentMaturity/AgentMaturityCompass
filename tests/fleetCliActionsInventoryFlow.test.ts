@@ -209,6 +209,15 @@ describe("fleet API: authority recheck, inventory formats and freeze status", ()
     const status = await call(f.workspace, "GET", "/api/v1/fleet/freeze/status?agentId=default", undefined);
     expect(status.json().data).toMatchObject({ agentId: "default", active: true });
 
+    const engine = await import("../src/drift/freezeEngine.js");
+    const statusRead = vi.spyOn(engine, "activeFreezeStatus").mockImplementationOnce(() => { throw new Error("fixture pause unavailable"); });
+    try {
+      const held = await call(f.workspace, "GET", "/api/v1/fleet/freeze/status?agentId=default", undefined);
+      expect(held.status).toBe(503);
+      expect(held.json()).toMatchObject({ ok: false, code: "FREEZE_UNAVAILABLE" });
+      expect(held.body).not.toContain("fixture pause unavailable");
+    } finally { statusRead.mockRestore(); }
+
     const liftRefused = await call(f.workspace, "POST", "/api/v1/fleet/freeze/lift", { agentId: "default", incidentId, reason: "cleared" }, "owner-a", () => false);
     expect(liftRefused.status).toBe(403);
     expect(liftRefused.json().error).toContain("no longer permits");

@@ -16,6 +16,10 @@ export function answerFreezeLiftError(res: ServerResponse, err: unknown, checked
     checked ? err instanceof KeyProviderError ? err.code : 'Freeze lift failed' : err instanceof Error ? err.message : 'Freeze lift failed');
 }
 
+export function answerFreezeUnavailable(res: ServerResponse): void {
+  apiError(res, 503, "The execution pause could not be checked. Verify the signed incidents before continuing.", "FREEZE_UNAVAILABLE");
+}
+
 export async function handleDriftRoute(
   pathname: string,
   method: string,
@@ -82,8 +86,8 @@ export async function handleDriftRoute(
       const { freezeStatusCli } = await import('../drift/driftCli.js');
       const status = freezeStatusCli({ workspace, agentId });
       apiSuccess(res, status);
-    } catch (err) {
-      apiSuccess(res, { active: false, incidentIds: [], actionClasses: [] });
+    } catch {
+      answerFreezeUnavailable(res);
     }
     return true;
   }
@@ -115,6 +119,10 @@ export async function handleDriftRoute(
       const result = await initAlertsConfigAsync(workspace, revalidateAuthority === undefined ? undefined : guard);
       apiSuccess(res, { initialized: true, ...result });
     } catch (err) {
+      if (!res.headersSent && (err as { code?: unknown })?.code === "DRIFT_SETUP_CONFLICT") {
+        apiError(res, 409, "This workspace has existing drift rules or needs recovery. Reload and check their signed history.", "DRIFT_SETUP_CONFLICT");
+        return true;
+      }
       if (!res.headersSent) apiError(res, revalidateAuthority !== undefined && err instanceof KeyProviderError ? err.status : 500,
         revalidateAuthority !== undefined ? err instanceof KeyProviderError ? err.code : 'Alerts init failed' : err instanceof Error ? err.message : 'Alerts init failed');
     }
@@ -124,9 +132,9 @@ export async function handleDriftRoute(
   // GET /api/v1/drift/alerts/verify — verify alerts config signature
   if (pathname === '/api/v1/drift/alerts/verify' && method === 'GET') {
     try {
-      const { verifyAlertsConfigSignature } = await import('../drift/alerts.js');
+      const { driftSetupStatus, verifyAlertsConfigSignature } = await import('../drift/alerts.js');
       const result = verifyAlertsConfigSignature(workspace);
-      apiSuccess(res, result);
+      apiSuccess(res, { ...result, setup: driftSetupStatus(workspace) });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Alerts verify failed');
     }

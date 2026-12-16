@@ -403,6 +403,9 @@ describe("drift results in Studio", () => {
     expect(render("RULES_UNAVAILABLE")).toContain("alert rules");
     expect(render("EVIDENCE_UNAVAILABLE")).toContain("AMC could not verify enough evidence");
     expect(render("COMPARED")).toContain("No drift rule fired");
+    const paused = driftResult("health-a", { ...run, comparison: "COMPARED", activeFreeze: true });
+    expect(paused).toContain("An execution pause is active");
+    expect(paused).toContain("No drift rule fired");
     for (const value of ["TRIGGERED", "unrecognized", "EVIDENCE_UNAVAILABLE", "RULES_UNAVAILABLE"])
       expect(render(value)).not.toContain("No drift rule fired");
     for (const confirmation of ["unconfirmed", undefined]) {

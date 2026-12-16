@@ -26044,6 +26044,90 @@ paths:
           description: The current identity does not have permission.
         "409":
           description: Busy, unable to sign, or unable to verify the saved record.
+  /v1/policy/drift/init:
+    post:
+      summary: Review the first local drift rules
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: A signed-in owner can preview this preset without writing anything. Send its digest as approve to
+        create the signed rules once. No webhook is created. Requires the Studio origin and session proof.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                preset:
+                  enum:
+                    - local-score-v1
+                approve:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+              required:
+                - preset
+              additionalProperties: false
+      responses:
+        "200":
+          description: Review the first local drift rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      saved:
+                        type: boolean
+                      digest:
+                        type: string
+                      config:
+                        type: object
+                        properties:
+                          alerts:
+                            type: object
+                            properties: {}
+                        required:
+                          - alerts
+                    required:
+                      - saved
+                      - digest
+                      - config
+        "201":
+          description: Signed and saved. Same response fields as the preview with saved set to true.
+        "400":
+          description: Check the required fields and their values.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Review the current owner, settings and signed history.
   /v1/policy/approval/init:
     post:
       summary: Save the first signed approval rules

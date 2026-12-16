@@ -157,6 +157,7 @@ interface CreateFreezeIncidentParams {
     maxLayerDrop: number;
   };
   actionClasses: ActionClass[];
+  recordOnly?: true;
   reason: string;
   remediation?: FreezeIncident["remediation"];
   comparisonWindow?: FreezeIncident["comparisonWindow"];
@@ -185,7 +186,9 @@ function prepareIncident(input: CreateFreezeIncidentParams) {
       configuration: ["Tighten gateway/toolhub policies and re-run sandboxed evidence capture."]
     },
     freeze: {
-      active: true,
+      // Only a signed rule explicitly opting in can create an incident without a pause.
+      // Empty classes alone retain the historical behavior of existing callers.
+      active: params.recordOnly !== true || params.actionClasses.length > 0,
       actionClasses: params.actionClasses,
       reason: params.reason
     }

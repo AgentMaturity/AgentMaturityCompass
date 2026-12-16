@@ -392,6 +392,34 @@ export async function handleComplianceRoute(
       return true;
     }
 
+    // POST /api/v1/policy/drift/init — preview or save the first local drift rules
+    if (pathname === '/api/v1/policy/drift/init' && method === 'POST') {
+      if (!browserOwnerId || !revalidateAuthority) {
+        apiError(res, 403, "Sign in as a workspace owner to set up drift rules.");
+        return true;
+      }
+      const { reviewLocalDriftRules, DriftSetupConflict } = await import("../drift/alerts.js");
+      const requireCurrent = () => {
+        if (revalidateAuthority() === false) {
+          if (!res.headersSent) apiError(res, 403, "Sign in as a workspace owner to set up drift rules.");
+          throw new Error("The workspace owner session changed.");
+        }
+      };
+      try {
+        const body = await bodyWithoutQuery(req, z.strictObject({
+          preset: z.literal("local-score-v1"), approve: z.string().regex(/^[a-f0-9]{64}$/).optional()
+        }));
+        const result = await reviewLocalDriftRules(workspace, browserOwnerId, requireCurrent, body.approve);
+        apiSuccess(res, result, result.saved ? 201 : 200);
+      } catch (err) {
+        if (res.headersSent) return true;
+        if (err instanceof DriftSetupConflict) apiError(res, 409, err.message, err.code);
+        else if (isRequestBodyError(err)) apiError(res, err.statusCode, err.message);
+        else apiError(res, 409, "AMC could not confirm the drift rules. Reload and check the rules and their signed history.");
+      }
+      return true;
+    }
+
     // POST /api/v1/policy/approval/init — create and sign approval policy
     if (pathname === '/api/v1/policy/approval/init' && method === 'POST') {
       if (!browserOwnerId || !revalidateAuthority) {

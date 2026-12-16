@@ -7,7 +7,7 @@
  * Since T-002 the button calls the typed route POST /agents/:id/full-score, which runs `amc --json --agent <id>`; the
  * CLI bridge is no longer involved (tests/cliBridgeLeastPrivilege.test.ts covers the route).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import { HOST_MODE_SCORE_NOTE, replaceInHostMode } from "../../src/console/assets/hostModeActions.js";
 
@@ -72,36 +72,39 @@ describe("Run the full score and Run baseline in host mode", () => {
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the full score and compare two scores from Studio without the CLI bridge", async () => {
-  const { chromium, expect: check } = await import("@playwright/test");
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
   const { addUser } = await import("../../src/auth/authApi.js");
   const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
-  const browser = await chromium.launch({ headless: true,
-    ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  const web = process.env.AMC_SOURCE_WEBKIT === "1";
+  const browser = await (web ? webkit : chromium).launch({ headless: true,
+    ...(!web && process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
   try {
-    // An established workspace with a signed local comparison rule and no outgoing delivery.
-    const { defaultAlertsConfig, signAlertsConfig } = await import("../../src/drift/alerts.js");
-    const { join } = await import("node:path");
-    const cfg = defaultAlertsConfig();
-    cfg.alerts.channels = [];
-    const rule = cfg.alerts.rules[0]!;
-    rule.when.assuranceDropBelow = {};
-    rule.when.correlationDropBelow = 0;
-    rule.actions = ["CREATE_INCIDENT"];
-    rule.freezeActionClasses = [];
-    const path = join(f.workspace, ".amc", "alerts.yaml");
-    writeFileSync(path, JSON.stringify(cfg), { flag: "wx", mode: 0o600 });
-    signAlertsConfig(f.workspace);
     const credentials = { username: "fixture-operator", password: "fixture-" + crypto.randomUUID() };
     addUser({ workspace: f.workspace, ...credentials, roles: ["OPERATOR"] });
-    const page = await browser.newPage({ serviceWorkers: "block" });
     const bridge: string[] = [];
-    await page.route("**/*", route => {
-      const url = new URL(route.request().url());
-      if (url.pathname.startsWith("/cli/")) bridge.push(url.pathname);
-      return url.origin === f.base ? route.continue() : route.abort();
-    });
+    const isolatedPage = async () => {
+      const tab = await browser.newPage({ serviceWorkers: "block", viewport: { width: web ? 375 : 1280, height: 845 } });
+      await tab.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.startsWith("/cli/")) bridge.push(url.pathname);
+        return url.origin === f.base ? route.continue() : route.abort();
+      });
+      return tab;
+    };
+    const owner = await isolatedPage();
+    await owner.goto(f.base + "/console/login");
+    await submitFixtureLogin(owner, f.identities.owner!);
+    await owner.waitForURL(url => !url.pathname.endsWith("login"));
+    await owner.goto(f.base + "/console/drift?agent=default");
+    await owner.getByRole("button", { name: "Review local rules" }).click({ timeout: 15000 });
+    await owner.getByRole("button", { name: "Cancel", exact: true }).click();
+    await owner.getByRole("button", { name: "Review local rules" }).click();
+    await owner.getByRole("button", { name: "Sign and save local rules" }).click();
+    await check(owner.locator("#driftSetup")).toContainText("Local drift rules are signed.");
+    await owner.close();
+    const page = await isolatedPage();
     await page.goto(f.base + "/console/login");
     await submitFixtureLogin(page, credentials);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
@@ -129,6 +132,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
     };
     const out = page.locator("#driftOut");
     const first = await drift();
+    await check(page.locator("#driftSetup")).toContainText("Local drift rules are signed.");
+    expect(first.comparison).toBe("EVIDENCE_UNAVAILABLE");
     // The fixture includes a signed baseline used by the action policy.
     expect(first).toMatchObject({ previousRunId: "run_action_policy_fixture", currentRunId: expect.any(String), triggered: false });
     // A baseline made for a policy decision lacks the full diagnostic layers.
@@ -145,6 +150,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
     const next = await drift();
     expect(next).toMatchObject({ previousRunId: first.currentRunId, currentRunId: expect.any(String) });
     expect(next.currentRunId).not.toBe(first.currentRunId);
+    expect(next.comparison).toBe(next.triggered ? "TRIGGERED" : "COMPARED");
+    expect(next.activeFreeze).toBe(false);
     await check(out, JSON.stringify(next.reasons)).toContainText(next.triggered ? "A drift rule fired" : "No drift rule fired");
     await check(out).not.toContainText("Two full scores are needed");
     expect(bridge).toEqual([]);

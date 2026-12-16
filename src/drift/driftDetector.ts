@@ -9,7 +9,7 @@ import type { DiagnosticReport } from "../types.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, type FreezeIncident } from "./freezeEngine.js";
+import { activeFreezeStatus, createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, type FreezeIncident } from "./freezeEngine.js";
 import { dispatchAlert, captureVerifiedAlertsConfig, type AlertPayload } from "./alerts.js";
 import { evaluateDriftRules } from "./driftRules.js";
 
@@ -133,6 +133,7 @@ function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResu
 function incidentInput(params: DriftCheckParams, ready: ReadyDrift): Parameters<typeof createFreezeIncident>[0] {
   return { workspace: params.workspace, agentId: ready.agentId, ruleId: ready.evaluated.ruleId!, previousRunId: ready.previous.runId,
     currentRunId: ready.current.runId, deltas: ready.evaluated.deltas, comparisonWindow: ready.comparisonWindow,
+    recordOnly: ready.rule.recordOnly,
     actionClasses: ready.rule.actions.includes("FREEZE_EXECUTE") ? ready.rule.freezeActionClasses ?? ["DEPLOY", "WRITE_HIGH", "SECURITY"] : [],
     reason: ready.evaluated.reasons.join("; ") };
 }
@@ -287,7 +288,8 @@ export function lastDriftCheckSummary(workspace: string, agentId?: string): {
   const latest = incidents[0];
   return {
     incidentId: latest?.incidentId ?? null,
-    activeFreeze: Boolean(latest?.freeze.active)
+    // A quiet rule or newer record-only incident does not lift an earlier pause.
+    activeFreeze: activeFreezeStatus(workspace, agentId).active
   };
 }
 

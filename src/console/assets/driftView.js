@@ -13,7 +13,10 @@ export function driftResult(agentId, result, pathname = "") {
   }
   const { previousRunId, currentRunId, triggered, ruleId, reasons, incidentId, comparison } = result;
   const legacy = comparison === undefined;
-  const details = recordDetails(result, "See the drift record");
+  const paused = result.activeFreeze === true
+    ? '<p class="status-bad"><strong>An execution pause is active.</strong> Check the affected actions in Fleet. A new comparison cannot remove a pause.</p>'
+    : result.activeFreeze === false ? "" : "<p>Check Fleet for existing execution pauses.</p>";
+  const details = paused + recordDetails(result, "See the drift record");
   const reasonsList = reasons.length ? `<ul>${reasons.map(reason => `<li>${text(reason)}</li>`).join("")}</ul>` : "";
   if (triggered) {
     const uncertain = comparison !== "TRIGGERED" || result.confirmation !== "confirmed"
