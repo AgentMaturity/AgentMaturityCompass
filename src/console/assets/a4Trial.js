@@ -172,8 +172,9 @@ export async function mountTrial(session) {
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
     const builtIn = catalog.onDevice ? [{ id: "ondevice", local: true, model: catalog.onDevice }] : [];
+    const codex = catalog.codex ? [{ id: "codex", model: catalog.codex }] : [];
     config = { ...setup, draftZip: catalog.draftZip === true,
-      providers: [...setup.providers, ...builtIn, { id: "chatgpt" }, { id: "handoff" }] };
+      providers: [...setup.providers, ...builtIn, ...codex, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     let unavailable = false;
@@ -357,8 +358,8 @@ export async function mountTrial(session) {
       draw(3, view.handoff(project, data.prompt, pastedChecks?.rules));
       return;
     }
-    selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
-      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
+    selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: ["ondevice", "codex"].includes(provider.id) ? provider.model : fields.get("Model").trim() }),
+      connection: provider.id === "stub" ? "sample" : provider.id === "codex" ? "codex" : provider.local ? "local" : fields.get("connection"), example, practice,
       checks: practice ? undefined : readReplyRules(fields, choice?.checks) };
     if (fields.get("mode") === "pair") {
       const second = fields.get("second")?.trim();

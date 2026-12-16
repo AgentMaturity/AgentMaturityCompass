@@ -60,7 +60,7 @@ export const runManifestSchema = z.strictObject({
   trial: z.strictObject({ reviewDigest: hash, headDigest: hash, answersDigest: hash, packDigest: hash.nullable(),
     approval: z.strictObject({ planDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), entrySha256: hash, registrySha256: hash,
       approvalRequestSha256: hash }).optional(),
-    connection: z.enum(["sample", "key", "configured", "local", "chatgpt"]), check: replyCheck.optional(),
+    connection: z.enum(["sample", "key", "configured", "local", "chatgpt", "codex"]), check: replyCheck.optional(),
     // Older files contain untyped block digests. Never infer the role of a block from its position alone.
     replyTextBlock: z.number().int().nonnegative().optional() }).nullable(),
   replies: z.array(hash),

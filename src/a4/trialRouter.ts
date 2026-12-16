@@ -5,6 +5,9 @@ import { trialPrice } from "./trialPrice.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { practiceBatch } from "../diagnostic/practice/profile.js";
 import { practiceBatchId } from "../diagnostic/practice/receipts.js";
+import { codexInstalled, codexReady } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL, CODEX_REQUEST } from "../llm/providers/codexTrialAdapter.js";
+import { checkEgress } from "../residency/checkEgress.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
@@ -84,6 +87,12 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
     throw a4Fail(409, "A4_BRIEF_INCOMPLETE", "Finish the required Aspire answers and review any changed answers first.");
   const values = answerValues(answers);
   const industryPack = checkIndustryBinding(state, values);
+  if (body.provider === "codex") {
+    if (surface !== "single" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" || !codexInstalled())
+      throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "Open AMC Preview on the Mac with your signed-in Codex app, or choose another connection.");
+    try { checkEgress({ workspace: route.workspace, channel: "provider", providerId: "codex", url: CODEX_REQUEST }); }
+    catch { throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "This workspace does not allow Codex to handle the connection. Check workspace controls or choose the built-in model."); }
+  }
   if (body.provider === "ondevice" && body.model !== onDeviceModel())
     throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Choose the model included with this app or a different connection.");
   const lines = (key: string) => listValue(values.get(key)).join(" • ");
@@ -158,6 +167,11 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
     if (binding.repeatOf) {
       requireActiveShortcut(route, requirePrincipal(route).key, binding);
       await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
+      assertCurrent();
+    }
+    if (binding.connection === "codex") {
+      if (!await codexReady())
+        throw a4Fail(409, "A4_CODEX_LOGIN", "Open Codex and sign in with ChatGPT on this Mac. Then return to AMC and review again. You can also choose another connection.");
       assertCurrent();
     }
     if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, controls, systemPrompt, ...(pricing ? { pricing } : {}) });

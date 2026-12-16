@@ -691,8 +691,11 @@ async function dispatch(route: A4Route): Promise<void> {
     const { industryStarters } = await import("./industryStarters.js");
     const { packGuidance } = await import("./packGuidance.js");
     const { draftZipAvailable } = await import("./draftWorktrees.js");
+    const { codexInstalled } = await import("../llm/providers/codexApp.js");
+    const { CODEX_MODEL } = await import("../llm/providers/codexTrialAdapter.js");
+    const codex = process.env.AMC_STUDIO_DESKTOP === "1" && codexInstalled();
     const starters = industryStarters();
-    return apiSuccess(route.res, { starters, guidance: packGuidance(starters), onDevice: onDeviceModel(), draftZip: draftZipAvailable() });
+    return apiSuccess(route.res, { starters, guidance: packGuidance(starters), onDevice: onDeviceModel(), draftZip: draftZipAvailable(), ...(codex ? { codex: CODEX_MODEL } : {}) });
   }
   if (rest === "/inbox" && route.method === "GET") return inbox(route);
   if (rest === "/projects" && route.method === "GET") {

@@ -3,13 +3,14 @@ import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
+import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
 import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const trialConnection = z.enum(["sample", "local", "key", "configured", "chatgpt"]);
+export const trialConnection = z.enum(["sample", "local", "key", "configured", "chatgpt", "codex"]);
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
   answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,
@@ -36,6 +37,7 @@ export function trialChecksDigest(checks: ReplyRules | undefined) {
 
 export function matchesTrialConnection(provider: NativeTaskProvider, connection: TrialBinding["connection"]): boolean {
   if (provider === "ondevice") return connection === "local";
+  if (provider === "codex") return connection === "codex";
   if (provider === "chatgpt") return connection === "chatgpt";
   if (provider === "stub") return connection === "sample";
   if ((STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider)) return connection === "local";
@@ -81,6 +83,7 @@ export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequ
     (binding.approvedPlan && !approvedTrialMatches(binding, input.provider, input.model)) ||
     (binding.practice && (binding.connection === "sample" || trial.checks || binding.repeatOf)) ||
     (binding.repeatOf && binding.connection === "sample") || !matchesTrialConnection(input.provider, binding.connection) ||
+    (binding.connection === "codex" && input.model !== CODEX_MODEL) ||
     trialChecksDigest(trial.checks) !== binding.checksDigest ||
     (binding.connection === "key" || binding.connection === "chatgpt") !== (trial.secret !== undefined) ||
     (binding.connection === "chatgpt") !== (binding.connectionId !== undefined) ||

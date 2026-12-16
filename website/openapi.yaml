@@ -3039,6 +3039,7 @@ components:
                 - configured
                 - key
                 - chatgpt
+                - codex
         clientRequestId:
           type: string
           format: uuid
@@ -3067,6 +3068,7 @@ components:
             - llamacpp
             - chatgpt
             - ondevice
+            - codex
         model:
           type: string
           nullable: true
@@ -5129,6 +5131,7 @@ components:
             - configured
             - key
             - chatgpt
+            - codex
         provider:
           type: string
           enum:
@@ -5151,6 +5154,7 @@ components:
             - llamacpp
             - chatgpt
             - ondevice
+            - codex
       oneOf:
         - required:
             - example
@@ -5593,6 +5597,7 @@ components:
             - configured
             - key
             - chatgpt
+            - codex
         provider:
           type: string
           enum:
@@ -5615,6 +5620,7 @@ components:
             - llamacpp
             - chatgpt
             - ondevice
+            - codex
         confirmed:
           type: boolean
           enum:

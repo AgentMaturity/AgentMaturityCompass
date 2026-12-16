@@ -124,6 +124,7 @@ const examples = new Map([
 
 export function connectionOptions(provider, model, connection) {
   if (provider.id === "ondevice") return "<p><strong>Qwen3 4B</strong> runs on this Mac. No account, API key or download is needed. The model opens for this example and closes afterward.</p>";
+  if (provider.id === "codex") return "<p>Use the ChatGPT sign-in in Codex on this Mac. Check which account is open before you send. Use fictional details only. No key to copy.</p>";
   if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "handoff") return "<p>Use your subscription in Claude, ChatGPT or another chat app. Copy the prompt yourself and bring a reply back to compare. AMC cannot enforce rules or verify a run in another app.</p>";
   if (provider.id === "stub") return "<p>AMC will repeat your example so you can check the record. No model, API key or payment is needed.</p>";
@@ -143,7 +144,7 @@ export function connectionOptions(provider, model, connection) {
 }
 
 export const reviewLabel = provider => provider.id === "handoff" ? "Prepare a prompt" : "Review this run";
-const modelName = task => task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
+const modelName = task => task.provider === "codex" ? "Codex · default model" : task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
 
 function reviewedPlan(approval) {
   return `<details><summary>Check the approved plan and model</summary><dl>
@@ -180,11 +181,12 @@ export function connect(project, config, selection, draft, previous, suggestion,
     <label for="trialProvider">Connection</label><select id="trialProvider" name="provider">
       ${config.providers.some(p => p.id === "ondevice") ? option("ondevice", "Built into this Mac app · Qwen3 4B", provider.id) : ""}
       ${option("stub", "Sample reply · free", provider.id)}
+      ${config.providers.some(p => p.id === "codex") ? option("codex", "Use my Codex sign-in · ChatGPT plan", provider.id) : ""}
       ${option("chatgpt", "Sign in with ChatGPT", provider.id)}
       ${option("handoff", "Claude or another chat app · copy by hand", provider.id)}
       ${group("On this computer", config.providers.filter(p => p.local && !["ondevice", "stub"].includes(p.id)))}
       ${group("API key · model name suggested", config.providers.filter(p => examples.has(p.id)))}
-      ${group("API key · enter a model name", config.providers.filter(p => !p.local && !examples.has(p.id) && !["stub", "chatgpt", "handoff", "gemini-audio"].includes(p.id)))}</select>
+      ${group("API key · enter a model name", config.providers.filter(p => !p.local && !examples.has(p.id) && !["stub", "chatgpt", "codex", "handoff", "gemini-audio"].includes(p.id)))}</select>
     <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
     <details><summary>Using a subscription?</summary><p>Sign in with ChatGPT for a direct trial on eligible plans. For a Claude subscription, sign in through Claude and copy the prompt by hand. Never enter a chat password here.</p></details>
     </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
@@ -259,12 +261,14 @@ export function review(project, data, checks) {
     ${projectControls(data)}
     ${data.approvedPlan ? reviewedPlan(data.approvedPlan) : ""}
     ${data.repeatOf ? "<p><strong>Matches your saved setup</strong></p><p>Check the new example and the account in use. A provider can update a model under the same name.</p>" : ""}
-    ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
+    ${data.model && !["ondevice", "codex"].includes(data.provider) ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a copy of the input. No AI model will read this example." :
       data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
+      data.connection === "codex" ? "Codex will send this task to OpenAI using its current ChatGPT sign-in and your plan allowance. Codex chooses the model and adds its own instructions. AMC records the task handed to Codex and the reply. Use fictional details only." :
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
-    <p>${limit}</p><p>One turn. No automatic retries. ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
+    <p>${data.connection === "codex" ? "AMC provides no tools. It accepts one text answer and rejects reported tool use. AMC cannot inspect how Codex processes the task upstream." : limit}</p>
+    <p>${data.connection === "codex" ? "AMC starts Codex once." : "One turn. No automatic retries."} ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
     ${apiPricing(data.pricing)}
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
       <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
@@ -319,7 +323,7 @@ export function result(project, task, events, details) {
   const tools = !!task.sessionId && task.history?.status === "authenticated" && !!task.turnEndReason &&
     task.tools === "none" && task.revision === 1 && task.maxSteps === 1 && !incomplete &&
     events.some(event => event.kind === "user") && !events.some(event => event.kind.startsWith("tool"));
-  const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
+  const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, task.provider === "codex" ? "One turn with no reported tools" : "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
   const output = replyText(events);
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : waitingForPin(task) ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :

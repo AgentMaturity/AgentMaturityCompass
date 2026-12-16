@@ -2,6 +2,23 @@
 
 You can try the sample reply in Studio without an account or an API key.
 
+## Use the Codex sign-in on your Mac
+
+The Apple Silicon preview can use Codex from the ChatGPT app in Applications. Open Codex first and check that you signed in with the ChatGPT account you want to use.
+
+1. In AMC Preview, choose **Build an agent**. Pick an example. Save the job and limits.
+2. Choose **Use my Codex sign-in · ChatGPT plan**. Keep the details fictional.
+3. Choose **Review this run**. Read the job, input and rules. You can still go back.
+4. Choose **Send and run once**. This uses your ChatGPT plan allowance. Read the reply before using it. Save the evidence and text checks if you need to show someone what happened.
+
+AMC asks the signed app to confirm the sign-in method. It does not ask for your password, read your login file or select an account for you. Codex handles its own sign-in and chooses its default model. The record uses `codex-default` for this selection. Check your current account before every run.
+
+The record covers the task handed to the installed Codex program and the answer AMC accepted. Codex adds its own instructions and controls the network request. AMC cannot confirm its internal model, data location or provider-side activity. AMC starts one read-only turn, offers no tools and rejects reported tool use. If the result is incomplete, check your usage before sending it again.
+
+This option is for a local owner's reviewed example. Background tasks, approved local-only plans and workspaces with managed settings or destination rules cannot use it. If the option is absent or unavailable, use the built-in model or choose another connection.
+
+[OpenAI describes how sign-in works](https://learn.chatgpt.com/docs/auth) and [how a single Codex request uses the saved login](https://learn.chatgpt.com/docs/non-interactive-mode).
+
 ## Use a ChatGPT plan for one draft
 
 In this development build, an eligible ChatGPT account can run one text example at a time in local, open-source Studio.

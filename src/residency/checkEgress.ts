@@ -137,6 +137,10 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   assertEgressNotKilled(input); // P2-26: every residency-gated egress meets the kill switch, before any route decision.
   const url = destinationUrl(input);
   if (!EGRESS_CHANNELS.includes(input.channel)) return block(input, "registry_unverifiable", "invalid_channel");
+  // The installed CLI chooses its own network path. Its local routing label
+  // can never satisfy an organisation or workspace destination restriction.
+  if (input.channel === "provider" && input.providerId === "codex" && (state.registry || loadManagedState().state !== "none"))
+    return block(input, "destination_unregistered", "codex_external_routing");
   if (!state.registry) return Object.freeze({ verdict: "no_rule", destinationId: null });
   // A resource can add protected classes, never narrow the pinned session declaration.
   const profileClasses = known(state.facts?.dataClasses), resourceClasses = known(input.dataClasses);

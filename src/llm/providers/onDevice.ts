@@ -5,9 +5,9 @@
 import { spawn } from "node:child_process";
 import { lstatSync, mkdtempSync, rmdirSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
-import { dirname, join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { bundledMacResources } from "./desktopRuntime.js";
 import { z } from "zod";
 import type { HttpTransport } from "../adapter/transport.js";
 
@@ -19,10 +19,8 @@ const endpoint = ON_DEVICE_PATH;
 // Only the installed package running under its own bundled executable can select this handler.
 // There is no configuration key, browser parameter or workspace path for installing executables.
 function runtime(): string | null {
-  if (process.platform !== "darwin" || process.arch !== "arm64") return null;
-  const resources = resolve(dirname(process.execPath), "../..");
-  if (!resources.endsWith(".app/Contents/Resources") || process.execPath !== join(resources, "runtime/bin/node")
-      || !fileURLToPath(import.meta.url).startsWith(join(resources, "runtime/node_modules/agent-maturity-compass/dist") + sep)) return null;
+  const resources = bundledMacResources();
+  if (!resources) return null;
   const dir = join(resources, "inference");
   const runner = join(dir, "serve.mjs");
   try {

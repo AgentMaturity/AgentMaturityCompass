@@ -33,7 +33,11 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       model: "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c" } });
     expect(local.status).toBe(409);
     expect(local.body.code).toBe("A4_MODEL_UNAVAILABLE");
-    for (const provider of ["ondevice", "chatgpt"]) {
+    const codex = await f.request(path + "/trial/review", { body: { ...body,
+      provider: "codex", connection: "codex", model: "codex-default" } });
+    expect(codex.status).toBe(409);
+    expect(codex.body.code).toBe("A4_CODEX_UNAVAILABLE");
+    for (const provider of ["ondevice", "chatgpt", "codex"]) {
       const input = { agentId, clientRequestId: randomUUID(), provider, tools: "none", prompt: "Fictional example", model: "example" };
       const direct = await f.request("/api/v1/native-tasks", { body: input });
       expect(direct.status, JSON.stringify(direct.body)).toBe(403);

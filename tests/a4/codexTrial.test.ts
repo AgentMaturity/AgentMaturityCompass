@@ -1,0 +1,131 @@
+import { afterEach, expect, test, vi } from "vitest";
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
+import { installLayer, removeLayer } from "../helpers/managedLayer.js";
+import { checkEgress } from "../../src/residency/checkEgress.js";
+import { CODEX_REQUEST, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
+import { codexInstalled, codexReady, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
+import { connectionOptions, review } from "../../src/console/assets/a4TrialView.js";
+import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
+import { openAgentSession } from "../../src/agent/agentSession.js";
+import { paramsFor } from "../../src/cli-agent-options.js";
+import { LocalCredentialsService } from "../../src/credentials/localCredentialsService.js";
+import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
+import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
+import type { HttpRequest } from "../../src/llm/adapter/transport.js";
+import { STUDIO_NATIVE_PROVIDERS, isTrialOnlyProvider } from "../../src/llm/studioProviders.js";
+import { matchesTrialConnection } from "../../src/studio/nativeTrial.js";
+import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
+
+afterEach(async () => { removeLayer(); await audioCleanup(); });
+const model = "codex-default", instructions = "Return only a short message.";
+const trial = (workspace: string) => ({ workspace, agentId: "default", providerId: "codex", model,
+  systemPrompt: instructions, trialReview: "c".repeat(64), steeringTaskId: "a".repeat(64), tools: "none" as const,
+  initiator: "LOCAL_USER:test", maxSteps: 1, maxTokens: 1024, maxRetries: "0", credentialsMode: "operator-only" as const });
+
+const start = { type: "thread.started", thread_id: "example" };
+const turn = { type: "turn.started" };
+const answer = { type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Please review Record B." } };
+const usage = { input_tokens: 230, cached_input_tokens: 120, cache_write_input_tokens: 0, output_tokens: 15, reasoning_output_tokens: 0 };
+const complete = { type: "turn.completed", usage };
+const frames = [start, turn, answer, complete];
+
+function output(events: unknown[]) {
+  const bytes = Buffer.from(events.map(item => JSON.stringify(item)).join("\n") + "\n");
+  return { status: 200, headers: { "content-type": "application/x-ndjson" },
+    body: (async function* () { yield bytes.subarray(0, 3); yield bytes.subarray(3); })() };
+}
+
+test("a reviewed Codex trial sends only the signed writing task, without credentials or workspace tools", async () => {
+  const root = audioWorkspace(), route = acpRouteFor(trial(root));
+  if ("error" in route) throw new Error(route.error);
+  const registry = new AdapterRegistry();
+  registry.register(route);
+  const store = new LocalCredentialsService({ env: { OPENAI_API_KEY: "unrelated" },
+    projectDir: null, watch: false, includeDotenv: false });
+  const requests: HttpRequest[] = [];
+  const session = openAgentSession({ workspace: root, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
+    route: { providerId: "codex", model, params: paramsFor("codex", 1024) }, systemPrompt: instructions,
+    harnessVersion: "codex-example", compositionDigest: "trial", policyDigest: "trial",
+    makeLlm: writer => new LlmRuntime({ session: writer, registry, credentials: store, transport: async request => {
+      requests.push({ ...request, headers: { ...request.headers }, body: Buffer.from(request.body) });
+      return output(frames);
+    } }) });
+  try {
+    const result = await session.prompt("Fictional input.");
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, text: "Please review Record B.", turnEndReason: "complete" });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("https://codex-cli.invalid/exec");
+    expect(requests[0]?.headers.authorization).toBeUndefined();
+    expect(JSON.parse(requests[0]!.body.toString("utf8"))).toEqual({ model, stream: true, stream_options: { include_usage: true },
+      messages: [{ role: "system", content: instructions }, { role: "user", content: "Fictional input." }] });
+  } finally { await session.close(); await store.close(); }
+}, 50_000);
+
+test("the Codex connection is for one reviewed desktop turn only", () => {
+  expect(STUDIO_NATIVE_PROVIDERS).not.toContain("codex");
+  expect(isTrialOnlyProvider("codex")).toBe(true);
+  expect(matchesTrialConnection("codex", "codex")).toBe(true);
+  for (const alternative of ["chatgpt", "local", "sample", "configured", "key"] as const)
+    expect(matchesTrialConnection("codex", alternative)).toBe(false);
+  const init = trial(".");
+  for (const change of [{ trialReview: undefined }, { model: "other" }, { credential: "OPENAI_API_KEY" },
+    { baseUrl: "https://example.org" }, { maxRetries: "1" }, { tools: "workspace" as const }, { maxSteps: 2 }, { maxTokens: 512 }])
+    expect(acpRouteFor({ ...init, ...change })).toHaveProperty("error");
+});
+
+test("Codex can finish only with one plain answer and valid usage, without tool events or partial output", async () => {
+  const route = acpRouteFor(trial("."));
+  if ("error" in route) throw new Error(route.error);
+  const collect = async (events: unknown[], seen: unknown[]) => {
+    for await (const chunk of route.adapter.decode(output(events))) seen.push(chunk);
+  };
+  const valid: unknown[] = [];
+  await collect(frames, valid);
+  expect(valid.at(-1)).toEqual({ type: "finish", reason: { kind: "stop" } });
+  expect(valid).toContainEqual(expect.objectContaining({ type: "usage", usage: expect.objectContaining({
+    inputTokens: 110, cacheReadTokens: 120, outputTokens: 15 }) }));
+  for (const events of [[start, turn, complete], [turn, answer, complete], [start, answer, complete],
+    [start, turn, answer], [start, turn, answer, answer, complete], [start, turn, answer, { type: "turn.failed" }],
+    [start, turn, answer, { ...complete, usage: { ...usage, cached_input_tokens: 231 } }],
+    [start, turn, answer, { ...complete, usage: { ...usage, output_tokens: -1 } }],
+    [start, turn, { ...answer, item: { ...answer.item, text: " " } }, complete],
+    [...frames, answer], [...frames, { type: "error" }],
+    ...["command_execution", "web_search", "mcp_tool_call", "file_change", "error", "unknown"].map(type =>
+      [start, turn, { type: "item.completed", item: { type } }, answer, complete])]) {
+    const seen: unknown[] = [];
+    await expect(collect(events, seen)).rejects.toThrow();
+    expect(seen).toHaveLength(0);
+  }
+});
+
+test("a managed machine cannot approve an unknown external destination by allowlisting a local routing label", () => {
+  const input = { workspace: audioWorkspace(), channel: "provider" as const, url: CODEX_REQUEST, providerId: "codex" };
+  expect(checkEgress(input).verdict).toBe("no_rule");
+  installLayer({ models: { allow: [{ provider: "codex", origins: ["https://codex-cli.invalid"], models: ["codex-default"] }] } });
+  expect(() => checkEgress(input)).toThrow(/codex_external_routing/);
+});
+
+test("outside the desktop package no local account can be used, even on a machine with Codex installed", async () => {
+  expect(codexInstalled()).toBe(false);
+  expect(await codexReady()).toBe(false);
+  const messages = [{ role: "system", content: instructions }, { role: "user", content: "A fictional note." }];
+  const body = (extra: object) => Buffer.from(JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, ...extra }));
+  expect(validCodexInput(body({}))).toBe(true);
+  for (const change of [{ tools: [] }, { model: "other" }, { messages: [...messages, messages[1]] },
+    { messages: messages.slice(1) }, { messages: [...messages].reverse() }, { stream: false }, { checks: { include: "word" } }])
+    expect(validCodexInput(body(change))).toBe(false);
+  const send = codexTrialTransport(".");
+  await expect(send({ url: CODEX_REQUEST, method: "POST", headers: {}, body: body({}) })).rejects.toThrow(/sign-in/);
+  await expect(send({ url: CODEX_REQUEST, method: "POST", headers: {}, body: body({}) })).rejects.toThrow(/new reviewed/);
+});
+
+test("the owner can identify the Codex allowance and evidence limits before sending", () => {
+  expect(connectionOptions({ id: "codex" }, "", "")).not.toMatch(/<input|<select/);
+  const screen = review({ name: "Records" }, { provider: "codex", connection: "codex", model,
+    prompt: "Review a fictional note.", systemPrompt: instructions }, undefined);
+  expect(screen).toContain("plan allowance");
+  expect(screen).toContain("Codex chooses the model");
+  expect(screen).toContain("AMC provides no tools");
+  expect(screen).not.toContain("No automatic retries");
+  expect(screen).not.toContain("trialKey");
+});

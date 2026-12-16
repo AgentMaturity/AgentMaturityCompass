@@ -241,7 +241,7 @@ export function a4Schemas(): Record<string, unknown> {
     repeatOf: { ...digest, description: "A prior verified model task on this project. Keep its job, connection, requested model and checks. Supply a new example and review again." },
     checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a connected model." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
-    connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
+    connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt", "codex"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
   const station = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
     provider: { type: "string", enum: ["ondevice", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };
   const stationRun = { ...station, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };

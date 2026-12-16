@@ -1,3 +1,5 @@
+import { codexTrialTransport } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL, CODEX_ORIGIN, codexTrialAdapter } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -206,6 +208,14 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
     return { providerId: init.providerId, adapter: checkedResponse(openaiCompatibleAdapter, init.model), baseUrl: ON_DEVICE_ORIGIN,
       credentialRef: null, models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
   }
+  if (init.providerId === "codex") {
+    if (!init.trialReview || init.model !== CODEX_MODEL || init.baseUrl !== undefined || init.credential !== undefined ||
+        init.credentialsMode !== "operator-only" || init.maxRetries !== "0" || init.cacheRetention !== undefined ||
+        init.maxSteps !== 1 || init.tools !== "none" || init.maxTokens !== 1024)
+      return { error: "Use the signed-in Codex app for one reviewed desktop example." };
+    return { providerId: "codex", adapter: codexTrialAdapter, baseUrl: CODEX_ORIGIN,
+      credentialRef: null, models: [CODEX_MODEL], retry: { mode: "normal", maxRetries: 0 } };
+  }
   if (init.providerId === "chatgpt") {
     if (!init.trialReview || !init.model || init.baseUrl !== undefined || init.credentialsMode !== "operator-only" ||
         (init.credential !== undefined && init.credential !== CHATGPT_ACCESS_REF) || init.maxRetries !== "0" ||
@@ -310,6 +320,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // nothing -- which is how this was first shipped and what an end-to-end test
   // caught: the conversation completed and the agent produced no text at all.
   const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({ studioSample: init.trialReview !== undefined })
+    : route.providerId === "codex" ? codexTrialTransport(init.workspace)
     : route.providerId === "ondevice" ? onDeviceTransport : undefined;
 
   // P1-79: each session's lease, minted at session/new, load or fork before the session opens; PRINCIPAL_UNRESOLVED is coded.

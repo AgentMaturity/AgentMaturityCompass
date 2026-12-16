@@ -57,6 +57,8 @@ export const OPENAI_COMPATIBLE_CAPABILITIES = provenContract("openai-chat-comple
 /** HP-53: anthropic-messages@6 sends back a current-turn thinking block with its recorded signature (signed parts only). */
 export const ANTHROPIC_CAPABILITIES = contract("anthropic-messages", [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-flag", "cache-read-usage", "cache-write-usage", "prompt-cache-control"],
   { usage: "reported-required", cache: "explicit-breakpoints", thinking: "signed-parts-replay", toolErrorRepresentation: "wire-error-flag" });
+export const CODEX_TRIAL_CAPABILITIES = contract("codex-exec-json", ["text-input", "text-output", "usage", "cache-read-usage"],
+  { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "unsupported" });
 export const CHATGPT_TRIAL_CAPABILITIES = contract("openai-responses", ["text-input", "text-output", "usage", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "unsupported" });
 /** Historical openai-responses@1/@2 admission must not inherit new modalities. */
