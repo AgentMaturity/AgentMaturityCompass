@@ -16,7 +16,14 @@ const text = (value: unknown) => typeof value === "string" && value.length <= 25
 /** The temporary cookie can only finish a password sign-in. It is never an AMC user session. */
 export function ownerChecks<T>(cookiePath = "/") {
   const entries = new Map<string, Pending<T>>();
-  const idOf = (req: IncomingMessage) => sha256Hex(parseCookieHeader(req.headers.cookie, cookieName) ?? "");
+  const idOf = (req: IncomingMessage) => {
+    try { return sha256Hex(parseCookieHeader(req.headers.cookie, cookieName) ?? ""); }
+    catch (error) {
+      // A damaged pending cookie cannot identify a challenge or prevent a fresh sign-in.
+      if (!(error instanceof URIError)) throw error;
+      return "";
+    }
+  };
   const clear = (req: IncomingMessage) => { entries.delete(idOf(req)); };
   const pending = (req: IncomingMessage) => {
     const found = entries.get(idOf(req));

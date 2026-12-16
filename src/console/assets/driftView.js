@@ -34,7 +34,7 @@ export function driftResult(agentId, result, pathname = "") {
       Collect new evidence before scoring again. Return here to compare the two runs.</p>
       <p><a href="./agent?agent=${esc(encodeURIComponent(agentId))}">Open My agent</a></p>${details}`;
   }
-  if ((!legacy && comparison !== "COMPARED") || ruleId !== null || incidentId !== null || !id(previousRunId) || !id(currentRunId) || previousRunId === currentRunId || reasons.length) {
+  if (comparison !== "COMPARED" || ruleId !== null || incidentId !== null || !id(previousRunId) || !id(currentRunId) || previousRunId === currentRunId || reasons.length) {
     if (comparison === "EVIDENCE_UNAVAILABLE" || (legacy && reasons.some(reason => reason.startsWith("INSUFFICIENT_EVIDENCE")))) {
       return `<h3>No comparison</h3><p>AMC could not verify enough evidence. Ask an owner to check the run history and signatures.</p>${reasonsList}${details}`;
     }

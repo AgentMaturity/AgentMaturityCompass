@@ -464,7 +464,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
   const hostStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and host user; host admins always admitted
   const hostLoginLimiter = makeRateLimiter(20, 60_000);
   const workspaceLoginLimiter = makeRateLimiter(20, 60_000);
-  const passwords = hostPasswordFlow(options.hostDir);
+  const passwords = hostPasswordFlow(options.hostDir, hostSessionCookieName());
   const admitLease = createWorkspaceLeaseAdmission(manager);
 
   const routerCidrs = withLoopbackCidrs(options.allowedCidrs); // LIVE-RUNTIME-20: loopback always admitted
@@ -1232,6 +1232,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         if (!tenantCheck && hostAccess.ok && hostAccess.username && hostAccess.userId && hostAccess.proof) {
           principal = { userId: hostAccess.userId, username: hostAccess.username, isHostAdmin: hostAccess.isHostAdmin === true };
           proof = hostAccess.proof;
+          passwords.clear(req);
         } else {
           const login = await passwords.verify({ ...passwordContext, route: `/w/${urlWorkspaceId}/login`,
             path: `/w/${urlWorkspaceId}/`, check: tenantCheck, origins: publicNativeOrigins() });

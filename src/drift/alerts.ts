@@ -8,7 +8,8 @@ import { z } from "zod";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
 import { getPurposeKeyHistory, readHistory } from "../keys/signingKeys.js";
-import { getVaultSecret, setVaultSecret } from "../vault/vault.js";
+import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { getVaultSecret, getVaultSecretReadOnly, setVaultSecret, vaultStatus } from "../vault/vault.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -17,7 +18,6 @@ import { firstPolicyAvailable, hasPolicyReceipt } from "../config/firstSignedPol
 import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { captureOrgPairs } from "../org/preparedOrgPairs.js";
-import { vaultStatus } from "../vault/vault.js";
 
 const alertsSchema = z.object({
   alerts: z.object({
@@ -59,7 +59,7 @@ const alertsSchema = z.object({
           .optional()
       }).refine(rule => !rule.recordOnly || (rule.actions.length === 1 && rule.actions[0] === "CREATE_INCIDENT"
         && rule.freezeActionClasses?.length === 0), "A record-only rule must only record an incident.")
-    )
+    ).refine(rules => new Set(rules.map(rule => rule.id)).size === rules.length, "Drift rule IDs must be unique.")
   })
 });
 
@@ -121,8 +121,49 @@ export class DriftSetupConflict extends Error {
   readonly code = "DRIFT_SETUP_CONFLICT";
 }
 
-function requireFirstRules(workspace: string) {
-  if (firstPolicyAvailable(workspace, alertsPath(workspace), [signedEvent, "POLICY_PACK_APPLIED"])) return;
+function webhookBytes(config: AlertsConfig) {
+  return Buffer.from(driftMarker + "webhook\n" + YAML.stringify(config));
+}
+
+function setupEntry(workspace: string, digest: string) {
+  return { workspace, type: signedEvent, agentId: "system", artifact: { kind: "policy" as const, sha256: digest, id: policyId } };
+}
+
+function requiresReceipt(bytes: Buffer) {
+  return bytes.subarray(0, driftMarker.length).equals(Buffer.from(driftMarker));
+}
+
+type PreparedRules = Awaited<ReturnType<ReturnType<typeof captureRawConfigPairForAsync>["prepare"]>>;
+
+async function publishRules(workspace: string, prepared: PreparedRules) {
+  const result = prepared.publish();
+  const current = prepared.assertCurrent;
+  current();
+  if (requiresReceipt(prepared.bytes)) {
+    await appendTransparencyEntryAttemptAsync(setupEntry(workspace, prepared.digestSha256), { beforeCommit: current, beforeMember: current });
+    current();
+    if (!hasPolicyReceipt(workspace, signedEvent, policyId, prepared.digestSha256))
+      throw new DriftSetupConflict("Recover the signing history before using these drift rules.");
+  }
+  return result;
+}
+
+
+function firstRulesAvailable(workspace: string, reserved?: ReadonlyMap<string, string>): boolean {
+  if (!firstPolicyAvailable(workspace, alertsPath(workspace), [signedEvent, "POLICY_PACK_APPLIED"])) return false;
+  // Older releases created a webhook secret without a log entry. Check the
+  // current envelope, even when a previous version of it is still unlocked.
+  try {
+    const envelope = readFileSync(vaultStatus(workspace).vaultPath);
+    return defaultAlertsConfig().alerts.channels.every(channel => {
+      const key = secretKeyFromRef(channel.secretRef);
+      return getVaultSecretReadOnly(workspace, key, envelope) === (reserved?.get(key) ?? null);
+    });
+  } catch { return false; }
+}
+
+function requireFirstRules(workspace: string, reserved?: ReadonlyMap<string, string>) {
+  if (firstRulesAvailable(workspace, reserved)) return;
   if (verifyAlertsConfigSignature(workspace).valid)
     throw new DriftSetupConflict("This workspace already has drift rules. Reload to see them.");
   throw new DriftSetupConflict("Recover the signed drift rules and their history before trying again.");
@@ -139,7 +180,7 @@ function localRuleBytesForDigest(owner: string) {
 }
 
 export function driftSetupStatus(workspace: string): "new" | "repair" | "ready" | "local" {
-  if (firstPolicyAvailable(workspace, alertsPath(workspace), [signedEvent, "POLICY_PACK_APPLIED"])) return "new";
+  if (firstRulesAvailable(workspace)) return "new";
   try {
     const { bytes } = captureAlertsPair(workspace);
     const config = alertsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
@@ -170,12 +211,7 @@ export async function reviewLocalDriftRules(workspaceInput: string, ownerId: str
   if (previous.members.some(member => member.bytes !== null)) throw new DriftSetupConflict("Reload and check the existing drift rules.");
   const pair = await captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish }).prepare();
   requireFirstRules(workspace);
-  pair.publish();
-  const current = () => { beforePublish(); pair.assertCurrent(); };
-  current();
-  await appendTransparencyEntryAttemptAsync({ workspace, type: signedEvent, agentId: "system",
-    artifact: { kind: "policy", sha256: digest, id: policyId } }, { beforeCommit: current, beforeMember: current });
-  current();
+  await publishRules(workspace, pair);
   if (driftSetupStatus(workspace) !== "local") throw new DriftSetupConflict("Reload and verify the saved drift rules before continuing.");
   return { saved: true, digest, config };
 }
@@ -190,7 +226,8 @@ export function loadAlertsConfig(workspace: string): AlertsConfig {
 
 export function signAlertsConfig(workspace: string): string {
   const path = alertsPath(workspace);
-  const digest = sha256Hex(readFileSync(path));
+  const bytes = readFileSync(path);
+  const digest = sha256Hex(bytes);
   const signature = signHexDigest(digest, getSigningKey(workspace, "config-signature"));
   const payload: SignedDigest = {
     digestSha256: digest,
@@ -200,6 +237,10 @@ export function signAlertsConfig(workspace: string): string {
   };
   const sigPath = alertsSigPath(workspace);
   writeFileAtomic(sigPath, JSON.stringify(payload, null, 2), 0o644);
+  if (requiresReceipt(bytes)) {
+    appendTransparencyEntry(setupEntry(workspace, digest));
+    captureAlertsPair(workspace);
+  }
   return sigPath;
 }
 
@@ -219,9 +260,9 @@ function captureAlertsPair(workspace: string): { bytes: Buffer; assertCurrent():
   if (typeof payload.signature !== "string" || !verifyHexDigestAny(payload.digestSha256, payload.signature, keys))
     throw new Error("signature verification failed");
   const assertSetup = () => {
-    if (bytes.subarray(0, driftMarker.length).equals(Buffer.from(driftMarker)) &&
+    if (requiresReceipt(bytes) &&
       !hasPolicyReceipt(workspace, signedEvent, policyId, payload.digestSha256))
-      throw new Error("The local drift rules have no verified signing event. Recover the signed history.");
+      throw new Error("The drift rules have no verified signing event. Recover the signed history.");
   };
   assertSetup();
   return { bytes, assertCurrent() {
@@ -260,7 +301,7 @@ export function initAlertsConfig(workspace: string): { configPath: string; sigPa
     const path = alertsPath(workspace), config = defaultAlertsConfig();
     for (const channel of config.alerts.channels)
       setVaultSecret(workspace, secretKeyFromRef(channel.secretRef), randomBytes(16).toString("hex"), null);
-    writeFileAtomic(path, YAML.stringify(config), 0o644);
+    writeFileAtomic(path, webhookBytes(config), 0o644);
     return { configPath: path, sigPath: signAlertsConfig(workspace) };
   });
 }
@@ -274,7 +315,7 @@ export async function signAlertsConfigAsync(workspaceInput: string, beforePublis
   };
   assertCurrent();
   const pair = captureRawConfigPairForAsync(workspace, alertsPath(workspace), undefined, { beforePublish: assertCurrent });
-  const prepared = await pair.prepare(), result = prepared.publish(); prepared.assertCurrent(); return result.sigPath;
+  return (await publishRules(workspace, await pair.prepare())).sigPath;
 }
 
 /** Secret writes precede provider signing; attempted and returned persistence are distinct facts. */
@@ -296,7 +337,7 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
   maySign();
   const path = alertsPath(workspace), previous = captureOrgPairs([path]), config = defaultAlertsConfig();
   requireFirstRules(workspace);
-  const bytes = Buffer.from(YAML.stringify(config)), selected = new Map<string, string>();
+  const bytes = webhookBytes(config), selected = new Map<string, string>();
   const attempted: string[] = [], returned: string[] = [];
   try {
     ensureDir(join(workspace, ".amc"));
@@ -313,8 +354,8 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
     };
     const pair = captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish: assertInputsCurrent });
     const prepared = await pair.prepare();
-    requireFirstRules(workspace);
-    const result = prepared.publish(); prepared.assertCurrent();
+    requireFirstRules(workspace, selected);
+    const result = await publishRules(workspace, prepared);
     return { configPath: result.path, sigPath: result.sigPath };
   } catch (cause) {
     if (attempted.length === 0) throw cause;
@@ -369,10 +410,15 @@ async function postWebhook(workspace: string, agentId: string, url: string, body
   });
 }
 
+export class NoAlertChannelError extends Error {
+  constructor() { super("No alert channel is configured. No message was sent."); }
+}
+
 export async function dispatchAlert(workspace: string, payload: AlertPayload): Promise<void> {
   const capturedWorkspace = workspace.trim() ? resolve(workspace) : workspace;
   const agentId = payload.agentId;
   const config = captureVerifiedAlertsConfig(capturedWorkspace).config;
+  if (!config.alerts.channels.length) throw new NoAlertChannelError();
   const body = JSON.stringify(payload);
   for (const channel of config.alerts.channels) {
     const secret = getVaultSecret(capturedWorkspace, secretKeyFromRef(channel.secretRef));

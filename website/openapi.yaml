@@ -10567,7 +10567,11 @@ paths:
       summary: Send test alert
       responses:
         '200':
-          description: Test alert sent
+          description: All configured alert endpoints accepted the test request
+        '409':
+          description: No alert channel is configured
+        '500':
+          description: Alert configuration, verification or delivery failed
 
   # ── Enforce ────────────────────────────────────────────────────
   /v1/enforce/status:

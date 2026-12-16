@@ -26,6 +26,12 @@ Files:
 
 Webhook secrets are not stored in plaintext YAML. Use `secretRef` values that resolve to vault entries.
 
+Keep the signed policy, its signing history and the vault together when restoring a workspace. An existing development webhook secret can be the only sign that an older installation lost both policy files. AMC blocks fresh setup if it finds that secret or cannot check the vault. Restore the approved configuration before comparing scores.
+
+Give each rule its own ID. If two rules share an ID, the comparison stops with `RULES_UNAVAILABLE`. If no rule uses assurance outcomes, AMC skips reading the separate assurance reports for that comparison. A rule that requires assurance evidence still needs verified reports.
+
+With no destination configured, `amc alerts test` exits 3 and `POST /api/v1/drift/alerts/test` returns 409. A successful test means the configured endpoints accepted the requests. Check delivery with the recipient before relying on notifications.
+
 ## Commands
 
 ```bash

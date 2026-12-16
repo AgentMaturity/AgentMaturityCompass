@@ -34,6 +34,53 @@ async function company<T>(run: (base: string, hostDir: string, ownerSetup: strin
   }
 }
 
+test.each([
+  { signed: false, path: "/host/api", session: "amc_host_session" },
+  { signed: true, path: "/host/api", session: "amc_session" },
+  { signed: false, path: "/w/team-a/auth", session: "amc_session" },
+  { signed: true, path: "/w/team-a/auth", session: "amc_session" }
+])("a $path challenge expires after a reader signs in, signed identity = $signed", async ({ signed, path, session }) => {
+  await company(async (base, _dir, ownerSetup) => {
+    const request = (suffix: string, body?: unknown, cookie = "") => fetch(base + path + "/" + suffix, {
+      method: body ? "POST" : "GET", redirect: "manual", body: body ? JSON.stringify(body) : undefined,
+      headers: { origin: base, "content-type": "application/json", cookie }
+    });
+    const credential = (response: Response, name: string) => {
+      const value = response.headers.getSetCookie().find(c => c.startsWith(name + "="))?.split(";")[0] ?? "";
+      expect(value.length).toBeGreaterThan(24);
+      return value;
+    };
+    const first = await request("login", { username: "team", password: "company-owner-password", ownerSetup });
+    expect(first.status).toBe(202);
+    const pending = credential(first, "amc_owner_check");
+    const enrollment = await (await request("owner-check", undefined, pending)).json();
+    expect(enrollment.step).toBe("enroll");
+    // This sign-in began in a second tab, before receiving the challenge cookie.
+    const reader = await request("login", { username: "reader", password: "company-reader-password" });
+    expect(reader.status).toBe(200);
+    const replacement = credential(reader, session);
+    const submit = () => request("owner-check", { oneTimeCode: authenticatorCode(enrollment.manualKey, Date.now()) }, pending + "; " + replacement);
+    const stale = await submit();
+    expect(stale.status).toBe(401);
+    expect(stale.headers.has("set-cookie")).toBe(false);
+    const view = await request("owner-check", undefined, pending);
+    expect(await view.text()).toMatch(/^\s*\{\s*\}\s*$/);
+    expect((await submit()).status).toBe(401);
+  }, signed);
+}, 60000);
+
+test("a malformed pending company cookie cannot interrupt a new login", async () => {
+  await company(async base => {
+    const response = await fetch(base + "/host/api/login", {
+      method: "POST", redirect: "manual", body: JSON.stringify({ username: "admin", password: "company-admin-password" }),
+      headers: { origin: base, "content-type": "application/json", cookie: "amc_owner_check=%xx" }
+    });
+    expect(response.status).toBe(202);
+    expect(response.headers.has("set-cookie")).toBe(true);
+  });
+}, 60000);
+
+
 test("one failed company password produces one audit event on its own sign-in route", async () => {
   await company(async (base, hostDir) => {
     const routes = ["/host/api/login", "/w/team-a/login"];

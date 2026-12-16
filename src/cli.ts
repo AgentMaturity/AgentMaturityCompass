@@ -376,7 +376,7 @@ import { issueExecTicketAsync, verifyExecTicket } from "./tickets/execTicketVeri
 import { normalizeActionClass, parseTtlToMs } from "./tickets/execTicketCli.js";
 import { registerBudgetCommands } from "./cli-budget-commands.js";
 import { driftCheckCliAsync as driftCheckCli, driftNotEvaluated, driftReportCliAsync as driftReportCli, freezeLiftCliAsync as freezeLiftCli, freezeStatusCli } from "./drift/driftCli.js";
-import { initAlertsConfigAsync as initAlertsConfig, sendTestAlert, verifyAlertsConfigSignature } from "./drift/alerts.js";
+import { initAlertsConfigAsync as initAlertsConfig, NoAlertChannelError, sendTestAlert, verifyAlertsConfigSignature } from "./drift/alerts.js";
 import { startTrustDriftMonitor } from "./monitor/trustDriftMonitor.js";
 import { generateBom } from "./bom/bomGenerator.js";
 import { signBomFileAsync, verifyBomSignature } from "./bom/bomVerifier.js";
@@ -16081,7 +16081,14 @@ alerts
 alerts
   .command("test")
   .action(async () => {
-    await sendTestAlert(process.cwd());
+    try {
+      await sendTestAlert(process.cwd());
+    } catch (error) {
+      if (!(error instanceof NoAlertChannelError)) throw error;
+      console.error(error.message);
+      process.exitCode = 3;
+      return;
+    }
     console.log(chalk.green("Test alert sent"));
   });
 

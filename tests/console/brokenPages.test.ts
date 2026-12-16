@@ -384,10 +384,10 @@ describe("drift results in Studio", () => {
 
   test("show a limited comparison only for an evaluated pair from this agent", async () => {
     const { driftResult } = await import("../../src/console/assets/driftView.js");
-    const clean = driftResult("health-a", run);
+    const clean = driftResult("health-a", { ...run, comparison: "COMPARED" });
     expect(clean).toContain("No drift rule fired");
     expect(clean).toContain("configured rules");
-    for (const unreadable of [null, { ...run, agentId: "other" }, { ...run, previousRunId: "two" }, { ...run, reasons: undefined },
+    for (const unreadable of [null, run, { ...run, agentId: "other" }, { ...run, previousRunId: "two" }, { ...run, reasons: undefined },
       { ...run, triggered: "false" }, { ...run, reasons: ["unknown outcome"] }, { ...run, reasons: ["alerts config invalid: missing"] },
       { ...run, reasons: ["INSUFFICIENT_EVIDENCE: report missing"] }]) {
       const text = driftResult("health-a", unreadable);

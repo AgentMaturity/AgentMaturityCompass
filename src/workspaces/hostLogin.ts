@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { sha256Hex } from "../utils/hash.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { checkOwnerCode } from "../auth/ownerFactor.js";
 import { localPasswordLogin } from "../identity/identityApi.js";
@@ -16,10 +17,21 @@ type Context = {
 type SignedIn = { user: HostPrincipal; proof: HostProof };
 type Input = CodeInput & { username?: unknown; password?: unknown };
 
+/** Include every matching cookie in browser order. A tenant and the host can
+ * both use amc_session with different paths. Keep only a digest in the challenge. */
+function browserSessionDigest({ req, config }: Context, legacyCookieName: string) {
+  const identityCookie = config.identity.session.cookieName;
+  const names = new Set([identityCookie, legacyCookieName, "amc_session"]);
+  const sessions = (req.headers.cookie ?? "").split(";").map(item => item.trim())
+    .filter(item => names.has(item.split("=", 1)[0]!));
+  return sha256Hex(JSON.stringify([identityCookie, sessions]));
+}
+
+
 /** The host and every tenant share failure counters. Pending cookies are bound to their original route. */
-export function hostPasswordFlow(hostDir: string) {
+export function hostPasswordFlow(hostDir: string, legacyCookieName: string) {
   const throttle = createLoginThrottle({ directory: hostDir });
-  const pending = ownerChecks<{ route: string; user: HostPrincipal }>();
+  const pending = ownerChecks<{ route: string; user: HostPrincipal; previousDigest: string }>();
   async function verify(ctx: Context): Promise<SignedIn | null> {
     const { req, res, config, route, check, clientIp, addressTrusted } = ctx;
     const send = (status: number, body: unknown) => { writeControlJson(res, status, body); return null; };
@@ -32,6 +44,13 @@ export function hostPasswordFlow(hostDir: string) {
     if (check && prior?.route !== route) return req.method === "GET" ? send(200, {}) : refuse(401, "Sign-in expired.");
     if (!ctx.policy.valid && ctx.policy.reason !== "identity config missing")
       return refuse(503, "IDENTITY_CONFIG_UNTRUSTED");
+    const previousDigest = browserSessionDigest(ctx, legacyCookieName);
+    if (prior && prior.previousDigest !== previousDigest) {
+      pending.clear(req);
+      if (req.method === "GET") return send(200, {});
+      appendHostAudit(hostDir, "HUMAN_LOGIN_FAILED", prior.user.username, { route, secondFactor: true, reason: "browser sign-in changed" });
+      return refuse(401, "Sign-in expired.");
+    }
     const { localAuth } = config.identity;
     if (!localAuth.enabled || !localAuth.passwordLoginEnabled)
       return refuse(403, "local password login disabled by identity policy");
@@ -74,12 +93,13 @@ export function hostPasswordFlow(hostDir: string) {
           generation = checkOwnerCode(account, data.oneTimeCode) ?? undefined;
           if (!generation) return fail();
         } else {
-          pending.start(req, res, ctx.trustedHttps, account, { route, user }, data, false, ctx.path);
+          pending.start(req, res, ctx.trustedHttps, account, { route, user, previousDigest }, data, false, ctx.path);
           return send(202, { check: true });
         }
       }
     }
     if (!currentHostProof(hostDir, user, generation)) return fail();
+    if (!check) pending.clear(req);
     throttle.succeed(username, clientIp);
     return { user, proof: hostProof(generation) };
   }

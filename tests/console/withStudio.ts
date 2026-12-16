@@ -10,7 +10,7 @@ import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 export async function withStudio(run: (page: import("@playwright/test").Page, base: string, workspace: string) => Promise<void>, serviceWorkers: "allow" | "block" = "block") {
-  const { chromium } = await import("@playwright/test");
+  const { chromium, webkit } = await import("@playwright/test");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-console-navigation-")));
   const workspace = join(root, "workspace"), username = "owner", password = randomUUID();
   vi.stubEnv("AMC_HOME", join(root, "home"));
@@ -24,7 +24,9 @@ export async function withStudio(run: (page: import("@playwright/test").Page, ba
     initUsersConfig({ workspace, username, password });
     studio = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
     const base = studio.url;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
+    browser = process.env.AMC_SOURCE_WEBKIT === "1"
+      ? await webkit.launch({ headless: true })
+      : await chromium.launch({ headless: true, executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
     const context = await browser.newContext({ serviceWorkers });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);

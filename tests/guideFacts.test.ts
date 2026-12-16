@@ -51,7 +51,7 @@ const views: [string, string, ...string[]][] = [
   ["settings", "Workspace settings", "People and roles", "Trust", "Connections", "Maintenance", "Budgets", "Leases"],
   ["leases", "Leases", "Review access", "Revoke lease"],
   ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
-  ["drift", "Drift", "Check for drift now"],
+  ["drift", "Drift", "Check for drift now", "Review local rules", "Sign and save local rules"],
   ["benchmarks", "Benchmarks", "Exports", "Imports", "Request publish"],
   ["transparency", "Transparency log", "Merkle Root", "Last 100 Entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
@@ -81,11 +81,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
       await main.getByRole("heading", { name, exact: true }).first().waitFor({ state: "attached" });
       const labels = main.locator("h1,h2,h3,summary,legend,button,a");
       // Include controls inside closed sections. Some cards append a count or a description to the label.
-      for (const label of controls) await expect.poll(async () => {
-        const words = await labels.allTextContents();
-        return words.some(text => text.trim().replace(/\s+/g, " ").startsWith(label));
-      }, { message: route + " needs " + label, timeout: 12_000 }).toBe(true);
+      for (const label of controls) {
+        if (route === "drift" && label === "Sign and save local rules") {
+          await page.getByRole("button", { name: "Review local rules" }).click();
+        }
+        await expect.poll(async () => {
+          const words = await labels.allTextContents();
+          return words.some(text => text.trim().replace(/\s+/g, " ").startsWith(label));
+        }, { message: route + " needs " + label, timeout: 12_000 }).toBe(true);
+      }
       if (route === "drift") {
+        await page.locator("[data-cancel-drift]").click();
         const request = page.waitForResponse(res => res.request().method() === "POST" && res.url().endsWith("/agents/default/drift/check"));
         await page.locator("#driftCheck").click();
         const checked = await request;

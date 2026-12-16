@@ -101,7 +101,10 @@ function prepareDriftDecision(input: DriftCheckParams): { result: DriftCheckResu
   catch (error) { return empty("RULES_UNAVAILABLE", [`alerts config invalid: ${error instanceof Error ? error.message : "unknown"}`], previous.runId, current.runId); }
   if (alerts.config.alerts.rules.length === 0)
     return empty("RULES_UNAVAILABLE", ["alerts config invalid: no drift rules"], previous.runId, current.runId);
-  const assurance = () => latestAssuranceByPack({ workspace: params.workspace, agentId, windowStartTs: current.windowStartTs, windowEndTs: current.windowEndTs });
+  const needsAssurance = alerts.config.alerts.rules.some(rule => Object.keys(rule.when.assuranceDropBelow).length > 0);
+  const assurance = (): ReturnType<typeof latestAssuranceByPack> => needsAssurance
+    ? latestAssuranceByPack({ workspace: params.workspace, agentId, windowStartTs: current.windowStartTs, windowEndTs: current.windowEndTs })
+    : new Map();
   const baseline = selected.baseline.map(row => row.run);
   let assuranceByPack: ReturnType<typeof assurance>, evaluated: ReturnType<typeof evaluateDriftRules>;
   // A refused newer assurance report throws INSUFFICIENT_EVIDENCE as well (security sweep 2026-10-31).

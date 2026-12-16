@@ -5,7 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { KeyProviderError } from '../keys/provider.js';
-import { initAlertsConfigAsync } from '../drift/alerts.js';
+import { initAlertsConfigAsync, NoAlertChannelError } from '../drift/alerts.js';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
 
 /** The answer to a failed freeze lift, shared by the drift and fleet lift routes: a refused agent (FreezeLiftRefused) gets 403 in words. */
@@ -148,7 +148,7 @@ export async function handleDriftRoute(
       await sendTestAlert(workspace);
       apiSuccess(res, { sent: true });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Test alert failed');
+      apiError(res, err instanceof NoAlertChannelError ? 409 : 500, err instanceof Error ? err.message : 'Test alert failed');
     }
     return true;
   }
