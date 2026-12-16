@@ -13,7 +13,8 @@ import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
-import { withRestoreLock } from "../src/lifecycle/restoreLock.js";
+import { withRestoreLock, withWriterAdmission } from "../src/lifecycle/restoreLock.js";
+import { checkOfflineDestination } from "../src/ops/backup/restoreCommit.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -145,6 +146,39 @@ it.each(["sqlite", "jsonl"])("a sealed empty %s session on the destination canno
   expect(readStoreHead(target, "sqlite")).toEqual(before);
   expect(readdirSync(target).some(name => name.startsWith(".amc-pre-restore-"))).toBe(false);
 });
+
+it("holds child workspace creation when its parent starts recovery, even before the first database", () => {
+  const { a, b } = setup();
+  const nested = join(a, ".amc", "archive", "new-team");
+  mkdirSync(nested, { recursive: true });
+  withRestoreLock(a, b, () => {
+    expect(() => openSessionEventStore(nested, "jsonl")).toThrow(/restore owns/);
+    expect(readdirSync(nested)).toEqual([]);
+  });
+  withWriterAdmission(nested, () => {
+    expect(() => withRestoreLock(a, b, () => checkOfflineDestination(a, b))).toThrow(/nested workspace/i);
+  });
+});
+
+it("stops before moving an open unsigned practice ledger", async () => {
+  const params = replacement();
+  const target = params.toDir, previous = process.env.AMC_NO_SIGN;
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  const unsigned = openLedger(target, { store: "unsigned" });
+  vi.stubEnv("AMC_NO_SIGN", previous);
+  try {
+    const events = unsigned.getAllEvents();
+    await expect(restoreBackup(params)).rejects.toThrow(/still open|stop.*writer/i);
+    expect(unsigned.getAllEvents()).toEqual(events);
+    expect(readdirSync(target).some(name => name.startsWith(".amc-pre-restore-"))).toBe(false);
+  } finally {
+    unsigned.close();
+    for (const path of new Set([target, realpathSync.native(target)]))
+      closeSqlitePool("ledger:" + path + ":" + join(path, ".amc/unsigned/evidence.sqlite"));
+  }
+});
+
+
 
 it("does not replace another workspace inside an affected directory", async () => {
   const params = replacement();

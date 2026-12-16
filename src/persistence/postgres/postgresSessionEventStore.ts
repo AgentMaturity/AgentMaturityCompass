@@ -32,6 +32,7 @@ import { randomUUID, type KeyObject } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
+import { acquirePostgresWriter } from "../../lifecycle/restoreLock.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
 import { withDelegationUseLock } from "../../keys/delegationUsage.js";
 import { readOperationalDelegationState } from "../../keys/operationalDelegationState.js";
@@ -152,15 +153,19 @@ export class PostgresSessionEventStore implements SessionEventStore {
   private lastCommit: { hash: string; seq: number } | null = null;
   private opsPolicyCache: ReturnType<typeof loadOpsPolicy> | null = null;
   private closed = false;
+  private readonly releaseWriter: (() => void) | null;
 
   constructor(workspace: string, options: PostgresStoreOpenOptions = {}) {
     this.workspace = workspace;
     this.readOnly = options.readOnly ?? false;
     this.monitorSigningKey = cachedSigningKey(workspace, "ledger-row");
-    this.chainId = this.readOnly ? readPostgresChainId(workspace) : ensurePostgresChainId(workspace);
-    this.client = new SyncPgClient(readPostgresUrl(), options.pg);
-    if (this.readOnly) return;
+    this.releaseWriter = this.readOnly ? null : acquirePostgresWriter(workspace);
+    let client: SyncPgClient | undefined;
     try {
+      this.chainId = this.readOnly ? readPostgresChainId(workspace) : ensurePostgresChainId(workspace);
+      client = new SyncPgClient(readPostgresUrl(), options.pg);
+      this.client = client;
+      if (this.readOnly) return;
       ensurePostgresSchema(this.client);
       this.client.query(
         "INSERT INTO amc_chain_heads (chain_id, head_hash, head_seq) VALUES ($1, $2, 0) ON CONFLICT (chain_id) DO NOTHING",
@@ -177,7 +182,8 @@ export class PostgresSessionEventStore implements SessionEventStore {
       options.beforeWriterOpen?.();
       if (!this.unsignedSignatures) ensureSigningKeys(workspace);
     } catch (error) {
-      this.client.close();
+      try { client?.close(); }
+      finally { this.releaseWriter?.(); }
       throw error;
     }
   }
@@ -302,7 +308,8 @@ export class PostgresSessionEventStore implements SessionEventStore {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.client.close();
+    try { this.client.close(); }
+    finally { this.releaseWriter?.(); }
   }
 
   /**

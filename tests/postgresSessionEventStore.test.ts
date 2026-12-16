@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as blobState from "../src/keys/blobIndexState.js";
+import { withRestoreLock } from "../src/lifecycle/restoreLock.js";
 import { initWorkspace } from "../src/workspace.js";
 import { storeEncryptedBlob } from "../src/storage/blobs/blobStore.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
@@ -122,6 +123,21 @@ it("a cold Postgres writer and the blob check reject an older signed pair missin
     } finally { restore(full); }
     expect(verifyBlobStore(ws).ok).toBe(true);
   } finally { setDefaultPostgresDriver("pg"); }
+}, TIMEOUT_MS);
+
+it("keeps the workspace in use until both Postgres writers close", () => {
+  const ws = workspace(), stage = workspace();
+  const first = openPg(ws), second = openPg(ws);
+  const swap = () => withRestoreLock(ws, stage, () => "ready");
+  try {
+    expect(swap).toThrow(/still open|stop.*writer/i);
+    first.close();
+    expect(swap).toThrow(/still open|stop.*writer/i);
+    second.close();
+    expect(swap()).toBe("ready");
+    withRestoreLock(ws, stage, () => expect(() => openPg(ws)).toThrow(/restore owns/));
+    expect(swap()).toBe("ready");
+  } finally { first.close(); second.close(); }
 }, TIMEOUT_MS);
 
 it("Postgres writes session-bound seals for both nonempty and rowless sessions", () => {

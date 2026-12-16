@@ -33,7 +33,7 @@ If this machine still has a verified original elsewhere, the command labels the 
 
 Before using `--force`, stop Studio and every program with this workspace open. [SQLite warns against moving an open database](https://www.sqlite.org/howtocorrupt.html#_unlinking_or_renaming_a_database_file_while_in_use). AMC checks for open writers, blocks new AMC ledger writers during replacement and compares the existing history even on a machine with no prior observations. Use a local disk. The AMC lock cannot stop another program that ignores it.
 
-AMC also compares session records, including sessions with no events. If a directory to be replaced contains another workspace, the restore stops. Choose a new folder and recover each workspace separately.
+AMC also compares signed SQLite and JSONL session records, including sessions with no events. It checks that the unsigned practice ledger is offline. If a directory to be replaced contains another workspace, the restore stops. Choose a new folder and recover each workspace separately.
 
 In the recovered folder, the signed `BACKUP_RESTORED` record describes the checks on the staged files. The operator workspace records the final result in `BACKUP_RESTORE_RESULT` and links it to the staged event. Save the printed event hash. If that last record fails or AMC reports leftover staging files, keep the folder offline. Protect the staging folder named in the warning. Save the report with both the recovered path and the location of the previous copy.
 
@@ -48,6 +48,8 @@ After building, run `pnpm exec vitest run tests/backupQualification.test.ts` wit
 - An encrypted ledger ([EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md)) is backed up as ciphertext with only its wrapped data keys, so restoring it needs the same KeyProvider.
 
 ## Postgres session store
+
+Close all local PostgreSQL session writers before replacing the folder. AMC checks for each writer until it closes. This check covers the local writer processes that use this folder. Stop remote writers and verify your database backup separately.
 
 A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md)) keeps its session rows in Postgres, and `amc backup` does not copy them. Back them up with the database's own tooling (base backups with WAL archiving, or the managed service's point-in-time recovery). The workspace backup still carries what the rows need to verify and to be read: `.amc/postgres-store.json` (the chain id), the signing keys and the blobs.
 

@@ -1,6 +1,8 @@
 import { lstatSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import Database from "better-sqlite3";
+import { UNSIGNED_EVIDENCE_STORE } from "../../ledger/ledgerConnection.js";
+import { isWorkspaceControlFile } from "../../lifecycle/restoreLock.js";
 import { withContainedJsonlReads } from "../../persistence/jsonl/containedJsonl.js";
 import { readSessionRecords } from "../../persistence/jsonl/sessionRecords.js";
 import type { SessionRecord } from "../../types.js";
@@ -47,9 +49,15 @@ function refuseNestedWorkspaces(target: string, stage: string): void {
     const dir = pending.pop()!;
     if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
     for (const item of readdirSync(dir, { withFileTypes: true })) {
-      if (item.name.toLowerCase() === ".amc") throw new Error("Restore stopped. Recover the nested workspace separately, or choose an empty destination.");
+      if (item.name.toLowerCase() === ".amc" || isWorkspaceControlFile(item.name)) throw new Error("Restore stopped. Recover the nested workspace separately, or choose an empty destination.");
       if (item.isDirectory()) pending.push(join(dir, item.name));
     }
+  }
+}
+
+function requirePrefix(stage: string, backend: HeadAnchorBackend, count: number, last?: string): void {
+  if (count && (!last || readStoreHead(stage, backend, count).atMark !== last)) {
+    throw new Error(`Restore stopped. The destination holds newer or different evidence in ${backend} at position ${count}. Keep both copies.`);
   }
 }
 
@@ -58,22 +66,21 @@ export function checkOfflineDestination(target: string, stage: string): void {
   const busy = "The destination is still open. Stop Studio and other writers before restoring.";
   const state = readStudioState(target);
   if (state && processRunning(state.pid)) throw new Error(busy);
-  const requirePrefix = (backend: HeadAnchorBackend, count: number, last?: string) => {
-    if (count && (!last || readStoreHead(stage, backend, count).atMark !== last)) {
-      throw new Error(`Restore stopped. The destination holds newer or different evidence in ${backend} at position ${count}. Keep both copies.`);
-    }
-  };
   refuseNestedWorkspaces(target, stage);
   assertJsonlWriterAvailable(jsonlLockPath(target));
   const log = readStoreHead(target, "jsonl");
-  requirePrefix("jsonl", log.count, log.last);
+  requirePrefix(stage, "jsonl", log.count, log.last);
   withContainedJsonlReads(() => {
     const existing = readSessionRecords(target);
     if (existing.size === 0) return;
     const staged = readSessionRecords(stage);
     for (const [id, row] of existing) requireSession("jsonl", row, staged.get(id));
   });
-  const file = ".amc/evidence.sqlite";
+  checkOfflineLedger(target, UNSIGNED_EVIDENCE_STORE, busy);
+  checkOfflineLedger(target, ".amc/evidence.sqlite", busy, stage);
+}
+
+function checkOfflineLedger(target: string, file: string, busy: string, stage?: string): void {
   if (!containedExists(target, file)) return;
   for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(target, file + suffix);
   const db = new Database(join(target, file), { fileMustExist: true, timeout: 0 });
@@ -82,8 +89,10 @@ export function checkOfflineDestination(target: string, stage: string): void {
       db.pragma("locking_mode = EXCLUSIVE");
       db.exec("BEGIN EXCLUSIVE");
     } catch (cause) { throw new Error(busy, { cause }); }
+    // Only the signed store can establish continuity. Practice data must still be offline for the swap.
+    if (!stage) return;
     const history = sqliteStoreHistory(db);
-    requirePrefix("sqlite", history.eventCount, history.eventHashAt(history.eventCount));
+    requirePrefix(stage, "sqlite", history.eventCount, history.eventHashAt(history.eventCount));
     requireSqliteSessions(db, stage);
   } finally {
     db.close(); // rolls back the read transaction before the swap, while new AMC writers are still excluded
