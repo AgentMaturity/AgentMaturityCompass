@@ -199,7 +199,7 @@ The shortcut stores no account access or API key. You may need to sign in again 
 
 Select **Practice 10 decisions in a fictional inbox** on the connection step to send one batch of ten fictional inbox tickets. Read each rule and decide what should happen. See the model's choice alongside the expected action. If AMC cannot read the reply, the attempt stays in the history. An unreadable reply cannot tell you which decisions changed.
 
-On an Apple Silicon Mac, you can use [your Codex sign-in](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for this exercise. Check your account and read all ten tickets before sending. AMC submits them together once. Codex chooses the model and uses your ChatGPT plan allowance. AMC scores each Codex request separately because the model or account can change. The practice grades stay in your workspace.
+On an Apple Silicon Mac, you can use [your Codex sign-in](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for this exercise. Check your account and read all ten tickets before sending. AMC submits them together once. Codex chooses the model and uses your ChatGPT plan allowance. AMC scores each Codex request separately because the model or account can change. Choose **Save evidence** for the run alone, or **Save with decisions** to let a reviewer check this batch offline. Keep the run check code separately.
 
 A practice result answers a small question about this setup. The ten decisions leave the main maturity score unchanged. They cannot establish that a service is safe, legally compliant or ready for release. [How AMC measures practice](PRACTICE.md) explains repeat checks and testing an existing gateway agent.
 

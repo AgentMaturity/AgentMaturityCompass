@@ -9,6 +9,7 @@ import { readEventPayload } from "../../session/eventPayload.js";
 import type { TrustContext } from "../../trust/trustContext.js";
 import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { practiceProof } from "./evidence.js";
 import { method, profileDigest } from "./profile.js";
 import { commitment, historyOf, matchResult, PRACTICE_PAYLOAD, practiceEntry, practiceResult, practiceSession, readProof,
   type PracticeBinding, type PracticeEntry, type PracticeObservation } from "./receipts.js";
@@ -39,7 +40,8 @@ export function reservePractice(workspace: string, trust: TrustContext, request:
 }
 
 /** Read the full recorder namespace, including incomplete attempts. Reject edits concurrent with verification. */
-function verifiedRecords(ledger: Ledger, trust: TrustContext) {
+function verifiedRecords(ledger: Ledger, trust: TrustContext, batch?: string) {
+  const receipts: Partial<Record<PracticeEntry["phase"], unknown>> = {};
   const version = () => ledger.db.pragma("data_version", { simple: true });
   const before = version();
   const monitor = practiceMonitor(ledger.workspace, trust);
@@ -56,9 +58,12 @@ function verifiedRecords(ledger: Ledger, trust: TrustContext) {
     const data = readEventPayload(ledger.workspace, row);
     if (row.event_type !== "audit" || data.status !== "ok" || data.bytes.length > 8192 || sha256Hex(data.bytes) !== row.payload_sha256)
       throw new Error("Cannot verify the practice receipt.");
-    return readProof({ envelope: JSON.parse(data.bytes.toString("utf8")), sessionId: row.session_id, ts: row.ts }, pins, monitor, now);
+    const envelope: unknown = JSON.parse(data.bytes.toString("utf8"));
+    const entry = readProof({ envelope, sessionId: row.session_id, ts: row.ts }, pins, monitor, now);
+    if (entry.batch === batch) receipts[entry.phase] = envelope;
+    return entry;
   });
-  return { entries, now, monitor };
+  return { entries, now, monitor, receipts };
 }
 
 /** Internal producer boundary. Only a replayed Studio run or the registered gateway exchange calls this. */
@@ -84,13 +89,18 @@ export function completePractice(workspace: string, trust: TrustContext, request
 }
 
 /** A receipt download can replay stored observations, never fill in a missing one. */
-export function readPractice(workspace: string, trust: TrustContext, request: PracticeBinding, observation: PracticeObservation) {
+export function readPractice(workspace: string, trust: TrustContext, request: PracticeBinding, observation: PracticeObservation, runKey?: string) {
   const ledger = openLedger(workspace, { readonly: true });
   try {
-    const { entries, now } = verifiedRecords(ledger, trust);
+    const { entries, now, receipts } = verifiedRecords(ledger, trust, request.batch);
     const item = historyOf(entries, now).get(request.batch);
     if (!item?.result || commitment(item.result.observation) !== commitment(observation))
       throw new Error("No matching observation for this session.");
-    return practiceResult(entries, request, now);
+    const practice = practiceResult(entries, request, now);
+    // Rotation may leave two valid workspace keys. A portable check trusts just the one on the run code.
+    const pair = practiceProof.safeParse(receipts);
+    const proof = pair.success && pair.data.begin.signatures[0]?.keyid === runKey &&
+      pair.data.result.signatures[0]?.keyid === runKey ? pair.data : undefined;
+    return { ...practice, ...(proof ? { proof } : {}) };
   } finally { ledger.close(); }
 }

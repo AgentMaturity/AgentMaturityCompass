@@ -1,31 +1,12 @@
 import jcs from "canonicalize";
-import { z } from "zod";
 import { evaluateClaimEligibility } from "../../claims/eligibility/evaluate.js";
 import { claimFields } from "../../claims/eligibility/render.js";
 import { verifyDsse } from "../../attest/dsse.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { admission, method, practiceMaps, practiceReach, profileDigest, replayChoices } from "./profile.js";
+import { matchPair, practiceEntry, PRACTICE_PAYLOAD, type Begin, type PracticeBinding, type PracticeEntry, type Result } from "./evidence.js";
+export { observation, practiceEntry, PRACTICE_PAYLOAD, type Begin, type PracticeBinding, type PracticeEntry, type PracticeObservation } from "./evidence.js";
 
-export const PRACTICE_PAYLOAD = "application/vnd.amc.practice.v1+json";
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const timestamp = z.number().int().nonnegative().safe();
-const binding = z.strictObject({
-  source: z.enum(["studio", "gateway"]), series: hash, batch: z.string().regex(/^[a-f0-9]{24}$/), review: hash
-});
-export const observation = z.strictObject({
-  startedAt: timestamp, endedAt: timestamp, sourceId: hash, record: hash,
-  picks: z.string().regex(/^[AB]{10}$/).nullable()
-});
-const entry = binding.extend({ profile: hash, at: timestamp, monitor: hash });
-export const practiceEntry = z.discriminatedUnion("phase", [
-  entry.extend({ phase: z.literal("begin") }),
-  entry.extend({ phase: z.literal("result"), begin: hash, observation })
-]);
-export type PracticeBinding = z.infer<typeof binding>;
-export type PracticeEntry = z.infer<typeof practiceEntry>;
-export type PracticeObservation = z.infer<typeof observation>;
-export type Begin = Extract<PracticeEntry, { phase: "begin" }>;
-type Result = Extract<PracticeEntry, { phase: "result" }>;
 export const practiceSession = (record: PracticeEntry) => `practice-v1-${record.batch}-${record.phase}`;
 export const commitment = (value: unknown) => sha256Hex(jcs(value)!);
 export const practiceBatchId = (principalId: string, projectId: string, requestId: string) =>
@@ -42,11 +23,7 @@ export function readProof(line: { envelope: unknown; ts: number; sessionId: stri
 }
 
 export function matchResult(intent: Begin, result: Result) {
-  const times = result.observation;
-  if (result.begin !== commitment(intent) || result.batch !== intent.batch || result.source !== intent.source ||
-      result.series !== intent.series || result.review !== intent.review || result.monitor !== intent.monitor ||
-      result.profile !== intent.profile || intent.at > times.startedAt || times.startedAt > times.endedAt ||
-      times.endedAt > result.at || result.at - intent.at > 30 * 60_000) throw new Error("Unmatched practice result.");
+  matchPair(intent, result, commitment(intent));
 }
 
 /** Caller supplies the complete verified set. No public route accepts a subset or client-supplied time. */

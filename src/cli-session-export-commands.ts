@@ -167,9 +167,10 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     const { verifyRunCode, verifyReplyCheck } = await import("./attest/runManifestVerification.js");
     const bytes = boundedFile(path, 4_010_000);
     artifact.sha256 = sha256Hex(bytes);
-    const { run, publicKeyPem, key } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
+    const { run, publicKeyPem, key, practice } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
     const checked = verifyReplyCheck(run, key);
-    const decision = !run.trial?.check ? [] : [checked
+    const decision = practice ? [practice.matched === null ? "Fictional inbox. The signed reply could not be graded." :
+      `Fictional inbox. ${practice.matched} of 10 choices matched in this batch.`] : !run.trial?.check ? [] : [checked
       ? `Separate reply check ${checked.status === "passed" ? "passed" : "did not pass"}. ${checked.rules.filter(rule => rule.passed).length} of ${checked.rules.length} text rules passed.`
       : "No signed reply check was recorded."];
     context = withPins(trustFromFlags(opts, ["artifact-seal"]),
@@ -180,7 +181,7 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     const incomplete = opts.requireSealCheck && report.trusted ? "A summary contains no local seal checkpoint." : undefined;
     const ok = report.trusted && !incomplete;
     finishVerify("Run summary", report, { json: opts.json, incomplete,
-      result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run, ...(run.trial?.check ? { replyCheck: checked } : {}) } : {}), incomplete }, claim,
+      result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run, ...(practice ? { practice } : {}), ...(run.trial?.check ? { replyCheck: checked } : {}) } : {}), incomplete }, claim,
       passedHeadline: "Signature and run match your code.", details: [...decision, report.warnings[0]!] });
   } catch (error) {
     const unsupported = error instanceof UnsupportedRunSummary ? error : null;

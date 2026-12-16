@@ -48,7 +48,7 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <main>
 <header><span>AMC</span> Offline evidence checker</header>
 <h1>Check a saved run</h1>
-<p>Use a saved run or station exercise and a code you kept separately or received through a trusted channel. Your file stays on this device.</p>
+<p>Use a saved run, inbox or station exercise. Enter the code you kept separately or received through a trusted channel. Your file stays on this device.</p>
 <section aria-label="Check a signature">
 <label for="evidence">Evidence file</label>
 <input id="evidence" type="file" accept=".json,application/json">
@@ -123,7 +123,8 @@ async function verify(file, code) {
   if (file.size > 4_010_000 || !file.size) return invalid;
   const data = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
   const station = data?.envelope?.payloadType === AMCManifest.stationType;
-  const { envelope, publicKeyPem } = (station ? AMCManifest.stationProof : AMCManifest.fileSchema).parse(data);
+  const { manifest, proof: inbox } = AMCManifest.unpackPracticeFile(data);
+  const { envelope, publicKeyPem } = (station ? AMCManifest.stationProof : AMCManifest.fileSchema).parse(manifest);
   const [signature] = envelope.signatures;
   if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
   if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
@@ -132,6 +133,14 @@ async function verify(file, code) {
     return { exercise: await AMCManifest.replayBoard(row, match[1], digest), row, key: match[1] };
   }
   const run = AMCManifest.runManifestSchema.parse(await signedPayload(envelope, publicKeyPem, type));
+  if (inbox) {
+    const entry = async part => {
+      if (part.signatures[0].keyid !== match[1]) throw new Error();
+      return signedPayload(part, publicKeyPem, AMCManifest.PRACTICE_PAYLOAD);
+    };
+    const replay = AMCManifest.prepareInboxReplay(run, await entry(inbox.begin), await entry(inbox.result));
+    return { run, key: match[1], practice: replay.finish(await Promise.all(replay.inputs.map(digest))) };
+  }
   const check = run.trial?.check;
   if (!check) return { run, key: match[1] };
   const { setup, proof } = check;
@@ -163,7 +172,7 @@ async function signedPayload(envelope, publicKeyPem, type) {
 function sampleOnly(run) {
   return run.trial?.connection === "sample" && run.requests.length > 0 && run.requests.every(request => request.providerId === "stub");
 }
-function show({ run, verdict, exercise, row, key }, recorder) {
+function show({ run, verdict, exercise, practice, row, key }, recorder) {
   const identities = [["Workspace recorder", recorder], ["File signing key", key]];
   if (exercise) {
     return report([
@@ -188,6 +197,14 @@ function show({ run, verdict, exercise, row, key }, recorder) {
   const toolNames = requests.some(request => request.offeredTools === null) ? "Unavailable for one or more requests" :
     [...new Set(requests.flatMap(request => request.offeredTools.map(t => t.name)))].join(", ") || "None";
   const rows = [
+    ...(practice ? [
+      ["Inbox decisions", practice.matched === null ? "Could not grade the original reply" : practice.matched + " of 10 matched"],
+      ["Scope", "One fictional batch. AMC checked the signed choices against each rule. This file cannot show earlier attempts, maturity or compliance."],
+      ...practice.checks.map((item, i) => [
+        (i + 1) + ". " + item.title, item.rule + " " + item.request + " · Model chose " + (item.selectedAction || "unknown") +
+          " · Expected " + item.expectedAction + " · " + (item.passed ? "Matched" : item.reason === "format" ? "Unreadable" : "Missed")
+      ])
+    ] : []),
     ["Agent", identity.agentId],
     ...(identity.delegateSha256 ? [["Delegate fingerprint", identity.delegateSha256]] : []),
     ["Started by", identity.trigger?.kind === "studio" ? "Signed-in Studio user" : identity.trigger ? identity.trigger.kind + " · " + identity.trigger.provider : "Not recorded"],
@@ -210,7 +227,7 @@ function show({ run, verdict, exercise, row, key }, recorder) {
     ...identities,
     ["Record", sample ? "Fixed sample · No AI model ran." : "Run through AMC"]
   ];
-  report(rows, verdict ? { run, verdict } : run);
+  report(rows, practice ? { run, practice } : verdict ? { run, verdict } : run);
 }
 function facts(rows, container) {
   container.replaceChildren();
@@ -371,7 +388,8 @@ el("check").addEventListener("click", async () => {
       el("compare").hidden = false;
     }
     el("status").className = "ok";
-    el("status").textContent = (result.exercise ? "Signature and exercise match your code." : "Signature and run match your code.") +
+    el("status").textContent = (result.exercise ? "Signature and exercise match your code." :
+      result.practice ? "The run and both inbox receipts match your code." : "Signature and run match your code.") +
       (expected ? " The recorder fingerprint matches." : "");
   } catch (error) {
     if (attempt === sequence) {

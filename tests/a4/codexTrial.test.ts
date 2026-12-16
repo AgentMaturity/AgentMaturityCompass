@@ -87,7 +87,8 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
   const projectId = "a4p_" + "d".repeat(32);
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))));
   const trust = loadTrustContext();
-  for (const kind of ["good", "bad"] as const) {
+  let firstProof: { begin: unknown; result: unknown } | undefined;
+  for (const kind of ["good", "bad", "lying"] as const) {
     const clientRequestId = randomUUID(), sessionId = randomUUID();
     const batch = practiceBatchId(actor.principalId, projectId, clientRequestId);
     const prompt = 'Job for context only: "Sort a fictional inbox."\n' + practiceBatch(batch).prompt;
@@ -116,8 +117,40 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
       batch, attempts: 1, matched: kind === "good" ? 10 : 0, previous: null, drift: 0, source: "studio"
     } });
     if (!("practice" in record) || !record.practice) throw new Error("Missing practice result");
+    const proof = record.practice.proof;
+    expect(proof).toBeDefined();
+    if (!proof) throw new Error("Missing signed inbox decisions");
+    const file = { kind: "amc.practice-evidence/v1", manifest: record.manifest, proof };
+    const checked = verifyRunCode(file, record.runCode);
+    expect(checked.practice).toMatchObject({ batch, matched: kind === "good" ? 10 : kind === "bad" ? 0 : null });
+    expect(checked.practice?.checks).toHaveLength(10);
+    expect(checked.practice?.checks.map(row => row.questionId).sort()).toEqual(record.practice.checks.map(row => row.questionId).sort());
+    expect(checked.practice).not.toHaveProperty("drift");
+    expect(checked.practice).not.toHaveProperty("level");
+    expect(verifyRunCode(record.manifest, record.runCode)).not.toHaveProperty("practice");
+    const proofText = [proof.begin, proof.result].map(e => Buffer.from(e.payload, "base64").toString("utf8")).join("\n");
+    for (const secret of ["Sort a fictional inbox", actor.principalId, projectId, sessionId, "actions"]) expect(proofText).not.toContain(secret);
+    for (const phase of ["begin", "result"] as const) {
+      const edited = structuredClone(file);
+      edited.proof[phase].payload = "AA==";
+      expect(() => verifyRunCode(edited, record.runCode)).toThrow();
+    }
+    expect(() => verifyRunCode({ ...file, matched: 10 }, record.runCode)).toThrow();
+    if (firstProof) {
+      expect(() => verifyRunCode({ ...file, proof: firstProof }, record.runCode)).toThrow();
+      expect(() => verifyRunCode({ ...file, proof: { ...proof, begin: firstProof.begin } }, record.runCode)).toThrow();
+    }
+    firstProof ??= proof;
+    const receipt = result({ name: "Inbox", projectId, agentId: actor.agentId }, {
+      ...closed, state: "closed", history: { status: "authenticated" }, turnEndReason: "complete", verification: "externally-anchored"
+    }, [{ kind: "user", text: prompt }, { kind: "assistant", text: inboxReference(kind, prompt) }],
+    { report: record, draft: { check: "Follow each rule." } });
+    expect(receipt).toContain("Save evidence");
+    expect(receipt).toContain("Save with decisions");
+    expect(receipt).toContain("only this batch");
     const grades = practiceResults(record.practice, "Codex", true, "", "codex");
-    expect(grades).toContain("each request separately");
+    if (kind === "lying") expect(grades).toContain("could not grade");
+    else expect(grades).toContain("each request separately");
     expect(grades).toContain("Practice L1");
     expect(grades).not.toContain("can reach L2");
     expect(grades).not.toContain("earlier readable batch");

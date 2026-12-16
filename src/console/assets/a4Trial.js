@@ -694,18 +694,25 @@ export async function mountTrial(session) {
     else if (action === "repeat" || (action === "back" && selection.repeatOf))
       void perform(() => connect(action === "repeat" ? "saved" : "return"));
     else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);
-    else if (action === "evidence") void perform(async () => {
+    else if (action === "evidence" || action === "inbox-evidence") void perform(async () => {
       const { taskId, sessionId } = task;
       const panel = el("trialEvidence");
       const record = await post(path() + "/trial/manifest", { taskId, sessionId });
       if (!editorActive() || task.taskId !== taskId || task.sessionId !== sessionId || !panel || panel !== el("trialEvidence")) return;
       if (record.replyCheck) retryReport.get(panel)?.(record);
       if (!el("trialEvidence")) return;
-      const { manifest, runCode, replyTextSha256, replyRulesSha256 } = record;
+      const { manifest, runCode, replyTextSha256, replyRulesSha256, practice } = record;
+      const inbox = action === "inbox-evidence";
+      if (inbox && (!practice?.proof || !task.trial?.practice ||
+          practice.batch !== task.trial.practice || practice.review !== task.trial.reviewDigest))
+        throw new Error("AMC could not match these decisions to the run. Choose Save evidence for the run record alone.");
+      const file = inbox ? { kind: "amc.practice-evidence/v1", manifest, proof: practice.proof } : manifest;
+      const name = (inbox ? "AMC-inbox-" : "AMC-run-") + runCode.slice(-12) + ".json";
       el("trialCode").value = runCode;
       el("trialEvidence").hidden = false;
-      saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
-      el("trialStatus").textContent = "Evidence file prepared. Keep your run check code separately.";
+      saveFile(JSON.stringify(file, null, 2) + "\n", name, "application/json");
+      el("trialStatus").textContent = inbox ? "Inbox evidence prepared. Keep your run check code separately." :
+        "Evidence file prepared. Keep your run check code separately.";
       el("trialCode").focus();
       const button = el("trialReplyFile");
       if (button) await prepareReplyFile(button, replyTextSha256, runCode);

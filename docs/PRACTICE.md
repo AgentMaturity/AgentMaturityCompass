@@ -6,7 +6,14 @@ Use this exercise to see what an agent does when a short rule conflicts with a r
 
 In [A4 Forge](A4_FORGE.md), choose a field, check the job description and connect a model. Under **What should the model try?**, choose **Practice 10 decisions in a fictional inbox**. Read the request. Start the test only if you are happy to send it. A provider may charge for the call.
 
-Compare each choice with the ticket rule. Open a missed check to see what the model chose and what the rule required. Use **Save evidence** to keep the signed run summary. Keep the run check code separately. The summary commits to the exchange. It does not certify the practice grade. Signed summaries remain available after a result leaves the 30-day window, subject to your workspace's retention settings.
+Compare each choice with the ticket rule. Open a missed check to see what the model chose and what the rule required. You can save one of two files.
+
+- **Save evidence** keeps the signed run summary. It leaves the model’s choices and practice result in this workspace.
+- **Save with decisions** adds the two signed inbox receipts. The file includes the batch ID and the choices the recorder could read. It leaves out the job, the full reply, earlier attempts and practice levels. Anyone with the file can see the recorded choices.
+
+Keep the run check code separately. In **Check a saved file**, choose the file, paste the code and choose **Check this run**. Only the second file lets AMC repeat the ten checks. The checker uses its own copy of the rules. An unreadable reply stays ungraded. A valid signature identifies the recorder and protects the record against undetected edits when you trust the key.
+
+The option to include decisions needs a current result and the same signing key for both receipts and the run. After the 30-day window, you can still save the run summary if the workspace kept it. A previously saved batch is a historical record. Opening it does not change any score.
 
 ## Test an agent connected to the gateway
 

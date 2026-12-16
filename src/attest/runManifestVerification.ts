@@ -1,6 +1,7 @@
 import jcs from "canonicalize";
 import { sha256Hex } from "../utils/hash.js";
 import { verifyDsse } from "./dsse.js";
+import { PRACTICE_PAYLOAD, practiceEntry, prepareInboxReplay, unpackPracticeFile } from "../diagnostic/practice/evidence.js";
 import { signingKeyIdentity } from "../keys/algorithmPolicy.js";
 import { checkReservation, checkVerdict, REPLY_TYPE, withoutReplyProof } from "./replyCheckSchema.js";
 import { fileSchema, runDigest, MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
@@ -12,10 +13,25 @@ export function runCheckCode(keyFingerprint: string, payload: string): string {
 }
 
 export function verifyRunCode(input: unknown, code: string) {
-  const file = fileSchema.parse(input);
+  const { manifest, proof } = unpackPracticeFile(input);
+  const file = fileSchema.parse(manifest);
   const key = /^AMC1-([0-9a-f]{64})-[0-9a-f]{64}$/.exec(code)?.[1];
   if (!key || runCheckCode(key, file.envelope.payload) !== code) throw new Error("The file does not match this run code.");
-  return { run: verifyRunManifest(file, key), key, publicKeyPem: file.publicKeyPem };
+  const verified = { run: verifyRunManifest(file, key), key, publicKeyPem: file.publicKeyPem };
+  return { ...verified, ...(proof ? { practice: replayInbox(proof, verified) } : {}) };
+}
+
+function replayInbox(proof: { begin: unknown; result: unknown }, verified: { run: RunManifest; key: string; publicKeyPem: string }) {
+  const pins = new Map([[verified.key, verified.publicKeyPem]]);
+  function entry(value: unknown) {
+    const signed = verifyDsse(value, PRACTICE_PAYLOAD, pins);
+    if (!signed.ok) throw new Error("The practice signature did not verify.");
+    const row = practiceEntry.parse(JSON.parse(signed.payload.toString("utf8")));
+    if (!signed.payload.equals(Buffer.from(jcs(row)!))) throw new Error("The signed practice record is not canonical.");
+    return row;
+  }
+  const replay = prepareInboxReplay(verified.run, entry(proof.begin), entry(proof.result));
+  return replay.finish(replay.inputs.map(text => sha256Hex(text)));
 }
 
 export function verifyRunManifest(input: unknown, expectedKeyFingerprint: string): RunManifest {

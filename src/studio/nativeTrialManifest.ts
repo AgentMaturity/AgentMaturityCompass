@@ -64,6 +64,6 @@ export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessi
   if (Date.now() - run.startedAt > practiceWindow) return { ...exported, practiceStatus: "expired" as const };
   try {
     const { selection, observation } = observeStudioPractice(workspace, task, run, trust);
-    return { ...exported, practiceStatus: "available" as const, practice: readPractice(workspace, trust, selection, observation) };
+    return { ...exported, practiceStatus: "available" as const, practice: readPractice(workspace, trust, selection, observation, record.keyFingerprint) };
   } catch { return { ...exported, practiceStatus: "unavailable" as const }; }
 }
