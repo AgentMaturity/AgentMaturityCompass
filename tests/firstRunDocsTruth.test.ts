@@ -132,12 +132,14 @@ describe("the first pages tell the current first-run story", () => {
   });
 
   test("README and GETTING_STARTED distinguish the public source, the guided preview and the release", () => {
+    const version = JSON.parse(read("package.json")).version;
+    expect(readme).toContain(`reports version ${version} and is not published yet`);
+    expect(gettingStarted).toContain(`**${version} source**`);
     for (const text of [readme, gettingStarted]) {
       expect(text).not.toContain("serves the script only after the website is published");
       expect(text).toContain("public GitHub branch");
       expect(text).toContain("install.sh");
       expect(text).toContain("Use this example");
-      expect(text).toContain("1.2.0");
       expect(text).toContain("has not been tested on a real Windows machine yet");
       expect(text).toContain("1.1.1");
     }

@@ -60,7 +60,7 @@ function applyChangesets(root, version, changesets, commitOf) {
   rewrite(root, "package.json", (text) => text.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`));
   for (const changeset of changesets) unlinkSync(join(root, ".changeset", `${changeset.slug}.md`));
 }
-export const SOURCE_PROSE = ["docs/GETTING_STARTED.md", "docs/INSTALL.md", "docs/NATIVE_AGENT_WORKFLOW.md", "website/install-channel.json"];
+export const SOURCE_PROSE = ["README.md", "docs/GETTING_STARTED.md", "docs/INSTALL.md", "docs/NATIVE_AGENT_WORKFLOW.md", "website/install-channel.json"];
 /** Action and workflow defaults that name the release they install. */
 export const VERSION_DEFAULTS = ["action.yml", "amc-action/action.yml", "amc-action/README.md", ".github/workflows/amc-score.yml"];
 
@@ -93,7 +93,8 @@ export function foldChangelog(text, target, published) {
 
 /** Prose that names the source version ("**1.2.0 source**", "current 1.2.0 source package") follows the release. */
 export function syncVersionText(text, version) {
-  return text.replace(/\b\d+\.\d+\.\d+(?=(?:\*\*)? source\b)/g, version);
+  return text.replace(/\b\d+\.\d+\.\d+(?=(?:\*\*)? source\b)/g, version)
+    .replace(/(reports version )\d+\.\d+\.\d+(?= and is not published yet)/g, `$1${version}`);
 }
 
 /** The release version an action or workflow defaults to: VERSION="X", default: 'X', its description, case label and table row. */
@@ -160,6 +161,13 @@ export function prepareRelease({ root = process.cwd(), version, versionOnly = fa
   }
   const listed = [...readFileSync(join(root, "CHANGELOG.md"), "utf8").matchAll(/^## \[?(\d+\.\d+\.\d+)/gm)].map((match) => match[1]);
   rewrite(root, "website/changelog.html", (page) => dropUnlistedPageEntries(page, listed));
+  // This is a private source build. Keep the published channels, dates and evidence as observed.
+  rewrite(root, "website/publication-status.json", (text) => {
+    const previous = JSON.parse(text);
+    if (typeof previous.sourceVersion !== "string") throw new Error("Missing sourceVersion in publication-status.json");
+    if (previous.sourceVersion === target) return text;
+    return JSON.stringify({ ...previous, sourceVersion: target }, null, 2) + "\n";
+  });
   rewrite(root, "website/install-channel.json", (text) => text.replace(/("packageVersion":\s*")[^"]+(")/, `$1${target}$2`));
   rewrite(root, "deploy/helm/amc/Chart.yaml", (text) => text.replace(/^appVersion: .*$/m, `appVersion: "${target}"`));
   for (const path of SOURCE_PROSE) rewrite(root, path, (text) => syncVersionText(text, target));
@@ -168,6 +176,7 @@ export function prepareRelease({ root = process.cwd(), version, versionOnly = fa
   run("npm", ["run", "build"]);
   // Regenerate after the build so version-only candidates carry the same API as the app.
   node("scripts/update-native-task-openapi.mjs");
+  node("scripts/release-study.mjs");
   const sbomPath = join(root, "sbom.json");
   const sbomVersion = existsSync(sbomPath) ? JSON.parse(readFileSync(sbomPath, "utf8"))?.metadata?.component?.version : null;
   if (sbomVersion !== target) node("dist/cli.js", "release", "sbom", "--out", "sbom.json");

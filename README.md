@@ -57,7 +57,7 @@ Try a task like checking whether two fictional records include a consent referen
 
 ## Install
 
-The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can report version 1.2.0 and show different screens. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. On Agent projects, select **Choose a task**. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can show different screens even if they report the same version. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. On Agent projects, select **Choose a task**. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 
