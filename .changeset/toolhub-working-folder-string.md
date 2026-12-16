@@ -9,3 +9,5 @@ For Git commit and push, send `args` as an array of strings. For a process, send
 For a Git commit, use a text `message` or an `args` list. Omit an unused message. Remove null or numeric messages and extra fields from built-in commands. Omit `args` for the fixed ToolHub Git status check. AMC also checks process rules in execution order, starting with the binary.
 
 Check existing integrations before upgrading. Use a string or a list of strings for each argument a path, host, binary or command rule reads. The native shell needs a text command when command rules apply. Extra fields on other tools still follow their own schemas.
+
+Open a pending command in Studio to review its program, folder and ordered arguments. Use a signed-in local reviewer account. If AMC cannot show the whole command, refuse it and ask for a fresh request. Receipt text preserves repeated and empty arguments and quotes words with spaces or separators. Treat the text as a display and use the signed record for verification.

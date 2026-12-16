@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addUser, authenticateUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
+
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
@@ -628,5 +630,69 @@ describe("the value a ToolHub call runs with when an argument that is not text g
       await expect(runTool("process.spawn", input)).rejects.toThrow();
     }
     expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the ToolHub approval in Studio", () => {
+  it("shows the exact pending command only to a signed-in decider and withholds private fields", async () => {
+    const password = "fixture-reader-password";
+    initUsersConfig({ workspace, username: "owner", password });
+    addUser({ workspace, username: "reader", password, roles: ["VIEWER"] });
+    const signIn = (username: string) => {
+      const { user } = authenticateUser({ workspace, username, password });
+      if (!user) throw new Error("expected the test user");
+      return { cookie: "amc_session=" + encodeURIComponent(createSession({ workspace, user }).token) };
+    };
+    const owner = signIn("owner"), reader = signIn("reader");
+    const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent", routes: "/openai",
+      models: "*", rpm: 500, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
+    const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
+    try {
+      const argv = ["--version", "review this", "", "review this"];
+      const request = async (extra: Record<string, unknown> = {}, toolName = "process.spawn") => {
+        const response = await fetch(api.url + "/toolhub/intent", { method: "POST",
+          headers: { "content-type": "application/json", "x-amc-lease": lease },
+          body: JSON.stringify({ agentId, requestedMode: "EXECUTE", toolName,
+            workOrderId: spawnTicket(toolName).workOrderId, args: toolName === "process.spawn" ? { binary: "node", argv, ...extra } : extra }) });
+        expect(response.status).toBe(200);
+        const reply = await response.json() as { approvalRequestId: string; effectiveMode: string };
+        expect(reply.approvalRequestId).toMatch(/^apprreq_/);
+        expect(reply.effectiveMode).toBe("EXECUTE");
+        return api.url + "/approvals/requests/" + reply.approvalRequestId;
+      };
+      const detail = async (url: string, headers: Record<string, string>) => {
+        const response = await fetch(url, { headers });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        return await response.json() as { call?: { lines?: string[]; approveHere?: boolean }; request: { authorizationIntent: { argumentsDigest: string } } };
+      };
+      const url = await request();
+      for (const item of [await detail(url + "/view", owner), await detail(url, reader),
+        await detail(url, { "x-amc-admin-token": "test-admin-token" })]) {
+        expect(JSON.stringify(item)).not.toContain("review this");
+        expect(item.call?.approveHere).not.toBe(true);
+      }
+      const view = await detail(url, owner);
+      expect(view.call).toMatchObject({ complete: true, approveHere: true, digest: view.request.authorizationIntent.argumentsDigest,
+        lines: expect.arrayContaining(["Program: node", "Arguments: " + JSON.stringify(argv)]) });
+      for (const extra of [{ credential: "fixture-private-value" }, { env: { UI_TEST: "fixture-private-value" } }]) {
+        const privateView = await detail(await request(extra), owner);
+        expect(JSON.stringify(privateView)).not.toMatch(/fixture-private-value|review this/);
+        expect(privateView.call).toMatchObject({ approveHere: false, withheld: expect.any(Array) });
+      }
+      const unseen = await detail(await request({ argv: ["--version", "unseen\u202evalue"] }), owner);
+      expect(unseen.call?.approveHere).not.toBe(true);
+      expect(JSON.stringify(unseen)).not.toContain("unseen");
+      const git = await request({ cwd: "workspace/inner" }, "git.commit");
+      const original = await detail(git, owner);
+      expect(original.call).toMatchObject({ approveHere: true, folder: "workspace/inner (from this workspace)",
+        lines: ["Program: git", 'Arguments: ["commit","-m","amc commit"]'] });
+      denyGitFlag("amc");
+      const after = await detail(git, owner);
+      expect(after.call?.approveHere).not.toBe(true);
+      expect(JSON.stringify(after)).not.toContain("amc commit");
+    } finally {
+      await api.close();
+    }
   });
 });

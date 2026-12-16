@@ -7,6 +7,10 @@ import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
  * The call shown for an approval is the one the session recorded before the person was asked, and only when its
  * arguments hash to the digest the signed request binds (`callMatchesRequest`); otherwise it says why it is not shown.
  */
+import type { ToolHubService } from "../toolhub/toolhubServer.js";
+import { commandInputs } from "../toolhub/commandArguments.js";
+import { displayWord } from "../toolhub/blastRadiusConsent.js";
+import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -318,6 +322,38 @@ function shareable(workspace: string, call: { title: string; lines: readonly str
   return { title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
 }
 
+type CommandSource = Pick<ToolHubService, "pendingCommand">;
+
+function commandForReview(workspace: string, request: ApprovalRequestRecord, source: CommandSource): ReturnType<typeof approvalCallFor> {
+  const unavailable = { unavailable: "AMC could not confirm the original command and its rules. Ask the agent for a fresh request.", approveHere: false } as const;
+  try {
+    const digest = request.authorizationIntent?.argumentsDigest;
+    if (typeof digest !== "string") return unavailable;
+    const command = source.pendingCommand(request);
+    if (!command) return unavailable;
+    if ("withheld" in command) return { withheld: ["private command settings"], digest, approveHere: false };
+    const { binary, argv, cwd } = command;
+    const raw = JSON.stringify(command);
+    if (raw.length > 4096) return { unavailable: "the command is too long to show here", approveHere: false };
+    const kinds = secretKinds(raw, request.toolName);
+    if (kinds.length) return { withheld: kinds, digest, approveHere: false };
+    const words = [binary, ...argv, cwd ?? ""];
+    if (words.some(word => !visibleApprovalName(word))) return { unavailable: "the command contains hidden characters", approveHere: false };
+    // Never shorten the words of a command. Even a prefix substitution could change their meaning.
+    const roots = [workspace, realpathSync(workspace), homedir()].filter(root => root.length > 1);
+    if (words.some(word => roots.some(root => word.includes(root)))) return { withheld: ["local paths"], digest, approveHere: false };
+    const folder = cwd == null || cwd === "" ? "This workspace" : displayWord(cwd) + (isAbsolute(cwd) ? " (absolute path)" : " (from this workspace)");
+    const lines = ["Program: " + displayWord(binary), "Arguments: " + JSON.stringify(argv)];
+    const derived = secretKinds(JSON.stringify({ lines, folder }), "");
+    if (derived.length) return { withheld: derived, digest, approveHere: false };
+    const title = request.toolName === "git.push" ? "Send commits to a Git remote"
+      : request.toolName === "git.commit" ? "Save a Git commit" : request.toolName === "git.status" ? "Check Git status" : "Run a program";
+    return { title, lines, folder, complete: true, digest, approveHere: true };
+  } catch {
+    return unavailable;
+  }
+}
+
 /** Roles that record approval decisions at all (Studio's decide route), before the request's own rolesAllowed. */
 const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
 
@@ -326,16 +362,22 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
  * request allows, or the admin token, as the decide route admits) or who raised it; everyone else gets nothing.
  */
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
-  viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string> }): { readonly call?: ReturnType<typeof approvalCallFor> } {
+  viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly sessionAuthSource?: string },
+  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor> } {
   const roles = [...viewer.roles];
-  if (request.toolName === FULL_REPORT_EXPORT) {
-    if (viewer.isAdmin || !viewer.userId) return {};
+  // A pending ToolHub command comes from memory. Only a local user who can
+  // sign this request may open it. The list and admin views never carry it.
+  const liveCommand = source && status === "PENDING" && /^intent_[a-f0-9]{32}$/.test(request.intentId)
+    && Object.hasOwn(commandInputs, request.toolName) ? source : null;
+  if (liveCommand || request.toolName === FULL_REPORT_EXPORT) {
+    if (viewer.isAdmin || !viewer.userId || (liveCommand && viewer.sessionAuthSource !== "LOCAL_USER")) return {};
     const { policy } = loadVerifiedApprovalPolicy(workspace);
     if (!policy) return {};
     const rule = approvalRuleForAction(policy, request.actionClass);
     const eligible = request.rolesAllowed.some(role => DECIDING_ROLES.includes(role) &&
       roles.includes(role) && rule.rolesAllowed.includes(role));
-    return eligible ? { call: approvalCallFor(workspace, request, status) } : {};
+    if (!eligible) return {};
+    return { call: liveCommand ? commandForReview(workspace, request, liveCommand) : approvalCallFor(workspace, request, status) };
   }
   // The decide route's rule (approvalStudioService.ts, inline there): the CURRENT signed policy's rolesAllowed for this
   // class, default APPROVER and OWNER, among the roles Studio's decide route admits; the admin token decides too.

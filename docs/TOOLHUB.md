@@ -120,6 +120,14 @@ POST /toolhub/execute
 
 Both action/result events include receipts.
 
+### Review a pending command
+
+Open **Approvals**, then choose a request. For a Git or process command, a signed-in local reviewer can check the program, working folder and each argument. Read the arguments in order. A repeated item or an empty string can change the result. The display describes the request. Never paste it into a terminal.
+
+AMC checks the live request against the signed record and current rules. The preview needs the original Studio process. It cannot survive a restart. A long command, hidden characters, private fields, a supplied environment or a detected secret can prevent the preview. Refuse a request you cannot check and ask for a new one. Keep credentials out of command arguments and paths. Detection cannot identify every secret.
+
+An approval gives permission for the specific request. AMC checks it again at execution. A signed receipt can show which words AMC recorded. Review the actual result before relying on it.
+
 ## Default Safety Controls
 
 - deny by default

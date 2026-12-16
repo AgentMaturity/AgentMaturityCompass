@@ -1,4 +1,5 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { commandArgumentError, commandInputs, toolhubGitWords } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -221,6 +222,35 @@ export class ToolHubService {
 
   intent(intentId: string): IntentRecord | null {
     return structuredClone(this.intents.get(intentId) ?? null);
+  }
+
+  /** Only the in-memory request that produced this exact signed review can
+   * supply a command. Never forward caller metadata or an environment. */
+  pendingCommand(request: ApprovalRequestRecord) {
+    const intent = this.intents.get(request.intentId);
+    if (!intent || !intent.approvalRequired || intent.settingsRefusal || intent.expiresTs <= Date.now() ||
+        intent.approvalRequestId !== request.approvalRequestId || intent.request.agentId !== request.agentId ||
+        intent.request.toolName !== request.toolName || intent.actionClass !== request.actionClass ||
+        intent.decision.effectiveMode !== "EXECUTE" || intent.request.requestedMode !== "EXECUTE") return null;
+    const { agentId, toolName, args } = intent.request;
+    const config = loadVerifiedToolsConfigSnapshot(this.workspace).config;
+    const tool = config && findToolDefinition(config, toolName);
+    const policy = verifiedActionPolicy(this.workspace);
+    if (!tool || !policy || policy.digest !== intent.actionPolicyDigest ||
+        normalizeActionClass(tool.actionClass) !== intent.actionClass || this.settingsRefusal(tool, args, true)) return null;
+    const current = toolhubApprovalIntent({ workspace: this.workspace, intentId: intent.intentId, agentId, toolName,
+      actionClass: intent.actionClass, args, requestedMode: "EXECUTE", effectiveMode: "EXECUTE" });
+    if (!current || typeof current.argumentsDigest !== "string" || canonicalize(current) !== canonicalize(request.authorizationIntent) ||
+        sha256Hex(canonicalize(current)) !== request.boundHashes.intentHash) return null;
+    if (toolName === "process.spawn") {
+      if (args.secret !== undefined || args.credential !== undefined || args.env !== undefined) return { withheld: true } as const;
+      const { binary, argv, cwd } = commandInputs[toolName].parse(args);
+      return { binary, argv, cwd };
+    }
+    if (toolName === "git.status" || toolName === "git.commit" || toolName === "git.push") {
+      return { binary: "git", argv: [toolName.slice(4), ...toolhubGitWords(toolName, args)], cwd: commandInputs[toolName].parse(args).cwd };
+    }
+    return null;
   }
 
   private writeAuditWithReceipt(params: {

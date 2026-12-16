@@ -10,7 +10,7 @@ import { ToolHubService } from "../src/toolhub/toolhubServer.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createWorkOrder } from "../src/workorders/workorderEngine.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
-import { validateToolBlastRadiusConsent } from "../src/toolhub/blastRadiusConsent.js";
+import { buildToolBlastRadiusConsent, buildToolExecutedScope, hashToolBlastRadiusConsent, validateToolBlastRadiusConsent } from "../src/toolhub/blastRadiusConsent.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 
 const DOC = "docs/source-reviews/GAP-1635-viper-consent-blast-radius.md";
@@ -215,5 +215,38 @@ describe("GAP-1635 Viper consent blast-radius boundary", () => {
     const combined = IMPLEMENTATION_FILES.map((file) => readFileSync(file, "utf8")).join("\n");
     expect(combined).not.toMatch(/FunnyWolf|viperrtp|metasploit|cobalt\s*strike|post-exploitation/i);
     expect(combined).not.toMatch(/\bviper\b/i);
+  });
+});
+
+describe("what the ToolHub reviewer and the receipt can distinguish", () => {
+  const request = { intentId: "request", agentId: "worker", toolName: "process.spawn",
+    args: { binary: "node", argv: ["--version"], cwd: "./workspace" },
+    actionClass: "WRITE_HIGH", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", approvalRequired: true } as const;
+
+  test("a simple existing consent and its scope retain their receipt hashes", () => {
+    expect(hashToolBlastRadiusConsent(buildToolBlastRadiusConsent(request)))
+      .toBe("9ccd2ee4bf6c7ecc1a28e426161b9c833f7cd3f83d0b7cc95711eda2cf2cc345");
+    expect(hashToolBlastRadiusConsent(buildToolBlastRadiusConsent({ ...request, executedScope: buildToolExecutedScope(request) })))
+      .toBe("1414a1bb3e3a1ee09ea026018747a1d7db4adb08535872723e5d35f02f08b158");
+  });
+
+  test("the receipt keeps individual words, including repeats, empty words and spaces", () => {
+    const words = ["one", "", "one", "a b", " ", "two\nlines", "a\\b"];
+    const command = (argv: string[]) => buildToolExecutedScope({ ...request, args: { binary: "node", argv } }).command;
+    expect(command(words)).toBe(String.raw`node one "" one "a b" " " "two\nlines" "a\\b"`);
+    expect(command(["a", "b"])).not.toBe(command(["a b"]));
+    expect(command(["a", "a"])).not.toBe(command(["a"]));
+    expect(command([""])).not.toBe(command([]));
+  });
+
+  test("the scope keeps exact resources and the prompt makes separators and hidden characters visible", () => {
+    const cwd = "inner, binary: demo \u202e\n ";
+    const call = { ...request, args: { binary: "node", cwd, argv: ["private phrase"] } };
+    const consent = buildToolBlastRadiusConsent(call);
+    expect(consent.impactSummary.resources).toEqual([`cwd:${cwd}`, "binary:node"]);
+    expect(buildToolExecutedScope(call).resources).toEqual(consent.impactSummary.resources);
+    expect(consent.consentPrompt).toContain(String.raw`"cwd:inner, binary: demo \u202e\n ", binary:node`);
+    expect(consent.consentPrompt).not.toContain("private phrase");
+    expect(consent.consentPrompt).not.toMatch(/[\n\u202e]/u);
   });
 });
