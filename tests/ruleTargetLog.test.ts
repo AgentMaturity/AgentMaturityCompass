@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -420,8 +420,32 @@ describe("the wording guard", () => {
   }, 240_000);
 });
 
+// release:prepare consumes the source files. Each retained summary names its slug and begins one full changelog entry.
+function ruleReleaseNotes(root: string): string[] {
+  const slugs = ["hl01-rule-targets", "hl03-rules-propose", "hl04-rule-target-log"];
+  const files = slugs.map(slug => join(root, ".changeset", slug + ".md"));
+  const notes = readFileSync(join(root, "docs/releases/2.0.0.md"), "utf8").split("\n");
+  const summaries = slugs.map(slug => {
+    const tag = " (`" + slug + "`)";
+    const matches = notes.filter(line => line.startsWith("- ") && line.endsWith(tag));
+    expect(matches, slug).toHaveLength(1);
+    const summary = matches[0]!.slice(2, -tag.length);
+    expect(summary.trim().length, slug).toBeGreaterThan(0);
+    return summary;
+  });
+  if (files.some(file => existsSync(file))) return [...summaries, ...files.map(file => readFileSync(file, "utf8"))];
+  const release = readFileSync(join(root, "CHANGELOG.md"), "utf8").split(/^(?=## )/m).find(part => part.startsWith("## 2.0.0\n"));
+  expect(release, "Full 2.0.0 changelog").toBeDefined();
+  const entries = release!.split(/^(?=- |### )/m).filter(item => item.startsWith("- ")).map(item => item.replace(/^- (?:[0-9a-f]+: )?/, ""));
+  return [...summaries, ...summaries.map(summary => {
+    const matches = entries.filter(item => item.startsWith(summary));
+    expect(matches, summary).toHaveLength(1);
+    return matches[0]!;
+  })];
+}
+
 describe("the wording guard over the documents", () => {
-  it("the three sections of docs/AGENT_CONFIG_SECURITY.md, the harness record line and the three changesets hold no word about a rule being backed, advisory or covered", () => {
+  it("the three sections of docs/AGENT_CONFIG_SECURITY.md, the harness record line and the three release entries hold no word about a rule being backed, advisory or covered", () => {
     const doc = readFileSync(join(process.cwd(), "docs/AGENT_CONFIG_SECURITY.md"), "utf8");
     const start = doc.indexOf("## Commands and hosts in instruction files");
     expect(start).toBeGreaterThan(0);
@@ -433,7 +457,7 @@ describe("the wording guard over the documents", () => {
     // The record doc names the Enforce product elsewhere; only its paragraph on this line is checked.
     const record = full.slice(full.indexOf("It also prints"), full.indexOf("so no digest includes it."));
     expect(record).toContain("rule targets");
-    const changesets = ["hl01-rule-targets.md", "hl03-rules-propose.md", "hl04-rule-target-log.md"].map(name => readFileSync(join(process.cwd(), ".changeset", name), "utf8"));
+    const changesets = ruleReleaseNotes(process.cwd());
     for (const text of [sections, record, ...changesets]) expect(text.split("\n").filter(line => BANNED_PRINTED.test(line))).toEqual([]);
     expect(`${sections}${changesets.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind|ruleIds|stateWord/);
   });
