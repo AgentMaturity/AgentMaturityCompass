@@ -51,6 +51,22 @@ test("qualification does not attribute an untracked launcher to the named source
     expected = git("rev-parse", "HEAD");
     expect(windowsPreviewCommit(repo, expected)).toBe(expected);
   }
+  const implicit = ["docs/adapters/manifests/swarm-report.json", "qualification/example/receipt.json", "packages/verifier/src/ignored.ts"];
+  writeFileSync(join(repo, ".gitignore"), "dist/\nignored.go\n" + implicit.join("\n") + "\n");
+  git("add", ".gitignore");
+  git("commit", "--quiet", "-m", "ignore local artifacts");
+  expected = git("rev-parse", "HEAD");
+  for (const name of implicit) {
+    mkdirSync(join(repo, name, ".."), { recursive: true });
+    writeFileSync(join(repo, name), "{}\n");
+    expect(git("status", "--porcelain")).toBe("");
+    expect.soft(() => windowsPreviewCommit(repo, expected), name).toThrow("clean candidate");
+    git("add", "-f", name);
+    git("commit", "--quiet", "-m", "tracked input");
+    expected = git("rev-parse", "HEAD");
+    expect(windowsPreviewCommit(repo, expected)).toBe(expected);
+  }
+
   // Simulate the two npm commands through the real packaging entry point. An ignored runtime
   // left over from an earlier commit must be replaced before pack sees the directory.
   const npm = join(repo, "npm-cli.js");

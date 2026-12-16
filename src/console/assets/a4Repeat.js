@@ -10,7 +10,9 @@ export const assessmentNote = (id, accepted) => `My assessment of trial ${id} â€
 // Match the newest relevant comment exactly. Never resurface an older assessment after a read error.
 export function ownerAssessment(project, id, discussion) {
   if (!project.createdByKey || !Array.isArray(discussion?.comments) ||
-      discussion.comments.some(item => !item || typeof item !== "object")) return "unavailable";
+      discussion.comments.some(item => typeof item?.cardId !== "string" || !item.cardId.trim() ||
+        typeof item.authorKey !== "string" || !item.authorKey.trim() || !["studio", "mcp", null].includes(item.via)))
+    return "unavailable";
   const last = discussion.comments.filter(item => item.authorKey === project.createdByKey &&
     item.cardId === "trial-" + id && item.via === "studio").at(-1);
   if (!last) return "none";
@@ -29,7 +31,7 @@ export async function readOwnerAssessment(project, id, readNotes) {
     // A refusal of access or a retired editor still stops the entire view.
     const status = error?.status;
     const disconnected = status == null && error instanceof TypeError;
-    const unreadable = status === 200 && error?.code === "INVALID_RESPONSE";
+    const unreadable = Number.isInteger(status) && status >= 200 && status < 300 && error?.code === "INVALID_RESPONSE";
     if (error?.name === "AbortError" || !(disconnected || unreadable || [404, 408, 429, 500, 502, 503, 504].includes(status))) throw error;
     return "unavailable";
   }

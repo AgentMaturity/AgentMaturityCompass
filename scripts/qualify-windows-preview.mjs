@@ -120,9 +120,12 @@ export function windowsPreviewCommit(root, expected) {
   const env = buildEnvironment();
   for (const key of Object.keys(env)) if (/^GIT_/i.test(key)) delete env[key];
   const commit = run("git", ["rev-parse", "HEAD"], root, env).trim();
+  // Include the verifier bundle and the manifest and receipt directories traversed by copy-build-assets.
+  const inputs = ["scripts", "src", "catalog", "deploy/apparmor", "packages/verifier/src",
+    "docs/adapters/manifests", ":(glob)qualification/*/*.json"];
   if (!/^[0-9a-f]{40}$/.test(commit) || (expected && expected !== commit) ||
       run("git", ["status", "--porcelain", "--untracked-files=all"], root, env).trim() ||
-      run("git", ["ls-files", "--others", "--", "scripts", "src", "catalog", "deploy/apparmor"], root, env).trim()) {
+      run("git", ["ls-files", "--others", "--", ...inputs], root, env).trim()) {
     throw new Error("Build the clean candidate commit");
   }
   return commit;

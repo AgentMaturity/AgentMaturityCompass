@@ -4,7 +4,7 @@ import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
-import { assessmentNote, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
+import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { changedExample, pairResult } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
@@ -431,7 +431,7 @@ test("the last five replies keep the owner's judgment separate from a passing wo
   expect(degraded).toContain("5 passed");
   expect(degraded).toContain("1 reviewed · 0 met the goal · 1 needed changes");
   expect(degraded).not.toContain("private note error");
-  for (const error of [new TypeError("network failed"), Object.assign(new Error("parse"), { status: 200, code: "INVALID_RESPONSE" })]) {
+  for (const error of [new TypeError("network failed"), ...[200, 204, 205].map(status => Object.assign(new Error("parse"), { status, code: "INVALID_RESPONSE" }))]) {
     const partial = await recentRunsHtml(project, "original", tasks, read, async () => { throw error; });
     expect(partial).toContain("5 passed");
     expect(partial).toContain("Assessment unavailable");
@@ -444,6 +444,19 @@ test("the last five replies keep the owner's judgment separate from a passing wo
   await expect(recentRunsHtml(project, "original", tasks, read, async () => {
     throw Object.assign(new Error("session changed"), { status: 403 });
   })).rejects.toThrow("session changed");
+});
+
+test("an unidentified note cannot silently restore an older owner assessment", () => {
+  const project = { createdByKey: "LOCAL_USER:owner" }, id = "t2";
+  const note = { cardId: "trial-" + id, authorKey: project.createdByKey, via: "studio", body: assessmentNote(id, true) };
+  const read = (...comments: unknown[]) => ownerAssessment(project, id, { comments });
+  for (const malformed of [{}, [], null, { ...note, cardId: "" }, { ...note, authorKey: null }, { ...note, via: undefined },
+    { ...note, via: "unrecorded" }]) {
+    expect.soft(read(malformed)).toBe("unavailable");
+    expect.soft(read(note, malformed)).toBe("unavailable");
+  }
+  expect(read({ ...note, via: null })).toBe("none");
+  expect(read(note, { ...note, via: "mcp" })).toBe("met");
 });
 
 test("a reopened draft uses the verified example and never offers to overwrite an unreadable assessment", async () => {

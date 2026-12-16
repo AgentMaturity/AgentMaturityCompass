@@ -8,6 +8,12 @@ import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { createApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { approvalConsumptionPaths, inspectApprovalActivityInventory, inspectApprovalChainIntegrity, listApprovalDecisions, loadApprovalRequestRecord, recordApprovalDecision, updateApprovalRequestStatus } from "../src/approvals/approvalChainStore.js";
 
+test("the original approval digest helper name still selects the same compatibility check", async () => {
+  const { decisionDigestMatchesIfPresent, decisionMatchesRequest } = await import("../src/approvals/approvalSchemas.js");
+  expect(decisionMatchesRequest).toBeTypeOf("function");
+  expect(decisionMatchesRequest).toBe(decisionDigestMatchesIfPresent);
+});
+
 async function duringSignatureWrite(sig: string, newSig: Buffer, check: () => void) {
   // The writer's sidecar lands while this thread is inside the read.
   const writer = new Worker(`const { parentPort } = require("node:worker_threads"); const { writeFileSync, renameSync } = require("node:fs");
