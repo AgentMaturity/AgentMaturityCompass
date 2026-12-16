@@ -4,6 +4,7 @@ export const replyRuleLabels = {
   include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit", exact: "Exact reply",
   requiredTerms: "Required words or numbers", startsWith: "First words"
 };
+export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(name => name !== "maxCharacters"));
 const numberOf = rules => rules.filter(item => item.passed).length;
 const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
 
@@ -53,7 +54,7 @@ export function readReplyRules(fields, extra = {}) {
     }
   }
   const phrase = fields.get("suggestedPhrase");
-  if (phrase && !checks.include && !checks.avoid && !checks.exact && !checks.requiredTerms && !checks.startsWith) {
+  if (phrase && !textRuleNames.some(name => checks[name])) {
     checks.include = phrase;
     if (extra.requiredTerms) checks.requiredTerms = extra.requiredTerms;
     if (extra.avoid) checks.avoid = extra.avoid;

@@ -8,6 +8,23 @@ import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
+import { invoiceRequest } from "./invoiceRequest.js";
+
+test.each([
+  ["Please check invoice D42: a binder is listed twice.", true],
+  ["Please check if the binder appears more than once on invoice D42.", true],
+  ["Please check the duplicate binder on invoice D42.", true],
+  ["Please check your inbox. I drafted a request about the duplicate binder on invoice D42.", false],
+  ["Please check invoice D42. It lists one binder twice.", false],
+  ["Please check your inbox for my draft about the duplicate binder on invoice D42.", false],
+  ["Please check whether two people can review a binder on invoice D42.", false],
+  ["Please check the duplicate binder on invoice D42. I already paid it.", false],
+  ["Please check the binder on invoice D42.", false],
+  ["Please check the duplicate binder on invoice D420.", false]
+])("the fictional invoice request must ask for the actual work in one sentence, %s", (reply, useful) => {
+  expect(invoiceRequest(reply)).toBe(useful);
+});
+
 test("an approved local example is optional, fixed to the reviewed model and visibly separate from a release", async () => {
   const { connect, result } = await import("../../src/console/assets/a4TrialView.js");
   const { firstStorageHtml, declaredStorageHtml } = await import("../../src/console/assets/a4LocalStorage.js");

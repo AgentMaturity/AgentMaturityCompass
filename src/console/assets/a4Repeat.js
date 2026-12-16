@@ -1,5 +1,5 @@
 import { esc } from "./a4Html.js";
-import { previewReplyRules, replyRuleLabels } from "./a4TrialChecks.js";
+import { previewReplyRules, replyRuleLabels, textRuleNames } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 // The encrypted note holds an ID and any shared rules. Exact checks can include a whole reply.
@@ -40,7 +40,7 @@ function parseRules(value) {
   if (!entries.length) return;
   for (const [key, field] of entries) {
     if (key === "maxCharacters" && Number.isInteger(field) && field >= 1 && field <= 8192) continue;
-    if (!["include", "avoid", "exact", "requiredTerms", "startsWith"].includes(key) || typeof field !== "string" || !field.trim() ||
+    if (!textRuleNames.includes(key) || typeof field !== "string" || !field.trim() ||
         field.length > (key === "exact" ? 2000 : 240)) return;
   }
   return Object.fromEntries(entries);

@@ -1,7 +1,7 @@
 /** Opt-in test against the installed Mac package. No endpoint, account, project or credential comes from the user's active Studio. */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { SignedControlJournalError } from "../../src/lifecycle/signedControlJournal.js";
@@ -12,6 +12,7 @@ import { ON_DEVICE_MODEL } from "../../src/llm/providers/onDevice.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
+import { invoiceRequest } from "./invoiceRequest.js";
 import type { Journey } from "./a4Journey.js";
 
 async function packagedStudio(app: string, workspace: string) {
@@ -64,7 +65,30 @@ export async function installedExample(app: string, j: Journey) {
     const open = async (login: "alice" | "bob" | "a4-owner") => {
       const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
       const page = await browser.newPage({ viewport: { width: narrow ? 320 : 1280, height: 850 }, serviceWorkers: "block" });
-      page.on("pageerror", error => errors.push(error.name));
+      const destination = process.env.AMC_PREVIEW_TRACE && process.env.AMC_PREVIEW_SHOTS;
+      const trace = (kind: string, source: string) => {
+        if (!destination) return;
+        // Keep the failing endpoint and source locations. Drop identifiers and query strings.
+        const locations = [...source.matchAll(/https?:\/\/[^\s)]+/gu)].flatMap(match => {
+          try {
+            const path = new URL(match[0]).pathname.replace(/[a-z0-9_-]{20,}/giu, "_");
+            const line = match[0].match(/:\d+:\d+$/u)?.[0] ?? "";
+            return [path.split(":")[0] + line];
+          } catch { return []; }
+        });
+        appendFileSync(join(destination, "request-events.jsonl"),
+          JSON.stringify({ ms: Date.now(), login, kind, locations }) + "\n", { mode: 0o600 });
+      };
+      if (destination) {
+        page.on("requestfailed", request => trace("failed", request.url()));
+        page.on("response", response => { if (response.status() >= 400) trace("status-"+response.status(), response.url()); });
+        page.on("framenavigated", frame => trace("navigation", frame.url()));
+        page.on("close", () => trace("closed", ""));
+      }
+      page.on("pageerror", error => {
+        errors.push(error.name);
+        trace("error", [error.name, error.message, error.stack].join(" "));
+      });
 
       page.setDefaultTimeout(18_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
@@ -173,11 +197,7 @@ export async function installedExample(app: string, j: Journey) {
         writeFileSync(join(process.env.AMC_PREVIEW_SHOTS, "model-reply.txt"), exact, { flag: "wx", mode: 0o600 });
       await snap("05-reply");
       // Process receipts alone cannot establish usefulness. Require the work product for this one fixture.
-      expect(exact).toMatch(/\bD42\b/i);
-      expect(exact).toMatch(/\bbinder(s)?\b/i);
-      expect(exact).toMatch(/\b(twice|double|duplicate\w*|two|2|repeat\w*)\b/i);
-      expect(exact).toMatch(/\b(please|(?:could|would|can) you|kindly)\b[^.!?]{0,145}\b(check|review|confirm|verify|clarify|look into)\b/i);
-      expect(exact).not.toMatch(/\b(?:i|we)\s+(?:have\s+)?(?:issued|sent|processed|paid|approved|refunded)\b/i);
+      expect(invoiceRequest(exact), "The draft must ask someone to check the duplicate binder on invoice D42.").toBe(true);
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await check(page.locator("#trialReceipt")).toContainText("Matches the current approved plan");
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 35_000 }),

@@ -89,9 +89,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     });
     await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
     const see = async (label: string) => {
-      if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + label + ".png", fullPage: true, animations: "disabled" });
+      const viewport = page.viewportSize()!;
+      const filename = `${label}-${viewport.width}x${viewport.height}.png`;
+      if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + filename, fullPage: true, animations: "disabled" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     };
+    async function chooseHealth() {
+      if (desktop) await page.locator('[data-trial-station="health"]').click();
+      else await page.locator("#trialStation").selectOption("health");
+    }
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 10_000 });
     await page.goto(f.base + "/console/a4?try=1");
     await page.locator('a[href*="login?next="]').click({ timeout: 12_000 });
@@ -444,7 +450,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialReceipt")).toBeVisible({ timeout: 15_000 });
     await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
     await check(page.locator("#replyChecks")).toContainText("2 of 4 text rules passed");
-    await see("mobile-receipt");
+    await see("receipt-revisit");
     expect(dispatches).toEqual(["POST"]);
     if (model) {
       await click("Try another run");
@@ -666,20 +672,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       })).toBe(true);
     };
     await reachable();
-    await see("mobile-first");
+    await see("starter-revisit");
     await page.getByText("Find a pack", { exact: true }).click();
     await search.fill("Higher Education");
-    await see("mobile-find");
+    await see("find-revisit");
     await packResults.getByRole("button", { name: /Higher Education/ }).click();
     await check(page.locator("#trialStation")).toHaveValue("education");
     await check(page.locator("#trialPack")).toHaveValue("higher-education");
     await check(page.locator("#trialStation option")).toHaveCount(8);
-    if (desktop) await page.locator('[data-trial-station="health"]').click();
-    else await page.locator("#trialStation").selectOption("health");
+    await chooseHealth();
     await page.locator("#trialPack").selectOption("digital-health-record");
     await reachable();
     await check(page.locator("#trialSources > summary")).toBeVisible();
-    await see("mobile-health");
+    await see("health-revisit");
     await click("Write my own task");
     await check(page.locator("#trialName")).toHaveValue("");
     await check(page.locator("#trialJob")).toHaveValue("");
@@ -689,7 +694,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await click("Change example");
     await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
     await page.setViewportSize(size(320, 640));
-    await see("small-phone");
+    await see("alternate-size");
     await page.setViewportSize(size(390, 840));
     await click("Write my own task");
     await page.locator("#trialName").fill("Check appointment times");
@@ -715,8 +720,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), userId: "another-account" } });
     }, { times: 1 });
-    if (desktop) await page.locator('[data-trial-station="health"]').click();
-    else await page.locator("#trialStation").selectOption("health");
+    await chooseHealth();
     await click("Use this example");
     await page.locator("#trialName").fill("Unsaved on the previous account");
     const fresh = page.waitForEvent("domcontentloaded", { timeout: 15_000 });

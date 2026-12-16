@@ -5,7 +5,7 @@ import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
-import { readReplyRules } from "./a4TrialChecks.js";
+import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
 import { pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
@@ -205,7 +205,7 @@ export async function mountTrial() {
     if (!option) return;
     // The suggestion belongs to this fictional input only. Custom rules always win.
     const hide = el("checkFields").disabled || el("trialExample").value.trim() !== pack.example ||
-      ["trialInclude", "trialAvoid", "trialExact", "trialTerms", "trialOpening"].some(id => el(id).value.trim());
+      textRuleNames.some(name => el("checkFields").elements.namedItem(name)?.value.trim());
     el("trialSuggestion").hidden = option.disabled = hide;
     if (hide) option.checked = false;
   }
