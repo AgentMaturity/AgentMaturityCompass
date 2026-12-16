@@ -98,8 +98,12 @@ describe("round-2 refuter fixes are applied", () => {
     expect(keyDate("eu-ehds", "entryIntoForce")).toMatchObject({ date: "2025-03-25", verified: true });
   });
 
-  it("the contested Machinery Regulation application date stays unverified", () => {
-    expect(keyDate("eu-machinery", "application")?.verified).toBe(false);
+  it("uses the published Article 54 correction to resolve the contested machinery date", () => {
+    expect(keyDate("eu-machinery", "application")).toMatchObject({
+      date: "2027-01-20", verified: true,
+      url: "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230R%2801%29",
+      basis: expect.stringMatching(/point 10.+Article 54, second paragraph/)
+    });
   });
 
   it("CMS-0057-F decision-timeframe duties carry the 2026-01-01 day, not a bare year", () => {
@@ -172,6 +176,46 @@ describe("round-2 refuter fixes are applied", () => {
     expect(frontier.agentObligations[0]?.summary).toMatch(/frontier developers.*before or at deployment/);
     expect(frontier.agentObligations[1]?.summary).toMatch(/affiliates.*500 million/);
     expect(frontier.agentObligations[2]?.summary).toMatch(/15 days.*24-hour.*appropriate authority/);
+  });
+
+  it("keeps the machinery correction, the fisheries transition and the transfer amendment distinct", () => {
+    const machinery = getRegisterEntry("eu-machinery")!;
+    expect(machinery.keyDates[1]).toMatchObject({ date: "2027-01-20", verified: true, basis: expect.stringMatching(/Corrigendum.+point 10/) });
+    expect(machinery.keyDates[2]).toMatchObject({ date: "2028-08-02", verified: true, event: expect.stringMatching(/by this date/) });
+    const fish = getRegisterEntry("eu-iuu")!;
+    expect(fish.keyDates[2]).toMatchObject({ date: "2028-01-10", event: expect.stringMatching(/before 10 January 2026.+Electronic submission still applies/) });
+    expect(fish.agentObligations[0]?.basis).toMatch(/Article 16\(1\)/);
+    const transfers = getRegisterEntry("eu-tfr")!;
+    expect(transfers.keyDates[1]).toMatchObject({ date: "2027-07-10", event: expect.stringMatching(/partial repeal.+Article 38/) });
+    expect(transfers.agentObligations.map(o => o.ref)).toEqual(["Art. 4", "Art. 14"]);
+    expect(transfers.agentObligations[1]?.summary).toMatch(/originator and beneficiary/);
+    const expectations = getRegisterEntry("eu-esma-ai-statement")!;
+    expect(expectations.agentObligations[0]).toMatchObject({ verified: true, summary: expect.stringMatching(/ESMA expects.+retail/) });
+  });
+
+  it("keeps non-binding guidance and draft scope distinct from binding rules", () => {
+    const get = (id: string) => getRegisterEntry(id)!;
+    const guidance = get("eu-ai-act-guidelines-prohibited-definition");
+    expect(guidance.agentObligations.every(o => o.verified && o.summary.includes("non-binding"))).toBe(true);
+    const transparency = get("eu-ai-act-art50-guidance");
+    expect(transparency.keyDates[2]).toMatchObject({ date: "2026-07-20", verified: true, url: expect.stringContaining("guidelines-transparency") });
+    expect(transparency.keyDates[4]?.event).toMatch(/50\(2\).+placed on the market before 2 August 2026/);
+    expect(transparency.agentObligations.map(o => o.ref)).toEqual(["Art. 50(1)", "Art. 50(2)", "Art. 50(4)"]);
+    expect(get("eu-mdcg-2025-6-aib-2025-1").agentObligations[0]?.summary).toMatch(/device or a safety component.+notified body/);
+    const gmp = get("eu-eudralex-gmp-annex11-22");
+    expect(gmp.agentObligations[0]?.summary).toMatch(/Assess the need for audit trails/);
+    expect(gmp.agentObligations[1]).toMatchObject({ ref: "Draft Annex 22", summary: expect.stringMatching(/advises against generative AI/) });
+    expect(get("eu-eqf-ila-recommendations").agentObligations[0]?.summary).toMatch(/recommends that Member States/);
+  });
+
+  it("distinguishes the Green Claims proposal and preserves the scope of the wallet clocks", () => {
+    const claims = getRegisterEntry("eu-ecgt-green-claims")!;
+    expect(claims.keyDates[3]?.event).toMatch(/intention to withdraw the separate.+proposal/);
+    expect(claims.agentObligations[0]?.summary).toMatch(/relevant to a generic claim/);
+    const wallet = getRegisterEntry("eu-eidas2")!;
+    expect(wallet.keyDates.slice(3).map(d => d.date)).toEqual(["2026-12-24", "2027-12-24"]);
+    expect(wallet.keyDates.slice(3).every(d => d.verified && /Calculated/.test(d.event))).toBe(true);
+    expect(wallet.agentObligations[2]?.summary).toMatch(/contractual.+voluntarily.+small enterprises are excluded/);
   });
 
   it("rejects aiverifyfoundation.sg as a source host", () => {

@@ -549,19 +549,20 @@
       "status": "published",
       "stations": ["health", "education", "environment", "mobility", "governance", "technology", "wealth"],
       "agentObligations": [
-        { "ref": "Guidelines (Art. 5)", "summary": "Non-binding Commission interpretation of the Art. 5 prohibitions used when classifying agent use cases.", "verified": false, "basis": "not verified: guidance content not re-read in this run; only publication dates come from the digest receipts" }
+        { "ref": "Guidelines (Art. 5)", "summary": "Use the Commission’s examples to screen a proposed use for prohibited practices. The guidance is non-binding. Check the current law for later additions.", "verified": true, "basis": "Commission description and legal status of the Article 5 guidelines (read 2026-12-16)" },
+        { "ref": "Guidelines (Art. 3(1))", "summary": "Check whether the system meets the legal definition of an AI system. The Commission’s guide explains the concept and is non-binding.", "verified": true, "basis": "Commission description and legal status of the Article 3(1) guidelines (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "prohibitedPracticesGuidelines", "date": "2025-02-04", "event": "Guidelines on prohibited AI practices published", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act", "retrievedAt": "2026-10-03T16:59:04Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[2] (read 2026-10-03; not re-read in this run)" },
-        { "id": "aiSystemDefinitionGuidelines", "date": "2025-02-06", "event": "Guidelines on the AI system definition published", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application", "retrievedAt": "2026-10-03T16:59:04Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[2] (read 2026-10-03; not re-read in this run)" }
+        { "id": "prohibitedPracticesGuidelines", "date": "2025-02-04", "event": "The Commission published guidance on prohibited AI practices.", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act", "retrievedAt": "2026-12-16", "basis": "Commission publication date for the Article 5 guidelines (read 2026-12-16)" },
+        { "id": "aiSystemDefinitionGuidelines", "date": "2025-02-06", "event": "The Commission published guidance on the definition of an AI system.", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application", "retrievedAt": "2026-12-16", "basis": "Commission publication date for the Article 3(1) guidelines (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "European Commission - Guidelines on prohibited AI practices (4 February 2025)", "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act", "publisher": "European Commission", "retrievedAt": "2026-10-03T16:59:04Z", "fetched": true },
-        { "title": "European Commission - Guidelines on AI system definition (6 February 2025)", "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application", "publisher": "European Commission", "retrievedAt": "2026-10-03T16:59:04Z", "fetched": true }
+        { "title": "Commission guidelines on prohibited AI practices", "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Commission guidelines on the definition of an AI system", "url": "https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Guideline content was not re-read in this run; the obligation summary is not verified."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["dance-of-democracy", "digital-citizens-rights", "petition-to-law"],
       "codeSurfaces": ["euAiActClassifier"],
       "catalogueIds": [],
@@ -608,25 +609,28 @@
       "status": "published",
       "stations": ["technology", "governance", "education", "wealth", "health"],
       "agentObligations": [
-        { "ref": "Art. 50 via Code", "summary": "Machine-readable marking and labelling of AI-generated or manipulated content; applies cumulatively with high-risk duties.", "verified": true, "basis": "Article 50 heading in OJ text (CELEX 32024R1689) read 2026-10-04: Transparency obligations for providers and deployers of certain AI systems" }
+        { "ref": "Art. 50(1)", "summary": "Tell people when they are interacting directly with AI unless an exception applies, for example when the interaction is already obvious.", "verified": true, "basis": "Regulation 2024/1689, Article 50(1) and (5). Providers design the interaction. The voluntary code has a narrower scope (read 2026-12-16)" },
+        { "ref": "Art. 50(2)", "summary": "Providers of covered systems generating synthetic text, images, audio or video must make the outputs machine-readable as AI-generated or manipulated and detectable as such. Check the technical limits and exceptions.", "verified": true, "basis": "Regulation 2024/1689, Article 50(2) and the transition in Article 111(4) as amended (read 2026-12-16)" },
+        { "ref": "Art. 50(4)", "summary": "Deployers must disclose covered deepfakes and AI-generated or manipulated text published to inform the public on matters of public interest. Check the exceptions, including the conditions for human review and editorial responsibility for text.", "verified": true, "basis": "Regulation 2024/1689, Article 50(4) and (5). Apply other relevant duties separately (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "codeOfPracticeFinal", "date": "2026-06-10", "event": "Code of Practice on transparency of AI-generated content published", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[2] (read 2026-10-03; not re-read in this run)" },
-        { "id": "commissionOpinionOnCode", "date": "2026-07-09", "event": "Commission opinion on the assessment of the Code", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai", "retrievedAt": "2026-10-03T16:59:04Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" },
-        { "id": "guidelinesPublished", "date": "2026-07-20", "event": "Transparency guidelines listed on the AI Act policy page", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems", "retrievedAt": "2026-10-03T16:59:27Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" },
-        { "id": "art50Applies", "date": "2026-08-02", "event": "Art. 50 obligations apply", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems", "retrievedAt": "2026-10-03T16:59:27Z", "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" },
-        { "id": "legacyMarkingDeadline", "date": "2026-12-02", "event": "Art. 50(2) deadline for generative systems placed on the market before 2 August 2026", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026R1744", "retrievedAt": "2026-10-04T05:06:57Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" }
+        { "id": "codeOfPracticeFinal", "date": "2026-06-10", "event": "The final voluntary code on AI-generated content was published.", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content", "retrievedAt": "2026-12-16", "basis": "Commission timeline, closing plenary and publication of the final code (read 2026-12-16)" },
+        { "id": "commissionOpinionOnCode", "date": "2026-07-09", "event": "The Commission published its opinion on the code after reaching its conclusion on 8 July.", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/commission-opinion-assessment-code-practice-transparency-ai-generated-content", "retrievedAt": "2026-12-16", "basis": "Commission opinion, publication date and introductory paragraph (read 2026-12-16)" },
+        { "id": "guidelinesPublished", "date": "2026-07-20", "event": "The Commission published the transparency guidelines.", "verified": true, "url": "https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems", "retrievedAt": "2026-12-16", "basis": "Publication date on the guidelines page (read 2026-12-16)" },
+        { "id": "art50Applies", "date": "2026-08-02", "event": "Article 50 generally applies from this date.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1689", "retrievedAt": "2026-12-16", "basis": "Regulation 2024/1689, Articles 50 and 113. See also the Commission guidelines on transparency (read 2026-12-16)" },
+        { "id": "legacyMarkingDeadline", "date": "2026-12-02", "event": "The Article 50(2) marking deadline applies to covered systems placed on the market before 2 August 2026.", "verified": true, "url": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng/pdf", "retrievedAt": "2026-12-16", "basis": "Article 111(4) as amended by Regulation 2026/1744, confirmed in the Commission questions and answers. Only the marking duty receives this transition (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Code of Practice on Transparency of AI-generated Content (published 10 Jun 2026)", "url": "https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content", "publisher": "European Commission", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "European Commission - AI Act policy page (last updated 3 August 2026)", "url": "https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai", "publisher": "European Commission", "retrievedAt": "2026-10-03T16:59:04Z", "fetched": true },
-        { "title": "European Commission - Guidelines on transparency obligations (Article 50) (20 July 2026)", "url": "https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems", "publisher": "European Commission", "retrievedAt": "2026-10-03T16:59:27Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32026R1744", "url": "https://publications.europa.eu/resource/celex/32026R1744", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:06:57Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024R1689", "url": "https://publications.europa.eu/resource/celex/32024R1689", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:06:57Z", "fetched": true }
+        { "title": "Code of Practice on transparency of AI-generated content", "url": "https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Commission opinion on the assessment of the Code", "url": "https://digital-strategy.ec.europa.eu/en/library/commission-opinion-assessment-code-practice-transparency-ai-generated-content", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Guidelines on transparency for providers and deployers", "url": "https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Regulation 2024/1689, Articles 50 and 113", "url": "https://publications.europa.eu/resource/celex/32024R1689", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Regulation 2026/1744, amendment to Article 111", "url": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng/pdf", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Commission questions and answers on Article 50", "url": "https://digital-strategy.ec.europa.eu/en/faqs/transparency-obligations-under-article-50-ai-act", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["The technology digest marks the 2026-07-20 guideline date as listed on the policy page but not confirmed on the guideline document."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["citizen-services", "cognition-to-intelligence", "dance-of-democracy", "digital-citizens-rights", "infotainment", "petition-to-law", "realtime-voice-safety"],
       "codeSurfaces": ["euAiActClassifier"],
       "catalogueIds": [],
@@ -641,17 +645,18 @@
       "status": "published",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "FAQ", "summary": "Medical-device AI is high-risk under AI Act Art. 6(1)/Annex I where the device needs notified-body conformity assessment; one technical documentation set may serve both regimes.", "verified": false, "basis": "not verified: FAQ text not re-read in this run" }
+        { "ref": "FAQ Q2", "summary": "The FAQ describes two conditions for the Article 6(1) high-risk route. The AI must be a medical device or a safety component, and the device must require a notified body’s assessment under the MDR or IVDR.", "verified": true, "basis": "Non-binding FAQ, question 2, page 5. Check other classification routes separately (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "published", "date": "2025-06-19", "event": "FAQ published", "verified": true, "url": "https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/health/digest.json#instruments[22] (read 2026-10-03; not re-read in this run)" }
+        { "id": "published", "date": "2025-06-19", "event": "The Commission published the joint medical device AI FAQ.", "verified": true, "url": "https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en", "retrievedAt": "2026-12-16", "basis": "Commission publication record of 19 June 2025 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "European Commission DG SANTE: MDCG 2025-6 FAQ on MDR/IVDR and AI Act", "url": "https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en", "publisher": "European Commission", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Publication of the joint medical AI FAQ", "url": "https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "MDCG 2025-6 and AIB 2025-1, medical device AI and the AI Act", "url": "https://health.ec.europa.eu/document/download/b78a17d7-e3cd-4943-851d-e02a2f22bbb4_en?filename=mdcg_2025-6_en.pdf", "publisher": "Medical Device Coordination Group and European Artificial Intelligence Board", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["FAQ text not re-read in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["clinical-lifecycle", "life-technology"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -730,18 +735,22 @@
       "status": "in-force",
       "stations": ["health"],
       "agentObligations": [
-        { "ref": "Annex 11", "summary": "Computerised systems in GMP are validated, access-controlled and audit-trailed; draft Annex 22 would set AI-model requirements for GMP use.", "verified": false, "basis": "not verified: Annex text not re-read in this run" }
+        { "ref": "Annex 11", "summary": "Validate applications used in GMP, qualify the IT infrastructure and restrict access to authorised users. Assess the need for audit trails covering GMP changes and deletions.", "verified": true, "basis": "EudraLex Volume 4, published Annex 11, principle and sections 9 and 12.1 (read 2026-12-16)" },
+        { "ref": "Draft Annex 22", "summary": "The consultation draft covers static, deterministic models. It advises against generative AI and large language models for critical GMP work and calls for qualified people to check their output in non-critical use.", "verified": true, "basis": "Draft Annex 22, scope on page 2, lines 12–25. This describes the consultation text only (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "consultationOpened", "date": "2025-07-07", "event": "Consultation opened on revised Chapter 4, Annex 11 and new Annex 22", "verified": true, "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/health/digest.json#instruments[26] (read 2026-10-03; not re-read in this run)" },
-        { "id": "consultationClosed", "date": "2025-10-07", "event": "Consultation closed", "verified": true, "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/health/digest.json#instruments[26] (read 2026-10-03; not re-read in this run)" }
+        { "id": "consultationOpened", "date": "2025-07-07", "event": "The Commission opened consultation on revised Chapter 4, revised Annex 11 and proposed Annex 22.", "verified": true, "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "retrievedAt": "2026-12-16", "basis": "GMP consultation opening date (read 2026-12-16)" },
+        { "id": "consultationClosed", "date": "2025-10-07", "event": "Consultation closed. The closing date does not make a draft binding.", "verified": true, "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "retrievedAt": "2026-12-16", "basis": "GMP consultation deadline, 23:59 CEST (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "European Commission: Stakeholders' consultation Ch. 4, Annex 11, new Annex 22", "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "publisher": "European Commission", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "2025 consultation on GMP documentation and computerised systems", "url": "https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "EudraLex Volume 4, list of GMP annexes", "url": "https://health.ec.europa.eu/medicinal-products/eudralex/eudralex-volume-4_en", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Annex 11 on computerised systems, January 2011 revision", "url": "https://health.ec.europa.eu/document/download/8d305550-dd22-4dad-8463-2ddb4a1345f1_en?filename=annex11_01-2011_en.pdf", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Draft Annex 22 on AI, 2025 consultation", "url": "https://health.ec.europa.eu/document/download/5f38a92d-bb8e-4264-8898-ea076e926db6_en?filename=mp_vol4_chap4_annex22_consultation_guideline_en.pdf", "publisher": "European Commission", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Annex 11/22 text not re-read in this run; no final Annex 22 listed per the health digest (2026-10-03)."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["drug-discovery", "specialized-medicine"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -783,19 +792,20 @@
       "status": "in-force",
       "stations": ["education"],
       "agentObligations": [
-        { "ref": "EQF", "summary": "Qualifications referenced to the eight EQF levels; AI-based credentialing agents should map outputs to EQF levels.", "verified": false, "basis": "not verified: recommendation text not parsed in this run" }
+        { "ref": "EQF", "summary": "The Council recommends that Member States link national qualifications systems to the eight EQF levels. This does not give an agent authority to award qualifications.", "verified": true, "basis": "2017/C 189/03, recital on the eight levels, recommendations 1 and 2, and Annex II (read 2026-12-16)" },
+        { "ref": "Individual learning accounts", "summary": "The Council recommends individual learning accounts for working-age adults legally resident in a Member State, taking national circumstances into account.", "verified": true, "basis": "2022/C 243/03, point 3 on scope. Check national arrangements and the provisions on cross-border workers (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "eqfAdopted", "date": "2017-05-22", "event": "EQF Recommendation adopted", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32017H0615(01)", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/education/digest.json#instruments[26] (read 2026-10-03; not re-read in this run)" },
-        { "id": "ilaAdopted", "date": "2022-06-16", "event": "Council Recommendation on individual learning accounts", "verified": false, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022H0627(03)", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/education/digest.json#instruments[26] (read 2026-10-03; not re-read in this run)", "note": "digest marks it unverified" }
+        { "id": "eqfAdopted", "date": "2017-05-22", "event": "The Council adopted its recommendation on the European Qualifications Framework (EQF).", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?from=FR&uri=CELEX%3A32017H0615%2801%29", "retrievedAt": "2026-12-16", "basis": "2017/C 189/03, heading (read 2026-12-16)" },
+        { "id": "ilaAdopted", "date": "2022-06-16", "event": "The Council adopted its recommendation on individual learning accounts.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=oj%3AJOC_2022_243_R_0003", "retrievedAt": "2026-12-16", "basis": "2022/C 243/03, heading (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "EUR-Lex EQF Council Recommendation 32017H0615(01)", "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32017H0615(01)", "publisher": "Publications Office of the EU (EUR-Lex)", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "EUR-Lex Council Recommendation on individual learning accounts 32022H0627(03)", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022H0627(03)", "publisher": "Publications Office of the EU (EUR-Lex)", "retrievedAt": "2026-10-03", "fetched": false, "note": "cited by the station digest; not confirmed" }
+        { "title": "Council Recommendation on the European Qualifications Framework", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?from=FR&uri=CELEX%3A32017H0615%2801%29", "publisher": "Council of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Council Recommendation on individual learning accounts", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=oj%3AJOC_2022_243_R_0003", "publisher": "Council of the European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Cellar returned 404 for the parenthesised CELEX form; text not read this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["skills-training"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-eqf"],
@@ -957,21 +967,23 @@
       "status": "in-force",
       "stations": ["environment"],
       "agentObligations": [
-        { "ref": "Annex I UCPD (via 2024/825)", "summary": "Generic environmental claims and sustainability labels not based on certification schemes are banned commercial practices.", "verified": true, "basis": "phrase found in OJ text (CELEX 32024L0825) read 2026-10-04" }
+        { "ref": "Annex I UCPD (via 2024/825)", "summary": "Traders must be able to show recognised excellent environmental performance relevant to a generic claim. Do not claim a benefit for the whole product when it applies only to one part.", "verified": true, "basis": "Directive 2024/825, Annex, new points 4a and 4b of Annex I to Directive 2005/29/EC (read 2026-12-16)" },
+        { "ref": "Annex I point 2a", "summary": "Check the public authority or certification scheme behind a sustainability label before displaying it. Verify the national rules that apply.", "verified": true, "basis": "Directive 2024/825, recital 7 and Annex, point 2a added to Annex I of Directive 2005/29/EC (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2024-03-26", "event": "Directive 2024/825 in force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-10-04T05:07:09Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "transposition", "date": "2026-03-27", "event": "Transposition deadline", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-10-04T05:07:11Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" },
-        { "id": "application", "date": "2026-09-27", "event": "Directive 2024/825 measures apply", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-10-04T05:07:11Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" },
-        { "id": "greenClaimsWithdrawalIntent", "date": "2025-06-20", "event": "Commission announced intention to withdraw the Green Claims proposal", "verified": true, "url": "https://www.europarl.europa.eu/legislative-train/theme-a-european-green-deal/file-substantiating-green-claims", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/environment/digest.json#instruments[7] (read 2026-10-03; not re-read in this run)" }
+        { "id": "entryIntoForce", "date": "2024-03-26", "event": "Directive 2024/825 entered into force.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-12-16", "basis": "Article 5. The twentieth day after publication on 6 March 2024 (read 2026-12-16)" },
+        { "id": "transposition", "date": "2026-03-27", "event": "Member States had to adopt and publish the national measures by this date.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-12-16", "basis": "Article 4(1), first subparagraph (read 2026-12-16)" },
+        { "id": "application", "date": "2026-09-27", "event": "Member States must apply those national measures from this date.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024L0825", "retrievedAt": "2026-12-16", "basis": "Article 4(1), second subparagraph (read 2026-12-16)" },
+        { "id": "greenClaimsWithdrawalIntent", "date": "2025-06-20", "event": "The Commission announced its intention to withdraw the separate Green Claims proposal. Parliament’s procedure record still lists a pending Council stage.", "verified": true, "url": "https://www.europarl.europa.eu/legislative-train/theme-internal-market-and-consumer-protection-imco/file-substantiating-green-claims?sid=9901", "retrievedAt": "2026-12-16", "basis": "European Parliament Legislative Train, 20 June 2025. Legislative Observatory 2023/0085(COD) listed the proposal as awaiting the Council’s first reading at review (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024L0825", "url": "https://publications.europa.eu/resource/celex/32024L0825", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:09Z", "fetched": true },
-        { "title": "European Parliament Legislative Train: Substantiating green claims (updated 20 Sep 2026)", "url": "https://www.europarl.europa.eu/legislative-train/theme-a-european-green-deal/file-substantiating-green-claims", "publisher": "European Parliament", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Directive 2024/825 on the green transition", "url": "https://publications.europa.eu/resource/celex/32024L0825", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Green Claims proposal, legislative history", "url": "https://www.europarl.europa.eu/legislative-train/theme-internal-market-and-consumer-protection-imco/file-substantiating-green-claims?sid=9901", "publisher": "European Parliament", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Green Claims procedure 2023/0085(COD)", "url": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023%2F0085%28COD%29", "publisher": "European Parliament", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Green Claims proposal still listed pending per the environment digest; whether a formal withdrawal was published was not confirmed."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["farm-to-fork", "material-to-machines", "weave-to-wear"],
       "codeSurfaces": [],
       "catalogueIds": [],
@@ -1012,20 +1024,22 @@
       "status": "enacted-not-yet-applicable",
       "stations": ["environment", "mobility"],
       "agentObligations": [
-        { "ref": "Art. 10", "summary": "Manufacturers of machinery (incl. self-evolving safety components) meet Annex III essential requirements and the applicable conformity assessment.", "verified": true, "basis": "Article 10 heading in OJ text (CELEX 32023R1230) read 2026-10-04: Obligations of manufacturers of machinery and related products" }
+        { "ref": "Art. 10(1)–(2)", "summary": "Manufacturers must meet the applicable health and safety requirements and complete the relevant conformity assessment before placing the product on the market or putting it into service.", "verified": true, "basis": "Regulation 2023/1230, Article 10(1) and (2), Article 25 and Annex III (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2023-07-19", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R1230", "retrievedAt": "2026-10-04T05:07:11Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "application", "date": "2027-01-20", "event": "Applies (Cellar date; the OJ Art. 54 text as published reads 14 January 2027; corrigendum not read, see openQuestions)", "verified": false, "url": "https://publications.europa.eu/resource/celex/32023R1230", "retrievedAt": "2026-10-04T05:07:11Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted", "note": "Unverified: Cellar gives 2027-01-20, the OJ Art. 54 text as published reads 14 January 2027, and the corrigendum was not read (program-records/2026-10-03/round2/register-eu-intl/review.json refuted[1])." },
-        { "id": "aiDelegatedActs", "date": "2028-08-02", "event": "Delegated acts reflecting AI Act requirements in Machinery Annex III", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026R1744", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[25] (read 2026-10-03; not re-read in this run)" }
+        { "id": "entryIntoForce", "date": "2023-07-19", "event": "Regulation 2023/1230 entered into force.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230", "retrievedAt": "2026-12-16", "basis": "Article 54, first paragraph. The twentieth day after 29 June 2023 (read 2026-12-16)" },
+        { "id": "application", "date": "2027-01-20", "event": "The regulation generally applies from this date. Article 54 lists exceptions.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230R%2801%29", "retrievedAt": "2026-12-16", "basis": "Corrigendum 32023R1230R(01), point 10, correcting Article 54, second paragraph. Confirmed in the consolidated text (read 2026-12-16)" },
+        { "id": "aiDelegatedActs", "date": "2028-08-02", "event": "The delegated acts adding requirements for covered high-risk AI must apply by this date.", "verified": true, "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng", "retrievedAt": "2026-12-16", "basis": "Article 8 as amended by Regulation 2026/1744, concerning AI Act Article 6(1) products or safety components and Machinery Annex III (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32023R1230", "url": "https://publications.europa.eu/resource/celex/32023R1230", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:11Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32026R1744", "url": "https://publications.europa.eu/resource/celex/32026R1744", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Corrected machinery regulation, consolidation of 27 July 2026", "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Corrigendum to Regulation 2023/1230, point 10", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230R%2801%29", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Regulation 2026/1744 amending the machinery regulation", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1744", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Machinery regulation as published on 29 June 2023", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["The OJ text read this run says 'It shall apply from 14 January 2027' (Art. 54); Cellar and the Commission page give 20 January 2027 (corrigendum per the mobility digest). Both are recorded; the corrigendum was not read."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["freight-3pl-warehouse", "material-to-machines", "sustainable-ports"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-machinery"],
@@ -1124,19 +1138,19 @@
       "status": "in-force",
       "stations": ["environment"],
       "agentObligations": [
-        { "ref": "Reg. 1005/2008 as amended", "summary": "Catch certificates submitted through the CATCH IT system for imports.", "verified": false, "basis": "not verified: article-level obligation not located in the amending text in this run" }
+        { "ref": "Reg. 1005/2008 Art. 16(1)", "summary": "For covered fishery imports, send the catch certificate and required supporting details through CATCH to the receiving Member State. Check the applicable deadline before arrival.", "verified": true, "basis": "Article 4(10) of Regulation 2023/2842 replaces Article 16(1). The usual three working days may vary by product, distance or transport. (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "amendmentInForce", "date": "2024-01-09", "event": "Regulation (EU) 2023/2842 in force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-10-04T05:07:13Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "catchMandatory", "date": "2026-01-10", "event": "CATCH mandatory for EU importers and authorities", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-10-04T05:07:13Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "paperCertificateTransitionEnd", "date": "2028-01-10", "event": "End of transition for pre-2026 paper certificates", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-10-04T05:07:13Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" }
+        { "id": "amendmentInForce", "date": "2024-01-09", "event": "The amending regulation entered into force.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-12-16", "basis": "Article 7(1). The twentieth day after publication on 20 December 2023 (read 2026-12-16)" },
+        { "id": "catchMandatory", "date": "2026-01-10", "event": "EU importers must submit covered catch documents electronically through CATCH.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-12-16", "basis": "Articles 4(10) and 7(11), replacing Article 16(1) of Regulation 1005/2008 (read 2026-12-16)" },
+        { "id": "paperCertificateTransitionEnd", "date": "2028-01-10", "event": "The transition ends for qualifying documents validated, endorsed or signed before 10 January 2026. Electronic submission still applies.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R2842", "retrievedAt": "2026-12-16", "basis": "Article 8(5), transitional use of earlier documents through CATCH (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32023R2842", "url": "https://publications.europa.eu/resource/celex/32023R2842", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:13Z", "fetched": true }
+        { "title": "Regulation 2023/2842 on fisheries controls", "url": "https://publications.europa.eu/resource/celex/32023R2842", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["CATCH obligation not traced to an article in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["source-to-sustenance"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-iuu"],
@@ -1404,25 +1418,27 @@
       "status": "in-force",
       "stations": ["governance", "technology", "wealth"],
       "agentObligations": [
-        { "ref": "Art. 5a", "summary": "Each Member State provides at least one EU Digital Identity Wallet within 24 months of the implementing acts' entry into force.", "verified": true, "basis": "phrase found in OJ text (CELEX 32024R1183) read 2026-10-04" },
-        { "ref": "Art. 5b", "summary": "Wallet-relying parties register and state their intended use.", "verified": true, "basis": "Article 5b heading in OJ text (CELEX 32024R1183) read 2026-10-04: European Digital Identity Wallet-Relying Parties" },
-        { "ref": "Art. 5f", "summary": "Private relying parties required to use strong authentication accept the wallet on request.", "verified": true, "basis": "Article 5f heading in OJ text (CELEX 32024R1183) read 2026-10-04: Cross-border reliance on European Digital Identity Wallets" }
+        { "ref": "Art. 5a", "summary": "Each Member State must provide at least one European Digital Identity Wallet within 24 months of the relevant implementing acts entering into force.", "verified": true, "basis": "Regulation 910/2014 as amended, Article 5a(1), referring to Articles 5a(23) and 5c(6) (read 2026-12-16)" },
+        { "ref": "Art. 5b", "summary": "A party intending to rely on wallets for digital services must register where established and describe the intended use and data requested.", "verified": true, "basis": "Regulation 910/2014 as amended, Article 5b(1) and (2)(c) (read 2026-12-16)" },
+        { "ref": "Art. 5f", "summary": "Private service providers subject to a legal or contractual requirement for strong online identification must also accept compliant wallets when users voluntarily request it. Microenterprises and small enterprises are excluded.", "verified": true, "basis": "Regulation 910/2014 as amended, Article 5f(2), including the strong user authentication condition and enterprise size exclusions (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "entryIntoForce", "date": "2024-05-20", "event": "Entry into force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-10-04T05:07:23Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "walletImplementingActs", "date": "2024-12-24", "event": "Wallet implementing acts in force (computed by the governance digest)", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R2979", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" },
-        { "id": "standardsUpdate", "date": "2026-08-11", "event": "Implementing Regulation (EU) 2026/1731 in force", "verified": true, "url": "https://publications.europa.eu/resource/celex/32026R1731", "retrievedAt": "2026-10-04T05:07:42Z", "basis": "Publications Office Cellar metadata field resource_legal_date_entry-into-force lists this date (read 2026-10-04); event wording from the station digest where the OJ text was not quoted" },
-        { "id": "walletProvision", "date": "2026-12-24", "event": "Wallet provision deadline (24 months after implementing acts; computed)", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" },
-        { "id": "privateRelyingParties", "date": "2027-12-24", "event": "Private relying parties accept wallets (Art. 5f(2), 36 months; computed)", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/governance/digest.json#instruments[4] (read 2026-10-03; not re-read in this run)" }
+        { "id": "entryIntoForce", "date": "2024-05-20", "event": "Regulation 2024/1183 entered into force.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-12-16", "basis": "Article 2. The twentieth day after publication on 30 April 2024 (read 2026-12-16)" },
+        { "id": "walletImplementingActs", "date": "2024-12-24", "event": "The original wallet implementing acts for these time limits entered into force.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024R2980", "retrievedAt": "2026-12-16", "basis": "EUR-Lex effective date for 2024/2980 and the entry provision for 2024/2981. The acts implementing Articles 5a(23) and 5c(6) were published on 4 December 2024 (read 2026-12-16)" },
+        { "id": "standardsUpdate", "date": "2026-08-11", "event": "The 2026 update to technical standards entered into force.", "verified": true, "url": "https://eur-lex.europa.eu/eli/reg_impl/2026/1731", "retrievedAt": "2026-12-16", "basis": "Regulation 2026/1731, entry into force twenty days after publication on 22 July 2026 (read 2026-12-16)" },
+        { "id": "walletProvision", "date": "2026-12-24", "event": "Calculated deadline for Member States to provide a wallet.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-12-16", "basis": "Article 5a(1), 24 months after 24 December 2024. Derived date, not a statement of availability in any country (read 2026-12-16)" },
+        { "id": "privateRelyingParties", "date": "2027-12-24", "event": "Calculated deadline for covered private relying parties to accept a wallet at the user’s request.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32024R1183", "retrievedAt": "2026-12-16", "basis": "Article 5f(2), 36 months after 24 December 2024. The microenterprise and small enterprise exclusions apply (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024R1183", "url": "https://publications.europa.eu/resource/celex/32024R1183", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:23Z", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32024R2979", "url": "https://publications.europa.eu/resource/celex/32024R2979", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-03", "fetched": true },
-        { "title": "Official Journal text and Cellar metadata, CELEX 32026R1731", "url": "https://publications.europa.eu/resource/celex/32026R1731", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:42Z", "fetched": true }
+        { "title": "European Digital Identity Framework, Regulation 2024/1183", "url": "https://publications.europa.eu/resource/celex/32024R1183", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "Wallet ecosystem notifications, Implementing Regulation 2024/2980", "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024R2980", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Wallet certification, Implementing Regulation 2024/2981", "url": "https://eur-lex.europa.eu/eli/reg_impl/2024/2981/oj/eng", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Updated wallet standards, Implementing Regulation 2026/1731", "url": "https://eur-lex.europa.eu/eli/reg_impl/2026/1731", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Wallet integrity and core functionalities, Implementing Regulation 2024/2979", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32024R2979", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Wallet deadlines are computed from implementing-act entry into force by the governance digest; the Commission policy page says 'by the end of 2026'."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["citizen-services", "digital-citizens-rights", "networked-ecosystems"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-eidas2"],
@@ -1873,17 +1889,21 @@
       "status": "in-force",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Art. 4", "summary": "Transfers of funds and crypto-assets carry payer and payee information.", "verified": true, "basis": "Article 4 heading in OJ text (CELEX 32023R1113) read 2026-10-04: Information accompanying transfers of funds" }
+        { "ref": "Art. 4", "summary": "For covered transfers of funds, the payer’s payment service provider must include the required payer and payee information. Check the applicable exceptions.", "verified": true, "basis": "Regulation 2023/1113, Articles 2 and 4–6 (read 2026-12-16)" },
+        { "ref": "Art. 14", "summary": "For covered crypto-asset transfers, the originator’s service provider must arrange for the required originator and beneficiary information to accompany the transfer.", "verified": true, "basis": "Regulation 2023/1113, Articles 2, 14(1)–(4) and 15 (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "application", "date": "2024-12-30", "event": "Applies (Art. 40)", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R1113", "retrievedAt": "2026-10-04T05:07:36Z", "basis": "Official Journal text via Publications Office Cellar, read 2026-10-04" }
+        { "id": "application", "date": "2024-12-30", "event": "Regulation 2023/1113 applies from this date.", "verified": true, "url": "https://publications.europa.eu/resource/celex/32023R1113", "retrievedAt": "2026-12-16", "basis": "Article 40, second paragraph (read 2026-12-16)" },
+        { "id": "article38Repeal", "date": "2027-07-10", "event": "The partial repeal affects Article 38, which amended the earlier directive. The transfer rules do not expire on this date.", "verified": true, "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R1113", "retrievedAt": "2026-12-16", "basis": "EUR-Lex dates and effects for 32023R1113 identify only Article 38. Directive 2024/1640 Article 77 repeals Directive 2015/849 (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "Official Journal text and Cellar metadata, CELEX 32023R1113", "url": "https://publications.europa.eu/resource/celex/32023R1113", "publisher": "Publications Office of the EU", "retrievedAt": "2026-10-04T05:07:36Z", "fetched": true }
+        { "title": "Regulation 2023/1113 on information accompanying transfers", "url": "https://publications.europa.eu/resource/celex/32023R1113", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true },
+        { "title": "EUR-Lex dates and partial repeal of Article 38", "url": "https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R1113", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true, "note": "Read the relevant provisions in the browser’s indexed copy of the official text. Direct download was unavailable." },
+        { "title": "Directive 2024/1640 repealing Directive 2015/849", "url": "https://publications.europa.eu/resource/celex/32024L1640", "publisher": "European Union", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Cellar lists an end-of-validity value 2027-07-09 alongside 9999-12-31 (partial repeal by the AML package not read this run)."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["blockchain"],
       "codeSurfaces": [],
       "catalogueIds": ["eu-tfr"],
@@ -1953,17 +1973,17 @@
       "status": "published",
       "stations": ["wealth"],
       "agentObligations": [
-        { "ref": "Statement", "summary": "Firms using AI keep MiFID II organisational, conduct and best-interest obligations, incl. management body responsibility.", "verified": false, "basis": "not verified: statement text not re-read in this run" }
+        { "ref": "ESMA statement", "summary": "ESMA expects investment firms to put the client’s interests first, keep management oversight of AI and document how they use it when providing retail investment services.", "verified": true, "basis": "ESMA35-335435667-5924, paragraphs 2, 6, 8–10 and 23–24, supervisory expectations under MiFID II (read 2026-12-16)" }
       ],
       "keyDates": [
-        { "id": "published", "date": "2024-05-30", "event": "Statement published", "verified": true, "url": "https://www.esma.europa.eu/press-news/esma-news/esma-provides-guidance-firms-using-artificial-intelligence-investment-services", "retrievedAt": "2026-10-03", "basis": "receipt program-records/2026-10-03/research/wealth/digest.json#instruments[37] (read 2026-10-03; not re-read in this run)" }
+        { "id": "published", "date": "2024-05-30", "event": "ESMA issued its statement on AI in retail investment services.", "verified": true, "url": "https://www.esma.europa.eu/sites/default/files/2024-05/ESMA35-335435667-5924__Public_Statement_on_AI_and_investment_services.pdf", "retrievedAt": "2026-12-16", "basis": "ESMA35-335435667-5924, heading and scope (read 2026-12-16)" }
       ],
       "sources": [
-        { "title": "ESMA statement on AI in investment services", "url": "https://www.esma.europa.eu/press-news/esma-news/esma-provides-guidance-firms-using-artificial-intelligence-investment-services", "publisher": "ESMA", "retrievedAt": "2026-10-03", "fetched": true }
+        { "title": "Use of AI in retail investment services", "url": "https://www.esma.europa.eu/sites/default/files/2024-05/ESMA35-335435667-5924__Public_Statement_on_AI_and_investment_services.pdf", "publisher": "European Securities and Markets Authority", "retrievedAt": "2026-12-16", "fetched": true }
       ],
-      "lastReviewed": "2026-10-03",
-      "verified": false,
-      "openQuestions": ["Statement text not re-read in this run."],
+      "lastReviewed": "2026-12-16",
+      "verified": true,
+      "openQuestions": [],
       "affectedPacks": ["wealthManagementMiFID"],
       "codeSurfaces": ["wealth domain (WLT)"],
       "catalogueIds": [],

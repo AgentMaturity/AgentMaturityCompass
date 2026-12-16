@@ -7,7 +7,7 @@
 
 **Claim:** Self-reported · **Result:** not evaluated (no applicability decision is recorded) · **Evidence:** incomplete · **Enforcement:** none · **Review:** pending · **Applicability:** unresolved
 
-Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 459 (420 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
+Source: `GLOBAL_FRAMEWORKS` and `EU_AI_ACT_RISK_MATRIX` in `src/compliance/globalRegulatory.ts` — 5 frameworks, 18 key requirements, 27 EU AI Act risk-matrix rows; 5 of 5 frameworks are unverified. Register key dates: 460 (423 verified), from `src/compliance/regulatory/register.json`. Curated milestones: 13, from `docs/industries/_data/regulatory-milestones.json`.
 
 ## How to read this calendar
 
@@ -43,7 +43,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2016-07-05 | `eu-trade-secrets` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32016L0943>, retrieved 2026-10-04T05:07:29Z |
 | 2017 | `coe-rec-2017-5` | Adopted (year from citation only) | no | <https://www.coe.int/en/web/cm>, retrieved 2026-10-04 |
 | 2017-01-18 | `us-section-508` | Revised 508 Standards final rule restructures Part 1194 (82 FR 5832) | yes | <https://www.ecfr.gov/current/title-36/chapter-XI/part-1194>, retrieved 2026-10-03 |
-| 2017-05-22 | `eu-eqf-ila-recommendations` | EQF Recommendation adopted | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32017H0615(01)>, retrieved 2026-10-03 |
+| 2017-05-22 | `eu-eqf-ila-recommendations` | The Council adopted its recommendation on the European Qualifications Framework (EQF). | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?from=FR&uri=CELEX%3A32017H0615%2801%29>, retrieved 2026-12-16 |
 | 2018-01-03 | `eu-mifid2-mar` | MiFID II measures apply (Art. 93(1) date moved from 3 January 2017 by Directive (EU) 2016/1034) | yes | <https://publications.europa.eu/resource/celex/32016L1034>, retrieved 2026-10-04T05:22:00Z |
 | 2018-01-03 | `eu-mifid2-mar` | RTS 6 applies | yes | <https://publications.europa.eu/resource/celex/32017R0589>, retrieved 2026-10-04T05:07:39Z |
 | 2018-01-13 | `eu-psd2` | Member State measures apply | yes | <https://publications.europa.eu/resource/celex/32015L2366>, retrieved 2026-10-04T05:07:34Z |
@@ -67,7 +67,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2021-11-01 | `cn-pipl` | Effective (Art. 74) | yes | <https://www.cac.gov.cn/2021-08/20/c_1631050028355286.htm>, retrieved 2026-10-03T16:24:47Z |
 | 2022 | `intl-iso-21448` | Edition 1 published (year from citation only) | no | <https://www.iso.org/standard/21448>, retrieved 2026-10-04 |
 | 2022-05-26 | `eu-mdr-ivdr` | IVDR applies | yes | <https://health.ec.europa.eu/medical-devices-sector/new-regulations_en>, retrieved 2026-12-15 |
-| 2022-06-16 | `eu-eqf-ila-recommendations` | Council Recommendation on individual learning accounts | no | <https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022H0627(03)>, retrieved 2026-10-03 |
+| 2022-06-16 | `eu-eqf-ila-recommendations` | The Council adopted its recommendation on individual learning accounts. | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=oj%3AJOC_2022_243_R_0003>, retrieved 2026-12-16 |
 | 2022-06-28 | `eu-eaa` | Transposition deadline | yes | <https://publications.europa.eu/resource/celex/32019L0882>, retrieved 2026-10-04T05:07:31Z |
 | 2022-07-06 | `eu-gsr` | GSR applies | yes | <https://publications.europa.eu/resource/celex/32019R2144>, retrieved 2026-10-04T05:07:20Z |
 | 2022-09-15 | `eu-gsr` | Implementing Regulation (EU) 2022/1426 in force | yes | <https://publications.europa.eu/resource/celex/32022R1426>, retrieved 2026-10-04T05:07:18Z |
@@ -89,7 +89,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2023-06-29 | `eu-eudr` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023R1115>, retrieved 2026-10-04T05:07:06Z |
 | 2023-07-05 | `us-nyc-ll144` | DCWP enforcement begins | yes | <https://www.nyc.gov/site/dca/about/automated-employment-decision-tools.page>, retrieved 2026-10-03T17:02:19Z |
 | 2023-07-10 | `cn-genai-interim-measures` | Promulgation date in notice | yes | <https://www.cac.gov.cn/2023-07/13/c_1690898327029107.htm>, retrieved 2026-10-03T17:05:10Z |
-| 2023-07-19 | `eu-machinery` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023R1230>, retrieved 2026-10-04T05:07:11Z |
+| 2023-07-19 | `eu-machinery` | Regulation 2023/1230 entered into force. | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230>, retrieved 2026-12-16 |
 | 2023-08-15 | `cn-genai-interim-measures` | Effective | yes | <https://www.cac.gov.cn/2023-07/13/c_1690898327029107.htm>, retrieved 2026-10-03T17:05:10Z |
 | 2023-10-10 | `eu-eed` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023L1791>, retrieved 2026-10-04T05:07:15Z |
 | 2023-10-19 | `us-ferc-order-901` | FERC Order 901 issued | yes | <https://www.nerc.com/globalassets/standards/resources/documents/standards-development-mapping-of-ferc-order-901-directives-and-other-guidance-to-standards-development-project_031725.pdf>, retrieved 2026-10-03 |
@@ -100,7 +100,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2023-12-12 | `eu-sdg-regulation` | Art. 6 and Art. 14 apply | yes | <https://publications.europa.eu/resource/celex/32018R1724>, retrieved 2026-10-04T05:07:25Z |
 | 2023-12-18 | `intl-iso-iec-42001` | Publication date (ISO Open Data id 81230, per cross-framework digest) | no | <https://www.iso.org/standard/42001>, retrieved 2026-10-04 |
 | 2024 | `intl-iso-22301` | Amd 1:2024 published | no | <https://www.iso.org/standard/75106.html>, retrieved 2026-10-03 |
-| 2024-01-09 | `eu-iuu` | Regulation (EU) 2023/2842 in force | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-10-04T05:07:13Z |
+| 2024-01-09 | `eu-iuu` | The amending regulation entered into force. | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-12-16 |
 | 2024-01-09 | `us-onc-hti1-dsi` | HTI-1 published | yes | <https://www.federalregister.gov/documents/2024/01/09/2023-28857/health-data-technology-and-interoperability-certification-program-updates-algorithm-transparency-and>, retrieved 2026-10-03 |
 | 2024-01-11 | `eu-data-act` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:58Z |
 | 2024-02 | `intl-iso-28000` | Amendment 1:2024 (climate action) published | no | <https://www.iso.org/standard/88413.html>, retrieved 2026-10-03 |
@@ -110,7 +110,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-02-16 | `us-42cfr2-2024` | Final rule published | yes | <https://www.federalregister.gov/documents/2024/02/16/2024-02544/confidentiality-of-substance-use-disorder-sud-patient-records>, retrieved 2026-10-03 |
 | 2024-02-17 | `eu-dsa` | General application (Art. 93(2)) | yes | <https://publications.europa.eu/resource/celex/32022R2065>, retrieved 2026-10-04T05:07:30Z |
 | 2024-02-26 | `us-nist-csf-2` | CSF 2.0 published | yes | <https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf>, retrieved 2026-10-03 |
-| 2024-03-26 | `eu-ecgt-green-claims` | Directive 2024/825 in force | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-10-04T05:07:09Z |
+| 2024-03-26 | `eu-ecgt-green-claims` | Directive 2024/825 entered into force. | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-12-16 |
 | 2024-04-04 | `us-circia` | NPRM published | yes | <https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/circia/faqs>, retrieved 2026-10-03 |
 | 2024-04-08 | `eu-sepa-instant` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R0886>, retrieved 2026-10-04T05:07:34Z |
 | 2024-04-08 | `us-cms-0057-f` | Effective | yes | <https://www.federalregister.gov/documents/2024/02/08/2024-00895/medicare-and-medicaid-programs-patient-protection-and-affordable-care-act-advancing-interoperability>, retrieved 2026-10-03 |
@@ -124,9 +124,9 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-05-06 | `us-aca-1557-92-210` | Final rule published | yes | <https://www.federalregister.gov/documents/2024/05/06/2024-08711/nondiscrimination-in-health-programs-and-activities>, retrieved 2026-10-03 |
 | 2024-05-15 | `eu-eed` | First data-centre report due | yes | <https://publications.europa.eu/resource/celex/32023L1791>, retrieved 2026-10-04T05:07:17Z |
 | 2024-05-17 | `us-co-sb24-205` | Signed | yes | <https://leg.colorado.gov/bills/sb24-205>, retrieved 2026-10-03 |
-| 2024-05-20 | `eu-eidas2` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-10-04T05:07:23Z |
+| 2024-05-20 | `eu-eidas2` | Regulation 2024/1183 entered into force. | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-12-16 |
 | 2024-05-28 | `eu-epbd` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024L1275>, retrieved 2026-10-04T05:07:22Z |
-| 2024-05-30 | `eu-esma-ai-statement` | Statement published | yes | <https://www.esma.europa.eu/press-news/esma-news/esma-provides-guidance-firms-using-artificial-intelligence-investment-services>, retrieved 2026-10-03 |
+| 2024-05-30 | `eu-esma-ai-statement` | ESMA issued its statement on AI in retail investment services. | yes | <https://www.esma.europa.eu/sites/default/files/2024-05/ESMA35-335435667-5924__Public_Statement_on_AI_and_investment_services.pdf>, retrieved 2026-12-16 |
 | 2024-05-30 | `sg-mgf-genai-agentic` | Singapore released the final framework for generative AI. | yes | <https://www.pmo.gov.sg/newsroom/dpm-heng-swee-keat-at-the-asia-tech-x-singapore-2024-opening-ceremony/>, retrieved 2026-12-16 |
 | 2024-06-09 | `eu-open-data` | High-value datasets regulation applies | yes | <https://publications.europa.eu/resource/celex/32023R0138>, retrieved 2026-10-04T05:07:25Z |
 | 2024-06-13 | `eu-nccs-electricity` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R1366>, retrieved 2026-10-04T05:07:12Z |
@@ -165,9 +165,9 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2024-12-10 | `eu-cra` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32024R2847>, retrieved 2026-10-04T05:06:58Z |
 | 2024-12-13 | `eu-nccs-electricity` | Member States designate competent authority | yes | <https://eur-lex.europa.eu/eli/reg_del/2024/1366/oj/eng>, retrieved 2026-10-03 |
 | 2024-12-18 | `eu-gdpr` | EDPB Opinion 28/2024 on personal data in AI models adopted | yes | <https://www.edpb.europa.eu/our-work-tools/our-documents/opinion-board-art-64/opinion-282024-certain-data-protection-aspects_en>, retrieved 2026-10-03 |
-| 2024-12-24 | `eu-eidas2` | Wallet implementing acts in force (computed by the governance digest) | yes | <https://publications.europa.eu/resource/celex/32024R2979>, retrieved 2026-10-03 |
+| 2024-12-24 | `eu-eidas2` | The original wallet implementing acts for these time limits entered into force. | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024R2980>, retrieved 2026-12-16 |
 | 2024-12-30 | `eu-mica` | MiCA applies | yes | <https://publications.europa.eu/resource/celex/32023R1114>, retrieved 2026-10-04T05:07:36Z |
-| 2024-12-30 | `eu-tfr` | Applies (Art. 40) | yes | <https://publications.europa.eu/resource/celex/32023R1113>, retrieved 2026-10-04T05:07:36Z |
+| 2024-12-30 | `eu-tfr` | Regulation 2023/1113 applies from this date. | yes | <https://publications.europa.eu/resource/celex/32023R1113>, retrieved 2026-12-16 |
 | 2024-12-31 | `us-onc-hti1-dsi` | Deadline to update to 170.315(b)(11) to keep Base EHR certification; (a)(9) unavailable from 2025-01-01, as restated in the HTI-5 preamble | yes | <https://www.federalregister.gov/documents/2025/12/29/2025-23896/health-data-technology-and-interoperability-astponc-deregulatory-actions-to-unleash-prosperity>, retrieved 2026-10-03 |
 | 2025 | `cn-ai-content-labeling-measures` | Companion mandatory national standard GB 45438-2025 | no | <https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm>, retrieved 2026-10-03T17:05:10Z |
 | 2025 | `intl-iso-27799` | Third edition published | no | <https://www.iso.org/standard/84647.html>, retrieved 2026-10-03 |
@@ -194,8 +194,8 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-01-21 | `kr-ai-basic-act` | Promulgated as Act No. 20676 | yes | <https://www.law.go.kr/lsInfoP.do?lsiSeq=268543>, retrieved 2026-10-04 |
 | 2025-01-23 | `us-eo-14179` | EO 14179 signed | yes | <https://www.federalregister.gov/api/v1/documents/2025-02172.json>, retrieved 2026-10-04T05:05:00Z |
 | 2025-02-02 | `eu-ai-act` | Chapters I and II apply (Art. 113(a)) | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
-| 2025-02-04 | `eu-ai-act-guidelines-prohibited-definition` | Guidelines on prohibited AI practices published | yes | <https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act>, retrieved 2026-10-03T16:59:04Z |
-| 2025-02-06 | `eu-ai-act-guidelines-prohibited-definition` | Guidelines on the AI system definition published | yes | <https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application>, retrieved 2026-10-03T16:59:04Z |
+| 2025-02-04 | `eu-ai-act-guidelines-prohibited-definition` | The Commission published guidance on prohibited AI practices. | yes | <https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act>, retrieved 2026-12-16 |
+| 2025-02-06 | `eu-ai-act-guidelines-prohibited-definition` | The Commission published guidance on the definition of an AI system. | yes | <https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application>, retrieved 2026-12-16 |
 | 2025-02-11 | `eu-ppwr` | Entry into force | yes | <https://publications.europa.eu/resource/celex/32025R0040>, retrieved 2026-10-04T05:07:10Z |
 | 2025-02-27 | `eu-gdpr` | CJEU judgment C-203/22 (Dun & Bradstreet Austria) on Art. 15(1)(h) | yes | <https://publications.europa.eu/resource/celex/62022CJ0203>, retrieved 2026-10-03 |
 | 2025-03-05 | `eu-ehds` | Published in the OJ | yes | <https://publications.europa.eu/resource/celex/32025R0327>, retrieved 2026-10-04T05:06:59Z |
@@ -219,9 +219,9 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-06-13 | `eu-nccs-electricity` | Provisional list of standards and controls | yes | <https://eur-lex.europa.eu/eli/reg_del/2024/1366/oj/eng>, retrieved 2026-10-03 |
 | 2025-06-16 | `us-nhtsa-sgo-av-framework` | Third Amended SGO reporting period begins | yes | <https://www.federalregister.gov/documents/2026/07/31/2026-15483/av-framework-updates-and-request-for-comments-on-interim-guidance>, retrieved 2026-10-03 |
 | 2025-06-17 | `us-sec-pda` | Withdrawal of proposed rules published | yes | <https://www.federalregister.gov/documents/2025/06/17/2025-11110/withdrawal-of-proposed-regulatory-actions>, retrieved 2026-10-03 |
-| 2025-06-19 | `eu-mdcg-2025-6-aib-2025-1` | FAQ published | yes | <https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en>, retrieved 2026-10-03 |
+| 2025-06-19 | `eu-mdcg-2025-6-aib-2025-1` | The Commission published the joint medical device AI FAQ. | yes | <https://health.ec.europa.eu/latest-updates/mdcg-2025-6-faq-interplay-between-medical-devices-regulation-vitro-diagnostic-medical-devices-2025-06-19_en>, retrieved 2026-12-16 |
 | 2025-06-19 | `uk-duaa-2025` | Royal Assent | yes | <https://www.gov.uk/guidance/data-use-and-access-act-2025-plans-for-commencement>, retrieved 2026-10-03T17:05:10Z |
-| 2025-06-20 | `eu-ecgt-green-claims` | Commission announced intention to withdraw the Green Claims proposal | yes | <https://www.europarl.europa.eu/legislative-train/theme-a-european-green-deal/file-substantiating-green-claims>, retrieved 2026-10-03 |
+| 2025-06-20 | `eu-ecgt-green-claims` | The Commission announced its intention to withdraw the separate Green Claims proposal. Parliament’s procedure record still lists a pending Council stage. | yes | <https://www.europarl.europa.eu/legislative-train/theme-internal-market-and-consumer-protection-imco/file-substantiating-green-claims?sid=9901>, retrieved 2026-12-16 |
 | 2025-06-22 | `us-tx-traiga` | Signed by the Governor | yes | <https://capitol.texas.gov/BillLookup/History.aspx?LegSess=89R&Bill=HB149>, retrieved 2026-10-03T17:02:19Z |
 | 2025-06-23 | `us-coppa` | Amendments effective | yes | <https://www.govinfo.gov/content/pkg/FR-2025-04-22/html/2025-05904.htm>, retrieved 2026-10-03 |
 | 2025-06-26 | `us-nerc-cip` | FERC Order 907 approves CIP-015-1 INSM | yes | <https://www.nerc.com/globalassets/standards/reliability-standards/cip/cip-015-1.pdf>, retrieved 2026-10-03 |
@@ -230,7 +230,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-07 | `intl-iso-29990` | ISO 21001:2025 published (replacement path per education digest) | no | <https://www.iso.org/standard/21001>, retrieved 2026-10-03 |
 | 2025-07-01 | `eu-dsa` | Code of Conduct on Disinformation conversion takes effect; commitments auditable | yes | <https://digital-strategy.ec.europa.eu/en/library/code-conduct-disinformation>, retrieved 2026-10-03 |
 | 2025-07-01 | `us-nist-sp-800-63-4` | SP 800-63B-4 published (month-level date) | yes | <https://csrc.nist.gov/pubs/sp/800/63/b/4/final>, retrieved 2026-10-03 |
-| 2025-07-07 | `eu-eudralex-gmp-annex11-22` | Consultation opened on revised Chapter 4, Annex 11 and new Annex 22 | yes | <https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en>, retrieved 2026-10-03 |
+| 2025-07-07 | `eu-eudralex-gmp-annex11-22` | The Commission opened consultation on revised Chapter 4, revised Annex 11 and proposed Annex 22. | yes | <https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en>, retrieved 2026-12-16 |
 | 2025-07-07 | `intl-iso-iec-42006` | Publication date (ISO Open Data id 44546, per cross-framework digest) | no | <https://www.iso.org/standard/42006>, retrieved 2026-10-04 |
 | 2025-07-10 | `eu-gpai-code-of-practice` | GPAI Code of Practice published | yes | <https://digital-strategy.ec.europa.eu/en/policies/contents-code-gpai>, retrieved 2026-10-03T16:59:04Z |
 | 2025-07-16 | `us-uscg-mts-cyber` | Effective date | yes | <https://www.federalregister.gov/documents/2025/01/17/2025-00708/cybersecurity-in-the-marine-transportation-system>, retrieved 2026-10-03 |
@@ -261,7 +261,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-09-30 | `us-omb-m-25-22` | Applies to solicitations issued on/after this date (180 days; computed) | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/02/M-25-22-Driving-Efficient-Acquisition-of-Artificial-Intelligence-in-Government.pdf>, retrieved 2026-10-03 |
 | 2025-10-01 | `us-ca-crd-ads` | Effective date | yes | <https://calcivilrights.ca.gov/2025/06/30/civil-rights-council-secures-approval-for-regulations-to-protect-against-employment-discrimination-related-to-artificial-intelligence/>, retrieved 2026-10-03 |
 | 2025-10-06 | `eu-ai-liability-directive` | Withdrawal published in OJ C/2025/5423; Cellar end-of-validity 2025-10-06 | yes | <https://publications.europa.eu/resource/celex/52022PC0496>, retrieved 2026-10-04T05:07:26Z |
-| 2025-10-07 | `eu-eudralex-gmp-annex11-22` | Consultation closed | yes | <https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en>, retrieved 2026-10-03 |
+| 2025-10-07 | `eu-eudralex-gmp-annex11-22` | Consultation closed. The closing date does not make a draft binding. | yes | <https://health.ec.europa.eu/consultations/stakeholders-consultation-eudralex-volume-4-good-manufacturing-practice-guidelines-chapter-4-annex_en>, retrieved 2026-12-16 |
 | 2025-10-09 | `eu-sepa-instant` | Euro-area PSPs comply with verification of payee | yes | <https://publications.europa.eu/resource/celex/32024R0886>, retrieved 2026-10-04T05:07:35Z |
 | 2025-10-10 | `eu-political-ads` | General application (Art. 30(2)) | yes | <https://publications.europa.eu/resource/celex/32024R0900>, retrieved 2026-10-04T05:07:23Z |
 | 2025-10-11 | `us-ca-ab489` | The governor approved AB 489 and the state filed it as Chapter 615. | yes | <https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB489>, retrieved 2026-12-16 |
@@ -304,7 +304,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-01-06 | `us-fda-general-wellness-2026` | Revised General Wellness guidance issued | yes | <https://www.fda.gov/media/90652/download>, retrieved 2026-10-03 |
 | 2026-01-08 | `eu-cpr` | Applies (with exceptions) | yes | <https://publications.europa.eu/resource/celex/32024R3110>, retrieved 2026-10-04T05:07:22Z |
 | 2026-01-08 | `us-nist-sp-800-53-cosais` | Annotated outline (discussion draft) for predictive-AI overlay | yes | <https://csrc.nist.gov/projects/cosais>, retrieved 2026-10-03T17:00:45Z |
-| 2026-01-10 | `eu-iuu` | CATCH mandatory for EU importers and authorities | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-10-04T05:07:13Z |
+| 2026-01-10 | `eu-iuu` | EU importers must submit covered catch documents electronically through CATCH. | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-12-16 |
 | 2026-01-10 | `us-eo-14365` | AI Litigation Task Force due (30 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2025/12/16/2025-23092.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2026-01-20 | `eu-nis2` | Commission proposed targeted NIS2 amendments (pending) | yes | <https://digital-strategy.ec.europa.eu/en/policies/nis2-directive>, retrieved 2026-10-03T16:59:04Z |
 | 2026-01-20 | `kr-ai-basic-act` | Partial amendment, Act No. 21311 | yes | <https://www.law.go.kr/LSW/lsInfoP.do?lsId=014820&efYd=20260122&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0>, retrieved 2026-10-03T17:06:18Z |
@@ -326,7 +326,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-03-11 | `us-eo-14365` | Commerce evaluation of State AI laws, BEAD Policy Notice and FTC policy statement due (90 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2025/12/16/2025-23092.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2026-03-11 | `us-omb-m-26-04` | Agencies update LLM procurement policies and user reporting processes | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/12/M-26-04-Increasing-Public-Trust-in-Artificial-Intelligence-Through-Unbiased-AI-Principles-1.pdf>, retrieved 2026-10-03 |
 | 2026-03-18 | `eu-csrd` | Omnibus I in force | yes | <https://publications.europa.eu/resource/celex/32026L0470>, retrieved 2026-10-04T05:07:07Z |
-| 2026-03-27 | `eu-ecgt-green-claims` | Transposition deadline | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-10-04T05:07:11Z |
+| 2026-03-27 | `eu-ecgt-green-claims` | Member States had to adopt and publish the national measures by this date. | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-12-16 |
 | 2026-04-01 | `us-nerc-cip` | CIP-003-9 effective | yes | <https://www.nerc.com/globalassets/who-we-are/news/2026/01/2026_1_5_standardscompliancebulletin.pdf>, retrieved 2026-10-03 |
 | 2026-04-03 | `us-omb-m-25-21` | Agencies document implementation of minimum practices for high-impact AI (365 days; computed) | yes | <https://www.whitehouse.gov/wp-content/uploads/2025/02/M-25-21-Accelerating-Federal-Use-of-AI-through-Innovation-Governance-and-Public-Trust.pdf>, retrieved 2026-10-03 |
 | 2026-04-07 | `us-nist-ai-rmf` | Concept note for an AI RMF Profile on Trustworthy AI in Critical Infrastructure released | yes | <https://www.nist.gov/itl/ai-risk-management-framework>, retrieved 2026-10-03 |
@@ -354,7 +354,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-06-03 | `us-sec-climate` | Proposed rescission | yes | <https://www.federalregister.gov/documents/2026/06/03/2026-11091/rescission-of-climate-related-disclosure-rules>, retrieved 2026-10-03 |
 | 2026-06-03 | `us-sec-reg-s-p` | Compliance, smaller entities (derived: publication + 24 months) | yes | <https://www.federalregister.gov/documents/2024/06/03/2024-11116/regulation-s-p-privacy-of-consumer-financial-information-and-safeguarding-customer-information>, retrieved 2026-10-03 |
 | 2026-06-07 | `eu-pay-transparency` | Transposition deadline (Art. 34) | yes | <https://publications.europa.eu/resource/celex/32023L0970>, retrieved 2026-10-04T05:07:33Z |
-| 2026-06-10 | `eu-ai-act-art50-guidance` | Code of Practice on transparency of AI-generated content published | yes | <https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content>, retrieved 2026-10-03 |
+| 2026-06-10 | `eu-ai-act-art50-guidance` | The final voluntary code on AI-generated content was published. | yes | <https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content>, retrieved 2026-12-16 |
 | 2026-06-11 | `eu-cra` | Chapter IV (notified bodies) applies | yes | <https://publications.europa.eu/resource/celex/32024R2847>, retrieved 2026-10-04T05:07:00Z |
 | 2026-06-19 | `uk-duaa-2025` | Complaints procedure provisions due (per ICO statement) | yes | <https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2026/02/statement-on-the-commencement-of-the-data-use-and-access-act-duaa/>, retrieved 2026-10-04 |
 | 2026-06-22 | `us-ada-title-ii-web` | IFR comment deadline | yes | <https://www.ada.gov/assets/pdfs/2026-ifr.pdf>, retrieved 2026-10-03 |
@@ -370,11 +370,11 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-07-07 | `us-ftc-ai-accuracy-policy` | Proposed policy statement published (91 FR 41638) | yes | <https://www.federalregister.gov/api/v1/documents/2026-13628.json>, retrieved 2026-10-04T05:05:00Z |
 | 2026-07-08 | `eu-ai-omnibus` | Signed/adopted | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:55Z |
 | 2026-07-08 | `eu-nis2` | Commission referred IE, ES, FR, NL to the CJEU for non-transposition | yes | <https://digital-strategy.ec.europa.eu/en/news/commission-refers-ireland-spain-france-and-netherlands-court-justice-failing-transpose-rules>, retrieved 2026-10-03T17:00:29Z |
-| 2026-07-09 | `eu-ai-act-art50-guidance` | Commission opinion on the assessment of the Code | yes | <https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai>, retrieved 2026-10-03T16:59:04Z |
+| 2026-07-09 | `eu-ai-act-art50-guidance` | The Commission published its opinion on the code after reaching its conclusion on 8 July. | yes | <https://digital-strategy.ec.europa.eu/en/library/commission-opinion-assessment-code-practice-transparency-ai-generated-content>, retrieved 2026-12-16 |
 | 2026-07-14 | `jp-ai-promotion-act` | Cabinet decision on AI Basic Plan (Phase II) | no | <https://www8.cao.go.jp/cstp/ai/ai_act/ai_act.html>, retrieved 2026-10-04 |
 | 2026-07-17 | `eu-cer` | Member States identify critical entities | yes | <https://publications.europa.eu/resource/celex/32022L2557>, retrieved 2026-10-04T05:07:14Z |
 | 2026-07-19 | `eu-espr` | Destruction ban for unsold apparel/footwear applies to large enterprises | yes | <https://publications.europa.eu/resource/celex/32024R1781>, retrieved 2026-10-04T05:07:10Z |
-| 2026-07-20 | `eu-ai-act-art50-guidance` | Transparency guidelines listed on the AI Act policy page | yes | <https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems>, retrieved 2026-10-03T16:59:27Z |
+| 2026-07-20 | `eu-ai-act-art50-guidance` | The Commission published the transparency guidelines. | yes | <https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems>, retrieved 2026-12-16 |
 | 2026-07-20 | `us-epa-pfas-npdwr` | Comment period closed | yes | <https://www.epa.gov/sdwa/proposed-pfoa-and-pfos-compliance-extension-rule>, retrieved 2026-10-03 |
 | 2026-07-21 | `kr-ai-basic-act` | Later version in force | yes | <https://www.law.go.kr/LSW/lsInfoP.do?lsId=014820&efYd=20260122&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0>, retrieved 2026-10-03T17:06:18Z |
 | 2026-07-21 | `us-ecoa-reg-b` | Final rule effective | yes | <https://www.federalregister.gov/documents/2026/04/22/2026-07804/equal-credit-opportunity-act-regulation-b>, retrieved 2026-10-03 |
@@ -388,10 +388,10 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-08 | `us-cures-info-blocking` | HTI-5 final action target in the Fall 2025 agenda. No final rule appears in the Federal Register as of 2026-10-03. | yes | <https://www.reginfo.gov/public/do/eAgendaViewRule?pubId=202510&RIN=0955-AA09>, retrieved 2026-10-03 |
 | 2026-08-01 | `us-eo-14409` | Sec. 3 benchmarking process and voluntary framework due (60 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2026/06/05/2026-11415.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2026-08-02 | `eu-ai-act` | General date of application incl. Art. 50 (Art. 113) | yes | <https://publications.europa.eu/resource/celex/32024R1689>, retrieved 2026-10-04T05:06:57Z |
-| 2026-08-02 | `eu-ai-act-art50-guidance` | Art. 50 obligations apply | yes | <https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems>, retrieved 2026-10-03T16:59:27Z |
+| 2026-08-02 | `eu-ai-act-art50-guidance` | Article 50 generally applies from this date. | yes | <https://publications.europa.eu/resource/celex/32024R1689>, retrieved 2026-12-16 |
 | 2026-08-02 | `eu-gpai-code-of-practice` | AI Office enforcement powers over GPAI providers, incl. fines | yes | <https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai>, retrieved 2026-10-03T16:59:04Z |
 | 2026-08-03 | `us-sec-climate` | Comment deadline on rescission | yes | <https://www.federalregister.gov/documents/2026/06/03/2026-11091/rescission-of-climate-related-disclosure-rules>, retrieved 2026-10-03 |
-| 2026-08-11 | `eu-eidas2` | Implementing Regulation (EU) 2026/1731 in force | yes | <https://publications.europa.eu/resource/celex/32026R1731>, retrieved 2026-10-04T05:07:42Z |
+| 2026-08-11 | `eu-eidas2` | The 2026 update to technical standards entered into force. | yes | <https://eur-lex.europa.eu/eli/reg_impl/2026/1731>, retrieved 2026-12-16 |
 | 2026-08-11 | `us-co-hb26-1263` | AG files proposed ADMT and Chatbot Safety Rules; formal comment period opens | yes | <https://coag.gov/ai/>, retrieved 2026-10-03T17:02:19Z |
 | 2026-08-12 | `eu-ppwr` | General application | yes | <https://publications.europa.eu/resource/celex/32025R0040>, retrieved 2026-10-04T05:07:10Z |
 | 2026-08-18 | `us-genius-act` | Treasury NPRM on section 3 prohibitions published | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |
@@ -402,7 +402,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-09-12 | `eu-data-act` | Art. 3(1) applies to connected products/related services placed on the market after this date | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:22Z |
 | 2026-09-15 | `us-tprm-proposal-2026` | Banking agencies publish proposed third-party risk management guidance | yes | <https://www.govinfo.gov/content/pkg/FR-2026-09-15/html/2026-18859.htm>, retrieved 2026-12-15 |
 | 2026-09-16 | `intl-iso-9001` | ISO 9001:2026 published (transition to 2029-09-30 per mobility digest) | no | <https://www.iso.org/news/2026/04/iso-14001-2026-published>, retrieved 2026-10-03 |
-| 2026-09-27 | `eu-ecgt-green-claims` | Directive 2024/825 measures apply | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-10-04T05:07:11Z |
+| 2026-09-27 | `eu-ecgt-green-claims` | Member States must apply those national measures from this date. | yes | <https://publications.europa.eu/resource/celex/32024L0825>, retrieved 2026-12-16 |
 | 2026-09-29 | `us-eo-14434` | EO 14434 signed | yes | <https://www.federalregister.gov/api/v1/documents/2026-20321.json>, retrieved 2026-10-04T05:05:00Z |
 | 2026-10-01 | `us-qmsr` | eCFR shows 820.20-820.30 [Reserved] | yes | <https://www.ecfr.gov/current/title-21/chapter-I/subchapter-H/part-820>, retrieved 2026-10-03 |
 | 2026-10-03 | `intl-iso-22301` | Revision in progress (ISO/CD 22301) at retrieval | no | <https://www.iso.org/standard/75106.html>, retrieved 2026-10-03 |
@@ -416,7 +416,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-11-28 | `us-eo-14434` | APST proposed legislative definition of Super Intelligence due (60 days, computed) | yes | <https://www.federalregister.gov/documents/full_text/text/2026/10/02/2026-20321.txt>, retrieved 2026-10-04T05:05:00Z |
 | 2026-12 | `eu-efti` | Remaining implementing specifications targeted | yes | <https://transport.ec.europa.eu/transport-themes/logistics-and-multimodal-transport/efti-regulation_en>, retrieved 2026-10-03 |
 | 2026-12-02 | `eu-ai-act` | Art. 5(1)(ba),(bb), 5(1a),(1b) apply; Art. 50(2) deadline for synthetic-content systems placed on the market before 2 August 2026 (Art. 111(4)) | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
-| 2026-12-02 | `eu-ai-act-art50-guidance` | Art. 50(2) deadline for generative systems placed on the market before 2 August 2026 | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
+| 2026-12-02 | `eu-ai-act-art50-guidance` | The Article 50(2) marking deadline applies to covered systems placed on the market before 2 August 2026. | yes | <https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng/pdf>, retrieved 2026-12-16 |
 | 2026-12-02 | `eu-platform-work` | Transposition deadline. For existing relationships the employment presumption only covers periods from this date. | yes | <https://eur-lex.europa.eu/eli/dir/2024/2831/oj/eng>, retrieved 2026-12-15 |
 | 2026-12-09 | `eu-pld` | Transposition deadline. Scope covers products placed on the market or put into service after this date. | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32024L2853>, retrieved 2026-12-15 |
 | 2026-12-14 | `eu-psr-psd3` | Indicative plenary sitting | yes | <https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2023/0209(COD)>, retrieved 2026-10-03 |
@@ -425,7 +425,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2026-12-15 | `us-hipaa-rules` | HIPAA privacy, safeguard and breach provisions checked for this register | yes | <https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-sec164-404.xml>, retrieved 2026-12-15 |
 | 2026-12-15 | `us-reg-e` | CFPB text and commentary checked for this register | yes | <https://www.consumerfinance.gov/rules-policy/regulations/1005/2/>, retrieved 2026-12-15 |
 | 2026-12-16 | `us-tprm-proposal-2026` | Extended public comment deadline on the proposal | yes | <https://www.govinfo.gov/content/pkg/FR-2026-11-18/html/2026-23416.htm>, retrieved 2026-12-15 |
-| 2026-12-24 | `eu-eidas2` | Wallet provision deadline (24 months after implementing acts; computed) | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-10-03 |
+| 2026-12-24 | `eu-eidas2` | Calculated deadline for Member States to provide a wallet. | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-12-16 |
 | 2026-12-30 | `eu-eudr` | Application for large and medium operators | yes | <https://publications.europa.eu/resource/celex/32023R1115>, retrieved 2026-10-04T05:07:06Z |
 | 2026-12-31 | `us-sdwa-1433` | Small-system ERP certification | yes | <https://www.epa.gov/waterresilience/awia-section-2013>, retrieved 2026-10-03 |
 | 2027-01-01 | `eu-csrd` | Revised ESRS apply to financial years starting on/after this date | no | <https://publications.europa.eu/resource/celex/32025L0794>, retrieved 2026-10-04T05:07:07Z |
@@ -438,7 +438,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2027-01-08 | `eu-cpr` | Article 92 applies | yes | <https://publications.europa.eu/resource/celex/32024R3110>, retrieved 2026-10-04T05:07:24Z |
 | 2027-01-12 | `eu-data-act` | Switching charges abolished (Art. 29(1)) | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:22Z |
 | 2027-01-18 | `us-genius-act` | Expected effective date (18 months after enactment, sec. 20) | yes | <https://www.federalregister.gov/documents/2026/08/18/2026-16796/genius-act-regulations-on-payment-stablecoin-issuance-offer-and-sale>, retrieved 2026-10-03 |
-| 2027-01-20 | `eu-machinery` | Applies (Cellar date; the OJ Art. 54 text as published reads 14 January 2027; corrigendum not read, see openQuestions) | no | <https://publications.europa.eu/resource/celex/32023R1230>, retrieved 2026-10-04T05:07:11Z |
+| 2027-01-20 | `eu-machinery` | The regulation generally applies from this date. Article 54 lists exceptions. | yes | <https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32023R1230R%2801%29>, retrieved 2026-12-16 |
 | 2027-02 | `eu-espr` | Disclosure of discarded unsold products in standard format applies | yes | <https://environment.ec.europa.eu/news/new-eu-rules-stop-destruction-unsold-clothes-and-shoes-2026-02-09_en>, retrieved 2026-10-03 |
 | 2027-03 | `us-nerc-cip` | NERC SCRM filing due (18 months after Order 912) — derived | no | <https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or>, retrieved 2026-10-03 |
 | 2027-03-26 | `eu-ehds` | General date of application (Art. 105) | yes | <https://publications.europa.eu/resource/celex/32025R0327>, retrieved 2026-10-04T05:07:00Z |
@@ -454,6 +454,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2027-07-09 | `eu-efti` | Authorities must accept eFTI data from certified platforms | yes | <https://transport.ec.europa.eu/transport-themes/logistics-and-multimodal-transport/efti-regulation_en>, retrieved 2026-10-03 |
 | 2027-07-09 | `eu-sepa-instant` | Non-euro Member State PSPs comply with verification of payee | yes | <https://publications.europa.eu/resource/celex/32024R0886>, retrieved 2026-10-04T05:07:35Z |
 | 2027-07-10 | `eu-aml-package` | AMLR applies | yes | <https://publications.europa.eu/resource/celex/32024R1624>, retrieved 2026-10-04T05:07:35Z |
+| 2027-07-10 | `eu-tfr` | The partial repeal affects Article 38, which amended the earlier directive. The transfer rules do not expire on this date. | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R1113>, retrieved 2026-12-16 |
 | 2027-07-16 | `us-uscg-mts-cyber` | Approx. end of 24-month window for assessment/Cybersecurity Plan (computed from effective date) | yes | <https://www.federalregister.gov/documents/2025/01/17/2025-00708/cybersecurity-in-the-marine-transportation-system>, retrieved 2026-10-03 |
 | 2027-07-31 | `eu-uwwtd-2024` | Transposition deadline | yes | <https://publications.europa.eu/resource/celex/32024L3019>, retrieved 2026-10-04T05:07:13Z |
 | 2027-08-01 | `eu-uwwtd-2024` | Arts. 12-13, Annexes II and IV apply | yes | <https://publications.europa.eu/resource/celex/32024L3019>, retrieved 2026-10-04T05:07:12Z |
@@ -463,20 +464,20 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2027-11-01 | `us-epa-lcri` | LCRI compliance date | yes | <https://www.epa.gov/ground-water-and-drinking-water/revised-lead-and-copper-rule>, retrieved 2026-10-03 |
 | 2027-12-02 | `eu-ai-act` | Chapter III Sections 1-3 apply to Art. 6(2)/Annex III systems (Art. 113(c)(i)) | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
 | 2027-12-11 | `eu-cra` | General application | yes | <https://publications.europa.eu/resource/celex/32024R2847>, retrieved 2026-10-04T05:07:00Z |
-| 2027-12-24 | `eu-eidas2` | Private relying parties accept wallets (Art. 5f(2), 36 months; computed) | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-10-03 |
+| 2027-12-24 | `eu-eidas2` | Calculated deadline for covered private relying parties to accept a wallet at the user’s request. | yes | <https://publications.europa.eu/resource/celex/32024R1183>, retrieved 2026-12-16 |
 | 2027-12-31 | `eu-mdr-ivdr` | Transition ends for eligible legacy IVDR class D devices | yes | <https://health.ec.europa.eu/document/download/93e2d43c-9da8-40b1-b6d8-8f36962c92f9_en?filename=ev_20240704_presentation.pdf#page=2>, retrieved 2026-12-15 |
 | 2027-12-31 | `eu-mdr-ivdr` | Transition ends for eligible legacy class III and specified class IIb implantable devices, subject to exceptions | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R0607>, retrieved 2026-12-15 |
 | 2027-12-31 | `eu-mica` | Trading platforms ensure white papers for legacy crypto-assets (Art. 143(2)(b)) | yes | <https://publications.europa.eu/resource/celex/32023R1114>, retrieved 2026-10-04T05:07:36Z |
 | 2027-12-31 | `eu-nccs-electricity` | ENTSO for Electricity deliverable due by 31 December 2027 and every three years after | yes | <https://publications.europa.eu/resource/celex/32024R1366>, retrieved 2026-10-04T05:07:13Z |
 | 2027-12-31 | `us-ca-cppa-admt` | Risk assessments for pre-existing processing documented | yes | <https://cppa.ca.gov/regulations/pdf/ccpa_updates_cyber_risk_admt_appr_text.pdf>, retrieved 2026-10-03 |
 | 2028-01-01 | `eu-epbd` | New public-owned buildings zero-emission (Art. 7(1)(a)) | yes | <https://publications.europa.eu/resource/celex/32024L1275>, retrieved 2026-10-04T05:07:24Z |
-| 2028-01-10 | `eu-iuu` | End of transition for pre-2026 paper certificates | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-10-04T05:07:13Z |
+| 2028-01-10 | `eu-iuu` | The transition ends for qualifying documents validated, endorsed or signed before 10 January 2026. Electronic submission still applies. | yes | <https://publications.europa.eu/resource/celex/32023R2842>, retrieved 2026-12-16 |
 | 2028-04-01 | `us-ca-cppa-admt` | Submission of 2026-2027 risk assessment information (Sec. 7157); first cybersecurity audit tier | yes | <https://cppa.ca.gov/regulations/pdf/ccpa_updates_cyber_risk_admt_appr_text.pdf>, retrieved 2026-10-03T17:12:29Z |
 | 2028-04-17 | `eu-waste-framework` | Textile EPR schemes in place | yes | <https://environment.ec.europa.eu/news/revised-waste-framework-directive-enters-force-2025-10-16_en>, retrieved 2026-10-03 |
 | 2028-04-26 | `us-ada-title-ii-web` | Compliance date, < 50,000 population and special district governments | yes | <https://www.ecfr.gov/current/title-28/chapter-I/part-35/subpart-H/section-35.200>, retrieved 2026-10-03 |
 | 2028-07-26 | `eu-csddd` | Transposition deadline (as amended) | yes | <https://publications.europa.eu/resource/celex/32026L0470>, retrieved 2026-10-04T05:07:08Z |
 | 2028-08-02 | `eu-ai-act` | Chapter III Sections 1-3 apply to Art. 6(1)/Annex I systems (Art. 113(c)(ii)) | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-04T05:06:57Z |
-| 2028-08-02 | `eu-machinery` | Delegated acts reflecting AI Act requirements in Machinery Annex III | yes | <https://publications.europa.eu/resource/celex/32026R1744>, retrieved 2026-10-03 |
+| 2028-08-02 | `eu-machinery` | The delegated acts adding requirements for covered high-risk AI must apply by this date. | yes | <https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng>, retrieved 2026-12-16 |
 | 2028-12-31 | `eu-mdr-ivdr` | Transition ends for eligible legacy IVDR class C devices | yes | <https://health.ec.europa.eu/document/download/93e2d43c-9da8-40b1-b6d8-8f36962c92f9_en?filename=ev_20240704_presentation.pdf#page=2>, retrieved 2026-12-15 |
 | 2028-12-31 | `eu-mdr-ivdr` | Transition ends for eligible remaining class IIb, IIa and class I devices supplied sterile or with a measuring function | yes | <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R0607>, retrieved 2026-12-15 |
 | 2029 | `us-epa-pfas-npdwr` | Current MCL compliance date (2031 if extension finalised) | yes | <https://www.epa.gov/sdwa/proposed-pfoa-and-pfos-compliance-extension-rule>, retrieved 2026-10-03 |
