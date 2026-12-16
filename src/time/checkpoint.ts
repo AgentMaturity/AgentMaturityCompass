@@ -40,6 +40,7 @@ import { KeyProviderError } from "../keys/provider.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
 import { assertKeyNotRevoked } from "../keys/keyRevocations.js";
 import { builtInDistrust } from "../trust/builtInDistrust.js";
+import { admitKey } from "../trust/admission.js";
 import { distrustAt } from "../trust/admissionRule.js";
 import { withDelegationUseLock } from "../keys/delegationUsage.js";
 import type { TimestampAuthority } from "../trust/trustList.js";
@@ -129,8 +130,13 @@ function readBoundChain(workspace: string, trust: TrustContext | undefined, work
   const state = readOperationalDelegationState(workspace, workspaceId);
   const { chain, authority } = readCheckpointFiles(workspace, workspaceId);
   if (chain.length === 0 && state === null) return [];
-  const errors = verifyOperationalCheckpoints(state?.chain ?? [], authority,
-    localLedgerRowKeys(workspace), trust ?? loadTrustContext({}));
+  const context = trust ?? loadTrustContext({});
+  const legacy = localLedgerRowKeys(workspace);
+  // The regular chain keeps its historical rotation rules. A recovery hint
+  // about a different path needs an admitted signer as well as a valid signature.
+  const candidates = workspaceId === workspaceIdFromDirectory(workspace) ? legacy : legacy.filter(publicKeyPem =>
+    admitKey({ publicKeyPem, purpose: "ledger-row", signature: "checkpoint:origin", context }).status === "admitted");
+  const errors = verifyOperationalCheckpoints(state?.chain ?? [], authority, candidates, context);
   if (errors.length) throw new Error(`ledger checkpoint authority invalid: ${errors.slice(0, 3).join("; ")}`);
   return chain;
 }

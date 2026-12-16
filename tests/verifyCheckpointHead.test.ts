@@ -303,6 +303,12 @@ test("a host-mode workspace read from a copy whose path no longer names its work
   // workspace id too. The comparison adds one chain error that says why.
   expect(result.governance.errors.length).toBeGreaterThan(0);
   expect(result.chain.errors).toEqual([checkpointWorkspaceIdMismatch("acme")]);
+  const distrust = { keyId: ed25519KeyId(workspaceKeyPem(copy, "monitor"))!, distrustedFrom: null,
+    reason: "key-compromise" as const, note: "fixture", source: "operator" };
+  const refused = verifyLedgerIntegrity(copy, { trust: workspaceKeyTrust(copy, { distrust: [distrust] }) });
+  expect(refused.ok).toBe(false);
+  expect(refused.chain.errors.join(" ")).toContain("do not verify under the trust in use");
+  expect(refused.chain.errors.join(" ")).not.toContain("workspaces/acme");
   expect(existsSync(join(copy, ".amc", "time", "checkpoints", "1.json"))).toBe(true);
 });
 

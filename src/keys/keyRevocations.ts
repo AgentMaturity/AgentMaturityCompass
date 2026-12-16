@@ -12,7 +12,7 @@ import { isWorkspaceId, workspaceIdFromDirectory } from "../workspaces/workspace
 import { assertNeverAnchored } from "./anchors.js";
 import { highWaterPath } from "./highWater.js";
 import { assertBoundPublicKey, boundProviderKey, keysetPaths } from "./keyset.js";
-import { readAnchoredRevocationList, readStagedRevocationList, type AnchoredListLocation } from "./revocationList.js";
+import { MAX_REVOCATION_LIST_BYTES, readAnchoredRevocationList, readStagedRevocationList, type AnchoredListLocation } from "./revocationList.js";
 import { inCheckPass } from "../utils/checkPass.js";
 
 export const KEY_REVOCATION_REASONS = ["key-compromise", "superseded", "unspecified"] as const;
@@ -100,7 +100,7 @@ export function assertKeyNotRevoked(workspace: string, required: boolean, keyId:
  * refuse a copy whose list is bound to another id than the restore target's path names, and to say where it belongs.
  */
 export function keyRevocationListWorkspaceId(bytes: Uint8Array | undefined): string | null {
-  if (!bytes || bytes.length > 1024 * 1024) return null;
+  if (!bytes || bytes.length > MAX_REVOCATION_LIST_BYTES) return null;
   try {
     const listId = (JSON.parse(Buffer.from(bytes).toString("utf8")) as { list?: { listId?: unknown } } | null)?.list?.listId;
     const id = typeof listId === "string" && listId.startsWith("keys:") ? listId.slice("keys:".length) : "";

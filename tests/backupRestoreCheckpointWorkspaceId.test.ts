@@ -3,12 +3,16 @@
  * path names (the folder after the last `workspaces` segment, or the default id). The destination owns this ID,
  * independent of the operator folder. Offline inspection checks the original path supplied by the operator.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
-import { createBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { keyRevocationLocation } from "../src/keys/keyRevocations.js";
+import { nextRevocationList, publishRevocationList, readAnchoredRevocationList, revocationListSha256 } from "../src/keys/revocationList.js";
+import { getSigningKey } from "../src/keys/signingKeys.js";
+import { logRevocationSequence } from "../src/keys/anchorLog.js";
 import { otherAnchoredPaths } from "../src/session/ledgerHeadPaths.js";
 import { readPathIdentity, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -131,6 +135,50 @@ test("allowing unpinned material does not create a trusted local reference point
   expect(restore.report.trusted).toBe(false);
   expect(readPathIdentity(target)).toBeNull();
   expect(otherAnchoredPaths(target)).toEqual([]);
+});
+
+test("backup verify follows the same physical destination as restore for links and relative paths", () => {
+  const source = checkpointWorkspace(roots, folder("workspaces", "alpha"));
+  workspaces.push(source);
+  appendSession(source, "only", ["one"]);
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "source.amcbackup") });
+  const params = { backupFile: backup.outFile, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(source) };
+  const alias = join(folder("linked"), "copy");
+  symlinkSync(source, alias, process.platform === "win32" ? "junction" : "dir");
+  const wrong = join(folder("workspaces"), "alpha");
+  symlinkSync(folder("plain"), wrong, process.platform === "win32" ? "junction" : "dir");
+  freshHome(roots);
+  expect.soft(verifyBackup({ ...params, checkpointWorkspace: alias }).ok).toBe(true);
+  expect.soft(verifyBackup({ ...params, checkpointWorkspace: wrong }).ok).toBe(false);
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(source);
+  try {
+    expect(verifyBackup({ ...params, checkpointWorkspace: "." }).ok).toBe(true);
+  } finally {
+    cwd.mockRestore();
+  }
+});
+
+test("a signed key list above 1 MiB still binds an archive without ledger checkpoints to its original workspace ID", () => {
+  const source = checkpointWorkspace(roots, folder("workspaces", "alpha"));
+  workspaces.push(source);
+  appendSession(source, "only", ["one"]);
+  const location = keyRevocationLocation(source);
+  const current = readAnchoredRevocationList(location)!.list;
+  const previous = { sequence: current.sequence, sha256: revocationListSha256(current) };
+  const rows = Array.from({ length: 280 }, (_, index) => ({
+    kind: "key" as const, id: index.toString(16).padStart(64, "0"), revokedAt: new Date().toISOString(),
+    reason: "superseded: " + "fixture ".repeat(496)
+  }));
+  const next = nextRevocationList(location.listId, previous, rows, 0);
+  publishRevocationList(location, next, getSigningKey(source, "revocation-list"), logRevocationSequence);
+  expect(statSync(join(source, location.rel)).size).toBeGreaterThan(1024 * 1024);
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "source.amcbackup") });
+  const params = { backupFile: backup.outFile, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(source) };
+  freshHome(roots);
+  expect(verifyBackup({ ...params, checkpointWorkspace: source }).ok).toBe(true);
+  const wrong = verifyBackup({ ...params, checkpointWorkspace: folder("workspaces", "delta") });
+  expect(wrong.ok).toBe(false);
+  expect(wrong.errors.join(" ")).toMatch(/bound to workspace id alpha.*names delta/);
 });
 
 test("a restore into a path that names another id than the checkpoints is refused and says which path to restore into", async () => {

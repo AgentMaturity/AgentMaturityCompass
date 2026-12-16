@@ -42,7 +42,9 @@ export function verifyControlCheckpoints(files: ReturnType<typeof readTarGzipFil
   // The list can only veto this path. A matching ID authorizes nothing. A staged
   // restore still checks the signed records and the local evidence position.
   if (workspace && destinationId) {
-    const bound = keyRevocationListWorkspaceId(files.get(".amc/keys/revocations.signed.json")?.bytes);
+    const list = files.get(".amc/keys/revocations.signed.json");
+    const bound = keyRevocationListWorkspaceId(list?.bytes);
+    if (list && bound === null) return ["The workspace ID on the backup's key records could not be read."];
     if (bound && bound !== destinationId) {
       const id = oneLineText(bound, 64);
       return [`restore refused: this backup's key records are bound to workspace id ${id}, and the restore target ${oneLineText(workspace, 1024)}`

@@ -577,9 +577,10 @@ export function verifyBackup(params: VerifyBackupInput): {
   manifest: BackupManifest | null;
   report: VerifierReportV1;
 } {
-  const result = inspectBackup(params).verification;
-  if (result.ok && result.manifest && params.checkpointWorkspace) {
-    recordRecoverySample(params.checkpointWorkspace, "backup", true, result.manifest.createdTs);
+  const checkpointWorkspace = params.checkpointWorkspace && physicalPathWithMissingSuffix(params.checkpointWorkspace);
+  const result = inspectBackup(checkpointWorkspace ? { ...params, checkpointWorkspace } : params).verification;
+  if (result.ok && result.manifest && checkpointWorkspace) {
+    recordRecoverySample(checkpointWorkspace, "backup", true, result.manifest.createdTs);
   }
   return result;
 }
