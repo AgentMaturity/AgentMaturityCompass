@@ -32,3 +32,59 @@ test("the Python guide, guide menu and bare invocation avoid superseded claims",
   expect(read("src/repl/replCli.ts")).not.toContain("wire bare");
   expect(read("src/cli.ts")).toContain("frontDoor");
 });
+// One short guide entry per view. The mandatory check links claims to concrete page names.
+// The opt-in check reads each label from that view in an empty, authenticated local Studio.
+const views: [string, string, ...string[]][] = [
+  ["home", "Home", "Try a sample task", "Build an agent", "Check my agent", "Waiting for you"],
+  ["a4", "Build an agent", "Choose who approves actions", "Save these approval rules"],
+  ["native-tasks", "Run a task", "What should your agent do?", "Run task", "Close and verify", "Your tasks"],
+  ["agent", "My agent", "Run the full score", "All agents"],
+  ["integrations", "Connections", "Provider Hook Health", "Copy command"],
+  ["equalizer", "Target levels", "What the sliders change", "Save target levels"],
+  ["governor", "Governor", "What the agent may do here", "Show the reasons"],
+  ["toolhub", "Tools (ToolHub)", "Allowed Tools", "Pending Intents"],
+  ["approvals", "Approvals", "Waiting", "All", "Search and filter", "Show decided requests"],
+  ["evidence", "Records", "Signature limits", "Agent sessions", "Run the full score"],
+  ["industrypacks", "Industry Packs", "Pick your field", "Open"],
+  ["runtime", "Live runs", "What is running now", "Agent sessions"],
+  ["users", "Users", "Add", "Set roles", "Revoke"],
+  ["settings", "Workspace settings", "People and roles", "Trust", "Connections", "Maintenance", "Budgets", "Leases"],
+  ["leases", "Leases", "Review access", "Revoke lease"],
+  ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
+  ["drift", "Drift", "Check for drift now"],
+  ["benchmarks", "Benchmarks", "Exports", "Imports", "Request publish"],
+  ["transparency", "Transparency log", "Merkle Root", "Last 100 Entries"],
+  ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
+  ["login", "Sign in", "Sign in to Compass Console", "Pair another device"]
+];
+const rows = guide.split("## Main Views")[1]!.split("## Role restrictions")[0]!.split("\n").filter(line => line.startsWith("- "));
+
+test("the console guide lists each main view once", () => {
+  expect(rows).toHaveLength(views.length);
+  expect(new Set(views.map(([route]) => route)).size).toBe(views.length);
+});
+
+test.each(views)("%s has an entry with the controls for %s", (route, name, ...controls) => {
+  const row = rows.filter(line => line.startsWith("- **" + name + "**"));
+  expect(row, route).toHaveLength(1);
+  for (const label of controls) expect(row[0]!.toLowerCase(), route).toContain(label.toLowerCase());
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names the controls that Studio actually offers", async () => {
+  const { withStudio } = await import("./console/withStudio.js");
+  await withStudio(async (page, base) => {
+    for (const [route, name, ...controls] of views) {
+      if (route === "login") await page.context().clearCookies();
+      const response = await page.goto(base + "/console/" + route);
+      expect(response?.ok(), route).toBe(true);
+      const main = page.locator("main").first();
+      await main.getByRole("heading", { name, exact: true }).first().waitFor({ state: "attached" });
+      const labels = main.locator("h1,h2,h3,summary,legend,button,a");
+      // Include controls inside closed sections. Some cards append a count or a description to the label.
+      for (const label of controls) await expect.poll(async () => {
+        const words = await labels.allTextContents();
+        return words.some(text => text.trim().replace(/\s+/g, " ").startsWith(label));
+      }, { message: route + " needs " + label, timeout: 12_000 }).toBe(true);
+    }
+  });
+}, 250_000);
