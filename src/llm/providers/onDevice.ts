@@ -11,7 +11,8 @@ import { bundledMacResources } from "./desktopRuntime.js";
 import { z } from "zod";
 import type { HttpTransport } from "../adapter/transport.js";
 
-export const ON_DEVICE_MODEL = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
+import { ON_DEVICE_MODEL } from "../studioProviders.js";
+export { ON_DEVICE_MODEL };
 export const ON_DEVICE_ORIGIN = "http://ondevice.invalid";
 export const ON_DEVICE_PATH = "/v1/chat/completions";
 const endpoint = ON_DEVICE_PATH;

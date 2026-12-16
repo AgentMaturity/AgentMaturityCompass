@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openA4Store } from "../../src/a4/a4Store.js";
 import { a4Endpoints, a4Schemas } from "../../src/studio/a4Openapi.js";
+import { ON_DEVICE_MODEL } from "../../src/llm/providers/onDevice.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, a4Workspace, requestId } from "./a4Harness.js";
 
@@ -27,13 +28,16 @@ test.each(["A4TrialReview", "A4TrialRun"])("%s reserves practice for a compatibl
   }
   const practice = { ...base, provider: "llamacpp", connection: "local", model: "example", practice: true };
   for (const pair of [{}, { provider: "chatgpt", connection: "chatgpt" }, { provider: "openai", connection: "key" },
-    { provider: "anthropic", connection: "configured" }, { provider: "ondevice", connection: "local" }])
+    { provider: "anthropic", connection: "configured" }, { provider: "ondevice", connection: "local", model: ON_DEVICE_MODEL }])
     expect.soft(validate({ ...practice, ...pair })).toBe(true);
   for (const extra of [{ connection: "codex" }, { provider: "codex" }, { example: "Note" }, { connection: "chatgpt" },
-    { connection: "key" }, { provider: "anthropic" }, { provider: "chatgpt" }, { model: undefined }, { model: "" },
+    { connection: "key" }, { provider: "ondevice" }, { provider: "anthropic" }, { provider: "chatgpt" }, { model: undefined }, { model: "" },
     { checks: { avoid: "Sent" } }, { repeatOf: "a".repeat(64) }]) expect.soft(validate({ ...practice, ...extra })).toBe(false);
   const single = { ...base, provider: "llamacpp", connection: "local", model: "example", example: "A fictional note." };
   expect(validate(single)).toBe(true);
+  expect.soft(validate({ ...single, provider: "codex", connection: "codex" })).toBe(false);
+  expect.soft(validate({ ...single, provider: "ondevice" })).toBe(false);
+  expect.soft(validate({ ...single, provider: "ondevice", model: ON_DEVICE_MODEL })).toBe(true);
   for (const extra of [{ connection: "chatgpt" }, { provider: "anthropic" }, { provider: "codex" }, { model: undefined },
     { provider: "stub", connection: "sample" }]) expect.soft(validate({ ...single, ...extra })).toBe(false);
 });

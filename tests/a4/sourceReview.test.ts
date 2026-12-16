@@ -1,8 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { REGULATORY_REGISTER } from "../../src/compliance/regulatory/index.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { packGuidance } from "../../src/a4/packGuidance.js";
-import { esc } from "../../src/console/assets/a4Html.js";
+import { esc, referenceLink } from "../../src/console/assets/a4Html.js";
+import { handoff } from "../../src/console/assets/a4TrialView.js";
 import { reviewSheet } from "../../src/console/assets/a4Sources.js";
 
 const date = "2026-12-15", starters = industryStarters();
@@ -109,4 +110,26 @@ it("uses inert text and direct HTTPS links in the local file", () => {
   expect(html).toContain("default-src 'none'");
   expect(html).toContain("form-action 'none'");
   expect(html).toContain("@media print");
+});
+
+it("Windows lets the owner copy a publisher address and open a chat app by hand", () => {
+  const url = "https://example.org/source?ref=abc&lang=en";
+  vi.stubGlobal("navigator", { userAgent: "AMCStudio/1 AMCWindows/1" });
+  try {
+    const prompt = handoff(undefined, "Fictional note.", undefined);
+    expect(prompt).toContain("Copy prompt");
+    expect(prompt).toContain("Open your Claude or ChatGPT app");
+    expect(prompt).not.toContain('target="_blank"');
+    const link = referenceLink("Title <one>", url);
+    expect(link).toContain("Title &lt;one&gt;");
+    expect(link).toContain("readonly");
+    expect(link).toContain(`value="${esc(url)}"`);
+    expect(link).not.toContain("<a ");
+    const sheet = reviewSheet(health, directory, "", date);
+    expect(sheet).toContain('<a href="https:');
+    expect(sheet).not.toContain("<input");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(referenceLink("Source", url)).toContain(`href="${esc(url)}"`);
 });

@@ -236,8 +236,9 @@ export function a4Schemas(): Record<string, unknown> {
     startsWith: { ...phrase, description: "Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must end on a word boundary." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
-  const exampleOrPractice = { allOf: [{ oneOf: STUDIO_TRIAL_ROUTES.map(({ providers, connections }) => ({
-    properties: { connection: { type: "string", enum: connections }, provider: { type: "string", enum: providers } },
+  const exampleOrPractice = { allOf: [{ oneOf: STUDIO_TRIAL_ROUTES.map(({ providers, connections, model }) => ({
+    properties: { connection: { type: "string", enum: connections }, provider: { type: "string", enum: providers },
+      ...(model ? { model: { type: "string", enum: [model] } } : {}) },
     ...(providers.includes("stub") ? { not: { anyOf: [{ required: ["model"] }, { required: ["repeatOf"] }] } } : { required: ["model"] })
   })) }], oneOf: [{ required: ["example"], not: { required: ["practice"] } },
     { required: ["practice"], properties: { connection: { type: "string", enum: STUDIO_PRACTICE_CONNECTIONS },

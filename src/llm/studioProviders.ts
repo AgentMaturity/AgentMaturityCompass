@@ -6,15 +6,20 @@ export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUD
 export const STUDIO_TRIAL_CONNECTIONS = ["sample", "local", "configured", "key", "chatgpt", "codex"] as const;
 const interactive = ["chatgpt", "ondevice", "codex"] as const;
 export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, ...interactive] as const;
+// Fixed identities for the desktop paths, shared with their adapters and API description.
+export const ON_DEVICE_MODEL = "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c";
+export const CODEX_MODEL = "codex-default";
+
 type TrialProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
 type TrialConnection = typeof STUDIO_TRIAL_CONNECTIONS[number];
 
 /** A connection names the source of the model. The API contract and runner use the same pairs. */
-export const STUDIO_TRIAL_ROUTES: readonly { providers: readonly TrialProvider[], connections: readonly TrialConnection[] }[] = [
+export const STUDIO_TRIAL_ROUTES: readonly { providers: readonly TrialProvider[], connections: readonly TrialConnection[], model?: string }[] = [
   { providers: ["stub"], connections: ["sample"] },
-  { providers: ["codex"], connections: ["codex"] },
+  { providers: ["codex"], connections: ["codex"], model: CODEX_MODEL },
   { providers: ["chatgpt"], connections: ["chatgpt"] },
-  { providers: ["ondevice", ...STUDIO_LOCAL_PROVIDERS], connections: ["local"] },
+  { providers: ["ondevice"], connections: ["local"], model: ON_DEVICE_MODEL },
+  { providers: STUDIO_LOCAL_PROVIDERS, connections: ["local"] },
   { providers: STUDIO_KEY_PROVIDERS, connections: ["key", "configured"] }
 ];
 

@@ -34,6 +34,9 @@ func TestNativeWorkspace(t *testing.T) {
 		}
 		switch r.URL.RequestURI() {
 		case "/console/a4?try=1":
+			if !strings.Contains(r.UserAgent(), "AMCStudio/1 AMCWindows/1") {
+				t.Error("missing desktop download and link format hints")
+			}
 			out.Header().Set("Content-Type", "text/html; charset=utf-8")
 			out.Header().Set("Cache-Control", "no-store")
 			fmt.Fprint(out, `<!doctype html><title>AMC test workspace</title><h1>Test workspace</h1>

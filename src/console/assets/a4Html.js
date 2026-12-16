@@ -4,6 +4,18 @@ export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+// The Windows preview keeps external reading separate from its workspace.
+// This hint controls presentation only. The native host decides what may open.
+export const windowsPreview = () => !!globalThis.navigator?.userAgent?.includes("AMCWindows/1");
+
+export function referenceLink(title, url, print = false) {
+  if (!print && windowsPreview()) {
+    return `<label>${esc(title)} · Copy this address to read it outside AMC
+      <input readonly spellcheck="false" value="${esc(url)}"></label>`;
+  }
+  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(title)}</a>`;
+}
+
 export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 export const stageTitle = (stage) => (typeof stage === "string" && stage ? stage[0].toUpperCase() + stage.slice(1) : "");
 export const time = (ts) => (Number.isSafeInteger(ts) ? `${new Date(ts).toISOString().slice(0, 19).replace("T", " ")} UTC` : "");

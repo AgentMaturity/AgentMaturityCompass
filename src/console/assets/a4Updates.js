@@ -1,4 +1,4 @@
-import { esc } from "./a4Html.js";
+import { esc, referenceLink } from "./a4Html.js";
 
 const messages = {
   unobserved: "No saved checks. The first reading gives you a starting point.",
@@ -19,7 +19,7 @@ function link(title, address, feed) {
   try {
     const url = new URL(address);
     if (url.protocol === "https:" && !url.username && !url.password && url.origin === new URL(feed.url).origin) {
-      return `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(title)}</a>`;
+      return referenceLink(title, url.href);
     }
   } catch { /* a malformed publisher address is shown as text */ }
   return esc(title);

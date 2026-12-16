@@ -47,7 +47,7 @@ The optional `AMC_PREVIEW_TEST_APP="/path/to/AMC Preview.app" pnpm exec vitest r
 
 ## Try a local Windows preview
 
-For the unsigned x64 and ARM64 test builds, see [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). They include their own runtime and launch a local browser. The Windows preview uses a separate workspace and a Windows account to protect the recorder and vault. It does not include a model.
+For the unsigned x64 and ARM64 test builds, see [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). They include their own runtime and open the workspace inside AMC using Microsoft Edge WebView2. The Windows preview uses a separate workspace and a Windows account to protect the recorder and vault. It does not include a model.
 
 ## Portable installers
 

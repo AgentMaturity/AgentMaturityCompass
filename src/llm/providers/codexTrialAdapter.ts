@@ -9,7 +9,8 @@ import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import type { StreamChunk } from "../streamChunk.js";
 import { openaiAdapter } from "./openaiAdapter.js";
 
-export const CODEX_MODEL = "codex-default";
+import { CODEX_MODEL } from "../studioProviders.js";
+export { CODEX_MODEL };
 export const CODEX_ORIGIN = "https://codex-cli.invalid";
 export const CODEX_REQUEST = CODEX_ORIGIN + "/exec";
 const content = z.string().min(1).max(32_768);

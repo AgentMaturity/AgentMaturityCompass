@@ -1,5 +1,5 @@
 import { mountUpdates } from "./a4Updates.js";
-import { esc } from "./a4Html.js";
+import { esc, referenceLink } from "./a4Html.js";
 
 const regions = {
   BR: "Brazil", CN: "China", EU: "European Union", IN: "India", JP: "Japan", KR: "South Korea",
@@ -14,11 +14,11 @@ const status = {
 };
 const region = id => regions[id] || id;
 
-function sourceLink(source) {
+function sourceLink(source, print) {
   let url;
   try { url = new URL(source.url); } catch { return ""; }
   if (url.protocol !== "https:" || url.hostname !== source.host || url.username || url.password || url.port) return "";
-  return `<li><a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(source.title)}</a>
+  return `<li>${referenceLink(source.title, url.href, print)}
     <span>${esc(source.publisher)} · ${esc(url.hostname)}</span>
     <span>${source.fetched ? "Read" : "Could not read"} on ${esc(source.retrievedAt.slice(0, 10))}</span></li>`;
 }
@@ -54,7 +54,7 @@ function flags(item, links, date) {
 
 function entry(item, print, date) {
   const state = item.withdrawn ? "Withdrawn" : status[item.status] || "Check status";
-  const links = item.sources.map(sourceLink);
+  const links = item.sources.map(source => sourceLink(source, print));
   const name = print ? "article" : "details", heading = print ? "h4" : "summary";
   return `<${name} data-entry="${esc(item.id)}"><${heading}>${esc(item.instrument)}
     <span>${esc(region(item.jurisdiction))} · ${esc(state)}${item.bindingForce === "voluntary" ? " · Voluntary" : ""}</span>
@@ -129,7 +129,7 @@ export function reviewSheet(pack, directory, place, date = utcDay()) {
     </main></body></html>`;
 }
 
-// Studio's Mac save panel rejects HTML blobs. Use the same escaped catalog-only page
+// Both desktop apps save review sheets as text. Use the same escaped catalog-only page
 // for the text copy so that filters, source warnings and review dates cannot diverge.
 function textCopy(html) {
   const template = document.createElement("template");
@@ -162,7 +162,7 @@ export function mountSources(panel, pack, directory, saveFile, read, check) {
       <optgroup label="Across the register">${names.map(id => `<option value="${esc(id)}">${esc(region(id))}</option>`).join("")}</optgroup></select>
     <details class="review-list"><summary>What should I ask a reviewer?</summary>${checklist(pack)}</details>
     <button type="button" id="trialSourceSave" aria-describedby="trialSheetContents">Save review sheet</button>
-    <p id="trialSheetContents">Save the starter example, the checklist and a question for each source shown below. Your edits stay out of the file. Links open another site.</p>
+    <p id="trialSheetContents">Save the starter example, the checklist and a question for each source shown below. Your edits stay out of the file. Official sources are outside AMC.</p>
     <div id="trialSourceResults"></div>`;
   mountUpdates(panel.querySelector("#trialUpdates"), read, check);
   const select = panel.querySelector("select");

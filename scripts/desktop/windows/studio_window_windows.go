@@ -73,10 +73,9 @@ func (v *studioWindow) EnvironmentCompleted(code webviewloader.HRESULT, env *web
 }
 
 func (v *studioWindow) ready(code int32, c *webObject) {
+	// The callback lends this reference. Without AddRef or any subscriptions
+	// WebView2 closes a late controller as the callback returns.
 	if v.closed || v.failed || code < 0 || c == nil {
-		if c != nil {
-			closeController.call(c)
-		}
 		v.failed = true
 		return
 	}
@@ -95,6 +94,9 @@ func (v *studioWindow) configure() bool {
 		return false
 	}
 	defer settings.Release()
+	if !desktopIdentity(settings) {
+		return false
+	}
 	for _, option := range []method{webMessages, developerTools, defaultMenus, hostObjects, builtInErrors} {
 		if !option.call(settings, 0) {
 			return false

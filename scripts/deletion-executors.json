@@ -1745,7 +1745,7 @@
     {
       "siteId": "src/llm/providers/onDevice.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
       "path": "src/llm/providers/onDevice.ts",
-      "line": 121,
+      "line": 122,
       "call": "rmdirSync",
       "source": "try { rmdirSync(dir); } catch { /* Never recursively remove an unexpected file in a private socket directory. */ }",
       "status": "non-data-exempt",

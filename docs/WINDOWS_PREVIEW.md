@@ -13,6 +13,10 @@ AMC opens your workspace in its own window. It uses the [Microsoft Edge WebView2
 5. To get a real draft, choose an available connection. The Windows preview has no built-in model. [See the connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for account and API options. Review the exact message and destination before sending. Only use made-up data. A model request can cost money.
 6. Check the draft against your job. If you asked for a message, look for the actual words you could send. **Save evidence** keeps a record of the run. Keep the **Run check code** separately. A signed receipt can help detect changes. You still have to check the answer.
 
+For a manual comparison, choose **Claude or another chat app · copy by hand**. Choose **Prepare a prompt**, read it, then choose **Copy prompt**. Open the chat app yourself and paste the text. Return to AMC to compare the reply. AMC cannot verify the source of a pasted reply.
+
+For a pack reference, select the address and copy it with **Ctrl+C**. **Save review sheet** gives you a text file of the checks and references.
+
 The launcher also shows a **Recorder fingerprint**. Press **Alt+R**, then **Ctrl+C** to copy the whole value. Save those 64 characters outside this PC. They identify the recorder you first trusted. They are different from a setup code or a run check code.
 
 **Stop AMC** closes the workspace and local service. Closing only the workspace leaves Studio running. Choose **Open workspace** to return. Save drafts before closing the workspace and be ready to sign in again. Use [A4 Forge](A4_FORGE.md) to keep working on the project. An example does not give the agent access to tools or authorize a deployment.

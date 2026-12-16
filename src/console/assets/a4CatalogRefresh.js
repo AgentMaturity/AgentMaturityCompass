@@ -1,7 +1,7 @@
 // Local recovery when a signed A4 plan still pins an earlier source catalog.
 // Always show the exact comparison before a click. No automatic retry of writes.
 import { apiNativeRequest } from "./api.js";
-import { esc } from "./a4Html.js";
+import { esc, referenceLink } from "./a4Html.js";
 import { API, errorText, guarded, me, notice, root } from "./a4Send.js";
 
 const path = `${API}/catalog-refresh`;
@@ -24,7 +24,7 @@ function guidance(view) {
 
 function publisherLink(url) {
   return /^https:\/\/[^\s]+$/i.test(url)
-    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${esc(url)}</a>`
+    ? referenceLink(url, url)
     : esc(url);
 }
 

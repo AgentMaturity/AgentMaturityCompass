@@ -5188,6 +5188,10 @@ components:
                   type: string
                   enum:
                     - codex
+                model:
+                  type: string
+                  enum:
+                    - codex-default
               required:
                 - model
             - properties:
@@ -5210,6 +5214,20 @@ components:
                   type: string
                   enum:
                     - ondevice
+                model:
+                  type: string
+                  enum:
+                    - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - local
+                provider:
+                  type: string
+                  enum:
                     - ollama
                     - lmstudio
                     - vllm
@@ -5775,6 +5793,10 @@ components:
                   type: string
                   enum:
                     - codex
+                model:
+                  type: string
+                  enum:
+                    - codex-default
               required:
                 - model
             - properties:
@@ -5797,6 +5819,20 @@ components:
                   type: string
                   enum:
                     - ondevice
+                model:
+                  type: string
+                  enum:
+                    - Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c
+              required:
+                - model
+            - properties:
+                connection:
+                  type: string
+                  enum:
+                    - local
+                provider:
+                  type: string
+                  enum:
                     - ollama
                     - lmstudio
                     - vllm

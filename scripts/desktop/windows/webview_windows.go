@@ -129,8 +129,24 @@ func beginController(environment *webObject, hwnd uintptr, handler controllerHan
 	return privateMode.call(options, 1) && createController.call(env, hwnd, uintptr(unsafe.Pointer(options)), cb.Ref())
 }
 
+// Preserve the runtime's normal identity and add the same download format
+// hint as Mac. The Windows-only hint replaces unsupported links with copyable
+// addresses. Neither marker is used to grant access.
+func desktopIdentity(settings *webObject) bool {
+	extended := webInterface(settings, iidSettings2)
+	if extended == nil {
+		return false
+	}
+	defer extended.Release()
+	agent := getAgent.text(extended)
+	return agent != "" && setAgent.call(extended, uintptr(unsafe.Pointer(utf16(agent+" AMCStudio/1 AMCWindows/1"))))
+}
+
 // From the Microsoft WebView2 Win32 interfaces. Indices include inherited COM methods.
 const (
+	iidSettings2                   = "{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}" // ICoreWebView2Settings2
+	getAgent                method = 21                                       // ICoreWebView2Settings2.get_UserAgent
+	setAgent                method = 22                                       // ICoreWebView2Settings2.put_UserAgent
 	createControllerOptions method = 20                                       // ICoreWebView2Environment10.CreateCoreWebView2ControllerOptions
 	createController        method = 21                                       // ICoreWebView2Environment10.CreateCoreWebView2ControllerWithOptions
 	privateMode             method = 6                                        // ICoreWebView2ControllerOptions.put_IsInPrivateModeEnabled

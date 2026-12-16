@@ -21,17 +21,19 @@ const previousJobs = Object.freeze({
   "dance-of-democracy": ["Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing."]
 });
 
+const originalLimits = (pack, draft) => draft.check === pack.check && draft.never === pack.never;
+
 // Restore a prior starter only when its saved instructions still match.
 export function startingInput(pack, draft) {
   if (draft.job === pack.task) return pack.example;
   return Object.hasOwn(previousJobs, pack.id) && previousJobs[pack.id].includes(draft.job) &&
-    draft.check === pack.check && draft.never === pack.never ? pack.example : "";
+    originalLimits(pack, draft) ? pack.example : "";
 }
 
 // Review hints belong to the original job and fictional facts. User edits take precedence.
 export function changedExample(pack, draft, first) {
   if (pack?.alternative && first === pack.example && startingInput(pack, draft) === first &&
-      draft.check === pack.check && draft.never === pack.never) return pack.alternative;
+      originalLimits(pack, draft)) return pack.alternative;
 }
 
 /** Only untouched pack examples carry a wording suggestion. Switching also needs the original brief. */

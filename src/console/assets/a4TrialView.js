@@ -1,7 +1,7 @@
 import { reviewMessages, modelReply, reviewText } from "./a4TrialText.js";
 import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
-import { esc } from "./a4View.js";
+import { esc, windowsPreview } from "./a4Html.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
@@ -212,7 +212,9 @@ export function handoff(project, prompt, checks) {
     <h3>1. Check the text before you copy</h3><p>Only share made-up details you have permission to send. Your chat app’s settings and data rules apply.</p>
     ${previewReplyRules(checks, true)}
     <label for="trialCopy">Your prompt</label><textarea id="trialCopy" rows="11" readonly spellcheck="false">${esc(copy)}</textarea>
-    <div class="try-actions">${btn("Copy prompt", "copy")}<a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude</a><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div>
+    <div class="try-actions">${btn("Copy prompt", "copy")}${windowsPreview() ?
+      "<p>Open your Claude or ChatGPT app and paste the prompt in a new chat.</p>" :
+      `<a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude</a><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>`}</div>
     </div><form class="try-note" id="trialManualReview" autocomplete="off">
     <h3>2. Paste it into a new chat</h3><p>Sign in there and turn off tools and connectors first. Send the text yourself. AMC cannot control what happens in that app.</p>
     <h3>3. Bring back a reply</h3>
