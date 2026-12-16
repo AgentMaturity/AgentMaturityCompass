@@ -172,6 +172,21 @@ test("a second desktop window shows account creation in progress until the first
   } finally { release(); capture.mockRestore(); }
 }, 30_000);
 
+test("an unsupported method cannot spend a desktop permit or turn into a setup request", async () => {
+  const consume = vi.fn(() => true as const);
+  await fresh(async ({ base, code }) => {
+    const response = await fetch(base + "/auth/first-owner", {
+      method: "PUT", headers: { origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ code, username: "first", password: randomUUID() })
+    });
+    expect(response.status).toBe(403);
+    expect(consume).not.toHaveBeenCalled();
+    expect(await status(base)).toEqual({ setup: "terminal-code" });
+    expect((await claim(base, code)).status).toBe(201);
+    expect(consume).toHaveBeenCalledOnce();
+  }, true, consume);
+}, 30_000);
+
 test("an expired desktop permit asks for restart without offering a second enrollment path", async () => {
   const consume = vi.fn(() => true as const);
   await fresh(async ({ base, code, expiresAt }) => {

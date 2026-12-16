@@ -55,19 +55,19 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
       !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
     // A second window may open while publication is signing its two records.
     // Do not inspect a partially published account or offer another claim.
-    if (creating) return req.method === "GET"
-      ? { status: 200, body: { setup: direct ? "creating" : "closed" } }
-      : refused;
-    const open = direct && available();
-    if (Date.now() >= deadline) digest = undefined;
+    const open = !creating && direct && available();
+    const expired = Date.now() >= deadline;
+    if (expired) digest = undefined;
     if (req.method === "GET") {
+      if (creating) return { status: 200, body: { setup: direct ? "creating" : "closed" } };
       const fallback = options.consumeFirstOwnerPermit ? "desktop-restart" : "command";
       return { status: 200, body: { setup: open ? (digest ? "terminal-code" : fallback) : "closed" } };
     }
-    if (open && req.method === "POST" && options.consumeFirstOwnerPermit && Date.now() >= deadline) {
+    if (!open || req.method !== "POST") return refused;
+    if (expired && options.consumeFirstOwnerPermit) {
       return { status: 403, body: { error: "Your setup code expired. Close and reopen AMC to get a new code." } };
     }
-    if (!open || req.method !== "POST" || !digest || req.headers.origin !== "http://" + host ||
+    if (!digest || req.headers.origin !== "http://" + host ||
         req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
         (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return refused;
     const parsed = claim.safeParse(JSON.parse(await read()));
