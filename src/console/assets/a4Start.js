@@ -2,6 +2,7 @@
 // and one primary action), who must approve a gate, errors in sentences, the preview-off and demo pages, and example
 // answers. Pure: data in, HTML or plain values out; every server string goes through esc(). Studio re-checks every
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
+import { buildAccess } from "./a4Choices.js";
 import { planDecision, planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
 import { SELF_APPROVE, decidedByMe, selfApproves, selfCountsOnce } from "./a4Who.js";
@@ -465,6 +466,9 @@ export function renderStartHere(ctx) {
   // Once the step's own approval has its quorum, the people shown are the second request's, never the first's again.
   const approved = stage === project.stage && live?.status === "QUORUM_MET";
   const plan = stage === "adapt" && (approved || project.planStorage?.retryGateId) ? planStep(ctx) : null;
+  const here = stage === project.stage;
+  const reviewAccess = here && stage === "assemble" && ["proposed", "direction_approved", "built", "reviewed"].includes(project.step) &&
+    ctx.stageRevision?.spec?.schema === "amc.a4-assemble-spec/v1" ? buildAccess(ctx.stageRevision.spec.session, ctx.toolScope) : "";
   const planVoters = plan?.current && !plan.needsReview && ["PENDING", "QUORUM_MET"].includes(plan.status);
   const hold = planVoters && plan.status === "QUORUM_MET" && (move.act?.press === "retry-activation" ||
     (move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.mode === "apply")) ? waitForPlanReview(plan.id) : "";
@@ -472,7 +476,6 @@ export function renderStartHere(ctx) {
   // Stopped: on hold, or this Studio cannot make the release (deployment.same_host); never only because no button is offered.
   // One state for the project's own stage (projectState, as Home and the Build page draw it); at that stage the person's own
   // move says whether it is theirs to do now or someone else's.
-  const here = stage === project.stage;
   const stopped = releaseBlocked(here ? ctx.readiness : ctx.headReadiness);
   const shared = projectState(project, here ? ctx.readiness : ctx.headReadiness ?? null);
   const state = shared === "stop" ? "stop" : here ? moveState(project, move, stopped) : shared;
@@ -498,6 +501,7 @@ export function renderStartHere(ctx) {
       <h3 id="a4StartTitle"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}
       <p class="a4-now"${move.keep ? ` data-a4-keep="${esc(move.keep)}"` : ""}><strong>${esc(move.now)}</strong></p>
+      ${reviewAccess}
       ${plan?.id && planVoters ? `<div class="a4-second-people"><strong>Plan and storage reviewers</strong>
         <div data-a4-second="${esc(plan.id)}" data-plan-status="${esc(plan.status)}" data-plan-digest="${esc(plan.digest ?? "")}">
           <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>

@@ -36,7 +36,7 @@ const ACKS: Record<string, string[]> = { aspire: [], assemble: ["path_supported"
 const EFFECTS: Record<string, string> = { "assemble.completion": "a4.assemble.apply", "adapt.completion": "a4.adapt.activate_plan",
   "activate.direction": "a4.activate.release", "activate.completion": "a4.activate.production_lease" };
 
-function team(): Team {
+export function team(): Team {
   const ws = a4Workspace();
   const audrey = addUser({ workspace: ws.workspace, username: "audrey", roles: ["AUDITOR"], password: "p235-audrey-password" });
   vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");

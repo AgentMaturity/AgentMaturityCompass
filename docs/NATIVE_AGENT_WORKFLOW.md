@@ -262,7 +262,7 @@ SDK updates are committed response blocks, not a claim that every provider token
 
 ## Public task validation
 
-A completed model turn does not establish that its result works. AMC can run explicitly selected public checks after a normal turn, using its existing signed `bash` tool pipeline, budgets, approval gate, timeout and cancellation controls. Check results are separate from both the turn ending and cryptographic evidence verification. These are AMC-native functions and require no DSH or Pi runtime.
+A completed model turn does not establish that its result works. AMC can run explicitly selected public checks after a normal turn, using signed `fs.read` for a file digest or `bash` for a command. Existing budgets, approval, timeout and cancellation controls apply. Check results are separate from both the turn ending and cryptographic evidence verification. These are AMC-native functions and require no DSH or Pi runtime.
 
 Create an operator-owned JSON file containing the checks you intend to run:
 

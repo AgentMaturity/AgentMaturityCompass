@@ -18,7 +18,8 @@ import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credenti
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { matchesToolSelection } from "../agent/nativeToolSelection.js";
+import { studioToolAvailable } from "../agent/nativeToolSelection.js";
+import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
@@ -143,14 +144,18 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "That request ID already belongs to another native task.");
     }
   }
+  const shellOptIn = unconfinedShell ? "cli-flag" as const : undefined;
+  function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
+    return selectSupportedNativeTools(snapshot).filter(tool => studioToolAvailable(tool.name, shell.decision));
+  }
   function assertToolPin(d: NativeTaskDescriptor): void {
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
-      if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest ||
-          (names && (!matchesToolSelection(snapshot, d.toolsDigest ?? undefined, names) ||
-            needed?.some(name => !names.includes(name))))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
+      const available = new Set(names || needed ? offeredTools(snapshot).map(tool => tool.name) : []);
+      if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest || names?.some(name => !available.has(name)) ||
+          needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
         "The signed workspace tool scope changed. Review the current scope and create a new task; this task cannot silently adopt new grants.");
     }
   }
@@ -284,13 +289,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   async function configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration> {
     assertActor(actor);
     const tools = loadVerifiedToolsConfigSnapshot(workspace);
-    const supportedTools = selectSupportedNativeTools(tools);
+    let supportedTools: ReturnType<typeof offeredTools> = [];
     let toolBlockers: readonly string[] = [];
     let ready = false;
     try {
-      const readiness = checkToolsetReadiness(workspace, { snapshot: tools });
+      const readiness = checkToolsetReadiness(workspace, { snapshot: tools, ...(shellOptIn ? { unconfinedShell: shellOptIn } : {}) });
+      supportedTools = offeredTools(tools, readiness.shell);
       const unmet = workspaceToolBlockers(workspace, readiness.blockers);
-      toolBlockers = unmet.blockers;
+      toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = await describeProviders(actor.demo);
@@ -497,7 +503,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       }
       return signedTrial(workspace, owned(actor, taskId).descriptor, sessionId, projectId, operatorTrust());
     },
-    shellOptIn: unconfinedShell ? "cli-flag" : null,
+    shellOptIn: shellOptIn ?? null,
     configuration,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
       && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
@@ -529,10 +535,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const needed = assertNativeTaskValidationPin(validationConfig, input.validation);
         if (input.validation || input.toolNames) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
-          if (input.toolNames && !matchesToolSelection(tools, input.toolsDigest, input.toolNames))
+          const available = new Set(offeredTools(tools).map(tool => tool.name));
+          const pinned = tools.signatureValid && !!input.toolsDigest && tools.digestSha256 === input.toolsDigest;
+          if (input.toolNames && (!pinned || input.toolNames.some(name => !available.has(name))))
             throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "Choose tools from the current signed workspace policy.");
-          if (input.validation && (actor.demo || input.tools !== "workspace" || !tools.signatureValid || tools.digestSha256 !== input.toolsDigest
-            || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && selectSupportedNativeTools(tools).some(tool => tool.name === name))))
+          if (input.validation && (actor.demo || input.tools !== "workspace" || !pinned
+            || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.has(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
         }
         assertNativeStorageAdmission(workspace); capacity();

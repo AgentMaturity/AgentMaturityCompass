@@ -132,8 +132,10 @@ describe("the specification as an outline", () => {
       { questionId: "autonomy", value: "advise" }, { questionId: "budget", value: "stub budget" }] } });
     expect(html).toContain("<strong>Which AI model builds it?</strong> the stand-in model (canned replies; it says nothing about a real agent) <small class=\"a4-code\">(stub)</small>");
     expect(html).toContain("<strong>How should it be built?</strong> inside AMC <small class=\"a4-code\">(native)</small>");
-    expect(html).toContain("only advise (no tools; it only answers) <small class=\"a4-code\">(advise)</small>");
+    expect(html).toContain("give advice without using workspace tools <small class=\"a4-code\">(advise)</small>");
     expect(html).toContain("</strong> stub budget</li>");
+    const selected = renderOutline("assemble", { spec: { answers: [{ questionId: "autonomy", value: "act_with_approval" }] } });
+    expect(selected).toContain("use only the selected signed tools and get approval for every call");
   });
 
   test("a stage with no revision says so; the JSON stays under the record on the card", () => {

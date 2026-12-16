@@ -73,7 +73,9 @@ test("Studio offers local and hosted Chat Completions routes without sharing key
 test("Studio offers a signed read-only subset without advertising unknown or misclassified tools", async () => {
   const config = defaultToolsConfig();
   config.tools.allowedTools = config.tools.allowedTools.filter(tool => ["fs.read", "glob", "grep"].includes(tool.name));
-  config.tools.allowedTools.push({ name: "fs.write", actionClass: "READ_ONLY" }, { name: "unknown.tool", actionClass: "READ_ONLY" });
+  config.tools.allowedTools.push({ name: "fs.write", actionClass: "READ_ONLY" }, { name: "unknown.tool", actionClass: "READ_ONLY" },
+    { name: "plan_exit", actionClass: "READ_ONLY" }, { name: "ask_user", actionClass: "READ_ONLY" },
+    { name: "web_search", actionClass: "NETWORK_EXTERNAL" }, { name: "get_goal", actionClass: "READ_ONLY" });
   initToolsConfig(root, config);
   initBudgets(root, "default"); initApprovalPolicy(root);
   writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });

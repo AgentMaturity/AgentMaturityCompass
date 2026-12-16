@@ -152,7 +152,8 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
         if (decide) for (const approval of task.approvals) {
           if (decided.has(approval.approvalRequestId)) continue;
           assert.equal(approval.toolName, options.fileCheck ? "fs.read" : "bash");
-          assert.equal(approval.actionClass, options.fileCheck ? "READ_ONLY" : "WRITE_HIGH");
+          // Interactive Studio gates every tool under WRITE_HIGH. Detached acceptance checks use the read action.
+          assert.equal(approval.actionClass, options.fileCheck && options.detached ? "READ_ONLY" : "WRITE_HIGH");
           assert.equal(approval.required, 2);
           for (const identity of mode === "denied" ? ["ada"] : ["ada", "grace"]) {
             const response = await request(`/approvals/${approval.approvalRequestId}/${mode === "denied" ? "deny" : "approve"}?agentId=default`,

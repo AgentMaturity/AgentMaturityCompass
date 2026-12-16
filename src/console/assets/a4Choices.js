@@ -68,6 +68,27 @@ function toolDetails(ctx, name) {
   return '<small class="a4-q-help muted">' + [tool.actionClass, ...limits].map(esc).join(" · ") + "</small>";
 }
 
+/** The approved revision names the tools. Only the very same signed policy can explain their limits. */
+export function buildAccess(session, scope) {
+  if (!session) return "";
+  if (session.tools === "none") return "<p><strong>Advice only</strong> · No workspace tools.</p>";
+  const names = session.toolNames;
+  if (!Array.isArray(names) || !names.length) {
+    return '<p class="status-bad">This earlier plan uses the entire signed tool list. Propose again to choose individual tools.</p>';
+  }
+  const current = scope?.ready && session.toolsDigest && scope.digest === session.toolsDigest &&
+    names.every(name => scope.tools.some(tool => tool.name === name));
+  const rows = names.map(name => `<li>${esc(toolLabel(name))}${current ? toolDetails({ toolScope: scope }, name) : ""}</li>`);
+  return `<p><strong>Selected tools</strong> · Each call needs approval.</p><ul class="a4-rows">${rows.join("")}</ul>
+    ${current ? "" : '<p class="status-bad">Check access again before approving. AMC could not confirm the limits for this plan. Run Understand and propose again.</p>'}`;
+}
+
+export function validToolAnswer(scope, raw) {
+  const names = entries(raw);
+  return scope?.ready && names.length > 0 && new Set(names).size === names.length &&
+    names.every(name => scope.tools.some(tool => tool.name === name));
+}
+
 function entries(raw) {
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split("\n") : [];
   return list.filter(value => typeof value === "string").map(value => value.trim()).filter(Boolean);
@@ -101,14 +122,16 @@ function canDisplay(answer, spec) {
   return selected.every(value => spec.values.includes(value) || (spec.uncertain && value === "unknown"));
 }
 
-/** Keep text and array answer shapes intact. Unrecognised historical values retain the original editor. */
+/** Preserve historical answers. A previous tool grant can be replaced, never silently reselected. */
 export function choiceField(ctx, question, answer, label) {
   const spec = choices(ctx, question);
-  if (!spec || !canDisplay(answer, spec)) return null;
+  if (!spec || (question.id !== "tools" && !canDisplay(answer, spec))) return null;
   const id = esc(question.id);
-  if (id === "tools" && !spec.values.length) return `<div class="a4-q-label">${esc(label)}</div>
-    <p class="muted">No approved tools are available. Choose Give advice only or ask an owner to check workspace setup.</p>`;
-  if (spec.values.length === 0) return `<div class="a4-q-label">${esc(label)}</div><p class="muted">${question.id === "primaryStation" ?
+  const removed = id === "tools" ? entries(answer?.value).filter(value => !spec.values.includes(value)) : [];
+  const warning = id !== "tools" ? "" : `<p class="status-bad" data-choice-retired${removed.length ? "" : " hidden"}>No longer available · ${esc(removed.join(", "))}. Review your selection or clear it.</p>`;
+  const advice = id === "tools" && !spec.values.length ?
+    '<p class="muted">No approved tools are available. Choose Give advice only or ask an owner to check workspace setup.</p>' : "";
+  if (id !== "tools" && spec.values.length === 0) return `<div class="a4-q-label">${esc(label)}</div><p class="muted">${question.id === "primaryStation" ?
     "Finish Understand to bring over your sectors from Aspire. Then choose the main one here." : "There are no choices for this question yet."}</p>`;
   const options = spec.uncertain ? [...spec.values, "unknown"] : spec.values;
   const required = question.id === "stations" ? ctx.project?.industryPack?.stationId : undefined;
@@ -123,7 +146,7 @@ export function choiceField(ctx, question, answer, label) {
       <button class="secondary" type="button" data-choice-clear data-choice-focus="${id}-clear">${required ? "Clear other selections" : "Clear selection"}</button></details>`;
   return `<fieldset class="a4-choices" data-choice-group="${id}"><legend><span class="a4-q-label" id="a4-choice-${id}">${esc(label)}</span>
     ${question.required ? "(required)" : id === "tools" ? "(for tool use)" : "(optional)"}</legend>
-    ${hint ? `<small class="a4-q-help muted">${esc(hint)}</small>` : ""}${field}${body}</fieldset>`;
+    ${hint ? `<small class="a4-q-help muted">${esc(hint)}</small>` : ""}${field}${warning}${advice}${body}</fieldset>`;
 }
 
 /** Show the actual saved answer in ordinary language without changing its provenance or the stored value. */
@@ -160,11 +183,17 @@ export function bindChoices(root, focus) {
     const select = group.querySelector("select");
     const summary = group.querySelector("[data-choice-summary]");
     const clear = group.querySelector("[data-choice-clear]");
+    const retired = group.querySelector("[data-choice-retired]");
     const saved = readItems(original, original.defaultValue);
     const sectors = group.dataset.choiceGroup === "stations";
     const required = group.querySelector("[data-pack-station]")?.value;
     const refresh = () => {
       const current = readItems(original, original.value);
+      if (retired) {
+        const unavailable = current.filter(value => !items.some(item => item.value === value));
+        retired.hidden = !unavailable.length;
+        if (!retired.hidden) retired.textContent = "No longer available · " + unavailable.join(", ") + ". Review your selection or clear it.";
+      }
       if (select) select.value = current[0] ?? "";
       else {
         for (const item of items) item.checked = current.includes(item.value);

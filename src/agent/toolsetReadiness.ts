@@ -73,6 +73,7 @@ export function toolsetConfinementNotice(readiness: Pick<ToolsetReadiness, "conf
  */
 export function checkToolsetReadiness(workspace: string, options: {
   readonly snapshot?: VerifiedToolsConfigSnapshot;
+  readonly toolNames?: readonly string[];
   readonly additionalCapabilities?: readonly NativeToolCapability[];
   readonly unconfinedShell?: ExplicitShellOptIn;
   readonly parentShell?: NativeShellReadiness | null;
@@ -86,7 +87,8 @@ export function checkToolsetReadiness(workspace: string, options: {
   }
 
   const snapshot = options.snapshot ?? loadVerifiedToolsConfigSnapshot(workspace);
-  const selected = selectSupportedNativeTools(snapshot, options.additionalCapabilities);
+  const selected = selectSupportedNativeTools(snapshot, options.additionalCapabilities)
+    .filter(tool => !options.toolNames || options.toolNames.includes(tool.name));
   if (!snapshot.signatureValid || !snapshot.config) {
     blockers.push(`tool allowlist is not verifiable (${snapshot.reason ?? "unknown reason"}) — inspect: amc tools verify`);
   } else if (selected.length === 0) {

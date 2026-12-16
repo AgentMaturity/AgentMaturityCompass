@@ -2,7 +2,7 @@
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
-import { bindChoices, choiceTarget } from "./a4Choices.js";
+import { bindChoices, choiceTarget, validToolAnswer } from "./a4Choices.js";
 import { apiGet, apiNativeRequest, navigationPending, onClaims, onProjectRequestFailure, waitForPage, whoami } from "./api.js";
 import { watchA4Session } from "./a4Session.js";
 import { installClaimStrip } from "./components/claimBadge.js";
@@ -509,7 +509,7 @@ function mountProject(projectId, options, session) {
           .filter((field) => field.value.trim() !== field.defaultValue.trim());
         if (edited.length === 0) throw new Error("No answer was changed. Nothing was sent.");
         if (stage === "assemble" && value("path") === "native" && value("autonomy") === "act_with_approval" &&
-            (!value("tools") || value("tools") === "[]" || !state.toolScope?.ready)) {
+            (!value("tools") || !validToolAnswer(state.toolScope, answerValue(scope.querySelector('[name="tools"]'))))) {
           throw new Error("Choose the tools this task needs or select Give advice only. Nothing was sent.");
         }
         return { ...post("Save answers", stagePath("answers"), { expectedHeadSeq: answerBase ?? state.project.headSeq, clientRequestId: uuid(),

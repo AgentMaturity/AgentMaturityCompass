@@ -8,7 +8,7 @@ import { apiNativeRequest } from "./api.js";
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
-import { toolLabel } from "./a4Choices.js";
+import { buildAccess } from "./a4Choices.js";
 import { itemWithRecord, record, say, short } from "./a4Plain.js";
 import { validateNativeTaskPoll } from "./nativeTasks.js";
 
@@ -91,10 +91,7 @@ function renderPlan(ctx) {
   const node = list(spec.graph?.nodes).find((entry) => entry.nodeId === "agent");
   const workflow = list(spec.plan).find((task) => task?.executor === "workflow");
   const steps = list(spec.plan).map((task) => `${task.title}${task.executor === "human" ? " (you do this; AMC never runs it)" : ""}${task.supported ? "" : " (not supported yet)"}`);
-  const access = !spec.session ? "" : spec.session.tools === "none" ? "<p><strong>Advice only</strong> · No workspace tools.</p>"
-    : list(spec.session.toolNames).length
-      ? `<p><strong>Selected tools</strong> · Each call needs approval.</p>${bullets(spec.session.toolNames.map(toolLabel), "")}`
-      : '<p class="status-bad">This earlier plan uses the entire signed tool list. Propose again to choose individual tools.</p>';
+  const access = buildAccess(spec.session, ctx.toolScope);
   return `<p>What AMC will do when you press Build:</p>${bullets(steps, "Nothing.")}${access}
     ${list(spec.unsupported).length ? `<p>${list(spec.unsupported).length} part(s) are not supported yet; the record lists them.</p>` : ""}
     ${["plan_proposed", "baseline_manifest", "toolset_ready", "signed_configs_trusted"].map((id) => status(ctx, id)).join("")}

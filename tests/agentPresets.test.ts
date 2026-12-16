@@ -110,6 +110,7 @@ it("runs a signed A4 selection under its reviewed approval policy and refuses a 
     "--preset", "reviewer", "--trust-workspace", ...args], { cwd, encoding: "utf8", timeout: 45_000 });
   const first = run();
   expect(first.status, first.stderr + first.stdout).toBe(0);
+  expect(first.stderr + first.stdout).toContain("tool writes are scoped to: (nothing)");
   const changedGate = run("--approval-mode", "accept-edits");
   expect(changedGate.status, changedGate.stderr).toBe(1);
   expect(changedGate.stderr).toMatch(/reviewed approval/i);

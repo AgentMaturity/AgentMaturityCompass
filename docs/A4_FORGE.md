@@ -661,8 +661,8 @@ framework through a scaffold, connect instructions and a trace import.
   four-session limit and its sweeper are shared with every Studio task). Further turns, cancel and resume use the native
   tasks page as the session's owner; the Build card loads the owner's build log with the same cursor contract. Build
   refuses, before any write, a session start Studio's native tasks would refuse (`ANSWER_INVALID:validation` or
-  `ANSWER_INVALID:capabilities`): a check missing from the operator's config, checks without the signed workspace
-  `bash`, or more than 8 or duplicate check ids. It also refuses, before any write, a native workspace-tools session
+  `ANSWER_INVALID:capabilities`): a check missing from the operator's config, a file check without `fs.read`,
+  a command check without `bash`, more than 8 checks or repeated check IDs. It also refuses, before any write, a native workspace-tools session
   whose lease would name no active `users.yaml` user under a plan that requires one (P1-78): under a plan whose identity
   binding requires an agent lease and a principal (`L0-IDN-01`), Studio's native service names the session's own
   `users.yaml` user in that lease and refuses anyone who is not an active local user, a workspace-router session

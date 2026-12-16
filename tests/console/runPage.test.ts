@@ -1,7 +1,7 @@
 // Run a task (studio-ui "run" slice): the task's route comes from the task's own fields only, and the result's chips
 // open the full notices.
 import { describe, expect, test } from "vitest";
-import { choiceField, answerSummary } from "../../src/console/assets/a4Choices.js";
+import { choiceField, answerSummary, buildAccess } from "../../src/console/assets/a4Choices.js";
 import { renderTaskScope, taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
   STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel, renderTaskVerification } from "../../src/console/assets/nativeTasksView.js";
 import { nativeEvidenceVerdict } from "../../src/studio/nativeTaskVerdict.js";
@@ -27,8 +27,26 @@ test("A4 shows only the current signed choices and the exact tools covered by ap
   expect(picker).toContain("./workspace/notes/**");
   expect(picker).toContain("WRITE_LOW");
   expect(answerSummary(ctx, saved)).toBe("Read files (fs.read)");
+  const changed = choiceField(ctx, tools, { ...saved, value: ["glob"] }, "Tools");
+  expect(changed).toContain('value="fs.read"');
+  expect(changed).toContain("No longer available");
+  expect(changed).toContain("glob");
   expect(choiceField({ ...ctx, toolScope: null }, tools, null, "Tools")).toContain("Give advice only");
   expect(choiceField({ ...ctx, toolScope: { ready: false, tools: readTools } }, tools, null, "Tools")).not.toContain('value="fs.write"');
+});
+
+test("the approval card shows only pinned paths and tells me if access has changed", () => {
+  const session = { tools: "workspace", toolNames: ["fs.read"], toolsDigest: "c".repeat(64) };
+  const scope = { ready: true, digest: session.toolsDigest, tools: readTools };
+  const permitted = buildAccess(session, scope);
+  expect(permitted).toContain("Read files (fs.read)");
+  expect(permitted).toContain("./workspace/notes/**");
+  expect(permitted).not.toMatch(/fs\.write|workspace\/output/);
+  const changed = buildAccess(session, { ...scope, digest: "d".repeat(64) });
+  expect(changed).toContain("Check access again");
+  expect(changed).not.toContain("./workspace/");
+  expect(buildAccess({ tools: "none" }, scope)).toContain("Advice only");
+  expect(buildAccess({ tools: "workspace" }, scope)).toContain("entire signed tool list");
 });
 
 test("a selected read-only task shows no other grants or paths after reopening", () => {

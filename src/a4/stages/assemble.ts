@@ -15,7 +15,7 @@ import { checkToolsetReadiness } from "../../agent/agentToolset.js";
 import { loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
 import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus } from "../../enforce/resourceManifest.js";
 import { typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
-import { toolNamesSchema } from "../../agent/nativeToolSelection.js";
+import { studioToolAvailable, toolNamesSchema } from "../../agent/nativeToolSelection.js";
 import { isActionClass } from "../../governor/actionCatalog.js";
 import { openLedger } from "../../ledger/ledger.js";
 import { listMechanicProfiles } from "../../mechanic/profiles.js";
@@ -132,7 +132,7 @@ async function understandFacts(ctx: A4ProducerContext) {
     scope: { ready: configuration.scope.ready, digest: configuration.scope.digest, message: configuration.scope.message.slice(0, 300),
       tools: configuration.scope.tools.map((tool) => ({ name: tool.name, actionClass: tool.actionClass })) },
     limits: configuration.limits,
-    validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map(({ id, requiredTool }) => ({ id, requiredTool })) },
+    validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map(check => check.id) },
     shellOptIn: ctx.native?.service.shellOptIn ?? null
   };
   const outcomeUnknown = attempt(() => {
@@ -278,7 +278,7 @@ function revisedGraph(ctx: A4ProducerContext, tools: "none" | "workspace", scope
  * Propose: the plan from the answers and Understand's facts (no part is edited by hand; change the answers instead), and
  * the baseline: the agent's Enforce state now, which must be ACTIVE and is checked against what the revision binds.
  */
-function propose(ctx: A4ProducerContext): A4ProducerResult {
+async function propose(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   const { workspace } = ctx;
   const { spec, answers } = assembleSpecOf(ctx.state);
   const codes = askGapCodes(answerGaps(answers, carriedValues(ctx.state)));
@@ -303,7 +303,8 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     throw fail(409, "A4_NOT_READY", `Studio does not offer the provider ${provider.provider}.`, { reasonCodes: ["ANSWER_INVALID:providers"] });
   }
   const capabilities = listValue(values.get("capabilities"));
-  const available = config?.scope.tools ?? [];
+  const shell = facts.shell && "decision" in facts.shell ? facts.shell.decision : "refused";
+  const available = (config?.scope.tools ?? []).filter(tool => !native || studioToolAvailable(tool.name, shell));
   const chosenTools = listValue(values.get("tools"));
   // Pin names as well as the policy. A later change in runtime support must never expand a reviewed build.
   const restricted = native && tools === "workspace";
@@ -318,7 +319,15 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
   const selection = restricted ? { toolNames, toolsDigest: digest, approveTools: "WRITE_HIGH" } : {};
   const askedChecks = listValue(values.get("validation"));
   // A file check only needs fs.read. Never widen a selection to run a requested check.
-  const requiredTool = (id: string) => config?.validation.checks.find(check => check.id === id)?.requiredTool;
+  // Understand has always saved the check IDs. Resolve their tools from the same operator configuration,
+  // including projects that reached Explain before this feature was installed.
+  const currentChecks = askedChecks.length && native && ctx.native
+    ? (await ctx.native.service.configuration(nativeActor(ctx.native, agentId))).validation : null;
+  if (currentChecks && currentChecks.configSha256 !== config?.validation.configSha256) {
+    throw fail(409, "A4_NOT_READY", "The available checks have changed. Run Understand again and review the checks.",
+      { reasonCodes: ["VALIDATION_CONFIG_CHANGED"] });
+  }
+  const requiredTool = (id: string) => currentChecks?.checks.find(check => check.id === id)?.requiredTool;
   const checkIds = askedChecks.filter(id => scopeTools.some(tool => tool.name === requiredTool(id)));
   const limits = config?.limits ?? null;
   const brief = (aspireSpecOf(ctx.state).spec.brief ?? {}) as { agentName?: unknown };
@@ -341,7 +350,7 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     ...(!native && tools === "workspace" && chosenTools.length > 0
       ? [{ id: "tool-subset", what: "This external integration must enforce its own tool selection.", key: "EXTERNAL_TOOL_SELECTION" }] : []),
     ...askedChecks.filter((id) => !checkIds.includes(id)).map((id) => ({ id: `check:${id.slice(0, 64)}`, what: `validation check ${id}`,
-      key: requiredTool(id) ? "VALIDATION_SCOPE_REQUIRED" : "NOT_IN_VALIDATION_CONFIG" })),
+      key: config?.validation.checks.includes(id) ? "VALIDATION_SCOPE_REQUIRED" : "NOT_IN_VALIDATION_CONFIG" })),
     ...(workflow === null ? [] : [{ id: "workflow", what: `workflow ${workflow.plan.id} (${workflow.agents} delegated task(s))`, key: workflow.key }])
   ];
   const plan = [

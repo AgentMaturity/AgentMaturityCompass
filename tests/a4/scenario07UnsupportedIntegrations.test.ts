@@ -4,12 +4,13 @@
  * The path card states the claim; each unsupported item blocks progression until an owner records it out of scope; the
  * item stays WAITING and labelled, never READY; an acknowledgement binds one revision and supersedes an open gate.
  */
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { refusal, serviceFor } from "./a4Harness.js";
-import { ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
+import { ASSEMBLE_ANSWERS, Journey, team } from "./a4Journey.js";
 
 vi.setConfig({ testTimeout: 180_000 });
 afterEach(() => cleanupGovernanceFixtures());
@@ -28,6 +29,36 @@ async function atAssembleProposed(path: string): Promise<Journey> {
   await j.p.ok(alice, "/stages/assemble/propose", { spec: {} });
   return j;
 }
+
+test("an existing Understand answer with check IDs keeps a file check and excludes command access", async () => {
+  const actors = team();
+  const { workspace, alice } = actors;
+  const { initToolsConfig } = await import("../../src/toolhub/toolhubValidators.js");
+  const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+  const path = join(workspace, "operator-checks.json");
+  writeFileSync(path, JSON.stringify({ schemaVersion: 1, checks: [
+    { id: "receipt", title: "Check receipt", command: "amc:sha256 " + "a".repeat(64) + " workspace/receipt.txt", timeoutMs: 5000 },
+    { id: "command", title: "Command check", command: "echo unused", timeoutMs: 5000 }
+  ] }));
+  vi.stubEnv("AMC_NATIVE_VALIDATION_CONFIG", path);
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
+  ] } });
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const j = await Journey.start(actors);
+  try {
+    await j.throughAspire();
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, autonomy: "act_with_approval", path: "native",
+      tools: ["fs.read"], validation: ["receipt", "command"] }, {}, []);
+    const { revisionNo } = (await j.p.get(alice)).body.data!;
+    const spec = (await j.p.get(alice, "/revisions/" + revisionNo + "/resolved")).body.data!.spec;
+    expect(spec).toMatchObject({
+      understanding: { facts: { native: { validation: { checks: ["receipt", "command"] } } } },
+      validationPlan: { checkIds: ["receipt"] }, session: { toolNames: ["fs.read"] },
+      unsupported: [{ id: "check:command", key: "VALIDATION_SCOPE_REQUIRED" }]
+    });
+  } finally { await serviceFor(workspace).close(); }
+});
 
 test.each([false, true])("the approved native build and preset keep only selected tools (policy changed: %s)", async changed => {
   const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../../src/toolhub/toolhubValidators.js");

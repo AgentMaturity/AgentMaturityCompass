@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { studioToolAvailable } from "../src/agent/nativeToolSelection.js";
 import { answerGaps, parseProvider, workflowPlanOf } from "../src/a4/spec/assemble.js";
 
 /**
@@ -18,6 +19,14 @@ it("keeps an invalid native tool selection from becoming the full workspace scop
     expect(answerGaps([...common, answer("tools", tools)], new Map()).invalid).not.toContain("tools");
   }
   expect(answerGaps(common, new Map()).invalid).not.toContain("tools"); // omitted by legacy callers
+});
+
+it("does not offer a command or background job without its required shell", () => {
+  expect(studioToolAvailable("fs.read", "refused")).toBe(true);
+  for (const tool of ["bash", "job_start", "terminal_open"]) expect(studioToolAvailable(tool, "refused")).toBe(false);
+  expect(studioToolAvailable("job_start", "unconfined-opt-in")).toBe(false);
+  expect(studioToolAvailable("bash", "confined")).toBe(true);
+  expect(studioToolAvailable("bash", "unconfined-opt-in")).toBe(true);
 });
 
 describe("parseProvider", () => {
