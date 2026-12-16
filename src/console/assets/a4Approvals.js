@@ -28,9 +28,9 @@ export function publishedDigest(readiness, approvalRequestId) {
 /** A project can share its agent with unrelated tools. Check the project’s
  * published request and digest, including on a summary row without an intent. */
 export function publishedProjectRequest(row, project, readiness) {
-  if (row.status !== "PENDING" || row.agentId !== project.agentId || !row.requestDigestSha256) return false;
+  if (row.status !== "PENDING" || row.agentId !== project.agentId || !row.requestDigestSha256 || !row.requestBindingDigestSha256) return false;
   if (row.intentId && !row.intentId.startsWith("resolve:") && a4ProjectOf(row.intentId) !== project.projectId) return false;
-  return publishedDigest(readiness, row.approvalRequestId) === row.requestDigestSha256;
+  return publishedDigest(readiness, row.approvalRequestId) === row.requestBindingDigestSha256;
 }
 
 async function approvalReadiness(projectId) {
@@ -44,7 +44,7 @@ async function approvalReadiness(projectId) {
 
 export async function projectApprovalRequests(rows, projects, defaultAgent) {
   const verified = new Map();
-  const pending = rows.filter(row => row.status === "PENDING" && row.requestDigestSha256 &&
+  const pending = rows.filter(row => row.status === "PENDING" && row.requestDigestSha256 && row.requestBindingDigestSha256 &&
     (!row.intentId || a4ProjectOf(row.intentId) || row.intentId.startsWith("resolve:")));
   for (const project of projects) {
     const related = pending.filter(row => (row.agentId || defaultAgent) === project.agentId);
@@ -55,7 +55,7 @@ export async function projectApprovalRequests(rows, projects, defaultAgent) {
       const id = row.approvalRequestId;
       if (id !== current.planId && publishedProjectRequest({ ...row, agentId: row.agentId || defaultAgent }, project, current.readiness)) {
         // Two different projects claiming the same approval require a visit to the project itself.
-        verified.set(id, verified.has(id) ? null : { projectId: project.projectId, digest: row.requestDigestSha256 });
+        verified.set(id, verified.has(id) ? null : { projectId: project.projectId, digest: row.requestBindingDigestSha256, recordDigest: row.requestDigestSha256 });
       }
     }
   }

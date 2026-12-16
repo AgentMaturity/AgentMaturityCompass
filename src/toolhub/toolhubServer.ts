@@ -18,7 +18,7 @@ import {
   findToolDefinition,
   loadVerifiedToolsConfigSnapshot
 } from "./toolhubValidators.js";
-import { redactedEvidenceValue } from "./toolhubReceipts.js";
+import { redactedEvidenceValue, toolEvidencePrivacy } from "./toolhubReceipts.js";
 import {
   buildToolBlastRadiusConsent,
   buildToolExecutedScope,
@@ -963,11 +963,10 @@ export class ToolHubService {
     const ledger = openLedger(this.workspace);
     const sessionId = `toolhub-deny-${randomUUID()}`;
     const eventIds: string[] = [];
-    // A validator's reason quotes the agent's arguments (`path '...' not in allowlist`) and so does the consent: in an
-    // opted-in workspace both are stored redacted, in payload and meta, and the digest is over the redacted consent.
-    const blastRadiusConsent = redactedEvidenceValue(this.workspace, opts?.blastRadiusConsent);
+    // A validator's reason can quote arguments. Store the same redacted consent in the payload and metadata.
+    const { privateCommand, blastRadiusConsent } = toolEvidencePrivacy(this.workspace, intent.request.toolName, intent.request.args, opts?.blastRadiusConsent);
     const blastRadiusConsentHash = blastRadiusConsent ? sha256Hex(canonicalize(blastRadiusConsent)) : null;
-    const storedMessage = String(redactedEvidenceValue(this.workspace, message));
+    const storedMessage = privateCommand ? "[REDACTED]" : String(redactedEvidenceValue(this.workspace, message));
 
     try {
       ledger.startSession({

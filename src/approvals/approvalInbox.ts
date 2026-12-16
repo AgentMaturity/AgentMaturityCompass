@@ -1,4 +1,4 @@
-import { needsPlanReview } from "./approvalSchemas.js";
+import { approvalRequestBindingDigest, needsPlanReview } from "./approvalSchemas.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
@@ -20,6 +20,8 @@ export interface ApprovalInboxIntegrity {
 export interface ApprovalInboxItem {
   request: ApprovalRequestRecord;
   requestDigestSha256: string;
+  /** Stable A4 binding. The complete request digest above is still required for ordinary decisions. */
+  requestBindingDigestSha256?: string;
   status: ApprovalRequestStatus;
   quorum: {
     required: number;
@@ -38,6 +40,8 @@ export interface ApprovalInboxSummary {
   planReview?: "project";
   approvalRequestId: string;
   requestDigestSha256: string;
+  /** Stable A4 binding. The complete request digest above is still required for ordinary decisions. */
+  requestBindingDigestSha256?: string;
   agentId: string;
   actionClass: ApprovalRequestRecord["actionClass"];
   riskTier: ApprovalRequestRecord["riskTier"];
@@ -86,8 +90,12 @@ function fallbackStatus(request: ApprovalRequestRecord): ApprovalRequestStatus {
   return "PENDING";
 }
 
-function projectApprovalInboxItem(params: {
+export interface ApprovalInboxRead {
   workspace: string;
+  onInvalidContext?: (request: ApprovalRequestRecord) => void;
+}
+
+function projectApprovalInboxItem(params: ApprovalInboxRead & {
   request: ApprovalRequestRecord;
 }): ApprovalInboxItem {
   const decisions = listApprovalDecisions({
@@ -141,10 +149,12 @@ function projectApprovalInboxItem(params: {
   })();
   const contextValid = chainIntegrity.valid && statusError === null && context.approval !== null && context.status !== null;
   const contextError = statusError ?? context.error ?? null;
+  if (!contextValid) params.onInvalidContext?.(params.request);
 
   return {
     request: params.request,
     requestDigestSha256: sha256Hex(canonicalize(params.request)),
+    requestBindingDigestSha256: approvalRequestBindingDigest(params.request),
     status,
     quorum,
     decisions,
@@ -185,8 +195,7 @@ export function parseApprovalInboxStatus(value?: string): ApprovalRequestStatus 
   throw new Error(`Invalid approval status: ${value}`);
 }
 
-export function getApprovalInboxItem(params: {
-  workspace: string;
+export function getApprovalInboxItem(params: ApprovalInboxRead & {
   agentId?: string;
   approvalRequestId: string;
 }): ApprovalInboxItem {
@@ -196,10 +205,7 @@ export function getApprovalInboxItem(params: {
     approvalRequestId: params.approvalRequestId,
     requireValidSignature: true
   });
-  return projectApprovalInboxItem({
-    workspace: params.workspace,
-    request
-  });
+  return projectApprovalInboxItem({ ...params, request });
 }
 
 export function projectApprovalInboxSummary(item: ApprovalInboxItem): ApprovalInboxSummary {
@@ -208,6 +214,7 @@ export function projectApprovalInboxSummary(item: ApprovalInboxItem): ApprovalIn
     approvalRequestId: item.request.approvalRequestId,
     ...(needsPlanReview(item.request) ? { planReview: "project" as const } : {}),
     requestDigestSha256: item.requestDigestSha256,
+    requestBindingDigestSha256: item.requestBindingDigestSha256,
     agentId: item.request.agentId,
     actionClass: item.request.actionClass,
     riskTier: item.request.riskTier,
@@ -225,8 +232,7 @@ export function projectApprovalInboxSummary(item: ApprovalInboxItem): ApprovalIn
   };
 }
 
-export function listApprovalInbox(params: {
-  workspace: string;
+export function listApprovalInbox(params: ApprovalInboxRead & {
   agentId?: string;
   status?: ApprovalRequestStatus;
 }): ApprovalInboxItem[] {
@@ -234,7 +240,7 @@ export function listApprovalInbox(params: {
     workspace: params.workspace,
     agentId: params.agentId
   })
-    .map((request) => projectApprovalInboxItem({ workspace: params.workspace, request }))
+    .map((request) => projectApprovalInboxItem({ ...params, request }))
     .filter((row) => (params.status ? row.status === params.status : true));
 }
 

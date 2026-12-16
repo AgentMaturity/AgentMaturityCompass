@@ -65,7 +65,7 @@ describe("approval controls from the server's flag", () => {
 
 describe("one agent can have both project requests and ordinary commands", () => {
   const digest = "a".repeat(64), id = "apprreq_" + "1".repeat(32), projectId = "a4p_" + "2".repeat(32);
-  const row = { agentId: "agent", status: "PENDING", approvalRequestId: id, requestDigestSha256: digest };
+  const row = { agentId: "agent", status: "PENDING", approvalRequestId: id, requestDigestSha256: "c".repeat(64), requestBindingDigestSha256: digest };
   const project = { projectId, agentId: "agent" };
 
   it("only the project readiness entry for the exact request can identify a project decision", async () => {
@@ -77,7 +77,9 @@ describe("one agent can have both project requests and ordinary commands", () =>
     expect(accepts([])).toBe(false);
     expect(accepts([match], { ...row, agentId: "other" })).toBe(false);
     expect(accepts([match], { ...row, status: "DENIED" })).toBe(false);
-    expect(accepts([match], { ...row, requestDigestSha256: "b".repeat(64) })).toBe(false);
+    expect(accepts([match], { ...row, requestBindingDigestSha256: "b".repeat(64) })).toBe(false);
+    expect(accepts([match], { ...row, requestDigestSha256: digest, requestBindingDigestSha256: "" })).toBe(false);
+    expect(accepts([match], { ...row, requestDigestSha256: "" })).toBe(false);
     expect(accepts(["NOTE:" + id + ":" + digest])).toBe(false);
     expect(accepts([match], { ...row, approvalRequestId: "other" })).toBe(false);
     expect(accepts([match], { ...row, intentId: "intent_" + "a".repeat(32) } as typeof row)).toBe(false);

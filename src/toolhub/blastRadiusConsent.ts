@@ -1,4 +1,4 @@
-import { privateCommandOption, toolhubProgram } from "./commandArguments.js";
+import { privateToolhubCommand, toolhubProgram } from "./commandArguments.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -259,7 +259,7 @@ export function buildToolExecutedScope(params: {
     args: params.args
   });
   const program = toolhubProgram(params.toolName, params.args);
-  const command = program && !privateCommandOption(program.argv) ? [program.binary, ...program.argv].map(displayWord).join(" ") : null;
+  const command = program && !privateToolhubCommand(params.toolName, params.args, program) ? [program.binary, ...program.argv].map(displayWord).join(" ") : null;
   const method = params.toolName === "http.fetch" ? String(params.args.method ?? "GET").toUpperCase() : null;
 
   return {

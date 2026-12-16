@@ -2259,6 +2259,7 @@ components:
         planReview: { type: string, enum: [project], description: Review on the signed project declaration. The general inbox cannot decide this request. }
         approvalRequestId: { type: string, pattern: '^apprreq_' }
         requestDigestSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        requestBindingDigestSha256: { type: string, pattern: '^[a-f0-9]{64}$', description: Stable binding for A4 project approvals. }
         agentId: { type: string }
         actionClass: { type: string, enum: [READ_ONLY, WRITE_LOW, WRITE_HIGH, DEPLOY, SECURITY, FINANCIAL, NETWORK_EXTERNAL, DATA_EXPORT, IDENTITY] }
         riskTier: { type: string, enum: [low, medium, high, critical] }

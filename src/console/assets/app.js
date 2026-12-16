@@ -1758,6 +1758,7 @@ async function renderApprovals(fromEvent = false) {
     ? await apiGet(`/approvals/requests/${encodeURIComponent(selectedApprovalId)}`).then((data) => [{
         ...data.request,
         requestDigestSha256: data.requestDigestSha256,
+        requestBindingDigestSha256: data.requestBindingDigestSha256,
         status: data.status,
         quorum: data.quorum,
         decisions: data.decisions || [],
@@ -1966,7 +1967,7 @@ async function renderApprovals(fromEvent = false) {
           const reviewed = projectRequests.get(id);
           if (reviewed) {
             const found = await a4.a4EngineRequest([reviewed.projectId], id);
-            if (!found || reviewed.digest !== found.digest || reviewed.digest !== holder?.getAttribute("data-digest")) {
+            if (!found || reviewed.digest !== found.digest || reviewed.recordDigest !== holder?.getAttribute("data-digest")) {
               showError("This request changed. Reopen the project to review it. No decision was saved.");
               return;
             }

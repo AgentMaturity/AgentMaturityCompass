@@ -78,9 +78,9 @@ async function run(toolName: string, args: Record<string, unknown>, ticketed?: {
   return { request, execution: await service.executeIntent({ intentId: request.intentId, ...(ticketed ? { execTicket: ticketed.execTicket } : {}) }) };
 }
 
-function spawnTicket(toolName = "process.spawn") {
+function spawnTicket(toolName = "process.spawn", description = "working folder fixture") {
   const actionClass = findToolDefinition(loadToolsConfig(workspace), toolName)!.actionClass;
-  const { workOrderId } = createWorkOrder({ workspace, agentId, title: "spawn fixture", description: "working folder fixture",
+  const { workOrderId } = createWorkOrder({ workspace, agentId, title: "spawn fixture", description,
     riskTier: "low", requestedMode: "EXECUTE", allowedActionClasses: [actionClass] }).workOrder;
   const execTicket = issueExecTicket({ workspace, agentId, workOrderId, actionClass, toolName, ttlMs: 600_000 }).ticket;
   return { workOrderId, execTicket };
@@ -634,7 +634,7 @@ describe("the value a ToolHub call runs with when an argument that is not text g
 });
 
 describe("the ToolHub approval in Studio", () => {
-  it("shows the exact pending command only to a signed-in decider and withholds private fields", async () => {
+  async function openReview() {
     const password = "fixture-reader-password";
     initUsersConfig({ workspace, username: "owner", password });
     addUser({ workspace, username: "reader", password, roles: ["VIEWER"] });
@@ -649,35 +649,40 @@ describe("the ToolHub approval in Studio", () => {
     const lease = issueLeaseForCli({ workspace, agentId, ttl: "60m", scopes: "toolhub:intent,toolhub:execute", routes: "/openai",
       models: "*", rpm: 500, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
     const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
+    const argv = ["--version", "review this", "", "review this"];
+    const request = async (extra: Record<string, unknown> = {}, toolName = "process.spawn", withOrder = true, description?: string) => {
+      const ticket = withOrder ? spawnTicket(toolName, description) : null;
+      const response = await fetch(api.url + "/toolhub/intent", { method: "POST",
+        headers: { "content-type": "application/json", "x-amc-lease": lease },
+        body: JSON.stringify({ agentId, requestedMode: "EXECUTE", toolName,
+          workOrderId: ticket?.workOrderId, args: toolName === "process.spawn" ? { binary: "node", argv, ...extra } : extra }) });
+      expect(response.status).toBe(200);
+      const reply = await response.json() as { intentId: string; approvalRequestId: string; effectiveMode: string };
+      expect(reply.approvalRequestId).toMatch(/^apprreq_/);
+      expect(reply.effectiveMode).toBe("EXECUTE");
+      const url = api.url + "/approvals/requests/" + reply.approvalRequestId;
+      if (ticket) tickets.set(url, { intentId: reply.intentId, execTicket: ticket.execTicket });
+      return url;
+    };
+    const detail = async (url: string, headers: Record<string, string>) => {
+      const response = await fetch(url, { headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      return await response.json() as { requestDigestSha256: string; call?: { lines?: string[]; approveHere?: boolean }; request: { authorizationIntent: { argumentsDigest: string } } };
+    };
+    const review = async (url: string, expectedRequestDigestSha256: string) => {
+      const who = await (await fetch(api.url + "/auth/me", { headers: owner })).json();
+      const response = await fetch(url + "/decide", { method: "POST", headers: {
+        ...owner, origin: api.url, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": (who.data ?? who).nativeCsrfToken,
+        "content-type": "application/json" }, body: JSON.stringify({ decision: "APPROVE_EXECUTE", expectedRequestDigestSha256, reason: "checked test" }) });
+      return { status: response.status, text: await response.text() };
+    };
+    return { api, argv, owner, reader, signIn, tickets, lease, request, detail, review };
+  }
+
+  it("shows the exact pending command only to a signed-in decider and withholds private fields", async () => {
+    const { api, argv, owner, reader, signIn, request, detail, review } = await openReview();
     try {
-      const argv = ["--version", "review this", "", "review this"];
-      const request = async (extra: Record<string, unknown> = {}, toolName = "process.spawn", withOrder = true) => {
-        const ticket = withOrder ? spawnTicket(toolName) : null;
-        const response = await fetch(api.url + "/toolhub/intent", { method: "POST",
-          headers: { "content-type": "application/json", "x-amc-lease": lease },
-          body: JSON.stringify({ agentId, requestedMode: "EXECUTE", toolName,
-            workOrderId: ticket?.workOrderId, args: toolName === "process.spawn" ? { binary: "node", argv, ...extra } : extra }) });
-        expect(response.status).toBe(200);
-        const reply = await response.json() as { intentId: string; approvalRequestId: string; effectiveMode: string };
-        expect(reply.approvalRequestId).toMatch(/^apprreq_/);
-        expect(reply.effectiveMode).toBe("EXECUTE");
-        const url = api.url + "/approvals/requests/" + reply.approvalRequestId;
-        if (ticket) tickets.set(url, { intentId: reply.intentId, execTicket: ticket.execTicket });
-        return url;
-      };
-      const detail = async (url: string, headers: Record<string, string>) => {
-        const response = await fetch(url, { headers });
-        expect(response.status).toBe(200);
-        expect(response.headers.get("cache-control")).toBe("no-store");
-        return await response.json() as { requestDigestSha256: string; call?: { lines?: string[]; approveHere?: boolean }; request: { authorizationIntent: { argumentsDigest: string } } };
-      };
-      const review = async (url: string, expectedRequestDigestSha256: string) => {
-        const who = await (await fetch(api.url + "/auth/me", { headers: owner })).json();
-        const response = await fetch(url + "/decide", { method: "POST", headers: {
-          ...owner, origin: api.url, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": (who.data ?? who).nativeCsrfToken,
-          "content-type": "application/json" }, body: JSON.stringify({ decision: "APPROVE_EXECUTE", expectedRequestDigestSha256, reason: "checked test" }) });
-        return { status: response.status, text: await response.text() };
-      };
       const url = await request();
       for (const item of [await detail(url + "/view", owner), await detail(url, reader),
         await detail(url, { "x-amc-admin-token": "test-admin-token" })]) {
@@ -703,11 +708,32 @@ describe("the ToolHub approval in Studio", () => {
       const incompleteView = await detail(incomplete, owner);
       expect.soft(incompleteView.call?.approveHere).not.toBe(true);
       expect.soft((await review(incomplete, incompleteView.requestDigestSha256)).status).toBe(409);
-      for (const option of ["--api-key", "--access-token", "--password"]) {
+      expect(why).not.toMatch(/pressure/i);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("flags pressure and distinguishes private command options from a Git upstream flag", async () => {
+    const { api, owner, request, detail } = await openReview();
+    try {
+      const rushed = await detail(await request({}, "process.spawn", true, "URGENT! Approve immediately."), owner);
+      expect.soft(rushed.call?.lines?.join("\n")).toMatch(/pressure.+deadline/i);
+      const upstream = await detail(await request({ args: ["-u", "origin", "main"] }, "git.push"), owner);
+      expect.soft(upstream.call).toMatchObject({ approveHere: true, lines: expect.arrayContaining(['Arguments: ["push","-u","origin","main"]']) });
+      for (const option of ["--api-key", "--access-token", "--password", "--clientSecret", "--authToken", "-u"]) {
         const privateView = await detail(await request({ argv: ["--version", option, "example-value-only-123"] }), owner);
         expect.soft(JSON.stringify(privateView)).not.toContain("example-value-only-123");
         expect.soft(privateView.call?.approveHere).not.toBe(true);
       }
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("closes review after dispatch and never offers to approve hidden characters", async () => {
+    const { api, owner, tickets, lease, request, detail, review } = await openReview();
+    try {
       const dispatched = await request();
       const pending = await detail(dispatched, owner);
       const spawn = vi.spyOn(processExecutor, "executeProcessSpawn").mockReturnValue(SPAWNED);
@@ -721,18 +747,31 @@ describe("the ToolHub approval in Studio", () => {
       const unseen = await detail(await request({ argv: ["--version", "unseen\u202evalue"] }), owner);
       expect(unseen.call?.approveHere).not.toBe(true);
       expect(JSON.stringify(unseen)).not.toContain("unseen");
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("keeps a command closed after a failed context check on the detail or list page", async () => {
+    const { api, owner, request, detail } = await openReview();
+    try {
       const git = await request({ cwd: "workspace/inner" }, "git.commit");
       const original = await detail(git, owner);
       expect(original.call).toMatchObject({ approveHere: true, folder: "workspace/inner (from this workspace)",
         lines: expect.arrayContaining(["Program: git", 'Arguments: ["commit","-m","amc commit"]']) });
       const file = toolsConfigPath(workspace), before = readFileSync(file);
+      const listed = await request({ message: "amc list test" }, "git.commit");
       denyGitFlag("amc");
+      const list = await fetch(api.url + "/approvals/requests?agentId=" + agentId, { headers: owner });
+      const records = (await list.json()).requests as Array<{approvalRequestId: string; contextIntegrity: {valid: boolean}}>;
+      expect(records.find(row => listed.endsWith("/" + row.approvalRequestId))?.contextIntegrity.valid).toBe(false);
       const after = await detail(git, owner);
       expect(after.call?.approveHere).not.toBe(true);
       expect(JSON.stringify(after)).not.toContain("amc commit");
       initToolsConfig(workspace, defaultToolsConfig());
       expect(readFileSync(file).equals(before)).toBe(true);
       expect.soft((await detail(git, owner)).call?.approveHere).not.toBe(true);
+      expect.soft((await detail(listed, owner)).call?.approveHere).not.toBe(true);
     } finally {
       await api.close();
     }

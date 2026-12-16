@@ -356,7 +356,7 @@ function commandForReview(workspace: string, request: ApprovalRequestRecord, sou
     if (!command) return unavailable;
     if ("withheld" in command) return { withheld: ["private command settings"], digest, approveHere: false };
     const { binary, argv, cwd, reason, expires } = command;
-    if (privateCommandOption(argv)) return { withheld: ["private option"], digest, approveHere: false };
+    if (privateCommandOption(request.toolName, argv)) return { withheld: ["private option"], digest, approveHere: false };
     const raw = JSON.stringify(command);
     if (raw.length > 4096) return { unavailable: "the command is too long to show here", approveHere: false };
     const kinds = secretKinds(JSON.stringify({ command, words: argv.join(" ") }), request.toolName);
@@ -371,6 +371,9 @@ function commandForReview(workspace: string, request: ApprovalRequestRecord, sou
     const lines = ["Program: " + displayWord(binary), "Arguments: " + JSON.stringify(argv),
       "Reason given in the signed work order: " + JSON.stringify(reason), "Impact: " + details.impact,
       "Risk: " + details.risk, "Recovery: " + details.recovery, "Expires: " + new Date(expires).toISOString()];
+    if (/\b(?:urgency|urgent(?:ly)?|asap|right now|immediately|no time|without delay|can(?:not|'t) wait|skip (?:the )?review)\b/i.test(reason)) {
+      lines.unshift("Time pressure in this request. Check the deadline with the person responsible before you decide.");
+    }
     const derived = secretKinds(JSON.stringify({ lines, folder }), "");
     if (derived.length) return { withheld: derived, digest, approveHere: false };
     return { title: details.title, lines, folder, complete: true, digest, approveHere: true };

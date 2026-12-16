@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { secretRegions } from "../shield/redaction/redactSecrets.js";
 
 // Empty and repeated arguments are significant. Refuse misspelled fields, even
 // alongside a correctly spelled list, instead of silently running a default.
@@ -41,11 +42,27 @@ export function toolhubGitWords(tool: "git.status" | "git.commit" | "git.push", 
   return commandInputs[tool].parse(input).args;
 }
 
-/** Secret scanners also need word boundaries. A short value after a
- * credential option need not look like a token when seen on its own. */
-export function privateCommandOption(argv: readonly string[]): boolean {
-  const option = /^(?:--?(?:[a-z0-9]+[-_])*(?:api[-_]?key|auth(?:orization)?|bearer|cookie|credential|header|key|pass(?:word|phrase)?|secret|token|user)|-[pHu])(?:$|[=:\s])/i;
-  return argv.some(word => option.test(word) || /^(?:[a-z0-9]+_)*(?:PASSWORD|PASSPHRASE|AUTHORIZATION|COOKIE|TOKEN|SECRET|API_?KEY)=/i.test(word));
+/** Use the signed tool name for short flags. A caller choosing a binary
+ * called "git" for process.spawn does not get the Git tool's exceptions. */
+export function privateCommandOption(toolName: string, argv: readonly string[]): boolean {
+  const credential = /(?:apikey|auth(?:orization)?|bearer|cookie|credential|header|key|pass(?:word|phrase)?|secret|token|user)$/i;
+  return argv.some(word => {
+    if (toolName === "git.push" && word === "-u") return false;
+    if (toolName === "process.spawn" && /^-[pHu]/i.test(word)) return true;
+    if (!word.startsWith("-") && !/^[a-z0-9_-]+=/i.test(word)) return false;
+    const name = word.split(/[=:\s]/, 1)[0] ?? "";
+    return credential.test(name.replace(/[-_]/g, ""));
+  });
+}
+
+/** A command can appear in a receipt's arguments, its consent and the
+ * program's output (including simulated output). Decide once for all three. */
+export function privateToolhubCommand(tool: string, input: Record<string, unknown>, program = toolhubProgram(tool, input)): boolean {
+  if (!Object.hasOwn(commandInputs, tool)) return false;
+  if (!program || input.env !== undefined || input.secret !== undefined || input.credential !== undefined) return true;
+  if (privateCommandOption(tool, program.argv)) return true;
+  const words = [program.binary, ...program.argv, program.cwd ?? ""];
+  return words.some(word => secretRegions(word).length > 0) || secretRegions(words.join(" ")).length > 0;
 }
 
 /** The effective program and ordered words for both approval and evidence.

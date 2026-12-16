@@ -1868,6 +1868,7 @@ function studioSchemas(): Record<string, unknown> {
         schemaVersion: { type: "string", const: "2026-07-11" },
         approvalRequestId: { type: "string" },
         requestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        requestBindingDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Stable binding for A4 project approvals." },
         agentId: { type: "string" },
         actionClass: { type: "string", enum: ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"] },
         riskTier: { type: "string", enum: ["low", "medium", "high", "critical"] },
@@ -1898,6 +1899,7 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       properties: {
         request: { type: "object" }, requestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        requestBindingDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Stable binding for A4 project approvals." },
         decisions: { type: "array", items: { type: "object" } },
         quorum: { type: "object" },
         status: { type: "string" },

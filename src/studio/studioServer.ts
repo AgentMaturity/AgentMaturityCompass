@@ -6002,6 +6002,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      // Once any review surface observes changed rules, require a new command.
+      const onInvalidContext = toolhub.holdChangedCommand.bind(toolhub);
       if (pathname === "/approvals" && req.method === "GET") {
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
@@ -6009,7 +6011,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
         const statusFilter = parseApprovalStatus(url.searchParams.get("status") ?? undefined);
         const approvals = listApprovalInbox({
-          workspace: options.workspace,
+          workspace: options.workspace, onInvalidContext,
           agentId,
           status: statusFilter
         })
@@ -6034,7 +6036,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, searchApprovalActivity({
-          workspace: options.workspace,
+          workspace: options.workspace, onInvalidContext,
           agentId,
           filters
         }));
@@ -6052,6 +6054,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 404, { error: "approval not found" });
           return;
         }
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, onInvalidContext });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,
@@ -6089,13 +6092,12 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         });
         if (observed?.approvalEvent) emitOrgEvent(observed.approvalEvent, orgNodeIdsForAgent(found.agentId));
         const inbox = getApprovalInboxItem({
-          workspace: options.workspace,
+          workspace: options.workspace, onInvalidContext,
           agentId: found.agentId,
           approvalRequestId: approvalId
         });
-        if (inbox.requestIntegrity.valid && !inbox.contextIntegrity.valid) toolhub.holdChangedCommand(inbox.request);
         res.setHeader("Cache-Control", "no-store"); json(res, 200, { // the call shown to a decider is not kept by a browser or proxy
-          request: inbox.request, requestDigestSha256: inbox.requestDigestSha256,
+          request: inbox.request, requestDigestSha256: inbox.requestDigestSha256, requestBindingDigestSha256: inbox.requestBindingDigestSha256,
           // A list or an unverified record must never carry a live command.
           ...(approvalRequestMatch[2] || !inbox.requestIntegrity.valid || !inbox.chainIntegrity.valid || !inbox.contextIntegrity.valid
             ? {} : (await import("../evidence/sessionAudit.js")).approvalCallField(options.workspace, inbox.request, inbox.status, auth, toolhub)),
@@ -6221,6 +6223,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, leaseCheck.status, { error: leaseCheck.error });
           return;
         }
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, onInvalidContext });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,

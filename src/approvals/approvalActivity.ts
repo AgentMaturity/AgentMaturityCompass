@@ -8,6 +8,7 @@ import {
   getApprovalInboxItem,
   parseApprovalInboxStatus,
   projectApprovalInboxSummary,
+  type ApprovalInboxRead,
   type ApprovalInboxSummary
 } from "./approvalInbox.js";
 
@@ -212,8 +213,7 @@ function emptyResult(params: {
   };
 }
 
-export function searchApprovalActivity(params: {
-  workspace: string;
+export function searchApprovalActivity(params: ApprovalInboxRead & {
   agentId: string;
   filters: ApprovalActivityFilters;
 }): ApprovalActivityResult {
@@ -238,7 +238,8 @@ export function searchApprovalActivity(params: {
       .map((request) => projectApprovalInboxSummary(getApprovalInboxItem({
         workspace: params.workspace,
         agentId: params.agentId,
-        approvalRequestId: request.approvalRequestId
+        approvalRequestId: request.approvalRequestId,
+        onInvalidContext: params.onInvalidContext
       })))
       .filter((row) => params.filters.status === null || row.status === params.filters.status)
       .sort((a, b) => {

@@ -7,6 +7,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
+import { defaultGatewayConfig, saveGatewayConfig, signGatewayConfig } from "../src/gateway/config.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createWorkOrder } from "../src/workorders/workorderEngine.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
@@ -247,6 +248,8 @@ describe("what the ToolHub reviewer and the receipt can distinguish", () => {
     expect(scope("git.commit", { message: "two  spaces" }).command).toBe('git commit -m "two  spaces"');
     expect(scope("git.push", { args: ["one", "two", "", "two"] }).command).toBe('git push one two "" two');
     expect(scope("process.spawn", { binary: "node", argv: ["--api-key", "fixture-private-value"] }).command).toBeNull();
+    expect(scope("git.push", { args: ["-u", "origin", "main"] }).command).toBe("git push -u origin main");
+    expect(scope("process.spawn", { binary: "node", argv: ["--clientSecret", "fixture-private"] }).command).toBeNull();
     expect(() => scope("git.commit", { args: [[]] })).not.toThrow();
     expect(scope("git.commit", { args: [[]] }).command).toBeNull();
   });
@@ -261,4 +264,53 @@ describe("what the ToolHub reviewer and the receipt can distinguish", () => {
     expect(consent.consentPrompt).not.toContain("private phrase");
     expect(consent.consentPrompt).not.toMatch(/[\n\u202e]/u);
   });
+});
+
+test("a simulation protects both copies of a private command and hashes the stored consent", async () => {
+  const workspace = newWorkspace();
+  const service = new ToolHubService(workspace);
+  const fake = "sk-" + "fictionalFixtureOnly123";
+  const config = defaultGatewayConfig();
+  config.redaction.jsonPathsDenylist.push("$.args.message");
+  saveGatewayConfig(workspace, config);
+  signGatewayConfig(workspace);
+  const privateValues = [fake, "fixture-password", "short-fixture", "private-env-only", "label-is-private"];
+  const cases = [
+    { toolName: "git.commit", args: { message: "review " + fake } },
+    { toolName: "git.commit", args: { message: "label-is-private" } },
+    { toolName: "git.push", args: { args: ["https://fixture:fixture-password@example.invalid/repo"] } },
+    { toolName: "process.spawn", args: { binary: "node", argv: ["--clientSecret", "short-fixture"] } },
+    { toolName: "process.spawn", args: { binary: "node", argv: ["--version"], env: { EXAMPLE: "private-env-only" } } }
+  ];
+  try {
+    for (const item of cases) {
+      const intent = service.createIntent({ ...item, initiator: "privacy-fixture", agentId: "default", requestedMode: "SIMULATE" });
+      const result = await service.executeIntent({ intentId: intent.intentId });
+      expect(result.allowed).toBe(true);
+      expect(result.effectiveMode).toBe("SIMULATE");
+      const ledger = openLedger(workspace);
+      try {
+        const action = ledger.getEventsBetween(0, Date.now()).find(row => row.event_type === "tool_action" &&
+          JSON.parse(row.meta_json).intentId === intent.intentId);
+        expect(action).toBeDefined();
+        const payload = JSON.parse(action!.payload_inline ?? "{}");
+        const metadata = JSON.parse(action!.meta_json);
+        for (const value of privateValues) {
+          expect.soft(action!.payload_inline).not.toContain(value);
+          expect.soft(action!.meta_json).not.toContain(value);
+        }
+        const resultRow = ledger.getEventsBetween(0, Date.now()).find(row => row.event_type === "tool_result" &&
+          JSON.parse(row.meta_json).intentId === intent.intentId);
+        expect(resultRow).toBeDefined();
+        for (const value of privateValues) {
+          expect.soft(resultRow!.payload_inline).not.toContain(value);
+          expect.soft(resultRow!.meta_json).not.toContain(value);
+        }
+        expect.soft(metadata.bodyRedacted).toBe(true);
+        expect.soft(metadata.blastRadiusConsent).toEqual(payload.blastRadiusConsent);
+        expect.soft(metadata.blastRadiusConsentHash).toBe(hashToolBlastRadiusConsent(payload.blastRadiusConsent));
+        expect.soft(payload.blastRadiusConsentHash).toBe(metadata.blastRadiusConsentHash);
+      } finally { ledger.close(); }
+    }
+  } finally { service.close(); }
 });

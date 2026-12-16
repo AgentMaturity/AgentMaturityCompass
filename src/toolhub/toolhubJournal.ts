@@ -13,7 +13,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import type { ToolBlastRadiusConsent } from "./blastRadiusConsent.js";
-import { appendToolEvidenceWithReceipt, redactedEvidenceValue } from "./toolhubReceipts.js";
+import { appendToolEvidenceWithReceipt, toolEvidencePrivacy } from "./toolhubReceipts.js";
 import type { ToolDefinition } from "./toolsSchema.js";
 
 /**
@@ -230,17 +230,16 @@ export function openToolhubExecutionEvidence(input: EvidenceInput, actionMetadat
   let resultReceipt: string | undefined;
   let closed = false;
   let sealed = false;
-  // The consent quotes argument paths; in an opted-in workspace its meta copy and digest are over the redacted copy.
-  const blastRadiusConsent = redactedEvidenceValue(input.workspace, input.blastRadiusConsent);
+  const { privateCommand, blastRadiusConsent } = toolEvidencePrivacy(input.workspace, input.toolName, input.args, input.blastRadiusConsent);
   const blastRadiusConsentHash = sha256Hex(canonicalize(blastRadiusConsent));
   const common = { executionId: input.executionId, intentId: input.intentId, requestedMode: input.requestedMode,
     effectiveMode: input.effectiveMode, actionClass: input.actionClass, approvalId: input.approvalId, blastRadiusConsentHash };
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-toolhub", binarySha256: "toolhub" });
     const action = appendToolEvidenceWithReceipt({ ledger, workspace: input.workspace, sessionId, agentId: input.agentId,
-      toolName: input.toolName, eventType: "tool_action", extraMeta: { ...common, execTicketValid: input.execTicketValid,
+      toolName: input.toolName, eventType: "tool_action", privateCommand, extraMeta: { ...common, execTicketValid: input.execTicketValid,
         approvalDecisionReceiptId: input.approvalDecisionReceiptId, blastRadiusConsent, ...actionMetadata },
-      payload: { ...common, args: input.args, workOrderId: input.workOrderId, execTicketProvided: input.execTicketProvided,
+      payload: { ...common, args: privateCommand ? "[REDACTED]" : input.args, workOrderId: input.workOrderId, execTicketProvided: input.execTicketProvided,
         execTicketValid: input.execTicketValid, approvalDecisionReceiptId: input.approvalDecisionReceiptId,
         blastRadiusConsent, ...actionMetadata } });
     eventIds.push(action.eventId);
@@ -250,8 +249,8 @@ export function openToolhubExecutionEvidence(input: EvidenceInput, actionMetadat
       recordResult(outcome: ToolhubOutcome) {
         const success = outcome.state === "outcome_unknown" ? null : outcome.bodySucceeded;
         const result = appendToolEvidenceWithReceipt({ ledger, workspace: input.workspace, sessionId, agentId: input.agentId,
-          toolName: input.toolName, eventType: "tool_result", extraMeta: common,
-          payload: { ...common, simulated: input.effectiveMode !== "EXECUTE", success, result: outcome.result, denied: false,
+          toolName: input.toolName, eventType: "tool_result", privateCommand, extraMeta: common,
+          payload: { ...common, simulated: input.effectiveMode !== "EXECUTE", success, result: privateCommand ? "[REDACTED]" : outcome.result, denied: false,
             state: outcome.state, effect: outcome.effect, reasonCode: outcome.reasonCode } });
         eventIds.push(result.eventId);
         resultReceipt = result.receipt;
