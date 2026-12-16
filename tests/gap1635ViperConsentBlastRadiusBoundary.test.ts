@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { issueLeaseForCli } from "../src/leases/leaseCli.js";
+import { startStudioApiServer } from "../src/studio/studioServer.js";
+
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
@@ -313,4 +316,45 @@ test("a simulation protects both copies of a private command and hashes the stor
       } finally { ledger.close(); }
     }
   } finally { service.close(); }
+});
+
+test("Studio hides private command copies on simulation and later reads, while keeping a safe preview", async () => {
+  const workspace = newWorkspace();
+  const gateway = defaultGatewayConfig();
+  gateway.redaction.jsonPathsDenylist.push("$.args.message");
+  saveGatewayConfig(workspace, gateway);
+  signGatewayConfig(workspace);
+  const agentId = "default";
+  const lease = (scopes: string) => issueLeaseForCli({ workspace, agentId, scopes, ttl: "30m", routes: "/openai",
+    models: "*", rpm: 100, tpm: 100_000, maxCostUsdPerDay: null }).token;
+  const reader = lease("toolhub:intent"), writer = lease("toolhub:intent,toolhub:execute");
+  const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
+  const post = async (route: string, body: object) => {
+    const response = await fetch(api.url + "/toolhub/" + route, { method: "POST",
+      headers: { "content-type": "application/json", "x-amc-lease": writer }, body: JSON.stringify(body) });
+    expect(response.status).toBe(200);
+    return await response.json();
+  };
+  try {
+    for (const { toolName, args, hidden } of [
+      { toolName: "git.commit", args: { message: "unpublished-fixture-title" }, hidden: "unpublished-fixture-title" },
+      { toolName: "process.spawn", args: { binary: "node", argv: ["--clientSecret", "fictional-option"] }, hidden: "fictional-option" },
+      { toolName: "process.spawn", args: { binary: "node", argv: ["--version"] }, hidden: null }
+    ]) {
+      const intent = await post("intent", { agentId, requestedMode: "SIMULATE", toolName, args });
+      const response = await post("execute", { intentId: intent.intentId });
+      expect(response).toMatchObject({ allowed: true, effectiveMode: "SIMULATE" });
+      const saved = await fetch(api.url + "/toolhub/executions/" + response.executionId, { headers: { "x-amc-lease": reader } });
+      expect(saved.status).toBe(200);
+      const record = await saved.json();
+      expect(record.result).toEqual(response.result);
+      if (hidden) {
+        for (const view of [intent, response, record]) expect.soft(JSON.stringify(view)).not.toContain(hidden);
+        expect.soft(response.result).toMatchObject({ redacted: true, code: 0 });
+      } else {
+        expect(response.result.stdout).toContain("SIMULATE node --version");
+        expect(response.blastRadiusConsent.executedScope.command).toBe("node --version");
+      }
+    }
+  } finally { await api.close(); }
 });

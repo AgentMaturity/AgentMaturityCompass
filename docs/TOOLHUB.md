@@ -132,7 +132,7 @@ Studio stops offering a vote after dispatch starts or the reviewer has already v
 
 If the request urges you to hurry, check the deadline with the person responsible. Studio flags common pressure phrases. You still decide whether there is enough evidence to act.
 
-AMC hides command details and output in saved receipts when it detects private arguments or a rule masks a command input. A hidden result needs a separate check. Keep personal information and credentials out of examples, work orders and command arguments.
+When AMC detects private arguments or a rule hides a command input, it also hides the command output in receipts, simulation previews, execution responses and history. The response marks the result with `redacted: true` and keeps the numeric exit code when available. A hidden result needs a separate check. Keep personal information and credentials out of examples, work orders and command arguments.
 
 An approval gives permission for the specific request. AMC checks it again at execution. A signed receipt can show which words AMC recorded. Review the actual result before relying on it.
 

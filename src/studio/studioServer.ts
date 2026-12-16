@@ -1046,7 +1046,7 @@ async function writeConsoleSnapshot(workspace: string, beforePublish: () => void
   return publishConsoleSnapshotAsync(workspace, payload, beforePublish);
 }
 
-function pickAgentApproval(workspace: string, approvalId: string): { agentId: string; approval: ReturnType<typeof loadApprovalRequestRecord> } | null {
+function findVerifiedApproval(workspace: string, approvalId: string): { agentId: string; approval: ReturnType<typeof loadApprovalRequestRecord> } | null {
   const candidates = new Set<string>(listAgents(workspace).map((agent) => agent.id));
   candidates.add("default");
   for (const agentId of candidates) {
@@ -1088,6 +1088,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     await passportStartup.initialize();
   }
   const toolhub = recoveryHead ? undefined : new ToolHubService(options.workspace);
+  function pickAgentApproval(workspace: string, approvalId: string) {
+    const found = findVerifiedApproval(workspace, approvalId);
+    if (!found) toolhub?.commandReviews.onUnavailableRequest(approvalId);
+    return found;
+  }
   const nativeTaskService = recoveryHead ? undefined : createNativeTaskService({ workspace: options.workspace });
   const orgSse = new OrgSseHub();
   const orgStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and principal, counted at the route (src/org is not edited)
@@ -6003,7 +6008,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       // Once any review surface observes changed rules, require a new command.
-      const onInvalidContext = toolhub.holdChangedCommand.bind(toolhub);
+      const review = toolhub.commandReviews;
       if (pathname === "/approvals" && req.method === "GET") {
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
@@ -6011,7 +6016,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
         const statusFilter = parseApprovalStatus(url.searchParams.get("status") ?? undefined);
         const approvals = listApprovalInbox({
-          workspace: options.workspace, onInvalidContext,
+          workspace: options.workspace, ...review,
           agentId,
           status: statusFilter
         })
@@ -6036,7 +6041,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, searchApprovalActivity({
-          workspace: options.workspace, onInvalidContext,
+          workspace: options.workspace, ...review,
           agentId,
           filters
         }));
@@ -6054,7 +6059,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 404, { error: "approval not found" });
           return;
         }
-        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, onInvalidContext });
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, ...review });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,
@@ -6092,7 +6097,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         });
         if (observed?.approvalEvent) emitOrgEvent(observed.approvalEvent, orgNodeIdsForAgent(found.agentId));
         const inbox = getApprovalInboxItem({
-          workspace: options.workspace, onInvalidContext,
+          workspace: options.workspace, ...review,
           agentId: found.agentId,
           approvalRequestId: approvalId
         });
@@ -6223,7 +6228,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, leaseCheck.status, { error: leaseCheck.error });
           return;
         }
-        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, onInvalidContext });
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, ...review });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,

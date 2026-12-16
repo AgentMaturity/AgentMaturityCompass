@@ -25,11 +25,17 @@ export function publishedDigest(readiness, approvalRequestId) {
   return null;
 }
 
+function pendingProjectRequest(row, project) {
+  if (row.status !== "PENDING" || !row.requestDigestSha256 || !row.requestBindingDigestSha256) return false;
+  if (!row.intentId || row.intentId.startsWith("resolve:")) return true;
+  const id = a4ProjectOf(row.intentId);
+  return id !== null && (!project || id === project.projectId);
+}
+
 /** A project can share its agent with unrelated tools. Check the project’s
  * published request and digest, including on a summary row without an intent. */
 export function publishedProjectRequest(row, project, readiness) {
-  if (row.status !== "PENDING" || row.agentId !== project.agentId || !row.requestDigestSha256 || !row.requestBindingDigestSha256) return false;
-  if (row.intentId && !row.intentId.startsWith("resolve:") && a4ProjectOf(row.intentId) !== project.projectId) return false;
+  if (row.agentId !== project.agentId || !pendingProjectRequest(row, project)) return false;
   return publishedDigest(readiness, row.approvalRequestId) === row.requestBindingDigestSha256;
 }
 
@@ -44,8 +50,7 @@ async function approvalReadiness(projectId) {
 
 export async function projectApprovalRequests(rows, projects, defaultAgent) {
   const verified = new Map();
-  const pending = rows.filter(row => row.status === "PENDING" && row.requestDigestSha256 && row.requestBindingDigestSha256 &&
-    (!row.intentId || a4ProjectOf(row.intentId) || row.intentId.startsWith("resolve:")));
+  const pending = rows.filter(row => pendingProjectRequest(row));
   for (const project of projects) {
     const related = pending.filter(row => (row.agentId || defaultAgent) === project.agentId);
     if (!related.length) continue;

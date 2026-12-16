@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addUser, authenticateUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
 
+import { approvalConsumptionPaths } from "../src/approvals/approvalChainStore.js";
+
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
@@ -752,29 +754,70 @@ describe("the ToolHub approval in Studio", () => {
     }
   });
 
-  it("keeps a command closed after a failed context check on the detail or list page", async () => {
-    const { api, owner, request, detail } = await openReview();
+  const readingRoutes = ["detail", "view", "activity", "inbox", "legacy", "agent"] as const;
+  function readPath(route: typeof readingRoutes[number], url: string) {
+    const id = url.slice(url.lastIndexOf("/") + 1);
+    switch (route) {
+      case "detail": return url;
+      case "view": return url + "/view";
+      case "activity": return "/approvals/requests?agentId=" + agentId;
+      case "inbox": return "/approvals?agentId=" + agentId;
+      case "legacy": return "/approvals/" + id;
+      case "agent": return "/agent/approvals/" + id + "/status";
+    }
+  }
+
+  it.each(readingRoutes)("the %s route holds its own command when signed settings change", async route => {
+    const { api, lease, owner, request, detail } = await openReview();
     try {
       const git = await request({ cwd: "workspace/inner" }, "git.commit");
       const original = await detail(git, owner);
       expect(original.call).toMatchObject({ approveHere: true, folder: "workspace/inner (from this workspace)",
         lines: expect.arrayContaining(["Program: git", 'Arguments: ["commit","-m","amc commit"]']) });
       const file = toolsConfigPath(workspace), before = readFileSync(file);
-      const listed = await request({ message: "amc list test" }, "git.commit");
       denyGitFlag("amc");
-      const list = await fetch(api.url + "/approvals/requests?agentId=" + agentId, { headers: owner });
-      const records = (await list.json()).requests as Array<{approvalRequestId: string; contextIntegrity: {valid: boolean}}>;
-      expect(records.find(row => listed.endsWith("/" + row.approvalRequestId))?.contextIntegrity.valid).toBe(false);
-      const after = await detail(git, owner);
-      expect(after.call?.approveHere).not.toBe(true);
-      expect(JSON.stringify(after)).not.toContain("amc commit");
+      const observed = await fetch(new URL(readPath(route, git), api.url), {
+        headers: route === "agent" ? { "x-amc-lease": lease } : owner });
+      expect(observed.status).toBe(200);
+      const text = await observed.text();
+      expect(text).not.toContain("amc commit");
+      if (route === "activity") expect(JSON.parse(text).requests[0].contextIntegrity.valid).toBe(false);
       initToolsConfig(workspace, defaultToolsConfig());
       expect(readFileSync(file).equals(before)).toBe(true);
-      expect.soft((await detail(git, owner)).call?.approveHere).not.toBe(true);
-      expect.soft((await detail(listed, owner)).call?.approveHere).not.toBe(true);
-    } finally {
-      await api.close();
-    }
+      expect((await detail(git, owner)).call?.approveHere).not.toBe(true);
+    } finally { await api.close(); }
+  });
+
+  it.each([...readingRoutes, "decide", "execute"] as const)("a broken request signature seen by %s cannot reopen after repair", async route => {
+    const { api, lease, owner, tickets, request, detail, review } = await openReview();
+    try {
+      const url = await request();
+      const untouched = await request();
+      const approvalRequestId = url.slice(url.lastIndexOf("/") + 1);
+      const before = await detail(url, owner);
+      expect(before.call?.approveHere).toBe(true);
+      const sidecar = approvalConsumptionPaths({ workspace, agentId, approvalRequestId }).request + ".sig";
+      const signature = readFileSync(sidecar);
+      try {
+        writeFileSync(sidecar, "{}");
+        if (route === "decide") {
+          expect((await review(url, before.requestDigestSha256)).status).toBeGreaterThanOrEqual(400);
+        } else if (route === "execute") {
+          const response = await fetch(api.url + "/toolhub/execute", { method: "POST",
+            headers: { "x-amc-lease": lease, "content-type": "application/json" },
+            body: JSON.stringify({ intentId: tickets.get(url)!.intentId, approvalRequestId }) });
+          expect(await response.json()).toMatchObject({ allowed: false });
+        } else {
+          const observed = await fetch(new URL(readPath(route, url), api.url), {
+            headers: route === "agent" ? { "x-amc-lease": lease } : owner });
+          expect(observed.status).toBe(route === "inbox" || route === "activity" ? 200 : 404);
+          expect(await observed.text()).not.toContain("review this");
+        }
+      } finally { writeFileSync(sidecar, signature); }
+      expect.soft((await detail(url, owner)).call?.approveHere).not.toBe(true);
+      expect.soft((await review(url, before.requestDigestSha256)).status).toBe(409);
+      expect((await detail(untouched, owner)).call?.approveHere).toBe(true);
+    } finally { await api.close(); }
   });
 });
 

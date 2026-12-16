@@ -221,6 +221,7 @@ export function searchApprovalActivity(params: ApprovalInboxRead & {
     workspace: params.workspace,
     agentId: params.agentId
   });
+  params.onInventory?.(params.agentId, inventory.requests);
   if (!inventory.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory });
   }
@@ -239,7 +240,8 @@ export function searchApprovalActivity(params: ApprovalInboxRead & {
         workspace: params.workspace,
         agentId: params.agentId,
         approvalRequestId: request.approvalRequestId,
-        onInvalidContext: params.onInvalidContext
+        onInvalidContext: params.onInvalidContext,
+        onUnavailableRequest: params.onUnavailableRequest
       })))
       .filter((row) => params.filters.status === null || row.status === params.filters.status)
       .sort((a, b) => {
@@ -261,6 +263,7 @@ export function searchApprovalActivity(params: ApprovalInboxRead & {
     workspace: params.workspace,
     agentId: params.agentId
   });
+  params.onInventory?.(params.agentId, inventoryAfterProjection.requests);
   if (!inventoryAfterProjection.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory: inventoryAfterProjection });
   }

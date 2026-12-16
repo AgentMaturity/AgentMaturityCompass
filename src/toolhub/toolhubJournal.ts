@@ -244,7 +244,7 @@ export function openToolhubExecutionEvidence(input: EvidenceInput, actionMetadat
         blastRadiusConsent, ...actionMetadata } });
     eventIds.push(action.eventId);
     return {
-      ledger, sessionId, eventIds, actionReceipt: action.receipt,
+      ledger, sessionId, eventIds, privateCommand, actionReceipt: action.receipt,
       get resultReceipt() { return resultReceipt; },
       recordResult(outcome: ToolhubOutcome) {
         const success = outcome.state === "outcome_unknown" ? null : outcome.bodySucceeded;

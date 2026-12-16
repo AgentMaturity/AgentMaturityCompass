@@ -1,4 +1,5 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { commandReviewHolds } from "./commandReview.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { commandInputs, toolhubProgram } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
@@ -18,7 +19,7 @@ import {
   findToolDefinition,
   loadVerifiedToolsConfigSnapshot
 } from "./toolhubValidators.js";
-import { redactedEvidenceValue, toolEvidencePrivacy } from "./toolhubReceipts.js";
+import { executionView, redactedEvidenceValue, toolEvidencePrivacy } from "./toolhubReceipts.js";
 import {
   buildToolBlastRadiusConsent,
   buildToolExecutedScope,
@@ -241,15 +242,8 @@ export class ToolHubService {
     return { trusted: true, tool };
   }
 
-  /** A verified request refers to its original rules. Replacing a file later
-   * cannot reopen a command whose review already failed a context check. */
-  holdChangedCommand(request: ApprovalRequestRecord): void {
-    const intent = this.intents.get(request.intentId);
-    if (intent && Object.hasOwn(commandInputs, intent.request.toolName) && intent.request.agentId === request.agentId &&
-        intent.approvalRequestId === request.approvalRequestId) {
-      intent.settingsRefusal = "The settings for this request could not be verified. Request this action again.";
-    }
-  }
+  readonly commandReviews = commandReviewHolds(this.intents);
+  readonly holdChangedCommand = this.commandReviews.onInvalidContext;
 
   /** Only the in-memory request that produced this exact signed review can
    * supply a command. Never forward caller metadata or an environment. */
@@ -701,7 +695,8 @@ export class ToolHubService {
             }).quorum
           : undefined,
       guardReceipt,
-      blastRadiusConsent
+      ...(Object.hasOwn(commandInputs, input.toolName) && toolEvidencePrivacy(this.workspace, input.toolName, input.args, blastRadiusConsent).privateCommand
+        ? {} : { blastRadiusConsent })
     };
     beforePublish?.(); return structuredClone(response);
   }
@@ -786,6 +781,8 @@ export class ToolHubService {
           expectedActionClass: intent.actionClass
         });
         if (!approvalCheck.ok) {
+          if (approvalCheck.status === null && approvalRef === intent.approvalRequestId)
+            this.commandReviews.onUnavailableRequest(approvalRef, intent.request.agentId);
           const replay = approvalCheck.status === "CONSUMED";
           return this.auditDenied(
             intent,
@@ -915,11 +912,12 @@ export class ToolHubService {
         catch { return { executionId, agentId: intent.request.agentId, allowed: false, effectiveMode,
           result: outcome.result, reasons: [outcome.reasonCode], action: { ...outcome.action, evidenceComplete: false } }; }
       }
+      const view = executionView(evidence?.privateCommand ?? Object.hasOwn(commandInputs, tool.name), outcome.result, blastRadiusConsent);
       this.executions.set(executionId, { executionId, ts: Date.now(), intentId: intent.intentId, agentId: intent.request.agentId,
-        toolName: tool.name, requestedMode, effectiveMode, allowed: true, reasons, result: outcome.result, eventIds: evidence?.eventIds ?? [] });
-      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, result: outcome.result, reasons,
+        toolName: tool.name, requestedMode, effectiveMode, allowed: true, reasons, result: view.result, eventIds: evidence?.eventIds ?? [] });
+      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, ...view, reasons,
         action: outcome.action, actionReceipt: evidence?.actionReceipt, resultReceipt: evidence?.resultReceipt,
-        blastRadiusReceipt: evidence?.actionReceipt, blastRadiusConsent };
+        blastRadiusReceipt: evidence?.actionReceipt };
     }
     if (approvalUsedId) {
       // Non-journaled compatibility path, reached with an approval only when the call was downgraded to SIMULATE.
@@ -936,10 +934,11 @@ export class ToolHubService {
       evidence.recordResult(simulate
         ? { state: "completed", effect: null, reasonCode: "completed", result: resultPayload, bodySucceeded: true }
         : classifyToolhubOutcome(intent.actionClass, resultPayload));
+      const view = executionView(evidence.privateCommand, resultPayload, blastRadiusConsent);
       this.executions.set(executionId, { executionId, ts: Date.now(), intentId: intent.intentId, agentId: intent.request.agentId,
-        toolName: intent.request.toolName, requestedMode, effectiveMode, allowed: true, reasons, result: resultPayload, eventIds: evidence.eventIds });
-      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, result: resultPayload,
-        actionReceipt: evidence.actionReceipt, resultReceipt: evidence.resultReceipt, blastRadiusReceipt: evidence.actionReceipt, blastRadiusConsent, reasons };
+        toolName: intent.request.toolName, requestedMode, effectiveMode, allowed: true, reasons, result: view.result, eventIds: evidence.eventIds });
+      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, ...view,
+        actionReceipt: evidence.actionReceipt, resultReceipt: evidence.resultReceipt, blastRadiusReceipt: evidence.actionReceipt, reasons };
     } finally { evidence.close(); }
   }
 

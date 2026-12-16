@@ -71,7 +71,8 @@ export function redactedEvidenceValue(workspace: string, value: unknown): unknow
  * simulation). A rule hiding one argument must cover the other copies, too. */
 export function toolEvidencePrivacy(workspace: string, toolName: string, args: Record<string, unknown>, consent?: ToolBlastRadiusConsent) {
   const privateCommand = Object.hasOwn(commandInputs, toolName) &&
-    (privateToolhubCommand(toolName, args) || redactToolPayload(workspace, { args, blastRadiusConsent: consent }).wasRedacted);
+    (privateToolhubCommand(toolName, args) || redactToolPayload(workspace, { args, blastRadiusConsent: consent }).wasRedacted ||
+      (consent !== undefined && redactToolPayload(workspace, JSON.stringify(consent)).wasRedacted));
   if (!consent) return { privateCommand, blastRadiusConsent: undefined };
   const hidden = { resources: [MARKER], accounts: [MARKER] };
   const visible = privateCommand ? {
@@ -84,6 +85,19 @@ export function toolEvidencePrivacy(workspace: string, toolName: string, args: R
   const blastRadiusConsent = wrapped && typeof wrapped === "object" && "blastRadiusConsent" in wrapped
     ? wrapped.blastRadiusConsent : MARKER;
   return { privateCommand, blastRadiusConsent };
+}
+
+/** The immediate result and the execution history share this view. Keep the
+ * exit status for callers, but never copy private argv out of a preview or program. */
+export function executionView(privateCommand: boolean, result: Record<string, unknown>, blastRadiusConsent: ToolBlastRadiusConsent) {
+  if (!privateCommand) return { result, blastRadiusConsent };
+  return {
+    result: {
+      redacted: true, stdout: MARKER, stderr: MARKER,
+      ...(typeof result.code === "number" ? { code: result.code } : {}),
+      ...(result.outcomeUnknown === true ? { outcomeUnknown: true } : {})
+    }
+  };
 }
 
 function redactReadResult(workspace: string, payload: Record<string, unknown>, cap: number) {

@@ -17,11 +17,15 @@ export interface ApprovalInboxIntegrity {
   reasonCode: string | null;
 }
 
-export interface ApprovalInboxItem {
-  request: ApprovalRequestRecord;
+interface RequestDigests {
+  /** Studio submits the complete request digest from the ordinary inbox. */
   requestDigestSha256: string;
-  /** Stable A4 binding. The complete request digest above is still required for ordinary decisions. */
+  /** A4 uses the stable binding. The general decision route can verify either digest. */
   requestBindingDigestSha256?: string;
+}
+
+export interface ApprovalInboxItem extends RequestDigests {
+  request: ApprovalRequestRecord;
   status: ApprovalRequestStatus;
   quorum: {
     required: number;
@@ -35,13 +39,10 @@ export interface ApprovalInboxItem {
   executionReady: boolean;
 }
 
-export interface ApprovalInboxSummary {
+export interface ApprovalInboxSummary extends RequestDigests {
   schemaVersion: "2026-07-11";
   planReview?: "project";
   approvalRequestId: string;
-  requestDigestSha256: string;
-  /** Stable A4 binding. The complete request digest above is still required for ordinary decisions. */
-  requestBindingDigestSha256?: string;
   agentId: string;
   actionClass: ApprovalRequestRecord["actionClass"];
   riskTier: ApprovalRequestRecord["riskTier"];
@@ -93,6 +94,8 @@ function fallbackStatus(request: ApprovalRequestRecord): ApprovalRequestStatus {
 export interface ApprovalInboxRead {
   workspace: string;
   onInvalidContext?: (request: ApprovalRequestRecord) => void;
+  onUnavailableRequest?: (approvalRequestId: string, agentId?: string) => void;
+  onInventory?: (agentId: string, trusted: readonly ApprovalRequestRecord[]) => void;
 }
 
 function projectApprovalInboxItem(params: ApprovalInboxRead & {
@@ -199,12 +202,13 @@ export function getApprovalInboxItem(params: ApprovalInboxRead & {
   agentId?: string;
   approvalRequestId: string;
 }): ApprovalInboxItem {
-  const request = loadApprovalRequestRecord({
-    workspace: params.workspace,
-    agentId: params.agentId,
-    approvalRequestId: params.approvalRequestId,
-    requireValidSignature: true
-  });
+  let request: ApprovalRequestRecord;
+  try {
+    request = loadApprovalRequestRecord({ ...params, requireValidSignature: true });
+  } catch (error) {
+    params.onUnavailableRequest?.(params.approvalRequestId, params.agentId);
+    throw error;
+  }
   return projectApprovalInboxItem({ ...params, request });
 }
 
@@ -236,11 +240,9 @@ export function listApprovalInbox(params: ApprovalInboxRead & {
   agentId?: string;
   status?: ApprovalRequestStatus;
 }): ApprovalInboxItem[] {
-  return listApprovalRequests({
-    workspace: params.workspace,
-    agentId: params.agentId
-  })
-    .map((request) => projectApprovalInboxItem({ ...params, request }))
+  const trusted = listApprovalRequests({ workspace: params.workspace, agentId: params.agentId });
+  if (params.agentId) params.onInventory?.(params.agentId, trusted);
+  return trusted.map((request) => projectApprovalInboxItem({ ...params, request }))
     .filter((row) => (params.status ? row.status === params.status : true));
 }
 
