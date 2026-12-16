@@ -1,11 +1,12 @@
 import { esc, recordDetails } from "./pageKit.js";
 import { visible } from "./hpKit.js";
+import { HOST_MODE_SCORE_NOTE } from "./hostModeActions.js";
 
 const id = value => typeof value === "string" && value.trim().length > 0;
 const text = value => esc(visible(value));
 
 /** A false trigger also covers a check that never ran. Only describe a clean comparison for an explicit pair. */
-export function driftResult(agentId, result) {
+export function driftResult(agentId, result, pathname = "") {
   if (!result || result.agentId !== agentId || !Array.isArray(result.reasons) || !result.reasons.every(id)
     || typeof result.triggered !== "boolean") {
     return '<p class="status-bad">No comparison available. The result could not be matched to this agent. Refresh the page and check again.</p>';
@@ -21,6 +22,9 @@ export function driftResult(agentId, result) {
       ${id(incidentId) ? `Incident <code>${text(incidentId)}</code>.` : ""}</p>${reasonsList}${details}`;
   }
   if (reasons.length === 1 && /^not enough (?:previous )?runs for drift comparison$/.test(reasons[0])) {
+    if (pathname.startsWith("/w/")) {
+      return `<h3>Two full scores are needed</h3><p>${esc(HOST_MODE_SCORE_NOTE)} Collect new evidence before scoring again.</p>${details}`;
+    }
     return `<h3>Two full scores are needed</h3><p>There is no comparison yet. Choose <strong>Run the full score</strong> on My agent.
       Collect new evidence before scoring again. Return here to compare the two runs.</p>
       <p><a href="./agent?agent=${esc(encodeURIComponent(agentId))}">Open My agent</a></p>${details}`;

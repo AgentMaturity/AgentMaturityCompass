@@ -65,28 +65,30 @@ test("Home defers follow-up reads while leaving and resumes only if the page sta
   vi.useFakeTimers();
   try {
     const page = new EventTarget();
-    const request = vi.fn().mockResolvedValue({ data: { ok: true } });
+    const request = vi.fn().mockResolvedValue({ data: { ok: true, data: "ready" } });
     const context = vm.createContext({ window: page, setTimeout, clearTimeout, request, Date, DOMException });
     vm.runInContext(api.slice(api.indexOf("let leaving ="), api.indexOf("const state =")) +
       bodyOf(api, "function navigationPending(") + bodyOf(api, "async function waitForPage(") +
-      bodyOf(api, "async function apiGet("), context);
+      bodyOf(api, "async function apiGet(") + bodyOf(api, "async function apiNativeRequest("), context);
     page.dispatchEvent(new Event("beforeunload"));
     const follow = context.apiGet("/agents/default/status");
+    const review = context.apiNativeRequest("/api/v1/a4/projects");
     await vi.advanceTimersByTimeAsync(400);
     expect(request).not.toHaveBeenCalled();
     // The browser stayed on this page.
     await vi.advanceTimersByTimeAsync(1200);
-    await expect(follow).resolves.toEqual({ ok: true });
-    expect(request).toHaveBeenCalledTimes(1);
+    await expect(follow).resolves.toEqual({ ok: true, data: "ready" });
+    await expect(review).resolves.toEqual("ready");
+    expect(request).toHaveBeenCalledTimes(2);
     page.dispatchEvent(new Event("beforeunload"));
     const stopped = expect(context.apiGet("/api/v1/evidence/sessions")).rejects.toMatchObject({ name: "AbortError" });
     page.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(2100);
     await stopped;
-    expect(request).toHaveBeenCalledTimes(1);
-    page.dispatchEvent(new Event("pageshow"));
-    await expect(context.apiGet("/status")).resolves.toEqual({ ok: true });
     expect(request).toHaveBeenCalledTimes(2);
+    page.dispatchEvent(new Event("pageshow"));
+    await expect(context.apiGet("/status")).resolves.toEqual({ ok: true, data: "ready" });
+    expect(request).toHaveBeenCalledTimes(3);
   } finally { vi.useRealTimers(); }
 });
 

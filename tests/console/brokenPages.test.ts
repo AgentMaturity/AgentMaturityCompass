@@ -401,6 +401,9 @@ describe("drift results in Studio", () => {
     const few = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] });
     expect(few).toContain("Two full scores are needed");
     expect(few).toContain('href="./agent?agent=health-a"');
+    const held = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] }, "/w/lab/console/drift");
+    expect(held).toContain("from a terminal in the workspace folder");
+    expect(held).not.toContain("Run the full score");
     const flagged = driftResult("health-a", { ...run, ruleId: "<risk>", triggered: true, incidentId: "event-a", reasons: [
       "unconfirmed: comparison needs more history", "overall drop 3 >= 1"] });
     expect(flagged).toContain("A drift rule fired");

@@ -2,7 +2,7 @@
  * T-094: behind the host router (a /w/<id>/ console) Studio's score runs answer 404, because they would run with the one
  * environment every workspace shares. The console offers no button that can only fail and says where to run the score.
  */
-export const HOST_MODE_SCORE_NOTE = "In host mode the score does not run from the console: run it from a terminal in the workspace folder.";
+export const HOST_MODE_SCORE_NOTE = "In host mode, run the score from a terminal in the workspace folder.";
 
 /**
  * In a /w/<id>/ console, swaps `button` for the note and returns true; elsewhere leaves it and returns false. The note

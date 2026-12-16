@@ -285,12 +285,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const actions: string[] = [], errors: string[] = [];
       const confirmationIds: string[] = [];
+      let interruptAccount = false, resumedAccount = false;
+      let cancelledNavigation = false;
       let finishMembers!: () => void;
       const waitForChoice = new Promise<void>(resolveChoice => { finishMembers = resolveChoice; });
       page.on("pageerror", err => errors.push(err.message));
       page.on("request", req => { if (req.url().endsWith(path)) actions.push(String(req.postDataJSON().action)); });
       await page.route("**/*", async req => {
         if (new URL(req.request().url()).origin !== server.url) return req.abort("blockedbyclient");
+        if (req.request().url().endsWith("/auth/me")) {
+          if (interruptAccount) {
+            interruptAccount = false;
+            // The new page never loads. The current page must finish the outstanding review.
+            await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+            cancelledNavigation = true;
+          } else if (cancelledNavigation) resumedAccount = true;
+        }
         if (req.request().url().endsWith("/members")) await waitForChoice;
         if (req.request().url().endsWith(path)) {
           const input = req.request().postDataJSON();
@@ -317,8 +327,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await choose.selectOption("US");
       await offline.check();
       await offline.evaluate(element => element.setAttribute("data-before-members", ""));
+      interruptAccount = true;
       finishMembers();
-      await check(card.locator("[data-before-members]")).toHaveCount(0);
+      await check(card.locator("[data-before-members]")).toHaveCount(0, { timeout: 12_000 });
+      expect(cancelledNavigation).toBe(true);
+      expect(resumedAccount).toBe(true);
       await check(offline).toBeChecked();
       await check(choose).toHaveValue("US");
       // A different workspace account signed in on another tab. A stale owner page must

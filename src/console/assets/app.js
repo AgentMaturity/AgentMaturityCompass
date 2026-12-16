@@ -4106,7 +4106,7 @@ async function renderPage() {
         output.textContent = "Checking the score history…";
         try {
           const out = await apiPost(`/agents/${encodeURIComponent(agentId)}/drift/check`, { against: "previous" });
-          output.innerHTML = driftResult(agentId, out);
+          output.innerHTML = driftResult(agentId, out, window.location.pathname);
         } catch (error) {
           output.textContent = "The drift result is unavailable. Review the current status before trying again.";
           throw error;

@@ -378,6 +378,7 @@ export async function apiNativeRequest(path, options = {}) {
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   if (!memoryRemoval && !ownerSetup && !sources && !/^\/api\/v1\/(?:native-tasks|a4)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
+  if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
   if (method !== "GET") {
     if (!state.adminToken && (typeof options.nativeCsrfToken !== "string" || !options.nativeCsrfToken)) {
