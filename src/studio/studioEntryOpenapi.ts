@@ -56,8 +56,8 @@ export function studioEntryOperations(): Paths {
     } },
     "/auth/first-owner": {
       get: { summary: "Check first account setup", tags: ["Sign in"], security: [], description: setup,
-        responses: { "200": { description: "How to create the first account, if available.", content: jsonContent({
-          type: "object", required: ["setup"], properties: { setup: { enum: ["terminal-code", "command", "closed"] } }
+        responses: { "200": { description: "First account state. During creation, finish in the original window. If a desktop code expires, reopen the app.", content: jsonContent({
+          type: "object", required: ["setup"], properties: { setup: { enum: ["terminal-code", "command", "creating", "desktop-restart", "closed"] } }
         }) } }
       },
       post: { summary: "Create the first workspace owner with a one-time code", tags: ["Sign in"], security: [],

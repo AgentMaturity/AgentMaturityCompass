@@ -30,6 +30,13 @@ export function commitWords(input: z.output<typeof commit>, fallback: string[]):
   return input.args ?? (input.message === undefined ? fallback : ["-m", input.message]);
 }
 
+/** Studio supplies these exact arguments at execution. Apply signed rules to them too. */
+export function toolhubGitWords(tool: "git.status" | "git.commit" | "git.push", input: Record<string, unknown>): string[] {
+  if (tool === "git.status") return statusInput.parse(input).args;
+  if (tool === "git.commit") return commitWords(commandInputs[tool].parse(input), ["-m", "amc commit"]);
+  return commandInputs[tool].parse(input).args;
+}
+
 /** Validate built-ins separately from optional policy checks. Vendor tools keep their own schema. */
 export function commandArgumentError(tool: string, input: Record<string, unknown>, plane: "native" | "toolhub" = "native"): string | null {
   if (!Object.hasOwn(commandInputs, tool)) return null;

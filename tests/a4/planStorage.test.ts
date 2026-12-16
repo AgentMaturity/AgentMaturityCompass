@@ -479,6 +479,43 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
   } finally { await server.close(); }
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal while the first comment is in flight leaves the change unconfirmed", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  const j = await financeProject();
+  await studioProject(j, "activation", async (page, check) => {
+    let sent!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { sent = resolve; });
+    const release = new Promise<void>(resolve => { finish = resolve; });
+    const writes: string[] = [];
+    await page.route("**/comments", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      writes.push(route.request().postDataJSON().clientRequestId);
+      sent();
+      await release;
+      await route.fulfill({ status: 503, json: { error: "Lost acknowledgement" } });
+    });
+    await page.route("**/events?*", async route => {
+      await started;
+      await route.fulfill({ status: 403, json: { ok: false, code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
+    });
+    try {
+      const discussion = page.locator('[data-card="activation"] .a4-comments');
+      await discussion.locator("summary").click();
+      await discussion.locator('textarea[name="comment"]').fill("Please check the example.");
+      await discussion.locator('[data-a4-action="comment"]').click();
+      await check(page.locator("#a4StorageHold")).toBeVisible({ timeout: 15_000 });
+      await check(page.locator("#app")).toContainText("Studio did not confirm");
+      expect(writes).toHaveLength(1);
+      const response = page.waitForResponse(reply => reply.url().endsWith("/comments") && reply.status() === 503);
+      finish();
+      await (await response).finished();
+      await check(page.locator("[data-a4-action], #a4Retry")).toHaveCount(0);
+      await check(page.locator("#app")).toContainText("Studio did not confirm");
+    } finally { finish(); }
+  });
+}, 120_000);
+
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal during Retry retires every write while keeping the original request unconfirmed", async () => {
   const { studioProject } = await import("./studioProject.js");
   const j = await financeProject();
@@ -789,6 +826,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a slow navigation cannot 
       window.addEventListener("beforeunload", () => {
         departing = true;
         console.info("departure:started");
+        setTimeout(() => window.dispatchEvent(new Event("focus")), 1800);
       });
       window.fetch = (input, init) => {
         if (departing && String(input).includes("/auth/me")) console.info("departure:account read");

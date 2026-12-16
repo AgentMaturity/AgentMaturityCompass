@@ -13,7 +13,9 @@ Have an authenticator app ready. When **Protect your workspace** appears, scan t
 
 The first setup trusts the new workspace recorder. **Studio → Show Recorder Fingerprint** shows its identity. Keep a copy outside this Mac. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
 
-AMC checks your signed settings each time you open the preview, even if Studio is running. If the check fails, quit and reopen the app. If the warning returns, keep the workspace intact and restore its signed settings from a trusted backup. The preview only opens on this Mac.
+AMC checks your signed settings before opening the workspace for normal use, even if Studio is running. If the check fails, quit and reopen the app. If the warning returns, keep the workspace intact and restore its signed settings from a trusted backup. The preview only opens on this Mac.
+
+If AMC finds a signed catalog change that needs review, it can open a local review page first. Normal settings checks, agent runs and network services for agents stay paused. Review the change with the other owners and restart Studio before returning to work. This also applies to Windows.
 
 ### Run one draft on this Mac
 

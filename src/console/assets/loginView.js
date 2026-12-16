@@ -25,6 +25,10 @@ const NO_ACCOUNT = "No console account exists yet in this workspace. In the term
 
 /** The card's markup. demoMode keeps the demo banner and names no command; hostMode is a /w/<id>/ console. */
 export function loginCardHtml({ demoMode = false, hostMode = false, setup = "closed" } = {}) {
+  if (!demoMode && !hostMode && setup === "creating") {
+    return '<div class="card auth-card" role="status"><h2>Creating your account</h2>' +
+      '<p>Finish setup in the window where you entered your code. Then reload this page to sign in.</p></div>';
+  }
   if (!demoMode && !hostMode && setup === "desktop-restart") {
     return '<div class="card auth-card" role="status"><h2>Your setup code expired</h2>' +
       '<p>Close and reopen AMC to get a new code. Your workspace will be here when you return.</p></div>';

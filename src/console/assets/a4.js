@@ -67,7 +67,9 @@ async function showHomeEntry() {
       ? await apiNativeRequest(`${API}/projects/${encodeURIComponent(latest.projectId)}/readiness`).then((reply) => reply?.readiness ?? reply, () => null) : null;
     card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null,
       latestReadiness, owner: canCreate(who, options) && isOwner(who) && who.userId ? "LOCAL_USER:" + who.userId : "" });
-    bindCreateForm(card.querySelector("#a4HomeForm"));
+    const homeForm = card.querySelector("#a4HomeForm");
+    if (homeForm) watchStorage(() => null, (error, id, refusedId) => showStorageHold(error, undefined, id, refusedId, card));
+    bindCreateForm(homeForm);
     placeHomeCard(card, { waiting: Boolean(waiting), empty: projects.length === 0 });
   } catch {
     // Signed out, unreachable or refused: the card stays absent, which is the preview gate's closed state.
@@ -210,13 +212,13 @@ function mountProject(projectId, options, session) {
     reflection = explanation = reviewed = null;
   };
 
-  async function refreshFailure(error) {
+  async function refreshFailure(error, _id, refusedId) {
     if (stopped()) return;
     if (isA4StorageHold(error)) {
       storageHeld = true;
       clearTimeout(timer);
       clearInterval(heartbeatTimer);
-      return showStorageHold(error, stage).catch(pageLoadError);
+      return showStorageHold(error, stage, projectId, refusedId).catch(pageLoadError);
     }
     if (navigationPending() && !await waitForPage()) return;
     if (!stopped()) showError(error);
@@ -869,15 +871,16 @@ async function main() {
     if (claims.length > 0) deliver?.(claims);
   });
   if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
-  if (page === "a4" && params.has("try") && canCreate(me, options) && me.roles.includes("OWNER")) {
-    const { mountTrial } = await import("./a4Trial.js");
-    watchStorage(() => new URLSearchParams(location.search).get("project"), (error, projectId) => {
+  if (page === "a4") {
+    const trial = params.has("try") && canCreate(me, options) && me.roles.includes("OWNER");
+    watchStorage(() => trial ? new URLSearchParams(location.search).get("project") : null, (error, id, refusedId) => {
       session.onDiscard?.();
-      return showStorageHold(error, undefined, projectId);
+      return showStorageHold(error, undefined, id, refusedId);
     });
+    if (!trial) return renderListPage(options);
+    const { mountTrial } = await import("./a4Trial.js");
     return mountTrial(session);
   }
-  if (page === "a4") return renderListPage(options);
   if (!projectIdFromUrl) {
     root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
     return;
@@ -886,36 +889,42 @@ async function main() {
 }
 
 function watchStorage(currentProject, handle) {
-  onProjectRequestFailure((path, error) => {
+  onProjectRequestFailure((path, error, refusedId) => {
     if (!editorActive() || !isA4StorageHold(error)) return;
     const id = currentProject();
-    if (!id) return;
-    const project = API + "/projects/" + encodeURIComponent(id);
-    if (path !== project && !path.startsWith(project + "/") && !path.startsWith(project + "?")) return;
-    void handle(error, id).catch(pageLoadError);
+    if (id) {
+      const project = API + "/projects/" + encodeURIComponent(id);
+      if (path !== project && !path.startsWith(project + "/") && !path.startsWith(project + "?")) return;
+    } else if (path !== API + "/projects") return;
+    void handle(error, id, refusedId).catch(pageLoadError);
   });
 }
 
-async function showStorageHold(error, stage = params.get("stage"), projectId = projectIdFromUrl) {
+async function showStorageHold(error, stage = params.get("stage"), projectId = projectIdFromUrl, refusedId, target = root) {
   if (!editorActive()) return;
-  const unconfirmed = retireEditor();
+  const unconfirmed = retireEditor(refusedId);
   if (notice) notice.hidden = true;
-  root.setAttribute("aria-busy", "true");
-  root.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
+  target.setAttribute("aria-busy", "true");
+  target.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
   try {
+    if (!projectId) {
+      target.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
+        '<p>Studio paused new projects. Ask a workspace owner to check the storage rules before you try again.</p></section>';
+      return;
+    }
     const details = await readA4StorageHold(apiNativeRequest, projectId, stage, error);
-    if (root.isConnected) root.innerHTML = details;
+    if (target.isConnected) target.innerHTML = details;
   } catch {
-    if (root.isConnected) root.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
+    if (target.isConnected) target.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
       '<p>Studio could not load the storage details. Ask a workspace owner to check the storage rules before you try again.</p></section>';
   } finally {
-    if (unconfirmed && root.isConnected) {
+    if (unconfirmed && target.isConnected) {
       const warning = document.createElement("p");
       warning.setAttribute("role", "alert");
       warning.textContent = "Studio did not confirm your last change. When access returns, check the project before submitting it again.";
-      root.prepend(warning);
+      target.prepend(warning);
     }
-    root.removeAttribute("aria-busy");
+    target.removeAttribute("aria-busy");
   }
 }
 

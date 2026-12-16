@@ -1,5 +1,5 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { commandArgumentError, commandInputs, commitWords, statusInput } from "./commandArguments.js";
+import { commandArgumentError, commandInputs, toolhubGitWords } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { loadTargetProfile } from "../targets/targetProfile.js";
@@ -192,7 +192,7 @@ export class ToolHubService {
     reasons: string[];
   }> {
     return [...this.intents.values()]
-      .filter((intent) => intent.expiresTs > Date.now())
+      .filter((intent) => !intent.commandRefusal && intent.expiresTs > Date.now())
       .sort((a, b) => b.createdTs - a.createdTs)
       .slice(0, limit)
       .map((intent) => ({
@@ -205,7 +205,7 @@ export class ToolHubService {
         approvalRequired: intent.approvalRequired,
         approvalRequestId: intent.approvalRequestId,
         expiresTs: intent.expiresTs,
-        reasons: intent.decision.reasons
+        reasons: [...intent.decision.reasons]
       }));
   }
 
@@ -218,7 +218,7 @@ export class ToolHubService {
   }
 
   intent(intentId: string): IntentRecord | null {
-    return this.intents.get(intentId) ?? null;
+    return structuredClone(this.intents.get(intentId) ?? null);
   }
 
   private writeAuditWithReceipt(params: {
@@ -316,7 +316,8 @@ export class ToolHubService {
   }
 
   createIntent(input: ToolIntentRequest): ToolIntentResponse {
-    const state = this.prepareIntent(input, this.inspectIntentContext(input));
+    const selected = structuredClone(input);
+    const state = this.prepareIntent(selected, this.inspectIntentContext(selected));
     const approval = state.approvalInput === null ? undefined : createApprovalForIntent(state.approvalInput);
     return this.finishIntent(state, approval);
   }
@@ -644,7 +645,7 @@ export class ToolHubService {
       guardReceipt,
       blastRadiusConsent
     };
-    beforePublish?.(); return response;
+    beforePublish?.(); return structuredClone(response);
   }
 
   async executeIntent(input: ToolExecutionRequest): Promise<ToolExecutionResponse> {
@@ -662,6 +663,7 @@ export class ToolHubService {
     const tools = loadToolsConfig(this.workspace);
     const tool = findToolDefinition(tools, intent.request.toolName);
     if (!tool) {
+      if (configTrusted && Object.hasOwn(commandInputs, intent.request.toolName)) intent.commandRefusal = "Tool is not configured in tools.yaml";
       return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", "Tool is not configured in tools.yaml");
     }
 
@@ -681,6 +683,7 @@ export class ToolHubService {
     // An invalid intent cannot become executable after the rules change. A new
     // restriction must also take effect before checking an approval or ticket.
     const invalid = intent.commandRefusal ?? this.commandRefusal(tool, intent.request.args, configTrusted);
+    if (invalid) intent.commandRefusal = invalid;
     if (invalid) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", invalid,
       { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
@@ -904,18 +907,18 @@ export class ToolHubService {
     }
 
     if (toolName === "git.status") {
-      const out = executeGit({ subcommand: "status", args: statusInput.parse(args).args, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
+      const out = executeGit({ subcommand: "status", args: toolhubGitWords(toolName, args), cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.commit") {
-      const commitArgs = commitWords(commandInputs[toolName].parse(args), ["-m", "amc commit"]);
+      const commitArgs = toolhubGitWords(toolName, args);
       const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.push") {
-      const pushArgs = commandInputs[toolName].parse(args).args;
+      const pushArgs = toolhubGitWords(toolName, args);
       const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
@@ -963,18 +966,17 @@ export class ToolHubService {
     const shape = commandArgumentError(tool.name, args, "toolhub");
     if (shape) return shape;
     if (!trusted) return "Signed tool or action settings could not be verified";
-    const checked = validateToolRequest({ workspace: this.workspace, tool, args });
-    if (checked.ok) return null;
-    // The intent's visible reasons must not quote a path, private argument or configured pattern.
-    const reason = checked.reason ?? "";
-    if (reason.startsWith("working directory not allowed")) return "working directory not allowed";
-    if (reason.startsWith("binary not allowed")) return "binary not allowed";
-    return "The command is outside the signed tool rules";
+    const checked = this.validateToolArgs(tool, args, true, true);
+    return checked.ok ? null : (checked.reason ?? "The command is outside the signed tool rules");
   }
 
-  private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>, simulate: boolean):
+  private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>, simulate: boolean, commandIntent = false):
     { ok: boolean; reason?: string; file?: CheckedFile } {
-    const verdict = validateToolRequest({ workspace: this.workspace, tool, args });
+    // Both paths check the submitted shape before reaching here. The native
+    // Git surface supplies its own arguments and does not use these defaults.
+    const effective = (tool.name === "git.status" || tool.name === "git.commit") && args.args === undefined && args.message === undefined
+      ? { ...args, args: toolhubGitWords(tool.name, args) } : args;
+    const verdict = validateToolRequest({ workspace: this.workspace, tool, args: effective, commandIntent });
     if (!verdict.ok || simulate || (tool.name !== "fs.read" && tool.name !== "fs.write")) return verdict;
     return checkFsTarget(this.workspace, resolve(this.workspace, typeof args.path === "string" ? args.path : ""), tool);
   }

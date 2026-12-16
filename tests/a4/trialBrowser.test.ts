@@ -69,6 +69,70 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 }
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["try", "new", "retry"])("a storage refusal before the first project exists closes the %s form", async entry => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const f = await publicTaskHttpFixture("success", "sqlite");
+  const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: size(1360, 900), serviceWorkers: "block" });
+    page.setDefaultTimeout(12_000);
+    const reads: string[] = [], errors: string[] = [];
+    const attempts: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      if (request.url().includes("/a4/projects/")) reads.push(request.url());
+    });
+    await page.context().addCookies([{ name: "amc_session", value: f.identities.owner!.cookie.substring("amc_session=".length), url: f.base }]);
+    await page.route("**/api/v1/a4/projects", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      attempts.push(route.request().postDataJSON().clientRequestId);
+      if (entry === "retry" && attempts.length === 1) return route.fulfill({ status: 503, json: { error: "Reply lost" } });
+      await route.fulfill({ status: 403, json: { ok: false, code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
+    });
+    await page.goto(f.base + "/console/a4?" + (entry === "new" ? "new" : "try") + "=1");
+    if (entry !== "new") {
+      await page.locator('[data-trial-station="health"]').click();
+      await page.getByRole("button", { name: "Use this example", exact: true }).click();
+      const save = page.getByRole("button", { name: "Save and choose a model" });
+      await save.click();
+      if (entry === "retry") {
+        const name = page.locator("#trialName");
+        const original = await name.inputValue();
+        await check(page.locator("#trialAlert")).toContainText("did not confirm");
+        await name.fill("A different draft");
+        await save.click();
+        await check(page.locator("#trialAlert")).toContainText("original");
+        expect(attempts).toHaveLength(1);
+        await name.fill(original);
+        await save.click();
+      }
+    } else {
+      const name = page.locator('#a4CreateForm [name="name"]');
+      await check(name).toHaveCount(1);
+      const questions = await page.locator("#a4CreateForm fieldset[data-a4-q]").count();
+      for (let i = 1; i < questions && !await name.isVisible(); ++i) await page.locator("#a4CreateForm [data-a4-q-next]").click();
+      await name.fill("Desk example");
+      await page.locator('#a4CreateForm [type="submit"]').click();
+    }
+    await check(page.locator("#a4StorageHold")).toBeVisible();
+    await check(page.locator("#app")).toContainText("workspace owner");
+    if (entry === "retry") {
+      await check(page.locator("#app")).toContainText("did not confirm");
+      expect(attempts).toEqual([attempts[0], attempts[0]]);
+    } else {
+      await check(page.locator("#app")).not.toContainText("did not confirm");
+      expect(attempts).toHaveLength(1);
+    }
+    expect(attempts[0]).toBeTruthy();
+    await check(page.locator("#a4CreateForm, #trialName, #a4Retry")).toHaveCount(0);
+    expect({ reads, errors }).toEqual({ reads: [], errors: [] });
+  } finally {
+    await browser.close();
+    await f.close();
+  }
+}, 60_000);
+
+
 if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in trial conceals edits on return and discards them across an account change, including a late response", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite");

@@ -96,6 +96,9 @@ it("distinguishes owner setup, public pages and a human-only lifecycle change fr
     expect(spec.paths[page]?.get).toMatchObject({ security: [], responses: { "200": {} } });
   }
   expect((await request("/auth/first-owner", {}, false)).status).toBe(403);
+  expect(spec.paths["/auth/first-owner"]?.get).toMatchObject({ responses: { "200": { content: { "application/json": { schema: {
+    properties: { setup: { enum: expect.arrayContaining(["closed", "terminal-code", "command", "creating", "desktop-restart"]) } }
+  } } } } } });
   expect(spec.paths["/auth/first-owner"]?.post).toMatchObject({ requestBody: { required: true }, responses: { "403": {} } });
   const path = "/api/v1/lifecycle/agents/default";
   await fromContract(path, undefined, "/api/v1/lifecycle/agents/{agentId}");

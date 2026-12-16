@@ -535,7 +535,17 @@ export function validateToolRequest(input: {
   tool: ToolDefinition;
   args: Record<string, unknown>;
   nativeSandboxPermit?: NativeSandboxValidationPermit;
+  commandIntent?: boolean;
 }): { ok: boolean; reason?: string } {
+  const result = checkToolRequest(input);
+  if (result.ok) return { ok: true };
+  // An intent is visible outside the executor. Never quote arguments, paths or configured patterns.
+  return { ok: false, reason: input.commandIntent ? (result.publicReason ?? "The command is outside the signed tool rules") : result.reason };
+}
+
+function checkToolRequest(input: Parameters<typeof validateToolRequest>[0]): {
+  ok: boolean; reason?: string; publicReason?: string;
+} {
   if (input.tool.nativeSandbox && !nativeSandboxPermitMatches(input.nativeSandboxPermit, input.workspace, input.tool, input.args)) {
     return { ok: false, reason: "nativeSandbox requires the bound native confined shell (Bubblewrap on Linux, Seatbelt on macOS); this caller cannot enforce it" };
   }
@@ -555,7 +565,7 @@ export function validateToolRequest(input: {
       []
     );
     if (!cwdResult.ok) {
-      return { ok: false, reason: `working directory not allowed: ${cwdResult.reason ?? cwdValue}` };
+      return { ok: false, publicReason: "working directory not allowed", reason: `working directory not allowed: ${cwdResult.reason ?? cwdValue}` };
     }
   }
 
@@ -601,7 +611,7 @@ export function validateToolRequest(input: {
   }
 
   const verdict = commandVerdict(input.tool, input.args);
-  if (!verdict.ok) return { ok: false, reason: verdict.reason };
+  if (!verdict.ok) return { ok: false, reason: verdict.reason, ...(verdict.kind === "binary" ? { publicReason: "binary not allowed" } : {}) };
   const reason = commandArgumentError(input.tool.name, input.args);
   return reason ? { ok: false, reason } : { ok: true };
 }

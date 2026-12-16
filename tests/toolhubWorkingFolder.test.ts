@@ -401,8 +401,37 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
     denyGitFlag(blockedFirst ? "other" : "review");
     const execution = await service.executeIntent({ intentId: intent.intentId, execTicket });
     expect(execution).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
+    denyGitFlag("other");
+    const retry = await service.executeIntent({ intentId: intent.intentId, execTicket });
+    expect(retry).toMatchObject({ allowed: false, result: { auditType: "TOOLHUB_BYPASS_ATTEMPTED" } });
     expect(git).not.toHaveBeenCalled();
     expect(successfulResultEvents(intent.intentId)).toBe(0);
+  });
+
+  it("applies fixed Git status arguments before the signed deny list, even when the list is omitted", async () => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    for (const flag of ["--short", "--porcelain"]) {
+      const config = defaultToolsConfig();
+      const entry = config.tools.allowedTools.find(tool => tool.name === "git.status")!;
+      entry.deny = { ...entry.deny, argvRegexDenylist: ["^" + flag + "$"] };
+      initToolsConfig(workspace, config);
+      const outcome = await run("git.status", {});
+      expect(outcome.execution.allowed).toBe(flag !== "--porcelain");
+      if (flag === "--porcelain") expect(outcome.request).toMatchObject({ allowed: false, approvalRequired: false });
+    }
+    expect(git.mock.calls.map(([input]) => input.args)).toEqual([["--porcelain"]]);
+  });
+
+  it("an issued command retains its submitted arguments after the caller or an inspector edits its copy", async () => {
+    const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue(SPAWNED);
+    const { workOrderId, execTicket } = spawnTicket("git.commit");
+    const args = { args: ["-m", "initial request"] };
+    const intent = service.createIntent({ initiator: "fixture-operator", agentId, toolName: "git.commit", args, requestedMode: "EXECUTE", workOrderId });
+    args.args[1] = "an unrelated edit";
+    const copy = service.intent(intent.intentId)!;
+    (copy.request.args.args as string[])[1] = "an inspector edit";
+    await service.executeIntent({ intentId: intent.intentId, execTicket });
+    expect(git.mock.calls.map(([input]) => input.args)).toEqual([["-m", "initial request"]]);
   });
 
   it("also checks empty Git arguments in their execution order", async () => {

@@ -18,7 +18,7 @@ function settleDeparture() {
 }
 if (typeof window !== "undefined") {
   // A slow destination can outlive any timer. After a cancellable departure,
-  // wait for pagehide, cancellation or activity on this document. A canceled
+  // wait for pagehide or cancellation. Focus can return during a slow load. A canceled
   // prompt and a non-cancellable notice retain the short settling delay.
   window.addEventListener?.("beforeunload", event => {
     departures++;
@@ -48,7 +48,6 @@ if (typeof window !== "undefined") {
     healthProbe = undefined;
   });
   window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; settleDeparture(); });
-  for (const type of ["focus", "keydown", "pointerdown"]) window.addEventListener?.(type, settleDeparture);
   window.navigation?.addEventListener?.("navigateerror", settleDeparture);
 }
 function checkConnectivity() {
@@ -425,7 +424,9 @@ export async function apiNativeRequest(path, options = {}) {
   }
   const result = await request(path, { method, headers, body: options.body, signal: options.signal, cache: "no-store" })
     .catch(error => {
-      if (path.startsWith("/api/v1/a4/projects/")) projectFailure?.(path, error);
+      if (path.startsWith("/api/v1/a4/projects/") || (method === "POST" && path === "/api/v1/a4/projects")) {
+        projectFailure?.(path, error, options.body?.clientRequestId);
+      }
       throw error;
     });
   if (result.data?.ok !== true || !Object.prototype.hasOwnProperty.call(result.data, "data")) {

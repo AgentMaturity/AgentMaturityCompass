@@ -16,6 +16,9 @@ describe("loginCardHtml", () => {
     const expired = loginCardHtml({ setup: "desktop-restart" });
     expect(expired).toMatch(/close.*reopen.*AMC/i);
     expect(expired).not.toMatch(/<form|adminToken|amc user|amc up/i);
+    const creating = loginCardHtml({ setup: "creating" });
+    expect(creating).toContain("Creating your account");
+    expect(creating).not.toMatch(/<form|expired|adminToken|amc user|amc up/i);
     expect(loginCardHtml({ setup: "terminal-code" })).not.toMatch(/see the terminal command/i);
   });
 

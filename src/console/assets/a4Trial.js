@@ -1,5 +1,5 @@
 import { apiNativeRequest as request } from "./api.js";
-import { API, editorActive, me, params, root, uuid } from "./a4Send.js";
+import { API, editorActive, me, params, root, saveStep, uuid } from "./a4Send.js";
 import { connectPackKeys } from "./industrySearch.js";
 import { mountSources } from "./a4Sources.js";
 import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
@@ -51,7 +51,7 @@ export async function mountTrial(session) {
   let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
   let suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
-  let step = 0, busy = false, pending, pollGeneration = 0;
+  let step = 0, busy = false, pollGeneration = 0;
   session.onDiscard = () => { ++pollGeneration; };
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
   window.addEventListener("pagehide", () => {
@@ -182,14 +182,6 @@ export async function mountTrial(session) {
       draft = { ...draft, job: join(saved.goals) || draft.job, audience: join(saved.audience), style: join(saved.constraints),
         check: join(saved.successMetrics), never: join(saved.forbiddenActions), market: join(saved.markets) };
     }
-  }
-  // Only non-secret draft writes can be retained for an explicit retry. A changed body gets a new id.
-  async function saveStep(destination, fields) {
-    const bytes = JSON.stringify([destination, fields]);
-    if (!pending || pending.bytes !== bytes) pending = { bytes, id: uuid() };
-    const data = await post(destination, { clientRequestId: pending.id, ...fields });
-    pending = null;
-    return data;
   }
   async function save(form) {
     const next = draftOf(form);

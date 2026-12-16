@@ -42,6 +42,7 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
   };
   const deadline = Date.now() + 10 * 60_000;
   let digest: Buffer | undefined;
+  let creating = false;
   if (options.firstOwnerTerminal && available()) {
     const code = randomBytes(24).toString("base64url");
     digest = Buffer.from(sha256Hex(code), "hex");
@@ -52,6 +53,11 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
     const direct = loopback.has(req.socket.remoteAddress ?? "") &&
       [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host ?? "") &&
       !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
+    // A second window may open while publication is signing its two records.
+    // Do not inspect a partially published account or offer another claim.
+    if (creating) return req.method === "GET"
+      ? { status: 200, body: { setup: direct ? "creating" : "closed" } }
+      : refused;
     const open = direct && available();
     if (Date.now() >= deadline) digest = undefined;
     if (req.method === "GET") {
@@ -72,6 +78,7 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
     if (passwordPolicyProblem(password, username)) return invalid;
     // Consume synchronously before signing. The account writer checks the guard again inside its publication lock.
     digest = undefined;
+    creating = true;
     const assertAuthorized = () => {
       if (!available() || Date.now() >= deadline) throw new Error("First account setup closed");
     };
@@ -88,6 +95,8 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
       closed = true;
       options.firstOwnerResult?.(false);
       return refused;
+    } finally {
+      creating = false;
     }
     // The launcher may clear its code only after both publications. Spending
     // the permit alone does not establish that the operator can finish pairing.

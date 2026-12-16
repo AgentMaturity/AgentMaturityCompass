@@ -501,6 +501,24 @@ test("a stricter signed approval rule and a demoted reviewer both invalidate old
   expect(() => assertStorageAdmission(workspace)).toThrow(EgressBlocked);
 });
 
+test("desktop relaunch keeps a signed catalog mismatch in local review with normal services stopped", async () => {
+  const { t: { workspace } } = await activatedFinanceProject();
+  const { runStudioForeground, startStudioDaemon, assertDesktopReentry } = await import("../../src/studio/studioSupervisor.js");
+  const env = { AMC_STUDIO_DESKTOP: "1" };
+  const review = await runStudioForeground({ workspace, env, apiHost: "127.0.0.1", apiPort: 0 });
+  try {
+    vi.stubEnv("AMC_STUDIO_DESKTOP", "1");
+    const same = await startStudioDaemon(workspace);
+    expect(same).toMatchObject({ catalogRecovery: true, untrustedConfig: true, apiPort: review.state.apiPort,
+      dashboardPort: 0, gatewayPort: 0, metricsPort: 0, proxyPort: 0 });
+    await expect(assertDesktopReentry(workspace, same)).resolves.toBeUndefined();
+    await expect(assertDesktopReentry(workspace, { ...same, catalogRecovery: undefined })).rejects.toThrow(/desktop.*settings/i);
+    await expect(assertDesktopReentry(workspace, { ...same, host: "0.0.0.0" })).rejects.toThrow(/desktop.*settings/i);
+    await expect(assertDesktopReentry(workspace, { ...same, desktopProtocol: "old" })).rejects.toThrow(/desktop.*settings/i);
+  } finally { await review.stop(); }
+}, 60_000);
+
+
 test("catalog recovery probes and comparisons keep even the CUTOVER ledger unchanged", async () => {
   const j = await activatedFinanceProject();
   const { workspace, alice } = j.t;

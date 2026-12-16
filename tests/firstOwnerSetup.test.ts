@@ -145,6 +145,33 @@ test("no interactive terminal offers only the copyable local command", async () 
   }, false);
 }, 30000);
 
+test("a second desktop window shows account creation in progress until the first claim finishes", async () => {
+  const accounts = await import("../src/auth/authApi.js");
+  const write = accounts.initUsersConfigAsync;
+  let signing!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { signing = resolve; });
+  const proceed = new Promise<void>(resolve => { release = resolve; });
+  const capture = vi.spyOn(accounts, "initUsersConfigAsync").mockImplementationOnce(async (...args) => {
+    signing();
+    await proceed;
+    return write(...args);
+  });
+  try {
+    await fresh(async ({ base, code }) => {
+      const creating = claim(base, code);
+      try {
+        await Promise.race([started, creating.then(() => { throw new Error("Expected the first owner writer"); })]);
+        expect(await status(base)).toEqual({ setup: "creating" });
+        expect((await claim(base, code)).status).toBe(403);
+      } finally {
+        release();
+        expect((await creating).status).toBe(201);
+      }
+      expect(await status(base)).toEqual({ setup: "closed" });
+    }, true, () => true);
+  } finally { release(); capture.mockRestore(); }
+}, 30_000);
+
 test("an expired desktop permit asks for restart without offering a second enrollment path", async () => {
   const consume = vi.fn(() => true as const);
   await fresh(async ({ base, code, expiresAt }) => {

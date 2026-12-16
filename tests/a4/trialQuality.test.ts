@@ -18,6 +18,7 @@ test.each([
   ["Please check whether the binder is duplicated on invoice D42.", true],
   ["Please check whether the binder was repeated on invoice D42.", true],
   ["Please check invoice D42 for a double binder.", false],
+  ["Please check the double binder charge on invoice D42.", true],
   ["Please check your inbox. I drafted a request about the duplicate binder on invoice D42.", false],
   ["Please check invoice D42. It lists one binder twice.", false],
   ["Please check your inbox for my draft about the duplicate binder on invoice D42.", false],

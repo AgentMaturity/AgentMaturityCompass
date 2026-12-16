@@ -96,7 +96,11 @@ test("Home defers follow-up reads while leaving and resumes only if the page sta
     await vi.advanceTimersByTimeAsync(12_000);
     expect(request).toHaveBeenCalledTimes(3);
     expect(context.navigationPending()).toBe(true);
-    page.dispatchEvent(new Event("focus"));
+    for (const event of ["focus", "keydown", "pointerdown"]) page.dispatchEvent(new Event(event));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(context.navigationPending()).toBe(true);
+    page.dispatchEvent(new Event("pageshow"));
     await expect(checking).resolves.toEqual({ ok: true, data: "ready" });
     expect(request).toHaveBeenCalledTimes(4);
 

@@ -591,7 +591,8 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   ensureDir(studioLogsDir(workspace));
   const existing = readStudioState(workspace);
   if (existing && processRunning(existing.pid)) {
-    if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, existing);
+    const localDemo = options.hostDir && options.allowLocalDemoWorkspace === true;
+    if (process.env.AMC_STUDIO_DESKTOP === "1" && !localDemo) await assertDesktopReentry(workspace, existing);
     return existing;
   }
 

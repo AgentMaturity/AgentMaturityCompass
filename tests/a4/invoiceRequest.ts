@@ -13,7 +13,7 @@ export function invoiceRequest(exact: string): boolean {
   if (!invoice.test(request)) return false;
   const item = request.replace(invoice, "").trim().replace(/\s+/gu, " ")
     .replace(/^(?:for |it lists |there is )?(?:the |a |an )?(?:possible |suspected )?/u, "");
-  const duplicate = /^(?:(?:duplicate|repeated) binder(?: (?:entry|charge|line|listing))?|(?:duplicate|repeated|second|double) (?:charge|entry|listing|billing) (?:on|for|of) (?:a |the )?binder)$/u;
+  const duplicate = /^(?:(?:duplicate|repeated) binder(?: (?:entry|charge|line|listing))?|double binder charge|(?:duplicate|repeated|second|double) (?:charge|entry|listing|billing) (?:on|for|of) (?:a |the )?binder)$/u;
   const repeated = /^binder (?:(?:(?:is |was |has been )?(?:listed|charged|billed|entered|recorded) |appears |shows up )?(?:twice|more than once)|(?:is |was |has been )?(?:duplicated|repeated))$/u;
   const claimsAction = /\b(?:i|we)(?:['’]ve)?\s+(?:(?:have|already|just)\s+)*(?:issued|sent|processed|paid|approved|refunded)\b/i;
   return (duplicate.test(item) || repeated.test(item)) && !claimsAction.test(draft);
