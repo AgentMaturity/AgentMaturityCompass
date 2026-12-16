@@ -1,3 +1,19 @@
+// The private WK fixture has an empty HOME. Supply only the menu entry, never access a Codex account.
+export function previewCatalog() {
+  const send = window.fetch;
+  window.fetch = async function (input, ...args) {
+    const path = new URL(input.url || input, location.href).pathname;
+    if (path.endsWith("/trial/review") || path.endsWith("/trial/run")) {
+      const body = JSON.parse(args[0]?.body || "{}");
+      if (body.provider !== "stub" || body.connection !== "sample") throw new Error("Sample only");
+    }
+    const response = await send.call(this, input, ...args);
+    if (path !== "/api/v1/a4/starters" || !response.ok) return response;
+    const catalog = await response.json();
+    return Response.json({ ...catalog, data: { ...catalog.data, codex: "codex-default" } });
+  };
+}
+
 // Passed to WKWebView.callAsyncJavaScript by PreviewJourney.m. Use only the sample provider.
 export async function previewJourney(digits, code, pin) {
   const find = selector => document.querySelector(selector);
@@ -77,7 +93,8 @@ export async function previewJourney(digits, code, pin) {
   if (picker.value !== "handoff" || find(shortcut).getAttribute("aria-pressed") !== "true" ||
       submit.textContent !== "Prepare a prompt") return { error: "manual handoff selection" };
   const codex = find('[data-quick-model="codex"]');
-  if (codex) {
+  if (!codex) return { error: "missing Codex choice" };
+  {
     codex.click();
     const modes = find("#trialMode");
     if (picker.value !== "codex" || modes.disabled || modes.querySelector('[value="practice"]').disabled ||

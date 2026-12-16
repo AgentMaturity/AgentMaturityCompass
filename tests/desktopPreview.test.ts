@@ -309,7 +309,7 @@ fi
 
 if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI === "1") {
   test("the native A4 window reopens a sample record after switching connection choices", async () => {
-    const { previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
+    const { previewCatalog, previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
     const { home, base, start, run } = macTestProfile(app);
     const program = compileMacFixture(home, "PreviewJourney");
     try {
@@ -319,9 +319,10 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
       const { step, manualKey } = await challenge.json() as { step: string; manualKey: string };
       expect(step).toBe("enroll");
       const digits = authenticatorCode(manualKey, Date.now());
+      const catalog = "(" + previewCatalog.toString() + ")();";
       const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ");";
       const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: 120_000, encoding: "utf8",
-        input: JSON.stringify({ base: base + "/console/", script, session, digits }) });
+        input: JSON.stringify({ base: base + "/console/", script, catalog, session, digits }) });
       const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));
       expect(check.status, why ?? check.error?.message).toBe(0);
       for (const name of ["check-this-run.json", "reply.txt", "checks.json"]) expect(existsSync(join(home, name))).toBe(true);

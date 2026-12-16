@@ -85,6 +85,9 @@ int main(void) {
     app.script = args[@"script"];
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    WKUserScript *catalog = [[WKUserScript alloc] initWithSource:args[@"catalog"]
+      injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+    [configuration.userContentController addUserScript:catalog];
     configuration.applicationNameForUserAgent = @"AMCStudio/1";
     app.webView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 820) configuration:configuration];
     app.webView.UIDelegate = app;
