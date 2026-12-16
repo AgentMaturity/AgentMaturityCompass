@@ -150,6 +150,14 @@ the model again. If the browser retries after a lost response, AMC rechecks acce
 decision from the signed project history. A retry for an older record that lacks the signed request
 fingerprint asks you to reopen the project. Check the feedback there before asking again.
 
+### Read a model’s draft
+
+Some models put the answer in a list of fields. For a simple draft, Studio shows the text first.
+Choose **See the exact model reply** to check every field. If fields conflict, repeat, or have an
+unfamiliar structure, Studio leaves the reply together. A model can say it used a tool, rated a risk,
+or needs no approval. Check the run record and your workspace rules for what actually happened.
+Text checks use the full original reply, including field names.
+
 ### Run the same task with another example
 
 1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.

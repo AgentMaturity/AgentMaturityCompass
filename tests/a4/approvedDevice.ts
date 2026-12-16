@@ -1,7 +1,7 @@
 /** Opt-in test against the installed Mac package. No endpoint, account, project or credential comes from the user's active Studio. */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { SignedControlJournalError } from "../../src/lifecycle/signedControlJournal.js";
@@ -158,7 +158,11 @@ export async function installedExample(app: string, j: Journey) {
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 145_000 });
       const originalReply = page.locator("#trialResult [data-exact-reply]");
       await check(originalReply).toHaveCount(1);
-      expect((await originalReply.textContent())?.trim().length).toBeGreaterThan(0);
+      const exact = (await originalReply.textContent()) ?? "";
+      expect(exact.trim().length).toBeGreaterThan(0);
+      // This test only generates a fictional reply in its own offline workspace.
+      if (process.env.AMC_PREVIEW_SHOTS)
+        writeFileSync(join(process.env.AMC_PREVIEW_SHOTS, "model-reply.txt"), exact, { flag: "wx", mode: 0o600 });
       await snap("05-reply");
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await check(page.locator("#trialReceipt")).toContainText("Matches the current approved plan");

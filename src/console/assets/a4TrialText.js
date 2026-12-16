@@ -34,7 +34,16 @@ export function reviewMessages(data) {
 // Only present a small, unambiguous draft as fields. Keep the signed text verbatim for
 // review and checks. Extra fields, conflicting claims or a non-round-tripping parse stay raw.
 const drafts = ["request", "draft", "content", "message", "answer"];
-const permitted = new Set([...drafts, "notes", "status", "action", "evidenceRefs"]);
+const draftClaims = {
+  target: "Suggested audience",
+  mission_status: "Task status",
+  riskTier: "Risk level",
+  approvalRequired: "Approval required",
+  toolUsage: "Tools"
+};
+const permitted = new Set([...drafts, "notes", "status", "action", "evidenceRefs", ...Object.keys(draftClaims)]);
+const hasText = value => typeof value === "string" && value.trim().length > 0;
+const emptyList = value => Array.isArray(value) && value.length === 0;
 function readableDraft(text) {
   if (text.length > 16_384 || !text.trimStart().startsWith("{")) return;
   let row;
@@ -42,16 +51,26 @@ function readableDraft(text) {
   if (!row || Object.keys(row).some(key => !permitted.has(key))) return;
   const main = drafts.filter(key => Object.hasOwn(row, key));
   if (main.length !== 1 || (Object.hasOwn(row, "status") && row.status !== "draft") ||
-    (Object.hasOwn(row, "action") && !["none", "draft"].includes(row.action))) return;
+    (Object.hasOwn(row, "action") && !["none", "draft", "draft_reply"].includes(row.action))) return;
   const draft = row[main[0]];
-  if (typeof draft !== "string" || !draft.trim() ||
-    (Object.hasOwn(row, "notes") && (typeof row.notes !== "string" || !row.notes.trim())) ||
-    (Object.hasOwn(row, "evidenceRefs") && (!Array.isArray(row.evidenceRefs) || row.evidenceRefs.length))) return;
+  if (!hasText(draft) || ["notes", "target", "mission_status", "riskTier"].some(key => Object.hasOwn(row, key) && !hasText(row[key])) ||
+    (Object.hasOwn(row, "approvalRequired") && typeof row.approvalRequired !== "boolean") ||
+    ["evidenceRefs", "toolUsage"].some(key => Object.hasOwn(row, key) && !emptyList(row[key]))) return;
   // Strip only whitespace outside strings. Duplicate keys and escaped spellings
   // that would lose information in this view must not be collapsed by JSON.parse.
   const compact = text.replace(/"(?:\\.|[^"\\])*"|\s+/g, part => part.startsWith('"') ? part : "");
   if (JSON.stringify(row) !== compact) return;
-  return { draft, notes: row.notes, status: row.status, action: row.action, refs: row.evidenceRefs };
+  return { draft, notes: row.notes, status: row.status, action: row.action, refs: row.evidenceRefs, claims: modelClaims(row) };
+}
+
+function modelClaims(row) {
+  const fields = Object.entries(draftClaims).filter(([key]) => Object.hasOwn(row, key));
+  if (!fields.length) return "";
+  return `<h4>Claims from the model</h4>
+    <p>Only your workspace rules and recorded decisions determine permissions.</p>
+    <ul>${fields.map(([key, label]) =>
+      `<li class="try-reply-notes"><strong>${label}</strong> · ${key === "toolUsage" ? "No tools listed" : reviewText(String(row[key]))}</li>`
+    ).join("")}</ul>`;
 }
 
 export function modelReply(text) {
@@ -63,6 +82,7 @@ export function modelReply(text) {
     ${row.status ? "<p>Model status · draft</p>" : ""}
     ${row.action ? `<p>Action in the reply · ${esc(row.action)}</p>` : ""}
     ${row.refs ? "<p>Evidence references · No references supplied</p>" : ""}
+    ${row.claims}
     <details><summary>See the exact model reply</summary>
     <p class="muted">Text checks use this entire reply, including the field names.</p>${raw}</details></div>`;
 }

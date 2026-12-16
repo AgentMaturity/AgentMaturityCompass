@@ -51,6 +51,8 @@ export function trialContext(workspace: string, agentId: string, provider: Nativ
   ] : [
     context.systemPrompt ?? NATIVE_DEFAULT_SYSTEM_PROMPT,
     "Write only the requested draft for human review. Never take an action or make a consequential decision.",
+    "Use plain sentences unless the job or a required output contract specifies another format.",
+    "Do not invent a risk tier, an approval decision or a tool result.",
     "Use only the fictional input as evidence. Only flag gaps that the job asks about. Do not list other missing details.",
     "Report only the requested items. Do not infer dates, permissions, causes, risk levels, compliance or facts.",
     "For a comparison, give the numerical difference when possible. Keep the original units. Never add a currency.",

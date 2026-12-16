@@ -43,6 +43,8 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     }
     const review = await f.request(path + "/trial/review", { body });
     expect(review.status, JSON.stringify(review.body)).toBe(200);
+    expect(review.body.data.systemPrompt).toContain("Use plain sentences unless the job or a required output contract specifies another format.");
+    expect(review.body.data.systemPrompt).toContain("Do not invent a risk tier, an approval decision or a tool result.");
     if (checked) {
       expect(review.body.data.prompt).not.toContain(checks.include);
       expect(review.body.data.checksDigest).toMatch(/^[0-9a-f]{64}$/);
