@@ -8,7 +8,7 @@ import { finishReplyCheck } from "./nativeReplyCheck.js";
 import { practiceWindow } from "../diagnostic/practice/receipts.js";
 import { completePractice, readPractice } from "../diagnostic/practice/recorder.js";
 import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
-import { observeStudioPractice, trialHistory } from "./nativePractice.js";
+import { observeStudioPractice, settledTrialHistory } from "./nativePractice.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
@@ -39,7 +39,7 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
   const { sessionId, trial } = task;
   if (!sessionId || !trial || Date.now() - task.createdAt > 30 * 60_000) return;
   try {
-    const before = trialHistory(workspace, task, trust);
+    const before = await settledTrialHistory(workspace, task, trust);
     const verdict = await verifyNativeTaskEvidence(before.workspace, sessionId, trust);
     if (verdict.verification !== "externally-anchored" && verdict.verification !== "anchored-prefix") return;
     const { manifest, keyFingerprint } = trialRecord(before.workspace, task, sessionId, trial.projectId, trust);

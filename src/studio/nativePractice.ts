@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import type { RunManifest } from "../attest/runManifestVerification.js";
 import { decodePicks, practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
 import { commitment, practiceBatchId, type PracticeBinding } from "../diagnostic/practice/receipts.js";
@@ -33,46 +34,76 @@ export function commitStudioPractice(workspace: string, task: NativeTaskDescript
 /** Another task may append while the verifier or reply checker runs. Accept that growth only
  * if the entire chain verifies, the prior prefix still ends at the same position, and the exact
  * sealed session (including its lifecycle record) is unchanged. */
-export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor, "sessionId" | "agentId">,
+function trialReader(workspace: string, task: Pick<NativeTaskDescriptor, "sessionId" | "agentId">,
   trust: TrustContext, previous?: SessionEventHistory) {
   const { agentId, sessionId } = task;
   if (!sessionId) throw new Error("Trial session unavailable.");
   const canonical = realpathSync(workspace);
   if (previous && previous.workspace !== canonical) throw new Error("Trial history changed while checking the reply.");
-  const snapshot = () => loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
-  // A sibling may finish while SQLite is being read. Discard a moving snapshot, never the previous
-  // checkpoint. Retry only the read, never the model call, signing operation or evidence write.
-  const fresh = () => {
-    for (let attempt = 1; ; attempt++) {
-      try { return snapshot(); }
-      catch (error) {
-        if (attempt >= 3 || !(error instanceof SessionHistoryRefused) || error.code !== "CHANGED" || realpathSync(workspace) !== canonical)
-          throw error;
-      }
-    }
+  return () => {
+    if (realpathSync(workspace) !== canonical) throw new Error("Trial history changed while checking the reply.");
+    const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
+    if (history.workspace !== canonical || realpathSync(workspace) !== canonical)
+      throw new Error("Trial history changed while checking the reply.");
+    if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
+        history.verification.trustRoot.monitorFingerprint !== previous.verification.trustRoot.monitorFingerprint ||
+        verifiedStore.events[previous.verification.checkedStoreEventCount - 1]?.event_hash !== previous.storeHeadEventHash))
+      throw new Error("Trial history changed while checking the reply.");
+    return history;
   };
-  const { history, verifiedStore } = fresh();
-  if (history.workspace !== canonical || realpathSync(workspace) !== canonical)
-    throw new Error("Trial history changed while checking the reply.");
-  if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
-      history.verification.trustRoot.monitorFingerprint !== previous.verification.trustRoot.monitorFingerprint ||
-      verifiedStore.events[previous.verification.checkedStoreEventCount - 1]?.event_hash !== previous.storeHeadEventHash))
-    throw new Error("Trial history changed while checking the reply.");
-  return history;
+}
+
+function movingSnapshot(error: unknown): boolean {
+  return error instanceof SessionHistoryRefused && error.code === "CHANGED";
+}
+
+/** Synchronous readback never waits on a writer. */
+export function trialHistory(...args: Parameters<typeof trialReader>) {
+  const read = trialReader(...args);
+  for (let attempt = 1; ; attempt++) {
+    try { return read(); }
+    catch (error) { if (attempt >= 3 || !movingSnapshot(error)) throw error; }
+  }
+}
+
+/** A sibling can still be appending its last turn. Give it time to finish, without
+ * blocking Studio. Retry only a discarded read. No signing, checker or model retries. */
+export async function settledTrialHistory(...args: Parameters<typeof trialReader>) {
+  const read = trialReader(...args);
+  const waits = [50, 100, 200, 400, 800];
+  for (let attempt = 0; ; attempt++) {
+    try { return read(); }
+    catch (error) {
+      const wait = waits[attempt];
+      if (wait === undefined || !movingSnapshot(error)) throw error;
+      await delay(wait);
+    }
+  }
 }
 
 /** signedTrial has verified the task and its one complete, tool-free request. Join the exact prompt and
  * assistant blocks to that sealed session. Never grade a browser event, cached display string or upload. */
 export function readTrialReply(workspace: string, task: NativeTaskDescriptor, run: RunManifest,
   recheck?: { trust: TrustContext; before?: SessionEventHistory }) {
+  const { sessionId, agentId } = task;
+  if (!sessionId) throw new Error("Trial session unavailable.");
+  const history = recheck ? trialHistory(workspace, task, recheck.trust, recheck.before)
+    : loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
+  return reconstructReply(task, run, history);
+}
+
+export async function readClosingReply(workspace: string, task: NativeTaskDescriptor, run: RunManifest,
+  trust: TrustContext, before: SessionEventHistory) {
+  return reconstructReply(task, run, await settledTrialHistory(workspace, task, trust, before));
+}
+
+function reconstructReply(task: NativeTaskDescriptor, run: RunManifest, history: SessionEventHistory) {
   const { sessionId, agentId, principalId, provider, model } = task;
   const { reviewDigest, ...binding } = task.trial!;
   if (!sessionId || task.submissions.length !== 1 || task.demo || task.tools !== "none" || !run.trial || run.trial.reviewDigest !== reviewDigest || run.sessionSha256 !== sha256Hex(sessionId) ||
       run.identity.trigger?.kind !== "studio" || run.identity.agentId !== agentId || run.requests.length !== 1 ||
       run.requests[0]?.toolSchemaSha256 !== null || run.harnesses[0]?.tools?.length !== 0)
     throw new Error("Trial identity or request changed.");
-  const history = recheck ? trialHistory(workspace, task, recheck.trust, recheck.before)
-    : loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
   const events = history.events.map(row => evidenceWithOpenedMetadata(history.workspace, row));
   const users = foldSurfaceEntries(events).filter(entry => entry.role === "user");
   const blocks = events.filter(row => row.event_type === "assistant/block");
