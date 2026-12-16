@@ -74,6 +74,8 @@ Statuses: `qualified` (a passing receipt for this commit), `not qualified`, `inc
 
 GUI launcher runs are manual: Sid follows `docs/deploy/reference/GUI_CHECKLIST.md` and records a `gui` lane receipt.
 
+Two additional jobs check the [Windows preview runtime](WINDOWS_PREVIEW.md#check-the-runtime-without-opening-a-desktop-window) on `windows-latest` and `windows-11-arm`. They use Node 22.23.1. Each writes a separate `amc.windows-preview/1` report. A passing report covers the embedded runtime and Windows account tests only. It leaves the interactive window, signing and installer checks open. These reports do not change the platform matrix.
+
 ### Reference deployment
 
 `scripts/qualify-reference-deployment.mjs` runs the 22 checks in `qualification/reference-deployment/matrix.json` against one Helm release (topology: `docs/deploy/reference/TOPOLOGY.md`). INS-1 and every check that needs a running release qualify image N (`--image-b`) on the release named by `--release`, and every restore pod runs N. Only UPG-* and RB-* start from N-1 (`--image-a`), on a second release `<release>-upg`; RB-2's restore pod runs N-1 on purpose, because that check is N-1 restoring its own pre-upgrade backup. It exits 0 only when every check passed; a check that did not run is a failure; it exits 2 on a usage error, a missing tool, or recovery targets that are not filled in.

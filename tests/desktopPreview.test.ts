@@ -11,6 +11,31 @@ import { expect, test } from "vitest";
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
 
+test("the native preview receipt requires each Windows check on the right package", async () => {
+  const { requiredWindowsTests } = await import("../scripts/qualify-windows-preview.mjs");
+  const Package = "github.com/AgentMaturity/AgentMaturityCompass/scripts/desktop/windows";
+  const required = ["TestProtectedWindowsProfile", "TestWindowsEnvironmentAndJob", "TestPackagedEngine", "TestNativeStudioRestart"];
+  const passes = required.map(Test => ({ Action: "pass", Package, Test }));
+  const report = (events: unknown[]) => [...events, { Action: "skip", Package, Test: "TestNativeWindow" },
+    { Action: "pass", Package }].map(event => JSON.stringify(event)).join("\r\n") + "\r\n";
+  expect(requiredWindowsTests(report(passes))).toEqual(required);
+  for (const item of passes) {
+    for (const change of [{ Action: "skip" }, { Action: "fail" }, { Package: Package + "/pack" }, { Test: item.Test + "/setup" }]) {
+      expect(() => requiredWindowsTests(report(passes.map(row => row === item ? { ...row, ...change } : row)))).toThrow(item.Test);
+    }
+    expect(() => requiredWindowsTests(report([...passes, item]))).toThrow(item.Test);
+  }
+  expect(() => requiredWindowsTests(passes.map(row => JSON.stringify(row)).join("\n"))).toThrow("package");
+});
+
+test("Windows qualification refuses an unsupported host before any packaging or network access", () => {
+  const run = spawnSync(process.execPath, ["scripts/qualify-windows-preview.mjs", process.platform === "win32" ? "other" : process.arch], {
+    encoding: "utf8", timeout: 10_000, cwd: process.cwd(), env: { PATH: process.env.PATH }
+  });
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("requires native Windows");
+});
+
 test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"

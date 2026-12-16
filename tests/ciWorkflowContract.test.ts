@@ -287,9 +287,30 @@ describe("CI workflow contract (P0-33)", () => {
 
 describe("nightly platform coverage", () => {
   const nightly = YAML.parse(readFileSync(join(root, ".github/workflows/nightly-compatibility-matrix.yml"), "utf8")) as {
-    jobs: Record<string, { strategy: { "fail-fast": boolean; matrix: { os: string[]; "node-version"?: string[] } };
+    jobs: Record<string, Job & { strategy: { "fail-fast": boolean; matrix: { os: string[]; "node-version"?: string[] } };
       concurrency?: { group: string; queue: string }; "continue-on-error"?: boolean }>;
   };
+  test("both native Windows previews must check the protected profile and a real Studio restart", () => {
+    const preview = nightly.jobs["windows-preview"]!;
+    expect(preview).toBeDefined();
+    expect(preview["runs-on"]).toBe("${{ matrix.os }}");
+    expect(preview.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { include: [{ os: "windows-latest", arch: "x64" }, { os: "windows-11-arm", arch: "arm64" }] }
+    });
+    expect(preview["continue-on-error"]).not.toBe(true);
+    const go = preview.steps.find(step => step.uses?.startsWith("actions/setup-go@"));
+    expect(go?.with).toMatchObject({ "go-version-file": "scripts/desktop/windows/go.mod", architecture: "${{ matrix.arch }}" });
+    for (const command of ["pnpm install --frozen-lockfile", "npm run build", "npm run qualify:windows-preview -- ${{ matrix.arch }}"]) {
+      expect(required(commandStep(preview, command)), command).toBe(true);
+    }
+    expect(scripts["qualify:windows-preview"]).toBe("node scripts/qualify-windows-preview.mjs");
+    const uploads = preview.steps.filter(step => step.uses?.startsWith("actions/upload-artifact@"));
+    expect(uploads.map(step => step.with?.path)).toEqual(["tmp/windows-preview/report.json"]);
+    expect(uploads[0]?.with?.["if-no-files-found"]).toBe("error");
+    expect(JSON.stringify(preview)).not.toContain("AMC_TEST_WINDOWS_UI");
+  });
+
   test("all three Mac jobs queue in this run while Windows and Linux keep independent groups", () => {
     const platforms = nightly.jobs["compatibility-matrix"]!;
     const installers = nightly.jobs["desktop-installers"]!;

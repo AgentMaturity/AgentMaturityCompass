@@ -47,6 +47,20 @@ go run ./pack
 
 The build checks both extracted runtimes, the Windows binary type, the embedded archives and the launcher resources. The printed build folder holds each architecture's `runtime.zip`. Save its digest from the trusted build output separately. `SHA256SUMS.txt` covers the two executables. These hashes do not authenticate a publisher. No signing or publication runs here.
 
+## Check the runtime without opening a desktop window
+
+The nightly workflow checks x64 and ARM64 on separate Windows hosts. To run the same check locally, use a fresh, clean checkout with Node 22.23.1, pnpm 10.33.0 and Go 1.27.5. Use a Windows test account. From the repository root run the following commands.
+
+```powershell
+pnpm install --frozen-lockfile
+npm run build
+npm run qualify:windows-preview
+```
+
+The check downloads the two pinned versions above, scans the local npm package, builds both launchers and tests the embedded runtime for this PC. It verifies account protection, the process settings, runtime installation and a Studio restart with a temporary local owner. It rejects a missing or skipped check. It makes no call to a model.
+
+Keep `tmp/windows-preview/report.json` for the commit you tested. A fresh run requires a new checkout or a different location for the earlier report. CI uploads only that report. The temporary files stay on the machine that ran the check. You still need to test the actual window on both kinds of PC.
+
 ## Check each build on its matching Windows desktop
 
 Use an interactive test account, a clean checkout of the same revision, a free set of Studio ports and the verified runtime ZIP for that processor. In PowerShell, enter the private test build paths and digest when prompted. Run from `scripts/desktop/windows`.
