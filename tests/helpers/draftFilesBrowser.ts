@@ -1,0 +1,81 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Browser, Page } from "@playwright/test";
+import { expect } from "vitest";
+import { sha256Hex } from "../../src/utils/hash.js";
+
+type Downloaded = { code: string; evidence: Buffer; text: Buffer };
+
+export async function checkDraftFiles(page: Page, browser: Browser, root: string) {
+  const { expect: check } = await import("@playwright/test");
+  await page.getByText("See the records", { exact: true }).click();
+  const saved: Downloaded[] = [];
+  for (const i of [1, 2]) {
+    const button = page.getByRole("button", { name: "Save draft " + i + " as text" });
+    await check(button).toBeVisible();
+    const [reply] = await Promise.all([page.waitForEvent("download"), button.click()]);
+    const [proof] = await Promise.all([page.waitForEvent("download"),
+      page.getByRole("button", { name: "Save evidence for draft " + i }).click()]);
+    const text = await readFile(await reply.path());
+    const evidence = await readFile(await proof.path());
+    const code = await page.getByLabel("Check code for draft " + i).inputValue();
+    expect(code).toMatch(/^AMC1-[a-f0-9]{64}-[a-f0-9]{64}$/);
+    expect(proof.suggestedFilename()).toBe("AMC-run-" + code.slice(-12) + ".json");
+    expect(reply.suggestedFilename()).toBe("AMC-draft-" + i + ".txt");
+    const payload = JSON.parse(Buffer.from(JSON.parse(evidence.toString()).envelope.payload, "base64").toString());
+    expect(payload.replies).toEqual([sha256Hex(text)]);
+    saved.push({ code, evidence, text });
+  }
+  const [checker] = await Promise.all([page.waitForEvent("download"),
+    page.getByRole("link", { name: "Download offline checker" }).click()]);
+  const path = join(root, "check-both-drafts.html");
+  await checker.saveAs(path);
+  const context = await browser.newContext({ serviceWorkers: "block", offline: browser.browserType().name() !== "webkit" });
+  try {
+    const errors: string[] = [];
+    await context.route(/^https?:/, route => route.abort("blockedbyclient"));
+    const offline = await context.newPage();
+    offline.on("pageerror", e => errors.push(e.message));
+    offline.on("request", r => { if (r.url().startsWith("http")) errors.push(r.url()); });
+    await offline.goto(pathToFileURL(path).href);
+    const reply = offline.getByLabel("Reply text file");
+    const code = offline.getByLabel("Run check code");
+    const checkRun = () => offline.getByRole("button", { name: "Check this run" }).click();
+    const result = offline.locator("#replyResult");
+    const select = (buffer: Buffer) => reply.setInputFiles({ name: "review.txt", buffer, mimeType: "text/plain" });
+    await check(reply).toBeHidden();
+    for (const [i, row] of saved.entries()) {
+      await offline.getByLabel("Evidence file").setInputFiles({ name: "run.json", mimeType: "application/json", buffer: row.evidence });
+      await code.fill(row.code);
+      await checkRun();
+      await check(offline.locator("#status")).toContainText("Signature and run match");
+      await offline.getByText("Check a reply file", { exact: true }).click();
+      await select(row.text);
+      await check(result).toContainText("This file matches the single reply in the signed record");
+      if (!i && process.env.AMC_TRIAL_SHOTS)
+        await offline.screenshot({ path: join(process.env.AMC_TRIAL_SHOTS, "05-reply-file.png"), fullPage: true });
+      const other = saved[1 - i]!.text;
+      if (!other.equals(row.text)) {
+        await select(other);
+        await check(result).toContainText("Different text");
+      }
+      await select(Buffer.concat([row.text, Buffer.from("\r\n")]));
+      await check(result).toContainText("Different text");
+      for (const bad of [Buffer.alloc(0), Buffer.alloc(65537, 65), Buffer.from([0xff]), Buffer.from([0]), Buffer.from([0xef, 0xbb, 0xbf, 65])]) {
+        await select(bad);
+        await check(result).toContainText("Cannot check this file");
+        await check(result).not.toContainText("matches");
+      }
+      await select(row.text);
+      await check(result).toContainText("This file matches the single reply in the signed record");
+      await code.fill(saved[1 - i]!.code);
+      await check(reply).toBeHidden();
+      await check(result).toBeEmpty();
+      await checkRun();
+      await check(offline.locator("#status")).toContainText("do not match");
+      await check(reply).toBeHidden();
+    }
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+}

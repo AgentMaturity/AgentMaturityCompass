@@ -65,7 +65,7 @@ test("an approved local example is optional, fixed to the reviewed model and vis
   expect(recovery).toContain("Open pending request");
   expect(recovery).not.toContain("Review this run");
   const stopped = (active: boolean) => result(project, { ...pending, pendingExampleStart: active },
-    [], false, project, "", undefined, undefined, undefined, undefined, undefined, undefined);
+    [], { incomplete: false, latest: project, draft: { check: "" } });
   expect(stopped(true)).toContain("Cancel pending start");
   expect(stopped(false)).toContain("Review a new run");
   expect(stopped(false)).not.toContain("Cancel pending start");
@@ -105,7 +105,7 @@ test("simple structured replies keep every field and the exact original, with no
   const project = { projectId: "demo", agentId: "agent", name: "Check duplicate" };
   const show = (text: string, incomplete = false) => result(project, { provider: "ondevice", model: "test", taskId: "aa", agentId: "agent",
     turnEndReason: "complete", state: "closed", revision: 1, trial: { projectId: project.projectId } },
-    [{ kind: "assistant", text }], incomplete, project, "", undefined, undefined, undefined, undefined, undefined, undefined);
+    [{ kind: "assistant", text }], { incomplete, latest: project, draft: { check: "" } });
   const raw = '{\n  "request": "Check <invoice> 42",\n  "status": "draft",\n  "action": "none",\n  "evidenceRefs": [],\n  "notes": "Two lines match."\n}';
   const clear = show(raw);
   expect(clear).toContain("Check &lt;invoice&gt; 42");
@@ -472,7 +472,7 @@ test("a reopened draft uses the verified example and never offers to overwrite a
     result(project, { ...task, verification }, [
       { kind: "user", text: "Job\nFictional input: " + JSON.stringify(input) },
       { kind: "assistant", text: "One fictional reply." }
-    ], incomplete, project, check, note, undefined, undefined, undefined, undefined, undefined, { pack, draft: { ...draft, check } });
+    ], { incomplete, latest: project, assessment: note, pack, draft: { ...draft, check } });
   expect(show(pack.example)).toContain(esc(pack.check));
   expect(show(pack.example)).not.toContain(esc(pack.alternative.check));
   const changed = show(pack.alternative.example);

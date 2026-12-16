@@ -6,7 +6,7 @@ import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, rece
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
+import { changedExample, pairMessage, pairResult, reviewPair, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -339,12 +339,18 @@ export async function mountTrial(session) {
     const render = () => draw(4, view.frame(4, "Check both drafts", pairResult(pairResultData, request, pairReceipt, pack, draft), project));
     const status = data => draw(4, view.frame(4, data.state === "working" ? "Preparing both drafts" : "Drafts stopped", pairMessage(data), project));
     if (action === "pair-save") return savePair(pairReceipt);
+    if (action === "pair-text-0" || action === "pair-text-1") {
+      const i = Number(action.at(-1));
+      return saveReplyText(pairResultData.children[i].text, "AMC-draft-" + (i + 1) + ".txt");
+    }
     if (action.startsWith("pair-proof-")) {
       const i = Number(action.at(-1));
       const { taskId, sessionId } = pairResultData.children[i];
       const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
       saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
-      el("pairCode" + i).textContent = "Keep this check code separately. " + runCode;
+      el("pairCode" + i).value = runCode;
+      el("pairProof" + i).hidden = false;
+      el("pairCode" + i).focus();
       return;
     }
     if (action === "pair-keep") {
@@ -438,9 +444,19 @@ export async function mountTrial(session) {
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
-      draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
-        currentProject, draft.check, assessment, report?.practice, report?.practiceStatus, report?.replyCheck,
-        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison, { pack, draft }));
+      draw(4, view.result(project, task, poll.events, {
+        incomplete: poll.truncated || task.droppedEvents > 0, latest: currentProject, pack, draft, assessment, report,
+        wording: task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined
+      }));
+      // Capture the same raw events as the visible reply. Never export a formatted preview or another task.
+      const button = el("trialReplyFile");
+      if (button) {
+        const text = view.replyText(poll.events);
+        button.addEventListener("click", () => {
+          if (!current() || button !== el("trialReplyFile") || el("trialEvidence").hidden) return;
+          void perform(() => saveReplyText(text, "AMC-reply-" + el("trialCode").value.slice(-12) + ".txt"));
+        });
+      }
       mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
     } catch (error) {
       if (!current()) return;

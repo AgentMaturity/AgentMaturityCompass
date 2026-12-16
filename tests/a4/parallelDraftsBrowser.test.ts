@@ -98,6 +98,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       expect(sent).toEqual(["review", "review", "run"]);
       expect(errors, JSON.stringify(requests)).toEqual([]);
       await shot("02-compare");
+      const { checkDraftFiles } = await import("../helpers/draftFilesBrowser.js");
+      await checkDraftFiles(page, browser, f.root);
       await click("Try another example");
       const previous = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: /^Previous runs/ }) });
       await previous.locator("summary").click({ timeout: 15_000 });

@@ -656,8 +656,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       return file;
     };
     const file = await downloadEvidence();
+    const [downloadedReply] = await Promise.all([page.waitForEvent("download"), click("Save reply as text")]);
+    const replyText = await readFile(await downloadedReply.path());
     expect(file.suggestedFilename()).toMatch(/^AMC-run-[a-f0-9]+\.json$/);
     const checkCode = await page.getByLabel("Run check code").inputValue();
+    expect(downloadedReply.suggestedFilename()).toBe("AMC-reply-" + checkCode.slice(-12) + ".txt");
     expect(checkCode).toMatch(/^AMC1-[a-f0-9]{64}-[a-f0-9]{64}$/);
     const { execFile } = await import("node:child_process");
     const { promisify } = await import("node:util");
@@ -692,10 +695,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(offline.locator("#compare")).toBeHidden();
       await check(offline.locator("body")).toContainText("amc-stub-1");
       await check(offline.locator("#facts")).toContainText("Did not pass");
+      await offline.getByText("Check a reply file", { exact: true }).click();
+      await offline.getByLabel("Reply text file").setInputFiles({ name: "reply.txt", mimeType: "text/plain", buffer: replyText });
+      await check(offline.locator("#replyResult")).toContainText("This file matches the text AMC checked");
+      await check(offline.locator("#facts")).toContainText("Did not pass");
       if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
       await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
       await verify();
       await check(match).toContainText("different key");
+      await check(offline.locator("#replyFile")).toBeHidden();
+      await check(offline.locator("#replyResult")).toBeEmpty();
       await check(offline.locator("body")).not.toContainText("amc-stub-1");
       await offline.getByLabel("Run check code").fill(checkCode.slice(0, 70) + "0".repeat(64));
       await verify();

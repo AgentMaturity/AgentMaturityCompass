@@ -24,9 +24,9 @@ input, textarea { width: 100%; margin: 5px 0 16px; border: 1px solid #748887; co
 button { background: #00594d; color: white; padding-inline: 22px; font-weight: 650; border: none; cursor: pointer; }
 button:disabled { opacity: .65; }
 :focus-visible { outline: 3px solid #125cbc; outline-offset: 3px; }
-#status:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
-#status.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
-#report, #compare, #pairResult:not(:empty), summary + p { margin-top: 16px; }
+#status:not(:empty), #replyResult:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
+#status.ok:not(:empty), #replyResult.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
+#report, #compare, #replyFile, #pairResult:not(:empty), summary + p { margin-top: 16px; }
 #pairResult:not(:empty) { padding: 12px; border-left: 4px solid #00594d; background: #f3f6f6; }
 #pairResult p:last-child { margin-bottom: 0; }
 @media (max-width: 440px) {
@@ -59,6 +59,16 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <h2>What the signer recorded</h2>
 <dl id="facts"></dl>
 <details><summary>Full signed record</summary><pre id="full"></pre></details>
+<details id="replyFile" hidden>
+<summary>Check a reply file</summary>
+<p>Choose the plain text file you saved for this run. An extra space or line break changes the result. Your file stays on this device.</p>
+<label for="replyText">Reply text file</label>
+<input id="replyText" type="file" accept=".txt,text/plain" aria-describedby="replyHelp">
+<p id="replyHelp">UTF-8 plain text, up to 64 KB. A match only confirms the text. Check the answer yourself.</p>
+<div id="replyResult" aria-live="polite" aria-atomic="true"></div>
+</details>
+<p id="replyLimit" hidden>This record cannot confirm a single text file for the whole reply. You can still check the signature.</p>
+
 <details id="compare" hidden>
 <summary>Compare with an earlier run</summary>
 <p>Use a previous run by the same person with the same agent, job, pack, model settings and text checks. Both runs need the same recorder and signing key.</p>
@@ -193,7 +203,46 @@ function report(rows, detail) {
   el("report").hidden = false;
 }
 let sequence = 0, pairSequence = 0, current;
+let replySequence = 0, target;
+function clearReply() {
+  replySequence++;
+  el("replyText").value = "";
+  el("replyResult").textContent = "";
+  el("replyResult").className = "";
+}
+el("replyText").addEventListener("change", async () => {
+  const attempt = ++replySequence;
+  const selected = el("replyText").files[0];
+  const result = el("replyResult");
+  result.textContent = "";
+  result.className = "";
+  const expected = target;
+  if (!selected || !expected) return;
+  const invalidText = "Cannot check this file. Use the original UTF-8 text file from Studio, up to 64 KB.";
+  if (!selected.size || selected.size > AMCManifest.replyFileLimit) {
+    result.textContent = invalidText;
+    return;
+  }
+  try {
+    const text = AMCManifest.readReplyText(new Uint8Array(await selected.arrayBuffer()));
+    const hash = text === undefined ? undefined : await digest(text);
+    if (attempt !== replySequence) return;
+    if (!hash) { result.textContent = invalidText; return; }
+    if (hash !== expected.digest) {
+      result.textContent = "Different text. Check that you chose the right run and that the file has not changed.";
+      return;
+    }
+    result.textContent = expected.source === "check"
+      ? "This file matches the text AMC checked. Read the text rule results above."
+      : "This file matches the single reply in the signed record.";
+    result.className = "ok";
+  } catch {
+    if (attempt === replySequence) result.textContent = invalidText;
+  }
+});
+
 function clearPair() {
+  clearReply();
   pairSequence++;
   el("pairResult").replaceChildren();
   el("compareButton").disabled = false;
@@ -201,7 +250,11 @@ function clearPair() {
 function reset() {
   sequence++;
   current = undefined;
+  target = undefined;
   clearPair();
+  el("replyFile").open = false;
+  el("replyFile").hidden = true;
+  el("replyLimit").hidden = true;
   el("compare").hidden = true;
   el("compare").open = false;
   el("earlierFile").value = "";
@@ -213,6 +266,7 @@ function reset() {
   el("status").className = "";
   el("check").disabled = false;
 }
+window.addEventListener("pagehide", reset);
 el("evidence").addEventListener("change", reset);
 el("code").addEventListener("input", reset);
 el("check").addEventListener("click", async () => {
@@ -224,6 +278,11 @@ el("check").addEventListener("click", async () => {
     if (attempt !== sequence) return;
     if (typeof result === "string") { el("status").textContent = result; return; }
     show(result);
+    if (result.run?.trial) {
+      target = AMCManifest.replyFileTarget(result.run, result.verdict);
+      el("replyFile").hidden = !target;
+      el("replyLimit").hidden = !!target;
+    }
     if (result.verdict && result.run.trial.connection !== "sample") {
       current = result;
       el("compare").hidden = false;

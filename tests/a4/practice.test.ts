@@ -1,3 +1,4 @@
+import { sha256Hex } from "../../src/utils/hash.js";
 import { firstSealedNativeTurn } from "../../src/setup/nativeSessionActivation.js";
 import { localTaskModel } from "../helpers/localTaskModel.js";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,25 @@ import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { inboxReference } from "../reference-agents/inbox.js";
 import { aspireAnswers } from "./a4Harness.js";
+
+test("a text file needs a single recorded reply block or a signed whole-text check", async () => {
+  const { readReplyText, replyFileTarget } = await import("../../src/attest/offlineChecker.js");
+  const text = "  Mão — reading B\r\n二\n";
+  const bytes = Buffer.from(text);
+  const hash = sha256Hex(bytes);
+  const trial = { connection: "sample" as const, reviewDigest: hash, answersDigest: hash, headDigest: hash, packDigest: null };
+  const row = { trial, replies: [hash] };
+  expect(replyFileTarget(row)).toEqual({ source: "block", digest: hash });
+  expect(replyFileTarget({ ...row, trial: null })).toBeUndefined();
+  expect(replyFileTarget({ ...row, replies: [] })).toBeUndefined();
+  expect(replyFileTarget({ ...row, replies: [hash, hash] })).toBeUndefined();
+  expect(replyFileTarget(row, { textDigest: hash })).toBeUndefined();
+  expect(readReplyText(bytes)).toBe(text);
+  expect(readReplyText(Buffer.alloc(65_536, 65))).toHaveLength(65_536);
+  for (const bad of [Buffer.alloc(0), Buffer.from(" "), Buffer.alloc(65_537, 65), Buffer.from([255]),
+    Buffer.from("a\u0000b"), Buffer.from("\ufeffhidden"), Buffer.from([0xe2, 0x82])])
+    expect(readReplyText(bad)).toBeUndefined();
+});
 
 async function draft(f: Awaited<ReturnType<typeof publicTaskHttpFixture>>) {
   const create = await f.request("/api/v1/a4/projects", { body: { clientRequestId: randomUUID(), name: "Inbox helper", expertise: "novice" } });
@@ -251,6 +271,15 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh 
       return { run, verdict: verifyReplyCheck(run, key) };
     }
     const earlier = checked(first), later = checked(same);
+    const { replyFileTarget } = await import("../../src/attest/offlineChecker.js");
+    const proof = later.verdict!;
+    expect(proof.status).toBe("did-not-pass");
+    expect(replyFileTarget(later.run, proof)).toEqual({ source: "check", digest: proof.textDigest });
+    expect(replyFileTarget(later.run)).toBeUndefined();
+    expect(replyFileTarget(later.run, { textDigest: "f".repeat(64) })).toBeUndefined();
+    expect(replyFileTarget({ ...later.run, replies: [proof.textDigest, proof.textDigest] }, proof))
+      .toEqual({ source: "check", digest: proof.textDigest });
+
     expect(compareGuidedRuns(earlier, later)).toEqual({
       request: "same", replyText: "changed", rulesLost: ["include"], rulesGained: []
     });

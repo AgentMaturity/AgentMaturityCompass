@@ -291,7 +291,11 @@ export function recordedPrice(task, confirmed) {
   return `<p id="trialCost">${note}</p>`;
 }
 
-export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison, starter) {
+export const replyText = events => events.filter(event => event.kind === "assistant").map(event => event.text).join("");
+
+export function result(project, task, events, details) {
+  const { incomplete, latest, pack, draft, assessment, report, wording } = details;
+  const { practice, practiceStatus, replyCheck, comparison } = report ?? {};
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const approval = task.trial?.approvedPlan;
@@ -315,14 +319,14 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     task.tools === "none" && task.revision === 1 && task.maxSteps === 1 && !incomplete &&
     events.some(event => event.kind === "user") && !events.some(event => event.kind.startsWith("tool"));
   const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
-  const output = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
+  const output = replyText(events);
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : waitingForPin(task) ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
-  const guide = inputGuide(starter, verified && tools && task.trial?.packDigest === starter?.pack?.digest ? originalExample(events) : undefined);
+  const guide = inputGuide({ pack, draft }, verified && tools && task.trial?.packDigest === pack?.digest ? originalExample(events) : undefined);
   const guidance = guide?.unavailable && closed && !verified && !waitingForPin(task)
     ? "Choose Check signature again to check the current record. This will not repeat the task."
-    : guide?.text ?? criterion;
+    : guide?.text ?? draft.check;
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
   const canSave = !guide?.unavailable && !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
@@ -358,6 +362,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
         ${btn("Save evidence", "evidence", true)}
         <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
         <div id="trialEvidence" hidden>
+          ${!task.trial?.practice && output ? '<button class="secondary" type="button" id="trialReplyFile">Save reply as text</button><small>Includes the entire reply. Check the text before sharing it.</small>' : ""}
           <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
           <label for="trialCode">Run check code</label>
           <textarea id="trialCode" rows="4" readonly spellcheck="false" autocomplete="off"></textarea>

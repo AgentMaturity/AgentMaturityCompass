@@ -74,8 +74,17 @@ export function pairResult(result, request, receipt, pack, draft) {
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>
-    ${result.children.map((row, i) => `<h3>Draft ${i + 1}</h3><p>${esc(row.file)} · Reply SHA-256 <code>${esc(row.replySha256)}</code></p>
-      ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}<p id="pairCode${i}"></p>`).join("")}</details>
+    <p>Save the draft if you need the reply itself. It is plain text. The signed evidence leaves out your prompt and the reply text.</p>
+    ${result.children.map((row, i) => `<section class="try-export"><h3>Draft ${i + 1}</h3>
+      <div class="try-actions">${button("Save draft " + (i + 1) + " as text", "pair-text-" + i, true)}
+      ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}</div>
+      <div id="pairProof${i}" hidden>
+        <label for="pairCode${i}">Check code for draft ${i + 1}</label>
+        <textarea id="pairCode${i}" rows="3" readonly spellcheck="false" autocomplete="off"></textarea>
+      </div>
+      <p>${esc(row.file)} · Reply SHA-256 <code>${esc(row.replySha256)}</code></p></section>`).join("")}
+    <p>Keep each code separate from its evidence file. Use a trusted channel to give the code to a reviewer.</p>
+    <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>
     ${receipt ? `<p role="status">Both files are ready. Save AMC-drafts.zip to keep them.</p><details><summary>Check the ZIP</summary>
       <p>SHA-256 <code>${esc(receipt.archiveSha256)}</code></p><p>Record <code>${esc(receipt.eventId)}</code></p></details>`
       : `<p>${separate ? "These drafts stay separate. You can copy either reply." : "Save both replies as draft-one.txt and draft-two.txt in a single ZIP. Nothing is published."}</p>`}
@@ -89,6 +98,14 @@ export function saveFile(bytes, name, type) {
   link.href = URL.createObjectURL(new Blob([bytes], { type }));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+}
+
+/** The signed record omits the reply. Save its original UTF-8 bytes only on request. */
+export function saveReplyText(text, name) {
+  const bytes = new TextEncoder().encode(text);
+  if (!text.trim() || bytes.length > 65_536 || text.includes("\0") || new TextDecoder().decode(bytes) !== text)
+    throw new Error("This reply cannot be saved as an exact plain text file. Keep the signed record.");
+  saveFile(bytes, name, "text/plain;charset=utf-8");
 }
 
 export async function savePair(receipt) {

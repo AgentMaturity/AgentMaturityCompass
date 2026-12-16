@@ -13,6 +13,7 @@ Use a fictional example first. You can check what AMC records before connecting 
 5. **Read the answer.** A useful model reply flags the missing reference on B and leaves any decision about consent to a person. If it invents a reference or makes a decision, stop. A signed record can contain a wrong answer.
 6. **Check the recording.** Look for ticks beside **Complete reply recorded**, **One turn with no tools** and **Signature checked**. If a check has a dash, open the record and read why. If AMC needs a trusted key, ask the workspace owner to [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace). Keep the result unverified until that succeeds.
 7. **Check the saved copy.** Once those checks pass, choose **Save evidence**. Keep the **Run check code** separately. Choose **Download offline checker**. Open the checker in a browser, choose the saved JSON file, paste the separate code and choose **Check this run**. Look for **Signature and run match your code.** If you see a mismatch, stop and check the file and code with the person who saved them. This checks the signed run summary. It excludes your prompt and the reply text.
+8. **Check the words too.** If you need the reply, choose **Save reply as text** in Studio. After the signature checks out, open **Check a reply file** in the checker. Choose the original text file. A match shows the words stayed the same. You still need to check the facts.
 
 **Using your own AI**
 
