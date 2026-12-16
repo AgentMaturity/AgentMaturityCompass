@@ -58,7 +58,7 @@ test("offline backup verify refuses signed control history missing external chec
   await expect(restoreBackup({ ...input, workspace, toDir: join(root, "stale"), inspectionSource: workspace })).rejects.toThrow(/checkpoint/i);
 });
 
-test("a separate operator restores a signed firewall at the original workspace path with its matching external checkpoint", async () => {
+test.each(["fresh", "previous"])("a separate operator restores a signed firewall with its external checkpoint and a %s local history", async history => {
   writeRuntimeFirewallPolicy({ workspace, mode: "block" });
   const backupFile = createBackup({ workspace, outFile: join(root, "same-path.amcbackup") }).outFile;
   const operator = join(root, "operator");
@@ -69,11 +69,20 @@ test("a separate operator restores a signed firewall at the original workspace p
   // This is a new operator identity. Reattach the separately saved source pin before any restore work.
   const sourcePin = process.env.AMC_EXPECTED_MONITOR_FINGERPRINT!;
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
+  if (history === "fresh") vi.stubEnv("AMC_HOME", join(root, "recovery-machine"));
   initWorkspace({ workspacePath: operator, trustBoundaryMode: "isolated" });
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sourcePin);
   try {
     const restored = await restoreBackup({ workspace: operator, backupFile, toDir: workspace, trust, passphrase });
-    expect(restored.warnings.filter(warning => !warning.startsWith("INFO"))).toEqual([]);
+    if (history === "fresh") {
+      expect(restored.warnings.filter(warning => !warning.startsWith("INFO"))).toEqual([]);
+      expect(restored.trusted).toBe(true);
+    } else {
+      // Even backup creation itself left more signed audit records at this path after the cutoff.
+      expect(restored.ledger.ok).toBe(false);
+      expect(restored.warnings.join(" ")).toMatch(/recorded evidence up to position/);
+      expect(restored.trusted).toBe(false);
+    }
     expect(verifyBackup({ backupFile, passphrase, trust, checkpointWorkspace: workspace }).ok).toBe(true);
     expect(runtimeFirewallStatus(workspace)).toMatchObject({ integrity: "trusted", mode: "block", policyRevision: 1 });
   } finally { lockVault(operator); }

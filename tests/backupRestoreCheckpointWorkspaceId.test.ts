@@ -3,7 +3,7 @@
  * path names (the folder after the last `workspaces` segment, or the default id). The destination owns this ID,
  * independent of the operator folder. Offline inspection checks the original path supplied by the operator.
  */
-import { existsSync, statSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,11 +11,12 @@ import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { verifyControlCheckpoints } from "../src/ops/backup/verifyBackupPayload.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { keyRevocationLocation } from "../src/keys/keyRevocations.js";
+import * as highWater from "../src/keys/highWater.js";
 import { nextRevocationList, publishRevocationList, readAnchoredRevocationList, revocationListSha256 } from "../src/keys/revocationList.js";
 import { getSigningKey } from "../src/keys/signingKeys.js";
 import { logRevocationSequence } from "../src/keys/anchorLog.js";
 import { otherAnchoredPaths } from "../src/session/ledgerHeadPaths.js";
-import { readPathIdentity, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
+import { headScope, readPathIdentity, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { appendSession, checkpointedWorkspace, checkpointWorkspace, freshHome } from "./helpers/checkpointWorkspace.js";
@@ -87,6 +88,28 @@ test("a single workspace with checkpoints restores into another plain folder fro
   expect(checked.headAnchor).toMatchObject({ checked: true, status: "matched", position: readStoreHead(target, "sqlite").count });
 });
 
+test("the restore warns if this machine cannot retain the signed restore position", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  const operator = operatorAt(folder("operator"));
+  const target = join(realpathSync.native(folder("restored")), "fresh");
+  const record = highWater.recordHighWater;
+  const prefix = `ledger-head:sqlite:${headScope(target)}:`;
+  const write = vi.spyOn(highWater, "recordHighWater").mockImplementation((key, ...args) => {
+    if (key.startsWith(prefix)) return false;
+    return record(key, ...args);
+  });
+  try {
+    const restored = await backUpAndRestore(source, operator, target);
+    expect(write.mock.calls.some(([key]) => key.startsWith(prefix))).toBe(true);
+    expect(restored.report.trusted).toBe(true);
+    expect(restored.trusted).toBe(false);
+    expect(restored.ledger).toMatchObject({ ok: false, status: "head-anchor-unavailable" });
+    expect(restored.warnings.join(" ")).toMatch(/offline/i);
+    expect(readFileSync(join(target, ".amc/RESTORE_WARNING.txt"), "utf8")).toContain("signed restore position");
+    expect(verifyLedgerIntegrity(target, { headAnchor: true }).headAnchor?.checked).toBe(false);
+  } finally { write.mockRestore(); }
+});
+
 test("a workspace with no checkpoint restores from its own folder as before", async () => {
   const source = checkpointWorkspace(roots, folder("workspaces", "alpha"));
   appendSession(source, "only", ["one"]);
@@ -103,10 +126,32 @@ test("recovery at the original path never lowers the last evidence position the 
   const before = readStoreHead(source, "sqlite");
   lockVault(source);
   renameSync(source, join(folder("archive"), "original"));
-  await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: source, passphrase: BACKUP_PASS, trust });
+  const restored = await restoreBackup({ workspace: operator, backupFile: backup.outFile, toDir: source, passphrase: BACKUP_PASS, trust });
+  expect(restored.report.trusted).toBe(true); // the archive signature alone still checks out
+  expect(restored.trusted).toBe(false);
+  expect(restored.ledger).toMatchObject({ ok: false, status: "failed" });
+  expect(restored.ledger.errors.join(" ")).toContain("position " + before.count);
+  expect(readFileSync(join(source, ".amc", "RESTORE_WARNING.txt"), "utf8")).toContain("position " + before.count);
   const checked = verifyLedgerIntegrity(source, { trust, headAnchor: true });
   expect(checked.headAnchor).toMatchObject({ checked: true, status: "store-shorter", position: before.count });
   expect(otherAnchoredPaths(source)).toEqual([]);
+});
+
+test("even --force leaves a newer workspace intact when a signed backup would lose observed evidence", async () => {
+  const source = await checkpointedWorkspace(roots, folder("source"));
+  workspaces.push(source);
+  const operator = operatorAt(folder("operator"));
+  const trust = workspaceKeyTrust(source);
+  const backup = createBackup({ workspace: source, outFile: join(folder("out"), "past.amcbackup") });
+  appendSession(source, "newer-signed-session", ["later", "later still"]);
+  const before = readStoreHead(source, "sqlite");
+  lockVault(source);
+  await expect(restoreBackup({
+    workspace: operator, backupFile: backup.outFile, toDir: source, passphrase: BACKUP_PASS, trust, force: true
+  })).rejects.toThrow(/position|evidence history/i);
+  expect(readStoreHead(source, "sqlite")).toEqual(before);
+  expect(readdirSync(source).some(name => name.startsWith(".amc-pre-restore-"))).toBe(false);
+  expect(verifyLedgerIntegrity(source, { trust, headAnchor: true })).toMatchObject({ ok: true, headAnchor: { status: "matched" } });
 });
 
 test("an offline inspection creates no head for the copy or its scratch directory", async () => {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { openLedger } from "../src/ledger/ledger.js";
+import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS } from "../src/ledger/sessionLiveness.js";
 import { createBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -40,11 +40,13 @@ async function restoreWithOpenGateway(tailAgeMs: number, unpinned = false) {
   const createdTs = Date.now(); // the signed manifest.createdTs is at most this
   vi.setSystemTime(createdTs + HOUR); // restored an hour later: at the real time the session would be stale
   const restored = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust });
-  return { restored, warningFile: join(c, ".amc", "RESTORE_WARNING.txt") };
+  return { restored, live: verifyLedgerIntegrity(a, { trust }), warningFile: join(c, ".amc", "RESTORE_WARNING.txt") };
 }
 
 test("a session open when the backup was taken reads open as of createdTs: an INFO line, no warning file", { timeout: 120_000 }, async () => {
-  const { restored, warningFile } = await restoreWithOpenGateway(5 * 60_000);
+  const { restored, live, warningFile } = await restoreWithOpenGateway(5 * 60_000);
+  expect(live.errors).toContain("Session gw-open missing seal"); // a live check still uses today's clock
+  expect(restored.warnings).toContainEqual(expect.stringMatching(/^INFO: .*Keep this copy offline/));
   expect(restored.warnings.filter((warning) => warning.startsWith("ledger:"))).toEqual([]);
   expect(restored.warnings).toContainEqual(expect.stringMatching(/^INFO: 1 session open: gw-open \(gateway; last signed activity \d+ min ago\)\. .*\(as of .+\)$/));
   expect(restored.trusted).toBe(true);

@@ -84,8 +84,8 @@ export function indexAnchoredPath(workspace: string): boolean {
  * still the live original is judged by the caller (ledgerHeadAnchor.ts `anchoredElsewhere`), which verifies it.
  * Throws when unreadable.
  */
-export function otherAnchoredPaths(workspace: string): Array<{ path: string; scope: string; identity: string; leadsHere: boolean; hasStore: boolean }> {
-  const key = storeKey(workspace);
+export function otherAnchoredPaths(workspace: string, store = workspace): Array<{ path: string; scope: string; identity: string; leadsHere: boolean; hasStore: boolean }> {
+  const key = storeKey(store);
   if (key === null) return [];
   const me = nativeWorkspacePath(workspace);
   return (readIndex()[key] ?? []).flatMap(path => {
@@ -101,8 +101,8 @@ export function otherAnchoredPaths(workspace: string): Array<{ path: string; sco
 const splitsOf = (key: string, path: string) => `split:${key}:${path}`;
 
 /** The paths this path was split off from by a person's accept-head (a copy made its own store). Throws when unreadable. */
-export function splitFrom(workspace: string): string[] {
-  const key = storeKey(workspace);
+export function splitFrom(workspace: string, store = workspace): string[] {
+  const key = storeKey(store);
   return key === null ? [] : readIndex()[splitsOf(key, nativeWorkspacePath(workspace))] ?? [];
 }
 

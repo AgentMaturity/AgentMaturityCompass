@@ -5,10 +5,15 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  assertSafeTarMemberPath, extractValidatedTarGzipArchive, inspectTarGzipArchive, readTarGzipFiles, type TarArchiveLimits
+  assertSafeTarMemberPath, createTarGzipArchive, extractValidatedTarGzipArchive, inspectTarGzipArchive, readTarGzipFiles, type TarArchiveLimits
 } from "../src/security/safeTarArchive.js";
+
+vi.mock("node:child_process", async original => {
+  const module = await original<typeof import("node:child_process")>();
+  return { ...module, spawnSync: vi.fn(module.spawnSync) };
+});
 
 const LIMITS: TarArchiveLimits = { maxEntries: 50, maxCompressedBytes: 1_000_000, maxEntryBytes: 100_000, maxTotalBytes: 200_000, maxPathBytes: 200 };
 let root = "";
@@ -30,6 +35,37 @@ function archive(name: string, files: Record<string, string>, members: string[] 
 }
 
 describe("safe tar archive limits", () => {
+  it("bounds every archive read, including both listings and the in-memory contents", () => {
+    const bytes = readFileSync(archive("bounded", { "note.txt": "fictional" }));
+    const tar = vi.mocked(spawnSync);
+    tar.mockClear();
+    expect(readTarGzipFiles(bytes, "fixture", LIMITS).get("note.txt")?.bytes.toString()).toBe("fictional");
+    expect(tar.mock.calls.map(call => call[1])).toEqual([["-tzf", "-"], ["-tvzf", "-"], ["-xOzf", "-"]]);
+    for (const call of tar.mock.calls) expect(call[2]).toMatchObject({ timeout: 60_000, killSignal: "SIGKILL" });
+  });
+
+  it("also bounds creation and extraction to disk", () => {
+    const source = join(root, "source"), dest = join(root, "out"), file = join(root, "copy.tgz");
+    mkdirSync(source);
+    mkdirSync(dest);
+    writeFileSync(join(source, "draft.txt"), "draft");
+    const tar = vi.mocked(spawnSync);
+    tar.mockClear();
+    createTarGzipArchive(source, file);
+    extractValidatedTarGzipArchive({ file, label: "sample", limits: LIMITS, destination: dest });
+    expect(readFileSync(join(dest, "draft.txt"), "utf8")).toBe("draft");
+    expect(tar.mock.calls).toHaveLength(4);
+    for (const call of tar.mock.calls) expect(call[2]).toMatchObject({ timeout: 60_000, killSignal: "SIGKILL" });
+  });
+
+  it("reports a stalled archive tool even when the tool gave no text", () => {
+    const failure = Object.assign(new Error("interrupted"), { code: "ETIMEDOUT" });
+    vi.mocked(spawnSync).mockReturnValueOnce({
+      pid: 42, signal: "SIGKILL", output: [], status: null, error: failure, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0)
+    });
+    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS)).toThrow(/backup.*timed out/i);
+  });
+
   it("treats ./ and ./. as the archive root", () => {
     expect(assertSafeTarMemberPath({ rawPath: "./", label: "fixture", maxPathBytes: 10 })).toBe(".");
     expect(assertSafeTarMemberPath({ rawPath: "./.", label: "fixture", maxPathBytes: 10 })).toBe(".");

@@ -41,7 +41,7 @@ import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type Quaran
 import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
-import { captureHeadMarks, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type AnchoredStoreVerifier, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
+import { captureHeadMarks, headScope, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type AnchoredStoreVerifier, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -410,19 +410,25 @@ export function verifyLedgerIntegrity(
   return verifyLedger(workspacePath, options);
 }
 
+/** Verify the bytes and keys in staging against the history of their final path, before publication. */
+export function verifyLedgerForRestore(stage: string, destination: string, options: Pick<LedgerVerifyOptions, "now" | "trust">): VerifyResult {
+  return verifyLedger(stage, { ...options, headAnchor: true }, undefined, destination);
+}
+
 /**
  * Verifies the store at another path this machine anchored the same evidence at (ledgerHeadAnchor.ts anchoredElsewhere),
  * pinned to the identity recorded for that path and under the caller's trust. Each path is verified once per verifier,
  * so one command pays for one full verification of each original it compares with, never one per check.
  */
-export function anchoredStoreVerifier(trust?: TrustContext): AnchoredStoreVerifier {
+export function anchoredStoreVerifier(trust?: TrustContext, asOf?: number): AnchoredStoreVerifier {
   const seen = new Map<string, boolean>();
   return (path, identity) => {
     const key = `${identity}\0${path}`;
     let verified = seen.get(key);
     if (verified === undefined) {
       // The head record's own check of a store at another path, used by writers' preflights too: no checkpoint comparison.
-      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false, ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
+      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
+        ...(asOf === undefined ? {} : { now: asOf }), ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
       seen.set(key, verified);
     }
     return verified;
@@ -449,7 +455,7 @@ export function verifyNativeSessionStart(workspacePath: string, options: LedgerV
   return { chain, sessions };
 }
 
-function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope): VerifyResult {
+function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope, destination = workspacePath): VerifyResult {
   let ledger: Ledger | null = null;
   const chainErrors: string[] = [];
   const payloadsNotEvaluated: string[] = [];
@@ -490,7 +496,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
   }
   // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
-  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint, anchoredStoreVerifier(options.trust)) : undefined;
+  // During a restore both copies use the same signed instant for open sessions. All head marks are current.
+  const marks = options.headAnchor === true ? captureHeadMarks(destination, monitorFingerprint,
+    anchoredStoreVerifier(options.trust, destination === workspacePath ? undefined : options.now), workspacePath) : undefined;
   const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
@@ -524,7 +532,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
         if (checkpointFiles) checkpoints = compareLedgerWithCheckpoints(workspacePath, selected.db, options.trust, checkpointFiles);
         if (checkpoints) chainErrors.push(...checkpointComparisonErrors(checkpoints));
-        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db);
+        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db, headScope(destination));
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();

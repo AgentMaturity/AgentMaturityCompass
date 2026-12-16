@@ -89,6 +89,28 @@ describe("progress line", () => {
 });
 
 describe("status strip and session line", () => {
+  test.each(["left", "stayed", "cancelled"])("the offline banner fetches only for the page the user kept (%s)", async action => {
+    const bannerEl = { innerHTML: "current", hidden: false };
+    const requests: string[] = [];
+    const context = vm.createContext({
+      bannerEl,
+      apiGet: async () => { throw new Error("status request interrupted"); },
+      navigationPending: () => action !== "stayed",
+      waitForPage: async () => action !== "left",
+      withConsolePath: (path: string) => "/console" + path,
+      htmlEscape: String,
+      fetch: async (path: string) => {
+        requests.push(path);
+        return { json: async () => ({ studio: { running: false, currentAgent: "test" } }) };
+      }
+    });
+    vm.runInContext(fnBody("async function refreshUnifiedBanner()") + "\n}", context);
+    await context.refreshUnifiedBanner();
+    expect(requests).toEqual(action === "left" ? [] : ["/console/snapshot"]);
+    if (action === "left") expect(bannerEl.innerHTML).toBe("current");
+    else expect(bannerEl.innerHTML).toContain("Offline Snapshot");
+  });
+
   test("one plain line first; the nine fields and their help sit under Details; kill switch and freeze stay outside", () => {
     const banner = fnBody("async function refreshUnifiedBanner()");
     const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `${killLine}${freezeLine}"));

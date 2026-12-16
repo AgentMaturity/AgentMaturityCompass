@@ -1,7 +1,6 @@
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import YAML from "yaml";
 import { join, dirname, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { getPublicKeyHistory } from "../../crypto/keys.js";
@@ -12,7 +11,9 @@ import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
-import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
+import { verifyLedgerForRestore, verifyLedgerIntegrity } from "../../ledger/ledgerVerification.js";
+import { HEAD_ANCHOR_UNAVAILABLE, ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
+import { writeContained } from "../../utils/containedFs.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
@@ -31,7 +32,7 @@ import type { SignedDigest } from "../../crypto/signing/signerTypes.js";
 import { canonicalSigningKey, signingKeyId } from "../../keys/algorithmPolicy.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, verdictExitCode, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
-import { readTarGzipFiles, type TarArchiveLimits } from "../../security/safeTarArchive.js";
+import { createTarGzipArchive, readTarGzipFiles, type TarArchiveLimits } from "../../security/safeTarArchive.js";
 
 import { backupFileState, captureBackupOutput, sameBackupFile } from "./backupOutput.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../../keys/purposePublication.js";
@@ -65,13 +66,6 @@ const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
   maxPathBytes: 1024,
 };
 
-
-function tarCreate(sourceDir: string, outFile: string): void {
-  const out = spawnSync("tar", ["-czf", outFile, "-C", sourceDir, "."], { encoding: "utf8" });
-  if (out.status !== 0) {
-    throw new Error(`failed to create tarball: ${(`${out.stdout ?? ""}${out.stderr ?? ""}`).trim()}`, out.error === undefined ? undefined : { cause: out.error });
-  }
-}
 
 function backupPassphraseFromEnv(): string | null {
   const file = process.env.AMC_BACKUP_PASSPHRASE_FILE;
@@ -164,7 +158,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
     snapshots
   });
   if (protectedLedger) assertProtectedBackupCopy(payloadSrc, workspaceSelfTrust(params.workspace), { localSource: true });
-  tarCreate(payloadSrc, payloadTar);
+  createTarGzipArchive(payloadSrc, payloadTar);
   const payloadPlain = readFileSync(payloadTar);
   const encrypted = encryptBackupPayload(payloadPlain, passphrase ?? "");
   const encryptedPath = join(payloadDir, "workspace.tar.gz.enc");
@@ -235,7 +229,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   const output = captureBackupOutput(params.workspace, outFile);
   output.assertNoAlias(files.map(path => join(params.workspace, path)));
   const archive = join(temp, "prepared.amcbackup");
-  tarCreate(bundleRoot, archive);
+  createTarGzipArchive(bundleRoot, archive);
   const archiveBytes = readFileSync(archive);
   removeScratch(operator, temp, "backup.create-scratch");
   replaceBackup(params.workspace, outFile, passphrase, output.before !== null, () => {
@@ -446,7 +440,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
         writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);
       }
       if (protectedLedger) assertProtectedBackupCopy(payloadSrc, workspaceSelfTrust(workspace), { localSource: true });
-      tarCreate(payloadSrc, payloadTar);
+      createTarGzipArchive(payloadSrc, payloadTar);
       const encrypted = encryptBackupPayload(readFileSync(payloadTar), passphrase ?? ""), payloadSha = sha256Hex(encrypted.encrypted);
       writeFileAtomic(join(bundleRoot, "payload", "workspace.tar.gz.enc"), encrypted.encrypted, 0o600);
       writeFileAtomic(join(bundleRoot, "payload.sha256"), `${payloadSha}\n`, 0o644);
@@ -467,7 +461,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       const sig = backupManifestSigSchema.parse({ digestSha256: digest, signature: signed.signature, signedTs: signed.signedTs, signer: "auditor", envelope: signed.envelope });
       writeFileAtomic(join(bundleRoot, "manifest.sig"), JSON.stringify(sig, null, 2), 0o644);
       writeFileAtomic(join(bundleRoot, "keys", "auditor.pub"), policySigner.publicKeyPem, 0o644);
-      const archive = join(temp, "prepared.amcbackup"); tarCreate(bundleRoot, archive);
+      const archive = join(temp, "prepared.amcbackup"); createTarGzipArchive(bundleRoot, archive);
       const archiveBytes = readFileSync(archive), mode = output.before?.mode ?? (lstatSync(archive).mode & 0o777);
       const publication = { outFile, manifestPath: `${outFile}#manifest.json`, backupId }, archiveSha256 = sha256Hex(archiveBytes);
       progress.plannedPublication = publication; progress.archiveSha256 = archiveSha256;
@@ -709,9 +703,12 @@ export async function restoreBackup(params: {
       if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
       assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
     }
-    const { warnings, ledger, publishHead } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
+    const { warnings, ledger, publishHead } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
     if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
       throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
+    }
+    if (existed && !ledger.ok) {
+      throw new Error(`Restore stopped before replacing the destination. Its evidence history could not be verified. ${ledger.errors.join(" ")}`);
     }
     const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
       assertStorageAdmission(target);
@@ -719,7 +716,16 @@ export async function restoreBackup(params: {
       assertKeysetRestorable(target, stage);
       if (!existed) ensureDir(dirname(target));
       const result = commitRestore(stage, target, existed);
-      if (!inspection && verify.report.trusted && ledger.ok && warnings.every(isInfo)) publishHead();
+      if (!inspection && verify.report.trusted && ledger.ok && warnings.every(isInfo) && publishHead && !publishHead()) {
+        // The rename has committed. Preserve every copy and surface the location even if warning storage also failed.
+        const issue = "Keep this copy offline. AMC could not confirm the signed restore position on this machine. Check storage and verify the evidence before use.";
+        warnings.push(issue);
+        ledger.ok = false;
+        ledger.status = HEAD_ANCHOR_UNAVAILABLE;
+        ledger.errors.push(issue);
+        try { writeContained(target, ".amc/RESTORE_WARNING.txt", issue + "\n", 0o600, "create"); }
+        catch { warnings.push("AMC could not save the warning file. Keep this report with the backup."); }
+      }
       if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
       return result;
     });
@@ -736,8 +742,8 @@ export async function restoreBackup(params: {
 const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
 /** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
-async function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext, inspection: boolean): Promise<{ publishHead: () => void; warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
+function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
+  trust: TrustContext, inspection: boolean): { publishHead: (() => boolean) | null; warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } } {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
@@ -750,7 +756,12 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
   // D-INT-7: the restored ledger is verified as of the backup's createdTs, iff the backup verified as trusted.
   const now = verifyInstantFor({ signedTs: manifest.createdTs, admitted: report.trusted });
   // M2-5: the structured verdict every issuer uses (operator's pin, payloads, quarantine), never inferred from warning text.
-  const verdict = ledgerIssuanceVerdict(await verifyLedgerIntegrity(stage, { now, trust })), ledger = { ...verdict, status: verdict.ok ? "verified" : verdict.notClean ?? "failed" };
+  const checked = inspection ? verifyLedgerIntegrity(stage, { now, trust }) : verifyLedgerForRestore(stage, target, { now, trust });
+  const verdict = ledgerIssuanceVerdict(checked, { requireHeadAnchor: checked.headAnchor?.status === "mark-unreadable" });
+  const ledger = { ...verdict, status: verdict.ok ? "verified" : verdict.notClean ?? "failed" };
+  if (checked.headAnchor?.status === "copy") {
+    warnings.push("INFO: This machine has the original at another path. Keep this copy offline and verify its history before use.");
+  }
   if (!ledger.ok) warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
   const open = openSessionsAt(verdict, now);
   if (open) warnings.push(`INFO: ${open}`);
@@ -776,7 +787,8 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
     agentId: "system",
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
-  return { publishHead, warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  return { publishHead: checked.headAnchor?.status === "copy" ? null : publishHead, warnings,
+    ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
 }
 
 function backupReplacementTrust(workspace: string): TrustContext {

@@ -1253,6 +1253,8 @@ async function refreshUnifiedBanner() {
     bannerEl.hidden = false;
   } catch {
     try {
+      // WebKit cancels the status read during navigation. Only fall back on a page that stays open.
+      if (navigationPending() && !await waitForPage()) return;
       const snapshot = await fetch(withConsolePath("/snapshot")).then((res) => res.json());
       bannerEl.innerHTML = `
         <strong>Unified Clarity (Offline Snapshot)</strong>

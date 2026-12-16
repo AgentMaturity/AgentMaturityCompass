@@ -163,7 +163,7 @@ const DECISIONS: Record<string, Decision> = {
   "src/a4/spec/assemble.ts": { decision: "words only (names the verifier in a label)", reason: "no output" },
   "src/a4/stages/assemble.ts": { decision: "words only (names the verifier in a description)", reason: "no output" },
   // Verdicts that issue nothing positive.
-  "src/ops/backup/backupEngine.ts": { decision: "backup restore verifies the staged copy (no machine mark applies); BACKUP_RESTORED records the structured ledgerIssuanceVerdict status and the CLI exits 1 on a ledger failure unless a person passes --accept-ledger-failure", reason: "M2-5", mustContain: "ledgerIssuanceVerdict(await verifyLedgerIntegrity(stage" },
+  "src/ops/backup/backupEngine.ts": { decision: "backup restore compares the staged evidence to destination marks before publication; BACKUP_RESTORED records the structured ledgerIssuanceVerdict status and the CLI exits 1 on a ledger failure unless a person passes --accept-ledger-failure", reason: "M2-5", mustContain: "verifyLedgerForRestore(stage, target, { now, trust })" },
   "src/ops/retention/retentionEngine.ts": { decision: "retention verify: not ok with unevaluated payloads", reason: "M2-5", mustContain: "payloadsNotEvaluated" },
   "src/ops/retention/retentionRun.ts": { decision: "retention run: records the prune it made (RETENTION entry) and signs its segment manifests", reason: "a record of an action on the ledger, not a verdict about it" },
   "src/actions/actionEvidenceCoverage.ts": { decision: "coverage metric: not evaluated on a failed chain; issues no verdict", reason: "a metric" },
@@ -271,7 +271,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-const VERIFIER = /\b(verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation|verifyLedgerForIssuance|assertLedgerCleanForIssuance|ledgerIssuanceVerdict|issuanceContext|ledgerVerdictCode)\b/;
+const VERIFIER = /\b(verifyLedgerForRestore|verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation|verifyLedgerForIssuance|assertLedgerCleanForIssuance|ledgerIssuanceVerdict|issuanceContext|ledgerVerdictCode)\b/;
 const TRANSPARENCY = /\bappendTransparencyEntry\s*\(/;
 const POSITIVE = /\b(verified|verificationPassed|integrityOk|ledgerVerified)\s*:\s*true\b|verification\s*:\s*"verified"|"SIGNED_VALID"/;
 const SIGNS = /\b(signWithPurposeKey|signDigestWithPolicy|signDigestWithPolicyAsync|signRunHash|createManifestSignature)\s*\(/;

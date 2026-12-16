@@ -122,10 +122,10 @@ const holdsOwnRecord = (path: string, identity: string, scope?: string) => {
  * a person split off from a live original (a kept copy) stops checking that original's record only while its own
  * record holds and the original stays live; every other anchored path's record is still checked. Throws when unreadable.
  */
-export function anchoredElsewhere(workspace: string, verifies?: AnchoredStoreVerifier): AnchoredPath[] {
-  const others = otherAnchoredPaths(workspace);
+export function anchoredElsewhere(workspace: string, verifies?: AnchoredStoreVerifier, store = workspace): AnchoredPath[] {
+  const others = otherAnchoredPaths(workspace, store);
   if (others.length === 0) return [];
-  const own = readPathIdentity(workspace), from = splitFrom(workspace);
+  const own = readPathIdentity(workspace), from = splitFrom(workspace, store);
   // Liveness decides only a copy (no record here) or a split; an anchored path that split from nothing never pays for it.
   const judge = own === null || from.length > 0;
   const judged = others.map(other => {
@@ -133,7 +133,7 @@ export function anchoredElsewhere(workspace: string, verifies?: AnchoredStoreVer
       && holdsOwnRecord(other.path, other.identity, other.scope) && verifies(other.path, other.identity);
     return { path: other.path, scope: other.scope, identity: other.identity, live, lost: judge && other.hasStore && !other.leadsHere && !live };
   });
-  return own !== null && from.length > 0 && holdsOwnRecord(workspace, own.sha256) ? judged.filter(entry => !(entry.live && from.includes(entry.path))) : judged;
+  return own !== null && from.length > 0 && holdsOwnRecord(store, own.sha256, headScope(workspace)) ? judged.filter(entry => !(entry.live && from.includes(entry.path))) : judged;
 }
 
 /** An earlier identity whose marks still apply: the one anchored at the path (identity changed), or one a rotation carried from. */
@@ -258,8 +258,9 @@ export function refuseStartInCopy(workspace: string, verifies: AnchoredStoreVeri
  * marks of earlier identities are read too (`earlier`): the one anchored at the path when the identity changed, or each
  * one a rotation carried the anchor from. The evidence written under them stays in the store, so a cut made with a key
  * change is still reported; a carried rotation counts only with its signed record (`transitionVerdict`).
+ * A restore looks up the final path here while its evidence and public keys are still in a private staging folder.
  */
-export function captureHeadMarks(workspace: string, identity: string | null, verifies?: AnchoredStoreVerifier):
+export function captureHeadMarks(workspace: string, identity: string | null, verifies?: AnchoredStoreVerifier, store = workspace):
   CapturedHeadMarks & { digests: Partial<Record<HeadAnchorBackend, string>>; identityChanged: boolean; earlier: EarlierIdentity[]; elsewhere: ElsewhereMarks[];
     anchoredHere: boolean } {
   const digests: Partial<Record<HeadAnchorBackend, string>> = {};
@@ -283,7 +284,7 @@ export function captureHeadMarks(workspace: string, identity: string | null, ver
   // Every other path this machine anchored the same store at keeps its record checked here (a moved folder, a copy).
   let elsewhere: ElsewhereMarks[] = [];
   try {
-    elsewhere = anchoredElsewhere(workspace, verifies).map(other => {
+    elsewhere = anchoredElsewhere(workspace, verifies, store).map(other => {
       const at = (backend: HeadAnchorBackend): HeadMark | "unreadable" => {
         try { const { epochDigest: _digest, ...mark } = readHeadMarkAt(other.scope, backend, other.identity); return mark; } catch { return "unreadable"; }
       };
@@ -343,7 +344,7 @@ const stagingAudit = new AsyncLocalStorage<{ stage: string; head?: RestoreHead }
  * Capture just the synchronous writer's request. After publication the caller can raise the mark at the destination
  * only for that exact signed audit, on this machine, through all the usual identity, other-path and prefix checks.
  */
-export function stageRestoreAuditHead(stage: string, target: string, audit: () => { eventHash: string }): () => void {
+export function stageRestoreAuditHead(stage: string, target: string, audit: () => { eventHash: string }): () => boolean {
   if (!/^\.amc-backup-scratch-[a-zA-Z0-9]{6}$/.test(basename(stage))) throw new Error("Expected a restore staging directory");
   const scope: { stage: string; head?: RestoreHead } = { stage: nativeWorkspacePath(stage) };
   let event: { eventHash: string };
@@ -351,7 +352,15 @@ export function stageRestoreAuditHead(stage: string, target: string, audit: () =
   finally { scope.stage = ""; } // an inherited async context cannot defer another seal
   const head = scope.head;
   return () => {
-    if (head && head.last === event.eventHash) advanceLedgerHead(target, "sqlite", head);
+    if (!head || head.last !== event.eventHash) return false;
+    advanceLedgerHead(target, "sqlite", head);
+    // Ordinary seals are best effort. A restore can claim recovery only after reading back this exact signed event.
+    try {
+      if (head.home !== highWaterPath()) return false;
+      const { mark } = readHeadMark(target, "sqlite", head.identity);
+      return readPathIdentity(target)?.sha256 === head.identity && mark?.sequence === head.count && mark.sha256 === head.last
+        && readStoreHead(target, "sqlite", head.count).atMark === head.last;
+    } catch { return false; }
   };
 }
 
@@ -455,7 +464,8 @@ function namedHeadHeld(workspace: string, backend: HeadAnchorBackend, head: { po
  * names are still on the chain. A person's signed acceptance of that identity change counts too (`accept-head`).
  */
 /** "accepted": a person signed the identity change (and with it what the earlier identity's records showed). */
-export function transitionVerdict(db: Database.Database, workspace: string, link: { from: string; to: string; transition: string }): "transition" | "accepted" | string {
+export function transitionVerdict(db: Database.Database, workspace: string, link: { from: string; to: string; transition: string },
+  scope = headScope(workspace)): "transition" | "accepted" | string {
   const lead = "A key change at this path carried this machine's record forward, but ";
   const history = sqliteStoreHistory(db);
   const rows = db.prepare("SELECT meta_json FROM evidence_events WHERE session_id IN (?, ?) AND event_type = 'audit'").pluck()
@@ -465,7 +475,7 @@ export function transitionVerdict(db: Database.Database, workspace: string, link
       const meta = JSON.parse(raw) as TransitionMeta;
       if (meta.auditType === LEDGER_HEAD_ACCEPTED_AUDIT && meta.acceptance !== undefined && typeof meta.ownerSignature === "string") {
         const bytes = Buffer.from(canonicalize(meta.acceptance));
-        if (sha256Hex(bytes) === link.transition && meta.acceptance.workspace === headScope(workspace) && meta.acceptance.identity === link.to
+        if (sha256Hex(bytes) === link.transition && meta.acceptance.workspace === scope && meta.acceptance.identity === link.to
           && (meta.acceptance.identityChange?.from === link.from || (meta.acceptance.earlier ?? []).some(entry => entry.identity === link.from))
           && verifyAuditorSignatureBytes(workspace, "REPAIR_RECEIPT", bytes, Buffer.from(meta.ownerSignature)).valid) return "accepted";
         continue;
@@ -473,7 +483,7 @@ export function transitionVerdict(db: Database.Database, workspace: string, link
       const statement = meta.transition;
       if (meta.auditType !== LEDGER_IDENTITY_TRANSITION_AUDIT || statement === undefined || typeof meta.transitionSignature !== "string"
         || typeof statement.fromPublicKeyPem !== "string") continue;
-      if (sha256Hex(Buffer.from(canonicalize(statement))) === link.transition && statement.workspace === headScope(workspace)
+      if (sha256Hex(Buffer.from(canonicalize(statement))) === link.transition && statement.workspace === scope
         && statement.from === link.from && statement.to === link.to && sha256Hex(Buffer.from(statement.fromPublicKeyPem, "utf8")) === link.from
         && verifyHexDigestAny(link.transition, meta.transitionSignature, [statement.fromPublicKeyPem])
         && BACKENDS.every(backend => namedHeadHeld(workspace, backend, statement.heads?.[backend], history))) return "transition";
@@ -491,7 +501,7 @@ export function transitionVerdict(db: Database.Database, workspace: string, link
  * signed position. Any other row is ignored and reported.
  */
 function acceptanceProblem(db: Database.Database, workspace: string, identity: string, backend: HeadAnchorBackend, captured: HeadMark,
-  digest: string | undefined): string | undefined {
+  digest: string | undefined, scope: string): string | undefined {
   const lead = `This machine's record for the ${STORE_NAME[backend]} was moved to a new starting point, but the evidence ledger holds no `;
   if (digest === undefined) return `${lead}signed acceptance for that move: the record on this machine was changed outside AMC.`;
   const rows = db.prepare(`SELECT e.meta_json AS meta, (SELECT count(*) FROM evidence_events x WHERE x.rowid <= e.rowid) AS position
@@ -509,7 +519,7 @@ function acceptanceProblem(db: Database.Database, workspace: string, identity: s
       const head = backend === "sqlite" ? acceptance.acceptanceRowPosition : change?.store?.position;
       if (sha256Hex(bytes) === digest && typeof meta.ownerSignature === "string" && Buffer.byteLength(meta.ownerSignature) <= 32_768
         && verifyAuditorSignatureBytes(workspace, "REPAIR_RECEIPT", bytes, Buffer.from(meta.ownerSignature)).valid
-        && acceptance.workspace === headScope(workspace) && acceptance.identity === identity && change !== undefined
+        && acceptance.workspace === scope && acceptance.identity === identity && change !== undefined
         && typeof head === "number" && head <= markAt && (backend !== "sqlite" || row.position === head)) return undefined;
     } catch { /* an unreadable row is not an acceptance */ }
   }
@@ -526,19 +536,19 @@ export interface SqliteHeadView extends StoreHeadView {
 
 /** Inside the verified SQLite snapshot: the SQLite comparison, and each moved epoch's signed acceptance. */
 export function inspectSqliteHeadAnchor(workspace: string, identity: string | null, marks: ReturnType<typeof captureHeadMarks>,
-  db: Database.Database): SqliteHeadView {
+  db: Database.Database, scope = headScope(workspace)): SqliteHeadView {
   const acceptanceProblems: Partial<Record<HeadAnchorBackend, string>> = {};
   for (const backend of BACKENDS) {
     const captured = marks[backend];
     if (captured === "unreadable" || captured.epoch === 0 || identity === null) continue;
-    const problem = acceptanceProblem(db, workspace, identity, backend, captured, marks.digests[backend]);
+    const problem = acceptanceProblem(db, workspace, identity, backend, captured, marks.digests[backend], scope);
     if (problem !== undefined) acceptanceProblems[backend] = problem;
   }
   let carried: string | undefined, acceptedFrom: number | undefined;
   for (const [index, entry] of marks.earlier.entries()) {
     if (entry.transition === null) continue;
     const verdict = entry.transition === "unreadable" ? "This machine's record of key changes at this path is unreadable."
-      : transitionVerdict(db, workspace, { from: entry.identity, to: entry.to, transition: entry.transition });
+      : transitionVerdict(db, workspace, { from: entry.identity, to: entry.to, transition: entry.transition }, scope);
     if (verdict === "accepted") { acceptedFrom = index; break; }
     if (verdict !== "transition") { carried = verdict; break; }
   }
