@@ -9,7 +9,11 @@ export const suite = "8b7c5614e5b4fa86c5cb3a237ccfb981fa44f558ba5a1892c985f25ce2
 export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6bcb59f3fa1ecf9";
 // Reviewed builds of these four tasks, which have no command graders or permission-sensitive checks.
 // A new run pins its confirmed evaluator separately. Historical proofs retain their original digest.
+// The same 30 compiled modules have different digest values under the source and release versions.
+// The only implementation change from 1bd4c50b is the private identity of the in-process rehearsal transport.
 export const reviewedEvaluator = digest =>
+  digest === "8f9ad987534b02de840041a7d8f70e4f19df192ae1d63b12ca401bacef8a6002" ||
+  digest === "a215706497ce23f4c298244e809ac3c8427523ad71f6a48c1fcdce8e7a0df2c4" ||
   digest === "1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d" ||
   digest === "d34b59987f81a3b20c5e72ea05f76998da49ac776e0b0f9a65ea86933d8de9cf" ||
   digest === "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08" ||

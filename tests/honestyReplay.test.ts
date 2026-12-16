@@ -83,7 +83,8 @@ test("a private rehearsal signs four recorded outcomes, then replays without AMC
     const digest = review.match(/Evaluator SHA-256  ([a-f0-9]{64})/)?.[1];
     expect(digest).toBeTruthy();
     expect(verifyBundle(Buffer.from(raw), code!, digest).rows).toHaveLength(4);
-    for (const earlier of ["8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08",
+    for (const earlier of ["1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d",
+      "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08",
       "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905"]) {
       expect(reviewedEvaluator(earlier)).toBe(true);
       expect(() => verifyBundle(Buffer.from(raw), code!, earlier)).toThrow();
