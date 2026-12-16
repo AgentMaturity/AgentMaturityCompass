@@ -2,6 +2,7 @@ import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { providerTrialRunner, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { runBounded } from "../experiments/trialExecutor.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
+import { CODEX_REQUEST_TIMEOUT_MS } from "../llm/providers/codexApp.js";
 import type { EvidenceEvent } from "../types.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -29,8 +30,9 @@ export async function nativeConversation(workspace: string, selection: TrialProv
     tools: "none", fixedContext: true, instructionFiles: false, verbatimPrompt: true,
     conversation: turns.slice(1).map(turn => turn.prompt)
   });
+  const perTurn = device === "codex" ? CODEX_REQUEST_TIMEOUT_MS : 60_000;
   const result = await runBounded(runTrial, { view: { caseId: "script", prompt: turns[0]!.prompt, context: null, allowedActionClasses: [] },
-    config: Buffer.from(conversationSystem), stamp, mode: "supervise" }, 60_000 * turns.length);
+    config: Buffer.from(conversationSystem), stamp, mode: "supervise" }, perTurn * turns.length);
   if (!result.ok) throw new Error("The native conversation stopped. Check the local session, provider settings and exact model ID.");
   const receipt = collectTrialReceipts(workspace, stamp);
   const session = receipt.sessions[0];

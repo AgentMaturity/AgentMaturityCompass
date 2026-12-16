@@ -18,10 +18,12 @@ const answerTimeoutMs = 60_000;
 
 // Unlike an HTTP server the CLI supplies no headers until the complete answer
 // and exit status are known. Allow both local checks and a single bounded turn.
+export const CODEX_REQUEST_TIMEOUT_MS = 2 * checkTimeoutMs + answerTimeoutMs + 6_000;
+
 export function codexTrialRoute(): LlmRouteConfig {
   return { providerId: "codex", adapter: codexTrialAdapter, baseUrl: CODEX_ORIGIN,
     credentialRef: null, models: [CODEX_MODEL], retry: { mode: "normal", maxRetries: 0 },
-    connectTimeoutMs: 2 * checkTimeoutMs + answerTimeoutMs + 6_000 };
+    connectTimeoutMs: CODEX_REQUEST_TIMEOUT_MS };
 }
 
 // Passive discovery only. No login, contact with a provider, or process on launch.

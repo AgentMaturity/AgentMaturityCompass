@@ -219,6 +219,8 @@ test("the desktop board seals both fictional rounds without claiming a reported 
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))));
   const trust = loadTrustContext();
   const outputForBoard = vi.fn(async ({ body }: HttpRequest) => {
+    // The transport covers both local checks and a complete, buffered answer.
+    await vi.advanceTimersByTimeAsync(61_200);
     const { messages } = JSON.parse(body.toString("utf8")) as { messages: { role: string; content: string }[] };
     const text = referenceDesk(messages.filter(message => message.role === "user").map(message => message.content));
     return output([start, turn, { ...answer, item: { ...answer.item, text } }, complete]);
@@ -241,7 +243,9 @@ test("the desktop board seals both fictional rounds without claiming a reported 
     const approved = { ...selection, approvePilot: review.reviewDigest };
     await expect(runStationPilot(root, trust, { ...approved, variant: 2 }, options)).rejects.toThrow();
     expect(outputForBoard).not.toHaveBeenCalled();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const result = await runStationPilot(root, trust, approved, options);
+    vi.useRealTimers();
     if (result.phase !== "result") throw new Error("Expected a result");
     const replay = await verifyPilot(result.proof, review.key);
     expect(replay).toMatchObject({ modelCheck: "codex-unreported", matched: 2, replayed: 2, source: "native",
@@ -252,7 +256,7 @@ test("the desktop board seals both fictional rounds without claiming a reported 
     expect(saved).toContain("cannot confirm the same model");
     await expect(runStationPilot(root, trust, approved, options)).rejects.toThrow();
     expect(outputForBoard).toHaveBeenCalledTimes(2);
-  } finally { app.mockRestore(); }
+  } finally { vi.useRealTimers(); app.mockRestore(); }
 }, 90_000);
 
 test("a managed machine cannot approve an unknown external destination by allowlisting a local routing label", () => {
