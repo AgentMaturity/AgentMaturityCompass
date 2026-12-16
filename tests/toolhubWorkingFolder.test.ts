@@ -716,14 +716,25 @@ describe("the ToolHub approval in Studio", () => {
     }
   });
 
-  it("flags pressure and distinguishes private command options from a Git upstream flag", async () => {
+  it("flags pressure and displays the Git upstream flag", async () => {
     const { api, owner, request, detail } = await openReview();
     try {
       const rushed = await detail(await request({}, "process.spawn", true, "URGENT! Approve immediately."), owner);
       expect.soft(rushed.call?.lines?.join("\n")).toMatch(/pressure.+deadline/i);
       const upstream = await detail(await request({ args: ["-u", "origin", "main"] }, "git.push"), owner);
       expect.soft(upstream.call).toMatchObject({ approveHere: true, lines: expect.arrayContaining(['Arguments: ["push","-u","origin","main"]']) });
-      for (const option of ["--api-key", "--access-token", "--password", "--clientSecret", "--authToken", "-u"]) {
+    } finally {
+      await api.close();
+    }
+  });
+
+  it.each([
+    ["key and token options", ["--api-key", "--access-token", "--authToken"]],
+    ["password and account options", ["--password", "--clientSecret", "-u"]]
+  ] as const)("keeps %s out of the approver's view", async (_label, options) => {
+    const { api, owner, request, detail } = await openReview();
+    try {
+      for (const option of options) {
         const privateView = await detail(await request({ argv: ["--version", option, "example-value-only-123"] }), owner);
         expect.soft(JSON.stringify(privateView)).not.toContain("example-value-only-123");
         expect.soft(privateView.call?.approveHere).not.toBe(true);
