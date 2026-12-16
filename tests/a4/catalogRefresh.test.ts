@@ -413,6 +413,14 @@ test("a failed required recovery login signature leaves the previous session act
   const cookie = auth.createSession({ workspace, user: owner });
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: crypto.randomUUID() });
   try {
+    for (const entry of ["/", "/console", "/console/", "/console/home"]) {
+      const redirect = await fetch(api.url + entry + "?agent=fictional", { redirect: "manual" });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.get("location")).toBe("/console/a4");
+      expect(redirect.headers.get("cache-control")).toBe("no-store");
+      expect(redirect.headers.get("set-cookie")).toBeNull();
+      expect(await redirect.text()).toBe("");
+    }
     expect(auth.verifyTrackedSessionToken({ workspace, token: cookie.token }).ok).toBe(true);
     const before = verifyHumanActionLog(workspace).entryCount;
     const issued = vi.spyOn(auth, "createPasswordSession");

@@ -116,6 +116,10 @@ function includesRoutes(expr: ts.CallExpression): Pattern[] {
     throw new Error("unrecognized dispatch list");
   }
   const input = expr.arguments[0]?.getText();
+  if (input === "pathname" && expr.arguments.length === 1) return expr.expression.expression.elements.map(value => {
+    if (!ts.isStringLiteral(value) || !value.text.startsWith("/")) throw new Error("unrecognized dispatch path");
+    return { path: value.text };
+  });
   if (input !== "`\${method} \${pathname}`" && input !== 'method + " " + pathname') throw new Error("unrecognized route list selector");
   return expr.expression.expression.elements.map(value => {
     const entry = ts.isStringLiteral(value) && /^([A-Z]+) (\/.+)$/.exec(value.text);
@@ -178,6 +182,7 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
   }
   if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) {
     // A router refusing other families does not add a handler.
+    if (ctx.surface === "studio" && node.operand.getText() === "recoveryRoute(pathname, method)") return [];
     if (ts.isIdentifier(node.operand) && Object.hasOwn(ctx.roots, node.operand.text)) return [];
     if (ts.isCallExpression(node.operand) && node.operand.expression.getText().endsWith(".startsWith")) return [];
     if (!hasPath(node, ctx)) return [];

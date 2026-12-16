@@ -28,14 +28,25 @@ function otlp(signal: "traces" | "metrics" | "logs", field: string): OpenApiOper
 }
 
 export function studioEntryOperations(): Paths {
+  const recoveryRedirect = { "302": { description: "Local catalog recovery redirects to /console/a4. Sign in there to review the change." } };
+  const home = (): OpenApiOperation => ({
+    summary: "Open Studio", tags: ["Console"], security: [],
+    description: "The page loads before sign-in. Reading workspace data still requires access.",
+    responses: { ...recoveryRedirect, "200": { description: "Console home page.", content: { "text/html": { schema: text } } } }
+  });
   const setup = "Use this endpoint directly on the same computer as Studio, with no forwarding proxy.";
   return {
-    "/console": { get: redirect("Go to the Studio home page") },
-    "/console/": { get: {
-      summary: "Open Studio", tags: ["Console"], security: [],
-      description: "The page loads before sign-in. Reading workspace data still requires access.",
-      responses: { "200": { description: "Console home page.", content: { "text/html": { schema: text } } } }
+    "/": { get: {
+      summary: "Find the catalog recovery page", tags: ["Console"], security: [],
+      description: "Only local catalog recovery redirects the root address. For a normal Studio session open /console/.",
+      responses: { ...recoveryRedirect, "401": { description: "Sign-in required outside recovery." },
+        "404": { description: "No root page outside recovery." } }
     } },
+    "/console": { get: { summary: "Go to the Studio home page", tags: ["Console"], security: [],
+      responses: { ...recoveryRedirect, "308": { description: "Follow the relative Location header." } } } },
+    "/console/": { get: home() },
+    "/console/home": { get: home() },
+
     "/console/dashboard": { get: redirect("Open the current Studio dashboard") },
     "/console/dashboard.html": { get: redirect("Open the current Studio dashboard") },
     "/console/score": { get: redirect("Review scores on the agent page") },

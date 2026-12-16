@@ -9,6 +9,10 @@ import { routeNames, routeRegex, scanDispatch, type Exceptions, type Inventory }
 /** These routes run before Studio's shared gate, perform a scoped read or establish a host session.
  * Adding, moving or removing an exception requires an explicit review of this list. */
 export const reviewedAccess: Exceptions = {
+  "before GET /": "Local recovery redirects to the sign-in shell without workspace data",
+  "before GET /console": "Local recovery redirects to the sign-in shell without workspace data",
+  "before GET /console/": "Local recovery redirects to the sign-in shell without workspace data",
+  "before GET /console/home": "Local recovery redirects to the sign-in shell without workspace data",
   "before GET /favicon.ico": "Static icon",
   "before * /console/*": "Static console assets and sign-in shell",
   "before * /health": "Liveness probe",

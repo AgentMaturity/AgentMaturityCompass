@@ -175,6 +175,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       "GET /bridge/health", "POST /bridge/lease/verify", "POST /bridge/hooks/acs/v0.1", "POST /bridge/hooks/codex/v1",
       "POST /bridge/hooks/aep/0.1/events", "POST /bridge/gemini/v1beta/models/{}:generateContent", "POST /bridge/openai/v1/batches",
       "GET /host/events", "GET /host/healthz", "GET /host/readyz",
+      "GET /api/v1/a4/catalog-refresh", "POST /api/v1/a4/catalog-refresh",
       "GET /api/v1/health", "POST /api/v1/runtime/kill-switch/release", "GET /api/v1/incidents/{}/clocks",
       "POST /api/v1/incidents/{}/oversight", "POST /api/v1/a4/projects/{}/stages/assemble/connect",
       "POST /api/v1/a4/projects/{}/releases/{}/rollback", "POST /approvals/requests/{}/decide",
