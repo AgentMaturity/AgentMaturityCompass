@@ -9,11 +9,12 @@ import { plainErrorText } from "./plainError.js";
 
 // A cancelled WebKit request can reject just before pagehide. Wait for that event
 // before checking connectivity and group simultaneous failures into one health read.
-let leaving = false, healthProbe, unloadingUntil = 0;
+let leaving = false, healthProbe, unloadingUntil = 0, departures = 0;
 if (typeof window !== "undefined") {
   // A reload can cancel pending fetches long before pagehide while the next
   // document is still loading. A cancelled navigation may never hide this page.
   window.addEventListener?.("beforeunload", () => {
+    departures++;
     unloadingUntil = Date.now() + 1500;
     if (healthProbe !== undefined) {
       clearTimeout(healthProbe);
@@ -22,6 +23,7 @@ if (typeof window !== "undefined") {
     }
   });
   window.addEventListener?.("pagehide", () => {
+    departures++;
     leaving = true;
     clearTimeout(healthProbe);
     healthProbe = undefined;
@@ -43,6 +45,10 @@ const state = {
 
 // Background refreshes must not start new requests as the browser unloads this page.
 // A cancelled navigation without pagehide can recover just like the health probe.
+// A response that straddles a departure can be older than the active account,
+// even when a canceled browser prompt outlasts the short unload delay.
+export function navigationVersion() { return departures; }
+
 export function navigationPending() {
   return leaving || Date.now() < unloadingUntil;
 }

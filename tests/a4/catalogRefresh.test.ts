@@ -5,7 +5,8 @@
  * signatures, journal, project, grant, votes and storage admission are real.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { sessionsDir } from "../../src/auth/sessionRecords.js";
 import { resolveApiRolePolicy } from "../../src/api/accessPolicy.js";
 import { openA4Store } from "../../src/a4/a4Store.js";
 import { loadA4State } from "../../src/a4/a4Gates.js";
@@ -426,7 +427,7 @@ test("a failed required recovery login signature leaves the previous session act
     const issued = vi.spyOn(auth, "createPasswordSession");
     let refused = false;
     const writes = vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
-      if (refused && args[0].includes("/studio/sessions/") && String(args[1]).includes('"revoked": true'))
+      if (refused && dirname(args[0]) === sessionsDir(workspace) && String(args[1]).includes('"revoked": true'))
         throw new Error("fixture revocation unavailable after the audit failure");
       if (args[0] === join(workspace, ".amc", "studio", "audit", "human.log")) {
         refused = true;

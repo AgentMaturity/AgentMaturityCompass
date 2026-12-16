@@ -1,7 +1,8 @@
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { sessionsDir } from "../../src/auth/sessionRecords.js";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
@@ -205,19 +206,39 @@ test("a password reset during the login audit leaves a pending browser grant dis
   } finally { wait.gate.resolve(); await Promise.allSettled([pending]); }
 }, 60_000);
 
-test("a failed activation after authentication restores the old session and records the failed delivery", async () => {
+test("an unfinished owner challenge cannot retire a newer sign-in or consume its code", async () => {
   const f = fixture(), api = await server(f);
-  const files = await import("../../src/utils/fs.js"), write = files.writeFileAtomic;
+  const proof = fixtureLogin(f.workspace), credentials = { username: "owner", password: "owned-owner-password" };
+  const viewer = { username: "read-only", password: "owned-viewer-password" };
+  authApi.addUser({ workspace: f.workspace, ...viewer, roles: ["VIEWER"] });
+  const post = (route: string, body: object, cookie?: string) => fetch(api.url + route, { method: "POST",
+    headers: { "content-type": "application/json", origin: api.url, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+  const step = await post("/auth/login", credentials);
+  expect(step.status).toBe(202);
+  const check = step.headers.get("set-cookie")!.split(";")[0]!;
+  expect(check.startsWith("amc_owner_check=")).toBe(true);
+  // The second request began before it had the challenge cookie. Both
+  // cookies reach the old tab by the time the person submits the code.
+  const other = await post("/auth/login", viewer);
+  expect(other.status).toBe(200);
+  const next = other.headers.get("set-cookie")!.split(";")[0]!;
+  expect(next.startsWith("amc_session=")).toBe(true);
+  const stale = await post("/auth/owner-check", proof, check + "; " + next);
+  expect(stale.status).toBe(401);
+  expect(stale.headers.get("set-cookie")).toBeNull();
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: next.slice("amc_session=".length) }).ok).toBe(true);
+  expect((await post("/auth/login", { ...credentials, ...proof }, next)).status).toBe(200);
+}, 60_000);
+
+test("failed sign-in counters block activation after verification and restore the previous cookie", async () => {
+  const f = fixture();
+  const counters = await import("../../src/studio/loginThrottle.js"), create = counters.createLoginThrottle;
+  let blocked = false;
+  vi.spyOn(counters, "createLoginThrottle").mockImplementation(options => ({
+    ...create(options), succeed() { blocked = true; throw new Error("fixture login counter unavailable"); }
+  }));
+  const api = await server(f);
   const issued = vi.spyOn(authApi, "createPasswordSession");
-  let staged = "", blocked = false;
-  vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
-    if (args[0].includes("/studio/sessions/")) {
-      const entry = JSON.parse(String(args[1]));
-      if (entry.pendingLogin) staged = args[0];
-      if (args[0] === staged && !entry.revoked) { blocked = true; throw new Error("fixture activation unavailable"); }
-    }
-    return write(...args);
-  });
   const response = await fetch(api.url + "/auth/login", { method: "POST",
     headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
     body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
@@ -231,6 +252,33 @@ test("a failed activation after authentication restores the old session and reco
   expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
 });
 
+test.each([false, true])("a failed activation after authentication records the failed delivery even with restoration refusal %s", async cannotRestore => {
+  const f = fixture(), api = await server(f);
+  const files = await import("../../src/utils/fs.js"), write = files.writeFileAtomic;
+  const issued = vi.spyOn(authApi, "createPasswordSession");
+  let staged = "", blocked = false;
+  vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
+    if (dirname(args[0]) === sessionsDir(f.workspace)) {
+      const entry = JSON.parse(String(args[1]));
+      if (blocked && cannotRestore) throw new Error("fixture session storage read-only");
+      if (entry.pendingLogin) staged = args[0];
+      if (args[0] === staged && !entry.revoked) { blocked = true; throw new Error("fixture activation unavailable"); }
+    }
+    return write(...args);
+  });
+  const response = await fetch(api.url + "/auth/login", { method: "POST",
+    headers: { "content-type": "application/json", cookie: "amc_session=" + f.session.token },
+    body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
+  expect(blocked).toBe(true);
+  expect(response.status).toBe(503);
+  expect(response.headers.get("set-cookie")).toBeNull();
+  const { token } = await issued.mock.results[0]!.value;
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(false);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(!cannotRestore);
+  expect(f.entries().at(-1)).toMatchObject({ type: "HUMAN_LOGIN_FAILED" });
+  expect(primaryCount(f, "HUMAN_LOGIN_FAILED")).toBe(1);
+});
+
 
 test("a required primary audit failure keeps the previous sign-in and publishes no secondary success", async () => {
   const f = fixture(), api = await server(f);
@@ -240,7 +288,7 @@ test("a required primary audit failure keeps the previous sign-in and publishes 
   let failed = false;
   const files = await import("../../src/utils/fs.js"), write = files.writeFileAtomic;
   const storage = vi.spyOn(files, "writeFileAtomic").mockImplementation((...args) => {
-    if (failed && args[0].includes("/studio/sessions/") && String(args[1]).includes('"revoked": true'))
+    if (failed && dirname(args[0]) === sessionsDir(f.workspace) && String(args[1]).includes('"revoked": true'))
       throw new Error("fixture revocation unavailable after the audit failure");
     return write(...args);
   });

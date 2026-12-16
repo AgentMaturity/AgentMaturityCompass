@@ -286,6 +286,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       const actions: string[] = [], errors: string[] = [];
       const confirmationIds: string[] = [];
       let interruptAccount = false, resumedAccount = false;
+      let switchWhileReading: (() => Promise<void>) | undefined;
       let cancelledNavigation = false;
       let finishMembers!: () => void;
       const waitForChoice = new Promise<void>(resolveChoice => { finishMembers = resolveChoice; });
@@ -297,8 +298,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
           if (interruptAccount) {
             interruptAccount = false;
             // The new page never loads. The current page must finish the outstanding review.
+            // The response belongs to the old page, even after the 1500 ms wait has elapsed.
+            const stale = await req.fetch();
+            await switchWhileReading?.();
+            switchWhileReading = undefined;
             await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
             cancelledNavigation = true;
+            await page.waitForFunction(start => Date.now() >= start + 1700, await page.evaluate(() => Date.now()));
+            return req.fulfill({ response: stale });
           } else if (cancelledNavigation) resumedAccount = true;
         }
         if (req.request().url().endsWith("/members")) await waitForChoice;
@@ -339,9 +346,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       const other = await fixtureSessionCookie(workspace, server.url, "bob", "p235-bob-password");
       const setAccount = (sessionCookie: string) => page.context().addCookies([{ name: "amc_session",
         value: sessionCookie.slice(sessionCookie.indexOf("=") + 1), url: server.url }]);
-      await setAccount(other);
+      interruptAccount = true;
+      switchWhileReading = () => setAccount(other);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await check(page.locator("#app")).toContainText("Sign in again or reload this project");
+      expect(switchWhileReading).toBeUndefined();
       await check(offline).toHaveCount(0);
       expect(actions).toEqual([]);
       await setAccount(cookie);

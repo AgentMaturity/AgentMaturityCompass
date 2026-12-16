@@ -79,6 +79,7 @@ export function revokeSessionByToken(params: Credential): void {
 
 export class SignInChanged extends Error {}
 export class SignInActivationFailed extends SignInChanged {}
+export class SignInRestoreFailed extends SignInActivationFailed {}
 
 /** A sign-in awaiting its mandatory receipt is stored as revoked so even an
  * older reader cannot use it. Explicit revocation removes its activation flag. */
@@ -113,7 +114,7 @@ function retirePrevious(params: Credential): () => void {
 
 /** Only the replacement whose required audit succeeded can become active.
  * A failed audit leaves an unusable record even if all later writes fail. */
-export function publishWithRetirement<T>(next: Credential, previous: string | null, checkPending: (prior?: string | null) => void, publish: () => T): T {
+export function publishWithRetirement<T>(next: Credential, previous: string | null, checkPending: (prior?: string | null) => void, publish: () => T, beforeActivation: () => void): T {
   return retiring(next.workspace, () => {
     checkPending(previous);
     const { path, record } = uniqueRecord(next);
@@ -122,12 +123,22 @@ export function publishWithRetirement<T>(next: Credential, previous: string | nu
     try {
       const result = publish();
       checkPending();
-      const enabled = { ...record, revoked: false, pendingLogin: undefined };
-      try { writeFileAtomic(path, JSON.stringify(enabled, null, 2), 0o600); }
-      catch (cause) { throw new SignInActivationFailed("Sign-in could not be activated.", { cause }); }
+      try {
+        beforeActivation();
+        checkPending();
+        const enabled = { ...record, revoked: false, pendingLogin: undefined };
+        writeFileAtomic(path, JSON.stringify(enabled, null, 2), 0o600);
+      } catch (cause) {
+        if (cause instanceof SignInChanged) throw cause;
+        throw new SignInActivationFailed("Sign-in could not be activated.", { cause });
+      }
       return result;
     } catch (error) {
-      undo?.();
+      try { undo?.(); }
+      catch (restore) {
+        throw new SignInRestoreFailed("Sign-in failed and the previous session could not be restored.",
+          { cause: new AggregateError([error, restore], "Sign-in and session restoration failed") });
+      }
       throw error;
     }
   });

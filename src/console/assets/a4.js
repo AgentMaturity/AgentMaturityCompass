@@ -3,7 +3,7 @@
 import { restoreStorageChoices } from "./a4LocalStorage.js";
 import { planVoteChanged } from "./a4PlanStep.js";
 import { bindChoices, choiceTarget } from "./a4Choices.js";
-import { apiGet, apiNativeRequest, navigationPending, onClaims, waitForPage, whoami } from "./api.js";
+import { apiGet, apiNativeRequest, navigationPending, navigationVersion, onClaims, waitForPage, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { stageAction, stageCards } from "./a4Cards.js";
@@ -201,8 +201,9 @@ function mountProject(projectId, options) {
       if (navigationPending() && !await waitForPage()) return false;
       if (holding) return false;
       if (!root.querySelector(".a4-storage-review")) return true;
+      const version = navigationVersion();
       const active = await apiGet("/auth/me").catch(() => null);
-      if (navigationPending()) continue;
+      if (version !== navigationVersion() || navigationPending()) continue;
       if (holding) return false;
       if (active?.userId && active.userId === me.userId && active.nativeCsrfToken === me.nativeCsrfToken) return true;
       holding = true;
