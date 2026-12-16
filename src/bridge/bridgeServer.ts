@@ -637,15 +637,6 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     return true;
   }
 
-  const bridgeConfig = readSignedBridgeConfig(options.workspace);
-  if (!bridgeConfig) {
-    writeJson(options.res, 503, {
-      error: "BRIDGE_CONFIG_UNTRUSTED",
-      reason: "The Bridge configuration or its signature is missing or invalid."
-    });
-    return true;
-  }
-
   let requestBody: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let bodyJson: unknown = {};
   try {
@@ -693,6 +684,16 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     writeControlError(options.res, 403, reason);
     return true;
   }
+  const bridgeConfig = readSignedBridgeConfig(options.workspace);
+  if (!bridgeConfig) {
+    const reason = "The Bridge configuration or its signature is missing or invalid.";
+    const error = "BRIDGE_CONFIG_UNTRUSTED";
+    auditDeniedBridgeCall({ workspace: options.workspace, requestId: randomUUID(), agentId: lease.payload.agentId,
+      auditType: error, status: 503, reason, provider: route.provider });
+    writeJson(options.res, 503, { error, reason });
+    return true;
+  }
+
   const approvedLease = lease.payload;
   const checkBridgePolicy = () => enforceBridgePolicy({
     workspace: options.workspace,

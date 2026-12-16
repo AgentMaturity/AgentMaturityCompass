@@ -565,6 +565,23 @@ print(json.dumps([fast_reply.headers["x-amc-correlation-id"], flask_reply.header
     expect(upstreamHits).toBe(0);
   });
 
+  test("a missing lease is recorded even when the Bridge itself has no signed settings", async () => {
+    registry({ allowedDataClasses: ["phi"] });
+    const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
+      gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const target = `http://${runtime.state.host}:${runtime.state.apiPort}/bridge/openai/v1/chat/completions`;
+      const path = join(workspace, ".amc", "bridge.yaml.sig");
+      renameSync(path, path + ".held");
+      expect((await post(target, {}, chat("Summarise the changelog."))).status).toBe(401);
+      expect(audits("LEASE_INVALID_OR_MISSING")).toHaveLength(1);
+      expect((await post(target, { authorization: `Bearer ${lease()}` }, chat("Summarise the changelog."))).status).toBe(503);
+      expect(audits("BRIDGE_CONFIG_UNTRUSTED")).toHaveLength(1);
+      expect(upstreamHits).toBe(0);
+    } finally { await runtime.stop(); }
+  });
+
+
   test("a signed model withdrawal while preparing a chat stops before the provider", async () => {
     registry({ allowedDataClasses: ["phi"] });
     const runtime = await runStudioForeground({ workspace, apiPort: await freePort(), dashboardPort: await freePort(),
