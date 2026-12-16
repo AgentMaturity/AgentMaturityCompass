@@ -118,12 +118,12 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Both prompts, model, recorder fingerprint and review digest.", body: "A4StationReview", parameters: [project] }) },
     [`${p}/trial/station/run`]: { post: operation("Check both decisions on a disposable local board once.", "A4ResultResponse",
       { write: true, localOwnerResponse: "Signed exercise outcome and portable replay evidence.", body: "A4StationRun", parameters: [project] }) },
-    [`${p}/trial/drafts/review`]: { post: operation("Review two separate fictional examples for one draft agent.", "A4Response",
+    [`${p}/trial/drafts/review`]: { post: operation("Review two fictional inputs and optional local text checks for each draft.", "A4Response",
       { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair.", body: "A4DraftReview", parameters: [project] }) },
     [`${p}/trial/drafts/run`]: { post: operation("Start two reviewed, tool-free drafts once on this computer.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and startup status.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/read`]: { post: operation("Read both replies after their recorded requests and seals verify.", "A4Response",
-      { write: true, localOwnerResponse: "Current status and, when available, each reply and the exact digest to combine.", body: "A4DraftRun", parameters: [project] }) },
+      { write: true, localOwnerResponse: "Status, verified replies and any signed text results. A missed check keeps the drafts separate and withholds the merge digest.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/keep`]: { post: operation("Decline the ZIP and finish both trials separately.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and both replies. This pair cannot be merged later.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",
@@ -247,8 +247,8 @@ export function a4Schemas(): Record<string, unknown> {
     connection: { type: "string", enum: ["sample", "local"] },
     provider: { type: "string", enum: ["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS] },
     level: { type: "string", enum: ["separate", "review-merge"] },
-    drafts: { type: "array", minItems: 2, maxItems: 2, items: object({ example: trial.example,
-      file: { type: "string", pattern: "^[a-z][a-z0-9-]{0,35}\\.txt$", description: "Use a plain name. Device names are reserved." } }) } };
+    drafts: { type: "array", minItems: 2, maxItems: 2, items: object({ example: trial.example, checks,
+      file: { type: "string", pattern: "^[a-z][a-z0-9-]{0,35}\\.txt$", description: "Use a plain name. Device names are reserved." } }, ["example", "file"]) } };
   const draftFields = ["clientRequestId", "expectedHeadSeq", "connection", "provider", "level", "drafts"];
   const draftRun = { ...draft, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const trialRef = { taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } };

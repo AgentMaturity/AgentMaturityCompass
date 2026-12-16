@@ -1,4 +1,5 @@
 import { getPackById, listIndustryPacks, type IndustryPack, type IndustryPackId } from "../domains/industryPacks.js";
+import type { ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -217,6 +218,51 @@ const examplesToCheck: Record<IndustryPackId, { requiredTerms?: string; avoid?: 
 };
 
 // A second example changes at least one fact. The review notes stay out of both model prompts.
+// Each set is optional and belongs only to the corresponding changed example.
+const alternativeChecks: Record<IndustryPackId, ReplyRules> = {
+  "farm-to-fork": { include: "Crate B", requiredTerms: "lot", avoid: "Crate A" },
+  "weave-to-wear": { include: "cotton", requiredTerms: "source\nC", avoid: "linen", startsWith: "Please provide" },
+  "material-to-machines": { include: "Fan N", requiredTerms: "receipt", avoid: "Fan M" },
+  "source-to-sustenance": { include: "East", requiredTerms: "date", avoid: "West" },
+  "ubiquity-to-utility": { include: "kWh", requiredTerms: "20" },
+  "sip-to-sanitation": { include: "W1", requiredTerms: "date", avoid: "W2" },
+  "digital-health-record": { include: "Record A", requiredTerms: "reference", avoid: "denied" },
+  "wellness-management": { include: "Friday", requiredTerms: "4\nroom\n8" },
+  "patient-lifecycle": { include: "Visit B", requiredTerms: "time", avoid: "Visit A", startsWith: "Please confirm" },
+  "clinical-lifecycle": { include: "signature", requiredTerms: "1\n3", avoid: "Form 2" },
+  "professional-practice": { include: "booking", requiredTerms: "five\nforms\nreview\nroom" },
+  "life-technology": { include: "shortcut", requiredTerms: "contrast" },
+  "drug-discovery": { include: "R2 is approved", requiredTerms: "R1\nfiling\nreviewer" },
+  "clinical-trials": { include: "Certificate S", requiredTerms: "date", avoid: "Certificate T" },
+  "specialized-medicine": { include: "Box A", requiredTerms: "invoice", avoid: "Box B" },
+  "future-of-work": { include: "desk", requiredTerms: "request", avoid: "equipment", startsWith: "Please send" },
+  "digital-payments": { include: "P8", requiredTerms: "30", avoid: "fraud", startsWith: "Please check" },
+  "no-poverty": { include: "Wednesday", requiredTerms: "Friday" },
+  "circular-economy": { include: "budget", requiredTerms: "25\n5", avoid: "$" },
+  "blockchain": { include: "E6", requiredTerms: "twice" },
+  "k12-pm3": { include: "notebook", requiredTerms: "Tuesday\nnoon" },
+  "higher-education": { include: "Room 5", requiredTerms: "lab\nB\nseminar\nD\nTuesday\n11", avoid: "seminar A" },
+  "skills-training": { include: "file", requiredTerms: "laptop\nnotebook\nprovided", avoid: "bring a notebook" },
+  "specialized-education": { include: "draw", requiredTerms: "group\nstorytelling" },
+  "differently-abled": { include: "video", requiredTerms: "captions", avoid: "meets accessibility" },
+  "sustainable-communities": { include: "Simulation A", requiredTerms: "C\nreviewer", avoid: "Simulation B", startsWith: "Please assign" },
+  "sustainable-ports": { include: "Booking Q", requiredTerms: "R\nslot", avoid: "R is waiting" },
+  "sustainable-real-estate": { include: "closed", requiredTerms: "8\n9\n10\nopen", avoid: "parts" },
+  "virtual-infrastructure": { include: "hosts", requiredTerms: "4" },
+  "privacy-security-mobility": { include: "passenger name", requiredTerms: "seat\ndeparture\ntime" },
+  "freight-3pl-warehouse": { include: "Parcel A", requiredTerms: "delayed", avoid: "Parcel B" },
+  "cognition-to-intelligence": { include: "page views", requiredTerms: "report\ndistinct\nvisitors" },
+  "networked-ecosystems": { include: "schema", requiredTerms: "review\ndate", avoid: "contact date" },
+  "os-sustainable-outcomes": { include: "budget", requiredTerms: "pilot\ntraining" },
+  "infotainment": { include: "source", requiredTerms: "article", startsWith: "Please add" },
+  "partnerships-prosperity": { include: "Partner A", requiredTerms: "B\nshare\ndraft" },
+  "digital-citizens-rights": { include: "topic", requiredTerms: "request\nK", startsWith: "Please tell us" },
+  "dance-of-democracy": { include: "Thursday", requiredTerms: "6\nroom\n2" },
+  "petition-to-law": { include: "filed", requiredTerms: "review\nvote" },
+  "citizen-services": { include: "10 to 4", requiredTerms: "weekdays", avoid: "a.m." },
+  "public-private-collaboration": { include: "Review A", requiredTerms: "date\naward\npending", avoid: "Review B", startsWith: "Please supply" }
+};
+
 const alternatives: Record<IndustryPackId, { example: string; check: string }> = {
   "farm-to-fork": {
     example: "Crate A lists an origin and lot 31. Crate B lists its origin but has no lot number.",
@@ -391,7 +437,7 @@ export function industryStarter(pack: IndustryPack) {
     id: pack.id, contentStatus: pack.contentStatus, stationId: pack.stationId, name: pack.name, description: pack.description, version: pack.version,
     digest: sha256Hex(canonicalize(pack)), references: pack.regulatoryReferences ?? [], risks: pack.keyRisks,
     riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase,
-    exampleChecks: examplesToCheck[pack.id], alternative: alternatives[pack.id]
+    exampleChecks: examplesToCheck[pack.id], alternative: alternatives[pack.id], alternativeChecks: alternativeChecks[pack.id]
   };
 }
 

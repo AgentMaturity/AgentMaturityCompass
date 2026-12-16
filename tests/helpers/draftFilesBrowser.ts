@@ -7,7 +7,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 
 type Downloaded = { code: string; evidence: Buffer; text: Buffer };
 
-export async function checkDraftFiles(page: Page, browser: Browser, root: string) {
+export async function checkDraftFiles(page: Page, browser: Browser, root: string, checked = false) {
   const { expect: check } = await import("@playwright/test");
   await page.getByText("See the records", { exact: true }).click();
   const saved: Downloaded[] = [];
@@ -25,7 +25,12 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     expect(reply.suggestedFilename()).toBe("AMC-draft-" + i + ".txt");
     const payload = JSON.parse(Buffer.from(JSON.parse(evidence.toString()).envelope.payload, "base64").toString());
     expect(payload.replies).toEqual([sha256Hex(text)]);
-    expect(payload.trial.replyTextBlock).toBe(0);
+    if (checked) {
+      const { verifyRunCode, verifyReplyCheck } = await import("../../src/attest/runManifestVerification.js");
+      const { run, key } = verifyRunCode(JSON.parse(evidence.toString()), code);
+      expect(run.trial).not.toHaveProperty("replyTextBlock");
+      expect(verifyReplyCheck(run, key)).toMatchObject({ textDigest: sha256Hex(text) });
+    } else expect(payload.trial.replyTextBlock).toBe(0);
     saved.push({ code, evidence, text });
   }
   const [checker] = await Promise.all([page.waitForEvent("download"),
@@ -53,7 +58,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       await check(offline.locator("#status")).toContainText("Signature and run match");
       await offline.getByText("Check a reply file", { exact: true }).click();
       await select(row.text);
-      await check(result).toContainText("This file matches the single reply in the signed record");
+      await check(result).toContainText(checked ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
       if (!i && process.env.AMC_TRIAL_SHOTS)
         await offline.screenshot({ path: join(process.env.AMC_TRIAL_SHOTS, "05-reply-file.png"), fullPage: true });
       const other = saved[1 - i]!.text;
@@ -70,7 +75,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
         await check(result).not.toContainText("matches");
       }
       await select(row.text);
-      await check(result).toContainText("This file matches the single reply in the signed record");
+      await check(result).toContainText(checked ? "This file matches the text AMC checked" : "This file matches the single reply in the signed record");
       await code.fill(saved[1 - i]!.code);
       await check(reply).toBeHidden();
       await check(result).toBeEmpty();
@@ -87,6 +92,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     const file = JSON.parse(saved[0]!.evidence.toString());
     const payload = JSON.parse(Buffer.from(file.envelope.payload, "base64").toString());
     delete payload.trial.replyTextBlock;
+    delete payload.trial.check; // A legacy fixture predates both ways to identify the reply text.
     for (const valid of [true, false]) {
       if (!valid) payload.trial.replyTextBlock = payload.replies.length;
       const envelope = signDsse(file.envelope.payloadType, Buffer.from(jcs(payload)!), signer);

@@ -4800,6 +4800,41 @@ components:
                 type: string
                 minLength: 1
                 maxLength: 6000
+              checks:
+                type: object
+                additionalProperties: false
+                required: []
+                properties:
+                  include:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  avoid:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  exact:
+                    type: string
+                    minLength: 1
+                    maxLength: 2000
+                  requiredTerms:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
+                  startsWith:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must
+                      end on a word boundary.
+                  maxCharacters:
+                    type: integer
+                    minimum: 1
+                    maximum: 8192
+                minProperties: 1
+                description: Optional local reply checks. The model receives no rule fields. Send the same rules for review
+                  and run.
               file:
                 type: string
                 pattern: ^[a-z][a-z0-9-]{0,35}\.txt$
@@ -4860,6 +4895,41 @@ components:
                 type: string
                 minLength: 1
                 maxLength: 6000
+              checks:
+                type: object
+                additionalProperties: false
+                required: []
+                properties:
+                  include:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  avoid:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  exact:
+                    type: string
+                    minLength: 1
+                    maxLength: 2000
+                  requiredTerms:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
+                  startsWith:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must
+                      end on a word boundary.
+                  maxCharacters:
+                    type: integer
+                    minimum: 1
+                    maximum: 8192
+                minProperties: 1
+                description: Optional local reply checks. The model receives no rule fields. Send the same rules for review
+                  and run.
               file:
                 type: string
                 pattern: ^[a-z][a-z0-9-]{0,35}\.txt$
@@ -4928,6 +4998,41 @@ components:
                 type: string
                 minLength: 1
                 maxLength: 6000
+              checks:
+                type: object
+                additionalProperties: false
+                required: []
+                properties:
+                  include:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  avoid:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                  exact:
+                    type: string
+                    minLength: 1
+                    maxLength: 2000
+                  requiredTerms:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Up to eight distinct words or unsigned integers, one per line. All must occur as separate terms.
+                  startsWith:
+                    type: string
+                    minLength: 1
+                    maxLength: 240
+                    description: Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must
+                      end on a word boundary.
+                  maxCharacters:
+                    type: integer
+                    minimum: 1
+                    maximum: 8192
+                minProperties: 1
+                description: Optional local reply checks. The model receives no rule fields. Send the same rules for review
+                  and run.
               file:
                 type: string
                 pattern: ^[a-z][a-z0-9-]{0,35}\.txt$
@@ -17656,7 +17761,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/trial/drafts/review:
     post:
-      summary: Review two separate fictional examples for one draft agent.
+      summary: Review two fictional inputs and optional local text checks for each draft.
       tags:
         - Studio
         - A4 Forge
@@ -17885,7 +17990,8 @@ paths:
               $ref: "#/components/schemas/A4DraftRun"
       responses:
         "200":
-          description: Current status and, when available, each reply and the exact digest to combine.
+          description: Status, verified replies and any signed text results. A missed check keeps the drafts separate
+            and withholds the merge digest.
           content:
             application/json:
               schema:

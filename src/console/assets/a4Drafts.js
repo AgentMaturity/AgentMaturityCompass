@@ -1,4 +1,5 @@
 import { esc } from "./a4View.js";
+import { previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
@@ -21,20 +22,82 @@ export function inputGuide(starter, recordedInput) {
     : { unavailable: true, title: "Example check unavailable", text: "Check the full task record before assessing the reply." };
 }
 
+function suggestedChecks(pack, draft, first, second) {
+  const other = changedExample(pack, draft, first);
+  if (other && second === other.example && pack.alternativeChecks)
+    return [{ include: pack.examplePhrase, ...pack.exampleChecks }, pack.alternativeChecks];
+}
+
+const prefix = index => "draft" + (index + 1) + "-";
+const draftFields = [0, 1];
+const hasOwnChecks = form => draftFields.some(i => Object.keys(replyRuleLabels).some(name =>
+  form.elements.namedItem(prefix(i) + name)?.value.trim()));
+
+function offered(form, pack, draft) {
+  if (!form || form.querySelector("#trialPair")?.disabled !== false || hasOwnChecks(form)) return;
+  return suggestedChecks(pack, draft, form.elements.namedItem("Example").value, form.elements.namedItem("second").value);
+}
+
+export function updateDraftChecks(form, pack, draft) {
+  const option = form?.elements.namedItem("draftSuggested");
+  if (!option) return;
+  const checks = offered(form, pack, draft);
+  form.querySelector("#draftChecksOffer").hidden = option.disabled = !checks;
+  if (!checks) option.checked = false;
+  form.querySelector("#editDraftChecks").hidden = !option.checked;
+}
+
+export function editDraftChecks(form, pack, draft) {
+  const checks = offered(form, pack, draft);
+  if (!checks || !form.elements.namedItem("draftSuggested").checked) return;
+  for (const [i, rules] of checks.entries()) {
+    for (const [key, value] of Object.entries(rules)) form.elements.namedItem(prefix(i) + key).value = value;
+  }
+  form.querySelector("#draftOwnRules").open = true;
+  updateDraftChecks(form, pack, draft);
+  form.elements.namedItem(prefix(0) + "include").focus();
+}
+
+export function readDraftChecks(fields, pack, draft) {
+  if (fields.has("draftSuggested")) {
+    const checks = suggestedChecks(pack, draft, fields.get("Example"), fields.get("second"));
+    if (!checks) throw new Error("The examples changed. Check both inputs again.");
+    return { suggested: true, checks };
+  }
+  const checks = draftFields.map(i => {
+    try { return readReplyRules(fields, {}, prefix(i)); }
+    catch (error) { throw new Error("Draft " + (i + 1) + " — " + error.message); }
+  });
+  return { suggested: false, checks };
+}
+
+function draftChecks(pair) {
+  const custom = pair?.suggested ? [] : pair?.checks || [];
+  return `<div id="draftChecksOffer" hidden>
+    <label class="try-both"><input type="checkbox" name="draftSuggested" disabled${pair?.suggested ? " checked" : ""}> Use the pack’s checks for both drafts</label>
+    <p>Compare the words and numbers in each reply with its own example. You can review the rules before the run.</p>
+    <button type="button" id="editDraftChecks" data-trial="edit-draft-checks" class="secondary" hidden>Edit these checks</button></div>
+    <details id="draftOwnRules"${custom.some(Boolean) ? " open" : ""}><summary>Set your own text checks</summary>
+      <p>Add rules to either draft. Your rules replace the pack’s checks. Leave all fields blank to skip these checks.</p>
+      ${draftFields.map(i => replyRuleInputs(custom[i], prefix(i), "Draft " + (i + 1) + " checks")).join("")}
+    </details>`;
+}
+
 export function secondExample(pair) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
     <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
     <button type="button" id="trialAlternative" data-trial="use-alternative" class="secondary" hidden>Use changed facts</button>
     <label for="trialSecond">Second fictional input</label>
     <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
+    ${draftChecks(pair)}
     <label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
-    <p class="muted">If you choose this, review both drafts before saving a ZIP with two text files. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>
+    <p class="muted">Review both replies before saving a ZIP. If a text rule fails, the drafts stay separate. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>
   </fieldset>`;
 }
 
 const button = (label, action, secondary = false) => `<button type="button" data-trial="${action}"${secondary ? ' class="secondary"' : ""}>${label}</button>`;
-const columns = (rows, content) => `<div class="try-columns">${rows.map((row, i) => `<section><h3>Draft ${i + 1}</h3>
-  <div class="try-text" dir="auto">${esc(content(row, i))}</div></section>`).join("")}</div>`;
+const columns = (rows, content, after = () => "") => `<div class="try-columns">${rows.map((row, i) => `<section><h3>Draft ${i + 1}</h3>
+  <div class="try-text" dir="auto">${esc(content(row, i))}</div>${after(row, i)}</section>`).join("")}</div>`;
 
 export function reviewPair(data, inputs) {
   const model = data.provider === "stub" ? "Sample replies only. No AI model will run."
@@ -43,7 +106,8 @@ export function reviewPair(data, inputs) {
   return `<div class="try-note"><h3>${esc(destination)}</h3><p>${esc(model)}</p>${projectControls(data)}
     ${data.connection === "local" && data.provider !== "ondevice" ? "<p>Check where your local server processes data. It may forward or log these examples.</p>" : ""}
     <p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p></div>
-    ${columns(inputs, row => row.example)}
+    ${columns(inputs, row => row.example, (row, i) => previewReplyRules(row.checks, false, i + 1))}
+    ${inputs.some(row => row.checks) ? "<p>AMC keeps the checks out of both requests. Each checked reply gets a signed result. If a rule fails, you can still save each draft separately. Check the facts yourself.</p>" : ""}
     <p>AMC records both requests and replies in this workspace. Use fictional details only.</p>
     <p>${data.level === "review-merge" ? "You have 30 minutes from the start to save both replies together. You can also keep them separate." : "You chose to keep the replies separate."}</p>
     <details><summary>See the full instructions and file names</summary>
@@ -68,9 +132,11 @@ export function pairResult(result, request, receipt, pack, draft) {
       <p>Check each reply against its own example. Studio does not add these notes to the model instructions.</p>
       <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
   const separate = result.state === "separate";
+  const missed = result.children.some(row => row.check?.status === "did-not-pass");
   const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
-    ${guide}${columns(result.children, row => row.text)}
+    ${missed ? '<p role="status" class="try-warn">A text rule failed. AMC kept the drafts separate. See the highlighted rules below.</p>' : ""}
+    ${guide}${columns(result.children, row => row.text, (row, i) => request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1) : "")}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>

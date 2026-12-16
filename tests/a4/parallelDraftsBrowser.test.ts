@@ -82,11 +82,48 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await check(first).toHaveValue(original);
       await check(alternative).toBeHidden();
       expect(sent).toEqual([]);
+      const checks = process.env.AMC_DRAFT_CHECKS;
+      if (checks) {
+        const offered = page.getByRole("checkbox", { name: "Use the pack’s checks for both drafts" });
+        await check(offered).toBeVisible({ timeout: 5_000 });
+        await offered.check();
+        const changed = await second.inputValue();
+        await second.fill("Keep my own facts.");
+        await check(offered).toBeHidden();
+        await second.fill(changed);
+        await check(offered).not.toBeChecked();
+        await offered.check();
+        if (checks === "custom") {
+          await click("Edit these checks");
+          const firstRules = page.getByRole("group", { name: "Draft 1 checks" });
+          const secondRules = page.getByRole("group", { name: "Draft 2 checks" });
+          await check(firstRules.getByLabel("Must include")).toHaveValue("Record B");
+          await check(secondRules.getByLabel("Must include")).toHaveValue("Record A");
+          await secondRules.getByLabel("Required words or numbers").fill("repeated\nRepeated");
+          await click("Review both drafts");
+          await check(page.locator("#trialAlert")).toContainText("Draft 2");
+          expect(sent).toEqual([]);
+          await secondRules.getByLabel("Required words or numbers").fill("Wednesday");
+          await secondRules.getByLabel("Must avoid").fill("<img src=x>");
+          await check(offered).toBeHidden();
+          await page.getByRole("checkbox", { name: "Offer to save both replies together" }).check();
+        }
+      }
       await shot("01-filled");
       await click("Review both drafts");
       await check(page.locator("#tryHeading")).toHaveText("Review two requests", { timeout: 15_000 });
       await check(page.locator(".try-forge")).not.toContainText("Flag A for review");
       await check(page.locator(".try-forge")).not.toContainText("Flag B for review");
+      if (checks) {
+        await check(page.locator("#checkPreview1")).toContainText("Record B");
+        await check(page.locator("#checkPreview2")).toContainText("Record A");
+        if (checks === "custom") {
+          await check(page.locator("#checkPreview2")).toContainText("Wednesday");
+          await check(page.locator(".try-forge img")).toHaveCount(0);
+          await check(page.locator("#checkPreview2")).toContainText("<img src=x>");
+        }
+        await shot("01b-review");
+      }
       await click("Edit examples");
       await check(second).toHaveValue(/Record B lists consent C2/);
       await click("Review both drafts");
@@ -97,9 +134,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await check(page.locator(".try-forge")).toContainText("Flag A for review");
       expect(sent).toEqual(["review", "review", "run"]);
       expect(errors, JSON.stringify(requests)).toEqual([]);
+      if (checks) {
+        await check(page.locator("#replyChecks1")).toContainText("A separate checker signed these results.");
+        await check(page.locator("#replyChecks2")).toContainText("A separate checker signed these results.");
+        if (!model) await check(page.locator("#replyChecks1")).toContainText("3 of 3 text rules passed");
+        if (checks === "custom") {
+          await check(page.locator("#replyChecks2")).toContainText("2 of 3 text rules passed");
+          await check(page.locator("#replyChecks2")).toContainText("Wednesday");
+          await check(page.locator(".try-forge img")).toHaveCount(0);
+          await check(page.locator(".try-forge")).toContainText("AMC kept the drafts separate");
+          await check(page.getByRole("button", { name: "Combine and save both" })).toHaveCount(0);
+        }
+      }
       await shot("02-compare");
       const { checkDraftFiles } = await import("../helpers/draftFilesBrowser.js");
-      await checkDraftFiles(page, browser, f.root);
+      await checkDraftFiles(page, browser, f.root, !!checks);
       await click("Try another example");
       const previous = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: /^Previous runs/ }) });
       await previous.locator("summary").click({ timeout: 15_000 });
@@ -114,7 +163,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         }, { times: 1 });
       for (const [index, link] of links.entries()) {
         await page.goto(link);
-        const panel = page.locator("#trialResult .try-assess");
+        const panel = page.locator("#trialResult .try-assess:not(#replyChecks)");
+        if (checks) await check(page.locator("#trialResult #replyChecks")).toContainText("text rules passed", { timeout: 30_000 });
         await check(panel).toBeVisible({ timeout: 30_000 });
         if (!index) {
           expect(failedNote).toBe(true);

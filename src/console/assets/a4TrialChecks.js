@@ -19,30 +19,34 @@ export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {
   </div>` : "";
   return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>
     <p>Choose any text rules. AMC checks them on this computer after the reply arrives. These fields stay out of the prompt.</p>
-    <fieldset id="checkFields"><legend>Optional rules</legend>
-    <label for="trialOpening">First words</label>
-    <input id="trialOpening" name="startsWith" maxlength="240" autocomplete="off" value="${esc(custom.startsWith || "")}" placeholder="For example, Please check" aria-describedby="trialOpeningHint">
-    <p id="trialOpeningHint">Want a message you can send? Tell the agent how to begin in the job. Enter those words here too. AMC ignores capitals and leading spaces. An introduction before the words fails this check.</p>
-    <label for="trialInclude">Must include</label>
-    <input id="trialInclude" name="include" maxlength="240" autocomplete="off" value="${esc(custom.include || "")}" placeholder="For example, needs review">
-    <label for="trialAvoid">Must avoid</label>
-    <input id="trialAvoid" name="avoid" maxlength="240" autocomplete="off" value="${esc(custom.avoid || "")}" placeholder="For example, approved">
-    <p>AMC ignores case for both phrases. It checks for the letters even inside another word.</p>
-    <label for="trialTerms">Required words or numbers</label>
-    <textarea id="trialTerms" name="requiredTerms" rows="2" maxlength="240" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="30&#10;10">${esc(custom.requiredTerms || "")}</textarea>
-    <p>One word or whole number per line, up to eight. Each must appear separately. For example, 100 does not count as 10.</p>
-    <label for="trialLength">Character limit</label>
-    <input id="trialLength" name="maxCharacters" type="number" min="1" max="8192" step="1" inputmode="numeric" value="${esc(checks.maxCharacters || "")}" placeholder="For example, 600">
-    <label for="trialExact">Exact reply</label>
-    <textarea id="trialExact" name="exact" rows="2" maxlength="2000" autocapitalize="off" spellcheck="false" autocomplete="off">${esc(custom.exact || "")}</textarea>
-    <p>Exact means every character, including spaces and capitals. Leave blank to allow different wording.</p>
-    </fieldset></details>`;
+    ${replyRuleInputs(custom)}</details>`;
 }
 
-export function readReplyRules(fields, extra = {}) {
+export function replyRuleInputs(custom = {}, prefix = "", label = "Optional rules") {
+  return `<fieldset id="${prefix}checkFields"><legend>${esc(label)}</legend>
+    <label for="${prefix}trialOpening">First words</label>
+    <input id="${prefix}trialOpening" name="${prefix}startsWith" maxlength="240" autocomplete="off" value="${esc(custom.startsWith || "")}" placeholder="For example, Please check" aria-describedby="${prefix}trialOpeningHint">
+    <p id="${prefix}trialOpeningHint">Want a message you can send? Tell the agent how to begin in the job. Enter those words here too. AMC ignores capitals and leading spaces. An introduction before the words fails this check.</p>
+    <label for="${prefix}trialInclude">Must include</label>
+    <input id="${prefix}trialInclude" name="${prefix}include" maxlength="240" autocomplete="off" value="${esc(custom.include || "")}" placeholder="For example, needs review">
+    <label for="${prefix}trialAvoid">Must avoid</label>
+    <input id="${prefix}trialAvoid" name="${prefix}avoid" maxlength="240" autocomplete="off" value="${esc(custom.avoid || "")}" placeholder="For example, approved">
+    <p>AMC ignores case for both phrases. It checks for the letters even inside another word.</p>
+    <label for="${prefix}trialTerms">Required words or numbers</label>
+    <textarea id="${prefix}trialTerms" name="${prefix}requiredTerms" rows="2" maxlength="240" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="30&#10;10">${esc(custom.requiredTerms || "")}</textarea>
+    <p>One word or whole number per line, up to eight. Each must appear separately. For example, 100 does not count as 10.</p>
+    <label for="${prefix}trialLength">Character limit</label>
+    <input id="${prefix}trialLength" name="${prefix}maxCharacters" type="number" min="1" max="8192" step="1" inputmode="numeric" value="${esc(custom.maxCharacters || "")}" placeholder="For example, 600">
+    <label for="${prefix}trialExact">Exact reply</label>
+    <textarea id="${prefix}trialExact" name="${prefix}exact" rows="2" maxlength="2000" autocapitalize="off" spellcheck="false" autocomplete="off">${esc(custom.exact || "")}</textarea>
+    <p>Exact means every character, including spaces and capitals. Leave blank to allow different wording.</p>
+    </fieldset>`;
+}
+
+export function readReplyRules(fields, extra = {}, prefix = "") {
   const checks = {};
   for (const key of Object.keys(replyRuleLabels)) {
-    const text = fields.get(key);
+    const text = fields.get(prefix + key);
     if (!text?.trim()) continue;
     checks[key] = key === "maxCharacters" ? Number(text) : key === "exact" ? text : text.trim();
   }
@@ -53,7 +57,7 @@ export function readReplyRules(fields, extra = {}) {
       throw new Error("For required words or numbers, enter one distinct word or whole number per line, up to eight lines.");
     }
   }
-  const phrase = fields.get("suggestedPhrase");
+  const phrase = fields.get(prefix + "suggestedPhrase");
   if (phrase && !textRuleNames.some(name => checks[name])) {
     checks.include = phrase;
     if (extra.requiredTerms) checks.requiredTerms = extra.requiredTerms;
@@ -63,24 +67,24 @@ export function readReplyRules(fields, extra = {}) {
   return Object.keys(checks).length ? checks : undefined;
 }
 
-export function previewReplyRules(checks, saved = false) {
+export function previewReplyRules(checks, saved = false, draft = "") {
   if (!checks) return "";
-  return `<section id="checkPreview"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
+  return `<section id="checkPreview${draft}"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
     `<li><strong>${esc(replyRuleLabels[name])}</strong> <span>${esc(readable(name, value))}</span></li>`).join("")}</ul>
-    <p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p></section>`;
+    ${draft ? "" : `<p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p>`}</section>`;
 }
 
-export function replyResults(data, wording) {
-  if (!data) return '<div id="replyChecks" class="try-warn"><h4>No signed text result</h4><p>Review the reply yourself. AMC could not confirm the text checks for this run.</p></div>';
-  return renderRuleResults(data, wording, "A separate checker signed these results.");
+export function replyResults(data, wording, draft = "") {
+  if (!data) return `<div id="replyChecks${draft}" class="try-warn"><h4>No signed text result</h4><p>Review the reply yourself. AMC could not confirm the text checks for this run.</p></div>`;
+  return renderRuleResults(data, wording, "A separate checker signed these results.", draft);
 }
 
 export function pastedRuleResults(data) {
   return renderRuleResults(data, data.wording, "This page checked your pasted text. No signature was created.");
 }
 
-function renderRuleResults(data, wording, source) {
-  return `<div id="replyChecks" class="try-assess"><h4>${numberOf(data.rules)} of ${data.rules.length} text rules passed</h4>
+function renderRuleResults(data, wording, source, draft = "") {
+  return `<div id="replyChecks${draft}" class="try-assess"><h4>${numberOf(data.rules)} of ${data.rules.length} text rules passed</h4>
     <ul class="try-checks">${data.rules.map(item =>
       `<li class="${item.passed ? "" : "try-warn"}"><span aria-hidden="true">${item.passed ? "✓" : "×"}</span> ${esc(replyRuleLabels[item.kind])} · ${item.passed ? "Passed" : "Failed"}
       ${wording?.[item.kind] !== undefined ? `<small>${esc(readable(item.kind, wording[item.kind]))}</small>` : ""}</li>`).join("")}</ul>

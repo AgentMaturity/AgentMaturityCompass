@@ -6,7 +6,7 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
-import { changedExample, pairResult } from "../../src/console/assets/a4Drafts.js";
+import { changedExample, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
 import { draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -565,6 +565,72 @@ test.each(["public-private-collaboration", "digital-citizens-rights", "patient-l
     expect(job).not.toMatch(/\bletter\b/i);
   }
 );
+
+// Written for the changed facts, independent of live model output. Never sent to a model.
+const changedReplies: Record<keyof typeof sampleReplies, string> = {
+  "farm-to-fork": "Crate B needs a lot number.",
+  "weave-to-wear": "Please provide the source for cotton roll C.",
+  "material-to-machines": "Fan N needs a receipt.",
+  "source-to-sustenance": "The survey date is missing for Plot East.",
+  "ubiquity-to-utility": "Office A used 20 kWh more in July than June.",
+  "sip-to-sanitation": "Sample W1 needs a date.",
+  "digital-health-record": "Record A needs review. Its consent reference is missing.",
+  "wellness-management": "Workshop B starts at 4 pm on Friday in Room 8.",
+  "patient-lifecycle": "Please confirm the time of Visit B.",
+  "clinical-lifecycle": "Form 1 and form 3 each need a signature.",
+  "professional-practice": "Five forms await review. Can you confirm the room booking?",
+  "life-technology": "The new keyboard shortcuts are available. The contrast checks are still open.",
+  "drug-discovery": "R1 has no reviewer listed.\nR2 is approved for filing.",
+  "clinical-trials": "Certificate S needs a date.",
+  "specialized-medicine": "Box A lacks an invoice reference.",
+  "future-of-work": "Please send the desk request.",
+  "digital-payments": "Please check P8 for 30. It appears twice.",
+  "no-poverty": "The help desk opens Wednesday. You can apply from Friday.",
+  "circular-economy": "The unused budget is 25, which is 5 more than the claimed savings.",
+  "blockchain": "E6 appears twice.",
+  "k12-pm3": "Our library visit is on Tuesday at noon. Please bring a notebook.",
+  "higher-education": "Lab B and seminar D both need Room 5 on Tuesday at 11.",
+  "skills-training": "Bring the practice file.\nProvided by the course — a notebook and a laptop.",
+  "specialized-education": "What did you learn about drawing?\nHow did your group approach storytelling?",
+  "differently-abled": "The video needs captions.",
+  "sustainable-communities": "Please assign a human reviewer for simulation A and simulation C.",
+  "sustainable-ports": "Booking R has a slot.\nBooking Q is waiting for a slot.",
+  "sustainable-real-estate": "Ticket 8 is closed. Tickets 9 and 10 are open.",
+  "virtual-infrastructure": "The difference is 4 hosts.",
+  "privacy-security-mobility": "Set aside the passenger name. A seat number and departure time might identify someone if matched to a booking. We do not know who can see the bookings.",
+  "freight-3pl-warehouse": "Parcel A is delayed. We have no confirmed date yet.",
+  "cognition-to-intelligence": "Report A counts all page views. Report B counts distinct visitors. One visitor can view multiple pages.",
+  "networked-ecosystems": "Schema missing\nReview date missing",
+  "os-sustainable-outcomes": "The team agreed to run a pilot. The training team will lead it. The budget is still open.",
+  "infotainment": "Please add the source for the article.",
+  "partnerships-prosperity": "Partner A has yet to reply.\nPartner B agreed to share a draft.",
+  "digital-citizens-rights": "Please tell us the topic for request K.",
+  "dance-of-democracy": "The meeting is on Thursday at 6 pm in Room 2.",
+  "petition-to-law": "The proposal was filed. No review or vote is recorded.",
+  "citizen-services": "Desk B opens weekdays from 10 to 4 and closes on holidays.",
+  "public-private-collaboration": "Please supply the date for Review A. The award decision is pending."
+};
+
+test("the second pack checks accept a fresh answer and flag a replay of the website's first answer", () => {
+  const packs = industryStarters();
+  expect(packs).toHaveLength(41);
+  for (const pack of packs) {
+    const checks = replyRules.parse(pack.alternativeChecks);
+    expect.soft(checks.startsWith, pack.id).toBe(pack.exampleChecks.startsWith);
+    const complete = (text: string) => matchReplyRules(text, checks).every(rule => rule.passed);
+    expect.soft(complete(changedReplies[pack.id]), pack.id).toBe(true);
+    expect.soft(complete(sampleReplies[pack.id]), pack.id).toBe(false);
+  }
+});
+
+test("a two-draft review shows separate rules without promising to save a repeat task", () => {
+  const inputs = [{ example: "One", checks: { requiredTerms: "A" } }, { example: "Two", checks: { requiredTerms: "B" } }];
+  const html = reviewPair({ provider: "stub", children: [{ systemPrompt: "Job", file: "one.txt", prompt: "One" }] }, inputs);
+  expect(html).toContain('id="checkPreview1"');
+  expect(html).toContain('id="checkPreview2"');
+  expect(html).not.toContain("save the task after review");
+  expect(html).toContain("out of both requests");
+});
 
 test("each pack can change the facts and show both review notes only with the two matching examples", () => {
   const originalPairs = new Set<string>();

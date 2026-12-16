@@ -129,11 +129,11 @@
 .try-forge label.try-phrase { display: flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; min-height: 44px; }
 .try-forge .try-phrase input { flex: 0 0 20px; width: 20px; min-height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
 #trialSuggestion p { margin: 0 0 0 30px; font-size: .88rem; }
-#checkFields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
-#checkFields legend { padding: 0; font-weight: 650; }
-#checkPreview span { white-space: pre-wrap; overflow-wrap: anywhere; }
-#checkPreview, #replyChecks { margin-block-start: 18px; }
-#replyChecks small { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+#checkFields, #draftOwnRules fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+#checkFields legend, #draftOwnRules legend { padding: 0; font-weight: 650; }
+[id^="checkPreview"] span { white-space: pre-wrap; overflow-wrap: anywhere; }
+[id^="checkPreview"], [id^="replyChecks"] { margin-block-start: 18px; }
+[id^="replyChecks"] small { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 #trialReceipt.try-unmet { border-color: var(--wait); background: transparent; }
 #trialPracticeScore .try-ticket { padding: 8px 2px; margin: 0; border-block-start: 1px solid var(--line); }
 #trialPracticeScore .try-ticket summary { line-height: 1.4; cursor: pointer; }
@@ -172,6 +172,8 @@
 #trialSourceResults a { text-decoration: underline; text-underline-offset: .15em; }
 
 #trialPair { min-width: 0; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+#draftOwnRules fieldset { margin-block-start: 20px; }
+#draftChecksOffer { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
 #trialPair legend { font-weight: 650; padding-inline: 5px; }
 #trialPair .try-both { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 #trialPair input[type=checkbox] { width: 20px; min-height: 20px; height: 20px; flex-shrink: 0; }

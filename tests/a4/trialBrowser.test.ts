@@ -587,11 +587,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#trialProvider").selectOption("handoff", { timeout: 4000 });
     await check(page.locator("#replyRules")).toBeVisible({ timeout: 2000 });
     await page.locator("#replyRules").evaluate(element => { (element as HTMLDetailsElement).open = true; });
-    await page.getByLabel("First words").fill("MANUAL");
-    await page.getByLabel("Must include").fill("local-only-check");
+    const singleRules = page.getByRole("group", { name: "Optional rules" });
+    await expect.poll(() => page.getByRole("group", { name: /Draft [12] checks/ }).count()).toBe(0);
+    await singleRules.getByLabel("First words").fill("MANUAL");
+    await singleRules.getByLabel("Must include").fill("local-only-check");
     // The 7820 in MANUAL-ONLY-7820 is attached to a hyphen, not a standalone amount.
-    await page.getByLabel("Required words or numbers").fill("tomorrow\n7820");
-    await page.getByLabel("Character limit").fill("200");
+    await singleRules.getByLabel("Required words or numbers").fill("tomorrow\n7820");
+    await singleRules.getByLabel("Character limit").fill("200");
     await click("Prepare a prompt");
     await check(page.locator("#trialCopy")).not.toHaveValue(/local-only-check/);
     await check(page.locator("#checkPreview")).toContainText("local-only-check");
@@ -635,10 +637,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#trialProvider").selectOption("stub");
     await see("choose-model");
     await page.locator("#replyRules summary").click();
-    await page.getByLabel("First words").fill("Please review this record");
-    await page.getByLabel("Must include").fill("purple lantern");
-    await page.getByLabel("Must avoid").fill("medieval castle");
-    await page.getByLabel("Character limit").fill("4000");
+    await singleRules.getByLabel("First words").fill("Please review this record");
+    await singleRules.getByLabel("Must include").fill("purple lantern");
+    await singleRules.getByLabel("Must avoid").fill("medieval castle");
+    await singleRules.getByLabel("Character limit").fill("4000");
     await click("Review this run");
     await check(page.locator("#trialPrompt")).not.toContainText("purple lantern");
     await check(page.locator("#checkPreview")).toContainText("purple lantern");
@@ -782,11 +784,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await click("Find local models");
       await page.locator("select#trialModel").selectOption(model);
       await page.locator("#replyRules summary").click();
-      await page.getByLabel("Character limit").fill("8192");
+      await singleRules.getByLabel("Character limit").fill("8192");
       if (repeatSuggestion) {
         await suggested.check();
       } else {
-        await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
+        await singleRules.getByLabel("Must avoid").fill("asteroid lamp 65294");
         if (scripted) await page.getByLabel("Exact reply").fill(reply);
       }
       const passed = repeatSuggestion ? "4 of 4 text rules passed" : scripted ? "3 of 3 text rules passed" : "2 of 2 text rules passed";

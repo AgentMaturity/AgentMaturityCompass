@@ -6,7 +6,7 @@ import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, rece
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
+import { changedExample, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, checkedReplyFile, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
@@ -229,6 +229,7 @@ export async function mountTrial(session) {
   function updateSuggestion() {
     const fill = el("trialAlternative");
     if (fill) fill.hidden = !offerAlternative();
+    updateDraftChecks(el("trialConnect"), pack, draft);
     const option = el("trialSuggested");
     if (!option) return;
     // The suggestion belongs to this fictional input only. Custom rules always win.
@@ -311,11 +312,12 @@ export async function mountTrial(session) {
     if (fields.get("mode") === "pair") {
       const second = fields.get("second")?.trim();
       if (!second) throw new Error("Write a second fictional input first.");
-      pairInput = { example: second, combine: fields.has("combine") };
+      pairInput = { example: second, combine: fields.has("combine"), ...readDraftChecks(fields, pack, draft) };
       const { provider, model, connection } = selection;
       const request = { provider, model, connection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq,
         level: pairInput.combine ? "review-merge" : "separate",
-        drafts: [{ file: "draft-one.txt", example }, { file: "draft-two.txt", example: second }] };
+        drafts: [{ file: "draft-one.txt", example, checks: pairInput.checks[0] },
+          { file: "draft-two.txt", example: second, checks: pairInput.checks[1] }] };
       const data = await post(path() + "/trial/drafts/review", request);
       review = { request, digest: data.reviewDigest };
       return draw(3, view.frame(3, "Review two requests", reviewPair(data, request.drafts), project));
@@ -552,6 +554,7 @@ export async function mountTrial(session) {
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));
+    if (action === "edit-draft-checks") return editDraftChecks(el("trialConnect"), pack, draft);
     if (action === "use-alternative") {
       const next = offerAlternative();
       if (!next) return;

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test, vi } from "vitest";
 import { defaultActionPolicy, initActionPolicy, actionPolicyPath } from "../../src/governor/actionPolicyStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { taskQueue } from "../../src/studio/taskQueueStore.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
@@ -195,6 +196,70 @@ async function waitForDrafts(send: Awaited<ReturnType<typeof project>>["send"], 
     await delay(800);
   }
 }
+
+test("a check on only one draft permits a ZIP only after the owner approves those two replies", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const second = { ...body.drafts[1]!, checks: { requiredTerms: "Oak\nTuesday", maxCharacters: 500 } };
+    const drafts = [body.drafts[0]!, second];
+    const review = await send("review", { ...body, drafts });
+    expect(review.status, JSON.stringify(review.body)).toBe(200);
+    const approved = { ...body, drafts, reviewDigest: review.body.data.reviewDigest, confirmed: true };
+    const moved = [{ ...drafts[0], checks: second.checks }, body.drafts[1]!];
+    expect((await send("run", { ...approved, drafts: moved })).status).toBe(409);
+    expect((await send("run", approved)).status).toBe(200);
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.state).toBe("review");
+    expect(seen.children[0]).not.toHaveProperty("check");
+    expect(seen.children[1].check).toMatchObject({ status: "passed", rules: [
+      { kind: "maxCharacters", passed: true }, { kind: "requiredTerms", passed: true }
+    ] });
+    const selected = { ...approved, mergeDigest: seen.mergeDigest };
+    expect((await send("merge", { ...selected, drafts: body.drafts })).status).toBe(409);
+    expect((await send("merge", { ...selected, drafts: moved })).status).toBe(409);
+    const merged = await send("merge", selected);
+    expect(merged.status, JSON.stringify(merged.body.code)).toBe(200);
+    expect(merged.body.data.state).toBe("combined");
+    expect(sha256Hex(Buffer.from(merged.body.data.archive, "base64"))).toBe(merged.body.data.archiveSha256);
+  } finally { await f.close(); }
+}, 300_000);
+
+test("each draft has its own signed text checks and a miss holds the ZIP without hiding either reply", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const drafts = [
+      { ...body.drafts[0]!, checks: { include: "Oak desk", requiredTerms: "Tuesday" } },
+      { ...body.drafts[1]!, checks: { requiredTerms: "Wednesday", avoid: "sample rule kept private" } }
+    ];
+    const preview = await send("review", { ...body, drafts });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId, children } = preview.body.data;
+    expect(JSON.stringify(children)).not.toMatch(/Wednesday|sample rule kept private/);
+    const approved = { ...body, drafts, reviewDigest, confirmed: true };
+    const removed = { ...approved, drafts: body.drafts };
+    expect((await send("run", removed)).status).toBe(409);
+    expect(taskQueue(f.workspace).read(parentTaskId)).toBeNull();
+    expect((await send("run", approved)).status).toBe(200);
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.state).toBe("separate");
+    expect(seen).not.toHaveProperty("mergeDigest");
+    expect(seen).not.toHaveProperty("archive");
+    expect(seen.children[0]).toMatchObject({ text: expect.stringContaining("Tuesday"), check: {
+      status: "passed", rules: [{ kind: "include", passed: true }, { kind: "requiredTerms", passed: true }]
+    } });
+    expect(seen.children[1]).toMatchObject({ text: expect.stringContaining("Tuesday"), check: {
+      status: "did-not-pass", rules: [{ kind: "avoid", passed: true }, { kind: "requiredTerms", passed: false }]
+    } });
+    expect((await send("read", approved)).body.data).toEqual(seen);
+    expect((await send("read", removed)).status).toBe(409);
+    expect((await send("merge", { ...approved, mergeDigest: "b".repeat(64) })).status).toBe(409);
+    const queue = taskQueue(f.workspace);
+    expect(queue.read(parentTaskId)?.reason).toBe("DRAFTS_SEPARATE");
+    for (const { taskId } of children) expect(JSON.stringify(queue.read(taskId))).not.toMatch(/Wednesday|sample rule kept private/);
+  } finally { await f.close(); }
+}, 300_000);
 
 test("keeping replies separate only permits viewing the two recorded texts, even after a policy change", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });

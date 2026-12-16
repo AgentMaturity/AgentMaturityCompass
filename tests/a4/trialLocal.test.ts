@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
+import { verifyReplyCheck, verifyRunCode } from "../../src/attest/runManifestVerification.js";
 import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { draftFor } from "../../src/console/assets/a4TrialView.js";
-import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
+import { containsRequiredTerms, matchReplyRules } from "../../src/attest/replyTerms.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
@@ -45,7 +45,11 @@ if (model) test("an owner can run real fictional examples in a local model throu
           constraints: [style],
           governance: pack.governance, riskTier: pack.riskTier, stations: [pack.stationId] }) });
       if (process.env.AMC_A4_CHANGED_FACTS === "1") {
-        const drafts = [pack.example, pack.alternative.example].map((example, i) => ({ file: "draft-" + i + ".txt", example }));
+        const checkBoth = process.env.AMC_DRAFT_CHECKS === "pack";
+        const drafts = [pack.example, pack.alternative.example].map((example, i) => ({
+          file: "draft-" + i + ".txt", example,
+          checks: checkBoth ? i === 0 ? { include: pack.examplePhrase, ...pack.exampleChecks } : pack.alternativeChecks : undefined
+        }));
         const input = { drafts, clientRequestId: randomUUID(), expectedHeadSeq: saved.seq, provider: "llamacpp", connection: "local",
           model, level: "separate" };
         const endpoint = path + "/trial/drafts/";
@@ -81,10 +85,21 @@ if (model) test("an owner can run real fictional examples in a local model throu
           expect(sha256Hex(text)).toBe(replySha256);
           // This exercise requires a single independently checkable text block per answer.
           expect(run.replies).toEqual([replySha256]);
-          expect(run.trial?.replyTextBlock).toBe(0);
+          const checks = drafts[i]!.checks;
+          if (checks) {
+            const expected = matchReplyRules(text, checks);
+            const status = expected.every(rule => rule.passed) ? "passed" : "did-not-pass";
+            expect(child.check).toMatchObject({ status, rules: expected });
+            expect(verifyReplyCheck(run, pin)).toMatchObject({ ...child.check, textDigest: replySha256 });
+            expect(run.trial).not.toHaveProperty("replyTextBlock");
+          } else {
+            expect(run.trial?.replyTextBlock).toBe(0);
+            expect(child).not.toHaveProperty("check");
+          }
           expect(replyTextSha256).toBe(replySha256);
           console.info("A4_LOCAL_PAIR", JSON.stringify({ pack: pack.id, station: pack.stationId, projectId, agentId, model, taskId,
-            sessionId, index: i, input: drafts[i]!.example, answer: text, replySha256, reviewDigest: review.children[i].reviewDigest }));
+            sessionId, index: i, input: drafts[i]!.example, answer: text, replySha256, check: child.check,
+            reviewDigest: review.children[i].reviewDigest }));
         }
         continue;
       }

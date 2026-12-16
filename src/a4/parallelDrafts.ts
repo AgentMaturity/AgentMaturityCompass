@@ -4,7 +4,9 @@ import { apiSuccess } from "../api/apiHelpers.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { replyFileTarget } from "../attest/runManifestSchema.js";
 import { readReplyText } from "../attest/replyTextFile.js";
-import { verifyRunManifest } from "../attest/runManifestVerification.js";
+import { replyRules } from "../attest/replyCheckSchema.js";
+import { matchReplyRules } from "../attest/replyTerms.js";
+import { verifyRunWithReply } from "../attest/runManifestVerification.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { assertActionPolicyWriterReady, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
@@ -22,7 +24,7 @@ import { combineDrafts, draftName } from "./draftWorktrees.js";
 import { localOwner, modelName, prepareReview } from "./trialRouter.js";
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
-const draft = z.strictObject({ file: draftName, example: z.string().trim().min(1).max(6000) });
+const draft = z.strictObject({ file: draftName, example: z.string().trim().min(1).max(6000), checks: replyRules.optional() });
 const request = z.strictObject({
   expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(),
   provider: z.enum(["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS]), model: modelName.optional(),
@@ -54,13 +56,13 @@ function prepare(route: A4Route, project: string, body: Request) {
     throw a4Fail(400, "INPUT_INVALID", "Choose the sample or a local model for both drafts.");
   const policyDigest = checkApproval(route.workspace, level);
   const one = (index: 0 | 1) => {
-    const { file, example } = body.drafts[index];
+    const { file, example, checks } = body.drafts[index];
     const reviewed = prepareReview(route, project, { provider, connection, model, expectedHeadSeq,
-      clientRequestId: draftChildId(clientRequestId, index), example }, "pair");
+      clientRequestId: draftChildId(clientRequestId, index), example, checks }, "pair");
     // Check the fictional text separately. The user's complete brief is kept in the trial, never copied into the queue.
     assertQueueText({ ...reviewed.input, prompt: example });
     const taskId = nativeTaskId(reviewed.actor.principalId, reviewed.input.clientRequestId);
-    return { ...reviewed, file, taskId };
+    return { ...reviewed, file, taskId, checks };
   };
   const pair = [one(0), one(1)] as const;
   const { input, actor, native, controls, industryPack } = pair[0];
@@ -78,17 +80,22 @@ async function reply(route: A4Route, projectId: string, child: Plan["pair"][numb
   const { taskId, actor, native, file, binding } = child;
   try {
     const signed = await native.service.trialManifest!(actor, taskId, sessionId, projectId);
-    const run = verifyRunManifest(signed.manifest, signed.keyFingerprint);
+    const { run, verdict } = verifyRunWithReply(signed.manifest, signed.keyFingerprint);
     const descriptor = new NativeTaskDescriptors(route.workspace).read(taskId);
-    if (!descriptor || descriptor.trial?.reviewDigest !== binding.reviewDigest) throw changed();
+    if (!descriptor || descriptor.trial?.reviewDigest !== binding.reviewDigest || run.trial?.reviewDigest !== binding.reviewDigest) throw changed();
     const { textBlocks } = readTrialReply(route.workspace, descriptor, run);
     const text = textBlocks.join("");
     // This endpoint and the ZIP both contain the original bytes. Never return text hidden by Studio.
     const replySha256 = sha256Hex(text);
     if (readReplyText(Buffer.from(text)) !== text || redactSdkText(text) !== text ||
-        replyFileTarget(run)?.digest !== replySha256) throw changed();
+        replyFileTarget(run, verdict)?.digest !== replySha256) throw changed();
     assertNoSecrets({ text }, "This draft");
-    return { taskId, sessionId, file, text, replySha256, sealEventHash: run.sealEventHash };
+    const result = { taskId, sessionId, file, text, replySha256, sealEventHash: run.sealEventHash };
+    if (!child.checks) return result;
+    // Each verdict must cover this exact text and this child's reviewed rules. Only the checker can issue it.
+    if (!verdict || run.trial.check?.setup.checksDigest !== binding.checksDigest || verdict.textDigest !== replySha256 ||
+        taskBodyHash(verdict.rules) !== taskBodyHash(matchReplyRules(text, child.checks))) throw changed();
+    return { ...result, check: { status: verdict.status, claimed: verdict.claimed, rules: verdict.rules } };
   } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined."); }
 }
 
@@ -119,9 +126,9 @@ async function handle(route: A4Route, projectId: string, action: string) {
     const descriptors = new NativeTaskDescriptors(route.workspace);
     if (ids.some(id => descriptors.read(id))) throw changed();
     queue.claimDrafts(actor.principalId, [parent, ...pair.map(c => c.input)], { level, policyDigest, reviewDigest });
-    const started = await Promise.allSettled(pair.map(async ({ input, binding, taskId }) => {
+    const started = await Promise.allSettled(pair.map(async ({ input, binding, taskId, checks }) => {
       assertCurrent();
-      const task = await native.service.start(actor, input, { binding, assertCurrent });
+      const task = await native.service.start(actor, input, { binding, assertCurrent, checks });
       if (task.state === "failed" || task.taskId !== taskId) throw changed();
     }));
     if (started.some(result => result.status === "rejected")) return stop();
@@ -164,7 +171,10 @@ async function handle(route: A4Route, projectId: string, action: string) {
     replies: [children[0].replySha256, children[1].replySha256] };
   assertCurrent();
   if (action === "keep" && (!("mergeDigest" in body) || body.mergeDigest !== mergeDigest)) throw changed();
-  if (finished || separate || action === "keep") {
+  const missed = children.some(child => "check" in child && child.check.status !== "passed");
+  if (missed && action === "merge") throw a4Fail(409, "A4_DRAFT_CHECK_FAILED",
+    "A draft missed a text rule. Read the replies separately. No files were combined.");
+  if (finished || separate || missed || action === "keep") {
     if (!finished) queue.finishDrafts(heads, "SEPARATE", { sessionIds, delivery });
     else if (heads[0]!.delivery?.mergeDigest !== mergeDigest) throw changed();
     return { state: "separate", parentTaskId, children };
