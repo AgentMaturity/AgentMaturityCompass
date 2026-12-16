@@ -20,6 +20,13 @@ test.each([
   ["Please check whether two people can review a binder on invoice D42.", false],
   ["Please check the duplicate binder on invoice D42. I already paid it.", false],
   ["Please check the binder on invoice D42.", false],
+  ["Please check invoice D42 — it lists a binder twice.", true],
+  ["Please check whether the binder on invoice D42 was charged twice.", true],
+  ["Please check invoice D42 for a double charge on a binder.", true],
+  ["Please check the invoice date on D42, as I drafted a request about the duplicate binder.", false],
+  ["Please check the binder color on D42 before I write about the duplicate.", false],
+  ["Please check invoice D42 for a missing date, not the duplicate binder.", false],
+  ["Please check invoice D42, where the duplicate binder has already been corrected.", false],
   ["Please check the duplicate binder on invoice D420.", false]
 ])("the fictional invoice request must ask for the actual work in one sentence, %s", (reply, useful) => {
   expect(invoiceRequest(reply)).toBe(useful);

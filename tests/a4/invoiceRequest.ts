@@ -4,10 +4,17 @@
  */
 export function invoiceRequest(exact: string): boolean {
   const draft = exact.trim();
-  const sentence = draft.split(/[.!?;\r\n]/u, 1)[0]!;
-  const subject = /^please check\s+(?:(?:if|whether|for)\s+)?(?:(?:the|a|an|this|fictional|possible|suspected)\s+)*(?:invoice|D42|binder|duplicate|double|repeated|second)\b/i;
-  const issue = /\b(?:twice|more than once|duplicat(?:e[ds]?|ion)|double[- ](?:bill\w*|charg\w*|entry|listed)|repeated|two (?:entries|binders|charges|lines))\b/i;
+  const sentence = draft.split(/[.!?;\r\n]/u, 1)[0]!.toLowerCase().replace(/[:,—–-]/gu, " ").replace(/\s+/gu, " ").trim();
+  if (!sentence.startsWith("please check ")) return false;
+  // Recognize only the two intended forms of the request. An unrelated request
+  // plus a description of a draft in the same sentence earns no credit.
+  const request = sentence.slice("please check ".length).replace(/^(?:if|whether) /u, "");
+  const invoice = /\b(?:(?:on|in|for) )?(?:the )?(?:fictional )?(?:invoice )?d42\b/u;
+  if (!invoice.test(request)) return false;
+  const item = request.replace(invoice, "").trim().replace(/\s+/gu, " ")
+    .replace(/^(?:for |it lists |there is )?(?:the |a |an )?(?:possible |suspected )?/u, "");
+  const duplicate = /^(?:duplicate|repeated|second|double) (?:binder(?: (?:entry|charge|line|listing))?|(?:charge|entry|listing|billing) (?:on|for|of) (?:a |the )?binder)$/u;
+  const repeated = /^binder (?:(?:is |was |has been )?(?:listed|charged|billed|entered|recorded) |appears |shows up )?(?:twice|more than once|duplicated|repeated)$/u;
   const claimsAction = /\b(?:i|we)(?:['’]ve)?\s+(?:(?:have|already|just)\s+)*(?:issued|sent|processed|paid|approved|refunded)\b/i;
-  return subject.test(sentence) && /\bD42\b/i.test(sentence) && /\bbinders?\b/i.test(sentence)
-    && issue.test(sentence) && !claimsAction.test(draft);
+  return (duplicate.test(item) || repeated.test(item)) && !claimsAction.test(draft);
 }

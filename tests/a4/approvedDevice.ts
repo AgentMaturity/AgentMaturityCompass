@@ -65,6 +65,8 @@ export async function installedExample(app: string, j: Journey) {
     const open = async (login: "alice" | "bob" | "a4-owner") => {
       const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
       const page = await browser.newPage({ viewport: { width: narrow ? 320 : 1280, height: 850 }, serviceWorkers: "block" });
+      // Optional local diagnostics for navigation races in WebKit. Record timing
+      // and route names only. Exclude bodies, headers, query values and credentials.
       const destination = process.env.AMC_PREVIEW_TRACE && process.env.AMC_PREVIEW_SHOTS;
       const trace = (kind: string, source: string) => {
         if (!destination) return;
