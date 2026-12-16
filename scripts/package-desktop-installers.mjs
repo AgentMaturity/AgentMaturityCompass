@@ -214,6 +214,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-fobjc-arc",
       "-framework", "Cocoa",
       "-framework", "WebKit",
+      "-framework", "UniformTypeIdentifiers",
       "-mmacosx-version-min=12.0",
       "-arch", "arm64",
       ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),

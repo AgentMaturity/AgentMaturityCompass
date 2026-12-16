@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "StudioDownloads.h"
 #ifdef AMC_PREVIEW
 #import <Security/Security.h>
@@ -290,6 +291,37 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       [store deleteCookie:cookie completionHandler:^{ dispatch_group_leave(group); }];
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), next);
+  }];
+}
+
+// WebKit on macOS requires its delegate to offer the chooser. The checker reads a
+// single record or text file locally. Only the task editor accepts multiple attachments.
+- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
+  NSOpenPanel *panel = [NSOpenPanel openPanel];
+  panel.canChooseDirectories = NO;
+  panel.canChooseFiles = YES;
+  panel.allowsMultipleSelection = multiple;
+  panel.canCreateDirectories = NO;
+  if (check) panel.allowedContentTypes = @[UTTypeJSON, UTTypePlainText];
+  panel.message = check ? @"Choose the saved file to check on this Mac." :
+    @"Choose files to include in your task. Review them before sending.";
+  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+    finish(result == NSModalResponseOK ? panel.URLs : nil);
+  }];
+}
+
+- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))finish {
+  NSURL *page = webView.URL;
+  BOOL check = [page.path isEqualToString:@"/console/assets/desktop-check.html"];
+  BOOL task = [page.path isEqualToString:@"/console/native-tasks"] || [page.path isEqualToString:@"/console/native-tasks.html"];
+  if (webView != self.webView || !frame.isMainFrame || ![self isConsoleURL:page] || (!check && !task) ||
+      parameters.allowsDirectories || self.window.attachedSheet != nil) {
+    finish(nil);
+    return;
+  }
+  [self chooseFilesForCheck:check multiple:(task && parameters.allowsMultipleSelection) completion:^(NSArray<NSURL *> *files) {
+    finish([self isConsoleURL:page] && [webView.URL isEqual:page] && webView == self.webView ? files : nil);
   }];
 }
 

@@ -1,4 +1,4 @@
-import { esc } from "./a4View.js";
+import { checkerGuide, esc } from "./a4Html.js";
 import { projectControls } from "./a4Drafts.js";
 
 const button = (label, action, secondary = false) =>
@@ -60,7 +60,7 @@ export function stationResult(data, review) {
     <textarea id="trialCode" rows="4" readonly spellcheck="false" autocomplete="off">${esc(data.runCode)}</textarea>
     <div class="try-actions">${button("Copy code", "code", true)}
       <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></div>
-    <p>Open the checker in a browser, select the saved file and paste the code. The checker works without internet access.</p>
+    <p>${checkerGuide("Open the checker in a browser, select the saved file and paste the code. The checker works without internet access.")}</p>
     <p>Recorder key fingerprint <code>${esc(data.key)}</code></p><p>Record <code>${esc(data.eventId)}</code></p></details>
     <div class="try-actions">${button("Save exercise evidence", "station-proof", true)}
     ${button("Try different cards", "station-next", true)}${button("Return to my job", "again")}</div></div>`;

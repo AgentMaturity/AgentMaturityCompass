@@ -10,6 +10,14 @@ export const desktopPreview = () => !!globalThis.navigator?.userAgent?.includes(
 // This hint controls presentation only. The native host decides what may open.
 export const windowsPreview = () => !!globalThis.navigator?.userAgent?.includes("AMCWindows/1");
 
+export function desktopCheckLink() {
+  return desktopPreview() ? '<a href="./assets/desktop-check.html">Check a saved file</a>' : "";
+}
+
+export function checkerGuide(other) {
+  return desktopPreview() ? `Save the code before leaving this page. ${desktopCheckLink()} in AMC and paste the code.` : other;
+}
+
 export function referenceLink(title, url, print = false) {
   if (!print && windowsPreview()) {
     return `<label>${esc(title)} · Copy this address to read it outside AMC

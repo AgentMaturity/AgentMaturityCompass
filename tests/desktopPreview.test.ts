@@ -11,6 +11,39 @@ import { expect, test, vi } from "vitest";
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
 
+test("both desktop builds open the same checker that travels with an exported record", async () => {
+  const { choose, general } = await import("../src/console/assets/a4TrialView.js");
+  const { serveConsolePath } = await import("../src/console/consoleServer.js");
+  for (const userAgent of ["AMCStudio/1", "AMCStudio/1 AMCWindows/1"]) {
+    vi.stubGlobal("navigator", { userAgent });
+    try {
+      expect(choose([general], general)).toContain('href="./assets/desktop-check.html"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+  expect(choose([general], general)).not.toContain("desktop-check.html");
+
+  function get(file: string) {
+    let text = "";
+    const response = { statusCode: 0, setHeader() {}, end: (bytes: Buffer) => { text = String(bytes); } };
+    expect(serveConsolePath("/console/assets/" + file, response as unknown as import("node:http").ServerResponse)).toBe(true);
+    expect(response.statusCode, file).toBe(200);
+    return text;
+  }
+  const page = get("desktop-check.html");
+  expect(page).toContain('href="../a4?try=1"');
+  expect(page).toContain("default-src 'none'");
+  expect(page).not.toContain("<script>");
+  const code = get("desktop-check.js");
+  const digest = createHash("sha256").update(code).digest("base64");
+  expect(page).toContain(`<script src="./desktop-check.js" integrity="sha256-${digest}"></script>`);
+  const offline = readFileSync("dist/console/assets/check-evidence.html", "utf8");
+  expect(offline.includes("<script>" + code + "</script>")).toBe(true);
+  expect(offline).toContain(`script-src 'sha256-${digest}'`);
+  expect(offline).not.toContain("desktop-check.js");
+});
+
 test("the native preview receipt requires each Windows check on the right package", async () => {
   const { requiredWindowsTests } = await import("../scripts/qualify-windows-preview.mjs");
   const Package = "github.com/AgentMaturity/AgentMaturityCompass/scripts/desktop/windows";
@@ -99,6 +132,13 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
+test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
+  const program = join(testHome(), "picker");
+  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=12.0", "-framework", "Cocoa",
+    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/FilePicker.m"]);
+  execFileSync(program);
+}, 45_000);
+
 test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"
@@ -137,7 +177,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
   dispatch_main();
 } }`;
   execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "Security", "-o", executable], { input: source });
+    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-framework", "Security", "-o", executable], { input: source });
   writeFileSync(script, 'printf "AMC_STATUS=called-%s\\n" "$1"\n');
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", bundle], { stdio: "pipe" });
   for (const mode of ["info", "stop"]) {
@@ -225,7 +265,7 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED)
     }
   }, 50_000);
 }
-if (app && process.platform === "darwin") test("bundled AMC can start, sign, restart and refuse a different recorder on a fresh Mac profile", async () => {
+function macTestProfile(app: string) {
   const home = testHome(), vault = join(home, "test-credentials");
   mkdirSync(vault, { mode: 0o700 });
   // An isolated stand-in for macOS Keychain. Never read or modify the user's Keychain in this test.
@@ -260,6 +300,37 @@ fi
     expect(field("AMC_RECORDER")).toMatch(/^[0-9a-f]{64}$/);
     return { session: field("AMC_SESSION")!, pin: field("AMC_RECORDER")! };
   };
+  return { home, vault, run, start, base };
+}
+
+if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI === "1") {
+  test("the native A4 window reopens a sample record after switching connection choices", async () => {
+    const { previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
+    const { home, base, start, run } = macTestProfile(app);
+    const program = join(home, "check-window");
+    execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=12.0", "-framework", "Cocoa",
+      "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/PreviewJourney.m"]);
+    try {
+      const { session } = start(true);
+      const challenge = await fetch(base + "/auth/owner-check", { redirect: "error", headers: { cookie: "amc_owner_check=" + session } });
+      expect(challenge.status).toBe(200);
+      const { step, manualKey } = await challenge.json() as { step: string; manualKey: string };
+      expect(step).toBe("enroll");
+      const digits = authenticatorCode(manualKey, Date.now());
+      const script = "return await (" + previewJourney.toString() + ")(digits, code);";
+      const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: 120_000, encoding: "utf8",
+        input: JSON.stringify({ base: base + "/console/", script, session, digits }) });
+      const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));
+      expect(check.status, why ?? check.error?.message).toBe(0);
+      expect(existsSync(join(home, "check-this-run.json"))).toBe(true);
+    } finally {
+      run("stop");
+    }
+  }, 400_000);
+}
+
+if (app && process.platform === "darwin") test("bundled AMC can start, sign, restart and refuse a different recorder on a fresh Mac profile", async () => {
+  const { home, vault, base, start, run } = macTestProfile(app);
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const browser = await (process.env.AMC_PREVIEW_WEBKIT ? webkit : chromium).launch({ headless: true });
   try {

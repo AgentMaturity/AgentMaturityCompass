@@ -65,6 +65,15 @@ const html = template.replace("/* AMC_SCHEMA */", () => schema.outputFiles[0].te
 const script = html.split("<script>")[1].split("</script>")[0];
 const hash = createHash("sha256").update(script).digest("base64");
 writeFileSync(checker, html.replace("'sha256-AMC_CHECKER'", `'sha256-${hash}'`));
+
+// Render the same verifier inside the desktop window. Studio's policy allows external scripts
+// from this origin only. The page makes no API calls and the integrity pin covers the same bytes.
+const desktopChecker = template
+  .replace("'sha256-AMC_CHECKER'", "'self'")
+  .replace("<main>", '<main>\n<p><a href="../a4?try=1">Back to Build an agent</a></p>')
+  .replace(/<script>[\s\S]*?<\/script>/, `<script src="./desktop-check.js" integrity="sha256-${hash}"></script>`);
+writeFileSync(join(dirname(checker), "desktop-check.js"), script);
+writeFileSync(join(dirname(checker), "desktop-check.html"), desktopChecker);
 mkdirSync(join(root, "dist/trust"), { recursive: true });
 cpSync(join(root, "website/tokens.css"), join(root, "dist/console/assets/tokens.css"));
 cpSync(join(root, "src/trust/amc-distrust.json"), join(root, "dist/trust/amc-distrust.json"));

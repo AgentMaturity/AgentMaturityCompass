@@ -38,7 +38,14 @@ func TestNativeWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	loaded := make(chan bool, 2)
+	loaded := make(chan error, 2)
+	report := func(err error) {
+		select {
+		case loaded <- err:
+		default:
+			t.Error("unexpected extra workspace result", err)
+		}
+	}
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		if r.Host != studioHost() || r.Method != http.MethodGet {
 			http.NotFound(out, r)
@@ -47,7 +54,9 @@ func TestNativeWorkspace(t *testing.T) {
 		if module, found := assets[r.URL.RequestURI()]; found {
 			out.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			out.Header().Set("Cache-Control", "no-store")
-			_, _ = out.Write(module)
+			if _, err := out.Write(module); err != nil {
+				report(fmt.Errorf("serving %s: %w", r.URL.Path, err))
+			}
 			return
 		}
 		switch r.URL.RequestURI() {
@@ -71,12 +80,13 @@ try {
 }
 </script>`)
 		case "/sheet-failed":
-			t.Error("native workspace could not produce a text review sheet with the source address")
+			report(fmt.Errorf("native workspace could not produce a text review sheet with the source address"))
 			out.WriteHeader(http.StatusNoContent)
 		case "/view-ready?isolated=true", "/view-ready?isolated=false":
-			select {
-			case loaded <- r.URL.Query().Get("isolated") == "true":
-			default:
+			if r.URL.Query().Get("isolated") == "true" {
+				report(nil)
+			} else {
+				report(fmt.Errorf("closed view retained the prior private session"))
 			}
 			out.WriteHeader(http.StatusNoContent)
 		default:
@@ -138,7 +148,7 @@ func waitForWindow(condition func() bool) bool {
 	return false
 }
 
-func exerciseWorkspace(main, open uintptr, loaded <-chan bool) error {
+func exerciseWorkspace(main, open uintptr, loaded <-chan error) error {
 	enabled := user.NewProc("IsWindowEnabled")
 	if !waitForWindow(func() bool { ok, _, _ := enabled.Call(open); return ok != 0 }) {
 		return fmt.Errorf("Open workspace did not become available")
@@ -146,9 +156,9 @@ func exerciseWorkspace(main, open uintptr, loaded <-chan bool) error {
 	for attempt := 1; attempt <= 2; attempt++ {
 		sendMessage.Call(main, wmCommand, openID, open)
 		select {
-		case isolated := <-loaded:
-			if !isolated {
-				return fmt.Errorf("closed view retained the prior private session")
+		case err := <-loaded:
+			if err != nil {
+				return fmt.Errorf("workspace check %d: %w", attempt, err)
 			}
 		case <-time.After(50 * time.Second):
 			return fmt.Errorf("the workspace did not render on attempt %d", attempt)
