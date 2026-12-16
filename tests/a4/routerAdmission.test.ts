@@ -58,7 +58,8 @@ test.each(["A4StationReview", "A4StationRun", "A4DraftReview", "A4DraftRun", "A4
     expect(validate({ ...body, provider: "ollama", model: "example" })).toBe(true);
     expect.soft(validate({ ...body, provider: "ondevice", model: "example" })).toBe(false);
     expect.soft(validate({ ...body, provider: "ollama" })).toBe(false);
-    expect.soft(validate({ ...body, provider: "codex", model: "codex-default" })).toBe(false);
+    expect.soft(validate({ ...body, provider: "codex", model: "codex-default" })).toBe(station);
+    expect.soft(validate({ ...body, provider: "codex", model: "other" })).toBe(false);
     expect.soft(validate({ ...body, provider: "stub", connection: "sample" })).toBe(!station);
     if (name === "A4DraftMerge")
       expect.soft(validate({ ...body, provider: "ollama", model: "example", level: "separate" })).toBe(false);

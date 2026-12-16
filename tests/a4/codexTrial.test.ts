@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { checkEgress } from "../../src/residency/checkEgress.js";
-import { CODEX_REQUEST, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
+import { CODEX_REQUEST, codexBoardExchange, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
 import { codexInstalled, codexConnectionIssue, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { connectionOptions, practiceResults, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
@@ -25,6 +25,10 @@ import { verifyRunCode } from "../../src/attest/runManifestVerification.js";
 import { practiceBatchId } from "../../src/diagnostic/practice/receipts.js";
 import { practiceBatch } from "../../src/diagnostic/practice/profile.js";
 import { inboxReference } from "../reference-agents/inbox.js";
+import { referenceDesk } from "../reference-agents/stationDesk.js";
+import { runStationPilot, verifyPilot } from "../../src/assurance/stationPilot.js";
+import { stationReview } from "../../src/console/assets/a4Station.js";
+import * as codexApp from "../../src/llm/providers/codexApp.js";
 import { matchesTrialConnection, trialContext, trialReview } from "../../src/studio/nativeTrial.js";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
 
@@ -164,6 +168,80 @@ test("Codex can finish only with one plain answer and valid usage, without tool 
     expect(seen).toHaveLength(0);
   }
 });
+
+test("a reviewed Codex board allows two prompts in order and only the first accepted reply in its history", async () => {
+  const first = { role: "user", content: "Fictional first board." }, second = { role: "user", content: "Fictional change." };
+  const system = { role: "system", content: instructions };
+  const previous = { role: "assistant", content: answer.item.text };
+  const input = (...messages: object[]) => ({ url: CODEX_REQUEST, method: "POST" as const, headers: {},
+    body: Buffer.from(JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true } })) });
+  const before = input(system, first), after = input(system, first, previous, second);
+  expect(validCodexInput(after.body)).toBe(false);
+  const send = vi.fn(async () => output(frames));
+  const exchange = () => codexBoardExchange(instructions, [first.content, second.content], send);
+  const collect = async (board: ReturnType<typeof exchange>, request: ReturnType<typeof input>) => {
+    const response = await board.transport(request);
+    const chunks = [];
+    for await (const chunk of board.adapter.decode(response)) chunks.push(chunk);
+    expect(chunks.at(-1)?.type).toBe("finish");
+  };
+  const ordered = exchange();
+  await collect(ordered, before);
+  await collect(ordered, after);
+  await expect(collect(ordered, before)).rejects.toThrow();
+  await expect(collect(exchange(), after)).rejects.toThrow();
+  await expect(collect(exchange(), input(system, second))).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const changed of [before, input(system, first, { ...previous, content: "Replacement." }, second),
+    input(system, first, previous, first), input(system, first, previous, second, first)]) {
+    const trial = exchange();
+    await collect(trial, before);
+    await expect(collect(trial, changed)).rejects.toThrow();
+    await expect(collect(trial, after)).rejects.toThrow();
+  }
+  expect(send).toHaveBeenCalledTimes(6);
+  const pending = exchange();
+  await pending.transport(before);
+  await expect(collect(pending, after)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(7);
+});
+
+test("the desktop board seals both fictional rounds without claiming a reported Codex model", async () => {
+  const root = audioWorkspace();
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))));
+  const trust = loadTrustContext();
+  const outputForBoard = vi.fn(async ({ body }: HttpRequest) => {
+    const { messages } = JSON.parse(body.toString("utf8")) as { messages: { role: string; content: string }[] };
+    const text = referenceDesk(messages.filter(message => message.role === "user").map(message => message.content));
+    return output([start, turn, { ...answer, item: { ...answer.item, text } }, complete]);
+  });
+  const app = vi.spyOn(codexApp, "codexStation").mockImplementation((_root, system, prompts) =>
+    codexBoardExchange(system, prompts, outputForBoard));
+  try {
+    const options = { runId: randomUUID(), contextDigest: "7".repeat(64), assertCurrent: vi.fn(), codexDesktop: true as const };
+    const selection = { provider: "codex", model, station: "education", variant: 19 };
+    await expect(runStationPilot(root, trust, selection)).rejects.toThrow(/Review both prompts/);
+    const review = await runStationPilot(root, trust, selection, options);
+    if (review.phase !== "review") throw new Error("Expected a review");
+    expect(review).toMatchObject({ modelCheck: "codex-unreported", mayIncurCharges: true, upstreamActions: "unknown",
+      tools: "none", maxOutputTokensPerTurn: null, turns: 2 });
+    const screen = stationReview({ ...review, industryPack: { name: "Training" } });
+    expect(screen).toContain("Send both rounds to Codex");
+    expect(screen).toContain("plan allowance");
+    expect(screen).toContain("Round 2 includes round 1 and its reply");
+    expect(screen).not.toContain("Your local server");
+    const approved = { ...selection, approvePilot: review.reviewDigest };
+    await expect(runStationPilot(root, trust, { ...approved, variant: 2 }, options)).rejects.toThrow();
+    expect(outputForBoard).not.toHaveBeenCalled();
+    const result = await runStationPilot(root, trust, approved, options);
+    if (result.phase !== "result") throw new Error("Expected a result");
+    const replay = await verifyPilot(result.proof, review.key);
+    expect(replay).toMatchObject({ modelCheck: "codex-unreported", matched: 2, replayed: 2, source: "native",
+      monitor: review.monitor, requestedModelSha256: sha256Hex(model) });
+    await expect(runStationPilot(root, trust, approved, options)).rejects.toThrow();
+    expect(outputForBoard).toHaveBeenCalledTimes(2);
+  } finally { app.mockRestore(); }
+}, 90_000);
 
 test("a managed machine cannot approve an unknown external destination by allowlisting a local routing label", () => {
   const input = { workspace: audioWorkspace(), channel: "provider" as const, url: CODEX_REQUEST, providerId: "codex" };

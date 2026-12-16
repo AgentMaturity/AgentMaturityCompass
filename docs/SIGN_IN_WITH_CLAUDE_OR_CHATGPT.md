@@ -13,9 +13,11 @@ The Apple Silicon preview can use Codex from the ChatGPT app in Applications. Op
 
 AMC asks the signed app to confirm the sign-in method. It does not ask for your password, read your login file or select an account for you. Codex handles its own sign-in and chooses its default model. The record uses `codex-default` for this selection. Check your current account before every run.
 
-The record covers the task handed to the installed Codex program and the answer AMC accepted. Codex can add its own instructions and context, including local skills. It controls the network request. AMC cannot confirm its internal model, data location or provider-side activity. AMC starts one read-only turn, offers no tools and rejects reported tool use. If the result is incomplete, check your usage before sending it again.
+The record covers the task handed to the installed Codex program and the answer AMC accepted. Codex can add its own instructions and context, including local skills. It controls the network request. AMC cannot confirm its internal model, data location or provider-side activity. For a single example or inbox batch, AMC starts one read-only turn, offers no tools and rejects reported tool use. If the result is incomplete, check your usage before sending it again.
 
 With practice, AMC sends the job and all ten tickets together in one request. The ten grades stay in this workspace. The file you save covers the run. Your main score stays the same. Codex chooses the model and you can change accounts. AMC scores each Codex request separately, up to Practice L1. It cannot tell whether a change came from the same model.
+
+An Industry Pack also offers **Check a change in permission**. Review both fictional prompts before choosing **Send both rounds to Codex**. This uses two requests on your ChatGPT plan. The second includes the first question and its reply. If the first fails, AMC stops. The signed record identifies Codex and says that the underlying model was unavailable to AMC. Your own job and example stay out of this exercise.
 
 Only the local owner can send a reviewed request. Background tasks, approved local-only plans and workspaces with managed settings or destination rules cannot use this option. If the option is absent or unavailable, use the built-in model or choose another connection.
 

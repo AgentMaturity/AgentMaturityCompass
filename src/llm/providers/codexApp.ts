@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { checkEgress } from "../../residency/checkEgress.js";
 import type { HttpTransport } from "../adapter/transport.js";
-import { CODEX_REQUEST, validCodexInput } from "./codexTrialAdapter.js";
+import { CODEX_REQUEST, codexBoardExchange, validCodexInput } from "./codexTrialAdapter.js";
 import { bundledMacResources } from "./desktopRuntime.js";
 
 const installed = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
@@ -57,14 +57,28 @@ const options = [
   "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0", "-"
 ];
 
+// Only callers with a reviewed board get the two-turn gate. All other drafts remain one submission.
+export function codexStation(workspace: string, system: string, prompts: readonly string[], assertCurrent: () => void) {
+  return codexBoardExchange(system, prompts, execute(workspace, assertCurrent));
+}
+
 export function codexTrialTransport(workspace: string): HttpTransport {
   let used = false;
-  return async ({ signal, body, headers, method, url }) => {
-    if (used || signal?.aborted || url !== CODEX_REQUEST || method !== "POST" || headers.authorization || !validCodexInput(body))
-      throw new Error("Codex needs a new reviewed example.");
+  const send = execute(workspace);
+  return async input => {
+    if (used || !validCodexInput(input.body)) throw new Error("Codex needs a new reviewed example.");
     used = true;
+    return send(input);
+  };
+}
+
+function execute(workspace: string, assertCurrent?: () => void): HttpTransport {
+  return async ({ signal, body, headers, method, url }) => {
+    if (signal?.aborted || url !== CODEX_REQUEST || method !== "POST" || headers.authorization)
+      throw new Error("Codex needs a new reviewed request.");
     const issue = await codexConnectionIssue(signal);
     if (issue) throw new Error(issue);
+    assertCurrent?.();
     // Recheck the stop control and handling policy after the local sign-in check.
     checkEgress({ workspace, channel: "provider", url, providerId: "codex" });
     signal?.throwIfAborted();

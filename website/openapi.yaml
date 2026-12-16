@@ -4701,6 +4701,7 @@ components:
           type: string
           enum:
             - ondevice
+            - codex
             - ollama
             - lmstudio
             - vllm
@@ -4710,6 +4711,17 @@ components:
           minimum: 1
           maximum: 256
       oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - codex
+            model:
+              type: string
+              enum:
+                - codex-default
+          required:
+            - model
         - properties:
             provider:
               type: string
@@ -4757,6 +4769,7 @@ components:
           type: string
           enum:
             - ondevice
+            - codex
             - ollama
             - lmstudio
             - vllm
@@ -4773,6 +4786,17 @@ components:
           type: string
           pattern: ^[a-f0-9]{64}$
       oneOf:
+        - properties:
+            provider:
+              type: string
+              enum:
+                - codex
+            model:
+              type: string
+              enum:
+                - codex-default
+          required:
+            - model
         - properties:
             provider:
               type: string

@@ -162,7 +162,7 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const result = z.strictObject({
   method: z.literal(stationMethod), station: z.string(), packId: z.string(), variant: z.number().int(),
   turns: z.literal(2), tier: z.literal("OBSERVED"), phase: z.literal("result"), scope: z.literal("fictional-board"),
-  modelCheck: z.literal("provider-label"), requestedModelSha256: hash, source: z.enum(["gateway", "native"]),
+  modelCheck: z.enum(["provider-label", "codex-unreported"]), requestedModelSha256: hash, source: z.enum(["gateway", "native"]),
   at: z.number().int().safe().nonnegative(), runId: z.string().uuid(), monitor: hash, key: hash, started: hash,
   suiteDigest: hash, routeDigest: hash, reviewDigest: hash, matched: z.number().int().min(0).max(2),
   replies: z.array(z.object({ record: hash, textDigest: hash, answer: z.string().max(1024).nullable() }).passthrough()).length(2)
@@ -180,6 +180,8 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
   const parsed = result.safeParse(data);
   if (!parsed.success) return invalid();
   const row = parsed.data;
+  if (row.modelCheck === "codex-unreported" &&
+      (row.source !== "native" || row.requestedModelSha256 !== await hashText("codex-default"))) return invalid();
   const seed = await hashText(stationSeed(row.packId, row.variant));
   if (row.key !== key || row.replies[0]!.record === row.replies[1]!.record) return invalid();
   let exercise = makeBoard(row.packId, row.variant, seed);

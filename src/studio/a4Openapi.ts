@@ -236,9 +236,9 @@ export function a4Schemas(): Record<string, unknown> {
     startsWith: { ...phrase, description: "Opening phrase of the complete reply. NFKC, lowercase, leading whitespace ignored. A word must end on a word boundary." },
     maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
-  // The station endpoint always uses a local model and takes no connection field.
+  // Station connections are derived from the provider. Codex requires the desktop owner and a separate review.
   const routesFor = (surface: "single" | "station" | "draft") => STUDIO_TRIAL_ROUTES
-    .filter(({ connections }) => surface === "single" || connections.includes("local") ||
+    .filter(({ connections }) => surface === "single" || connections.includes("local") || (surface === "station" && connections.includes("codex")) ||
       (surface === "draft" && connections.includes("sample")))
     .map(({ providers, connections, model }) => ({
       properties: { provider: { type: "string", enum: providers },
@@ -258,7 +258,7 @@ export function a4Schemas(): Record<string, unknown> {
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", minLength: 1, maxLength: 200 },
     connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
   const station = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
-    provider: { type: "string", enum: ["ondevice", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };
+    provider: { type: "string", enum: ["ondevice", "codex", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };
   const stationRun = { ...station, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const draft = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
     connection: { type: "string", enum: ["sample", "local"] },

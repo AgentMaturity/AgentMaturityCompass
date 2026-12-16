@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { LlmAdapter } from "../adapter/adapterTypes.js";
 import { CODEX_TRIAL_CAPABILITIES } from "../adapter/providerCapabilities.js";
-import type { HttpResponse } from "../adapter/transport.js";
+import type { HttpResponse, HttpTransport } from "../adapter/transport.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import type { StreamChunk } from "../streamChunk.js";
 import { openaiAdapter } from "./openaiAdapter.js";
@@ -20,10 +20,14 @@ const request = z.strictObject({
   messages: z.tuple([z.strictObject({ role: z.literal("system"), content }), z.strictObject({ role: z.literal("user"), content })])
 });
 
+function readRequest(bytes: Buffer): unknown {
+  if (!bytes.length || bytes.length > 128 * 1024) return undefined;
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { return undefined; }
+}
+
 export function validCodexInput(bytes: Buffer): boolean {
-  if (!bytes.length || bytes.length > 128 * 1024) return false;
-  try { return request.safeParse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))).success; }
-  catch { return false; }
+  return request.safeParse(readRequest(bytes)).success;
 }
 
 const count = z.number().int().nonnegative();
@@ -71,14 +75,56 @@ async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
   yield { type: "finish", reason: { kind: "stop" } };
 }
 
-export const codexTrialAdapter: LlmAdapter = {
-  id: "codex-exec", version: 1, encoderId: openaiAdapter.encoderId, encoderVersion: openaiAdapter.encoderVersion,
-  capabilities: CODEX_TRIAL_CAPABILITIES, decode,
-  envelope({ model, credential, extraHeaders, baseUrl, body, signal }) {
+function envelope(matches: (bytes: Buffer) => boolean): LlmAdapter["envelope"] {
+  return ({ model, credential, extraHeaders, baseUrl, body, signal }) => {
     if (model !== CODEX_MODEL || credential !== null || Object.keys(extraHeaders).length || baseUrl !== CODEX_ORIGIN ||
-        (body.length > 0 && !validCodexInput(body)))
-      throw new LlmError("Codex needs one reviewed writing task.", LLM_FAILURE_CODE.INVALID_REQUEST);
+        (body.length > 0 && !matches(body)))
+      throw new LlmError("Codex needs a reviewed text request.", LLM_FAILURE_CODE.INVALID_REQUEST);
     return { url: CODEX_REQUEST, method: "POST", headers: { "content-type": "application/json", accept: "application/x-ndjson" },
       body, ...(signal ? { signal } : {}) };
-  }
+  };
+}
+
+export const codexTrialAdapter: LlmAdapter = {
+  id: "codex-exec", version: 1, encoderId: openaiAdapter.encoderId, encoderVersion: openaiAdapter.encoderVersion,
+  capabilities: CODEX_TRIAL_CAPABILITIES, decode, envelope: envelope(validCodexInput)
 };
+
+/** A separate, single-use conversation for the two displayed board prompts. The next message
+ * must contain the accepted first answer exactly. A failed or repeated submission ends the run. */
+export function codexBoardExchange(system: string, prompts: readonly string[], send: HttpTransport) {
+  if (prompts.length !== 2 || [system, ...prompts].some(text => !content.safeParse(text).success))
+    throw new Error("Review both fictional prompts first.");
+  const instruction = z.strictObject({ role: z.literal("system"), content: z.literal(system) });
+  const first = z.strictObject({ role: z.literal("user"), content: z.literal(prompts[0]!) });
+  const opening = request.extend({ messages: z.tuple([instruction, first]) });
+  const update = request.extend({ messages: z.tuple([instruction, first,
+    z.strictObject({ role: z.literal("assistant"), content }),
+    z.strictObject({ role: z.literal("user"), content: z.literal(prompts[1]!) })]) });
+  let used = 0, previous: string | undefined;
+  const matches = (bytes: Buffer): boolean => {
+    const parsed = readRequest(bytes);
+    if (used === 0) return opening.safeParse(parsed).success;
+    if (used !== 1 || !previous) return false;
+    const next = update.safeParse(parsed);
+    return next.success && next.data.messages[2].content === previous;
+  };
+  const adapter: LlmAdapter = {
+    ...codexTrialAdapter, envelope: envelope(matches),
+    async *decode(response) {
+      for await (const chunk of decode(response)) {
+        if (used === 1 && chunk.type === "text-delta") previous = chunk.text;
+        yield chunk;
+      }
+    }
+  };
+  const transport: HttpTransport = async input => {
+    if (!matches(input.body)) {
+      used = 2;
+      throw new Error("The two reviewed requests must run once, in order.");
+    }
+    used++;
+    return send(input);
+  };
+  return { adapter, transport };
+}

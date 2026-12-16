@@ -24,6 +24,10 @@ test("a reviewed station exercise uses the signed pack and never takes a prompt,
     }
     const body = { clientRequestId: randomUUID(), expectedHeadSeq: saved.body.data.seq, provider: "llamacpp", model: "demo-test", variant: 2 };
     const review = (changes = {}) => f.request(path + "/trial/station/review", { body: { ...body, ...changes } });
+    const codex = await review({ provider: "codex", model: "codex-default" });
+    expect(codex.status).toBe(409);
+    expect(codex.body.code).toBe("A4_CODEX_UNAVAILABLE");
+    expect((await review({ provider: "codex", model: "codex-default", prompt: "Another example" })).status).toBe(400);
     const first = await review();
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.data).toMatchObject({ phase: "review", station: "health", packId: "healthcarePHI",

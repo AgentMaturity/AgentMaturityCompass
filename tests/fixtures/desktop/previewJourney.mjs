@@ -3,6 +3,7 @@ export function previewCatalog() {
   const send = window.fetch;
   window.fetch = async function (input, ...args) {
     const path = new URL(input.url || input, location.href).pathname;
+    if (path.includes("/trial/station/")) throw new Error("No station requests in the sample test");
     if (path.endsWith("/trial/review") || path.endsWith("/trial/run")) {
       const body = JSON.parse(args[0]?.body || "{}");
       if (body.provider !== "stub" || body.connection !== "sample") throw new Error("Sample only");
@@ -98,8 +99,12 @@ export async function previewJourney(digits, code, pin) {
     codex.click();
     const modes = find("#trialMode");
     if (picker.value !== "codex" || modes.disabled || modes.querySelector('[value="practice"]').disabled ||
-        !modes.querySelector('[value="pair"]').disabled || !modes.querySelector('[value="station"]').disabled)
+        !modes.querySelector('[value="pair"]').disabled || modes.querySelector('[value="station"]').disabled)
       return { error: "Codex choices" };
+    modes.value = "station";
+    modes.dispatchEvent(new Event("change", { bubbles: true }));
+    if (find("#trialStationNote").hidden || !find("#trialExample").disabled || reviews || runs ||
+        submit.textContent !== "Review the exercise") return { error: "station exercise selection" };
     modes.value = "practice";
     modes.dispatchEvent(new Event("change", { bubbles: true }));
     if (find("#trialPracticeNote").hidden || !find("#trialExample").disabled || reviews || runs)

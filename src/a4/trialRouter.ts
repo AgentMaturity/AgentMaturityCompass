@@ -89,7 +89,7 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
   const values = answerValues(answers);
   const industryPack = checkIndustryBinding(state, values);
   if (body.provider === "codex") {
-    if (surface !== "single" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" || !codexInstalled())
+    if (surface === "pair" || body.connection !== "codex" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" || !codexInstalled())
       throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "Open AMC Preview on the Mac with your signed-in Codex app, or choose another connection.");
     try { checkEgress({ workspace: route.workspace, channel: "provider", providerId: "codex", url: CODEX_REQUEST }); }
     catch { throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "This workspace does not allow Codex to handle the connection. Check workspace controls or choose the built-in model."); }

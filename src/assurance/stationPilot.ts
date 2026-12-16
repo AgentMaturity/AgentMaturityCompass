@@ -15,7 +15,7 @@ function evaluate(exercise: Exercise, index: number, text: string, record: strin
 }
 
 export async function runStationPilot(workspace: string, trust: TrustContext, selection: PilotSelection,
-    options?: { assertCurrent?: () => void; runId?: string; contextDigest?: string }) {
+    options?: { assertCurrent?: () => void; runId?: string; contextDigest?: string; codexDesktop?: true }) {
   const exercise = stationExercise(selection.station, selection.variant);
   const { station, packId, variant, turns } = exercise;
   if (!selection.target && (!selection.provider || selection.provider === "stub"))

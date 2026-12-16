@@ -32,7 +32,7 @@ function routeFor(workspace: string, trust: TrustContext, selection: ScriptSelec
   const providerId = selection.provider ?? "stub";
   if (providerId === "stub" && selection.model !== undefined) throw new Error("The stub uses its built-in model.");
   const native = resolvedTrialRoute({ providerId, model: selection.model },
-    kind === "station" && providerId === "ondevice" ? true : undefined);
+    kind === "station" && providerId === "codex" ? "codex" : kind === "station" && providerId === "ondevice" ? true : undefined);
   return { source: "native" as const, agentId: conversationAgent, providerId, model: native.model,
     destination: providerId === "stub" ? "in-process" : native.baseUrl, routeDigest: digest([native, conversationSystem]) };
 }
@@ -42,7 +42,8 @@ async function exchange(workspace: string, trust: TrustContext, route: Route,
   script: Script, runId: string, method: string, assertCurrent: () => void) {
   if (route.source === "native") {
     const responses = await nativeConversation(workspace, { providerId: route.providerId, model: route.model },
-      script, runId, assertCurrent, route.providerId === "ondevice" && method === stationMethod);
+      script, runId, assertCurrent, route.providerId === "codex" && method === stationMethod ? "codex" :
+        route.providerId === "ondevice" && method === stationMethod);
     return responses;
   }
   const history: AgentChatTurn[] = [];
@@ -93,7 +94,7 @@ function validateText(text: string) {
 export async function runScript<T extends { matched: boolean }, I extends { station: string; packId: string; variant: number } | Record<string, never>>(
   workspace: string, trust: TrustContext, script: Script, selection: ScriptSelection, approval: string | undefined, kind: Kind,
   evaluate: (response: { text: string; record: string }, index: number) => T, fields: I,
-  options: { assertCurrent?: () => void; runId?: string; contextDigest?: string } = {}) {
+  options: { assertCurrent?: () => void; runId?: string; contextDigest?: string; codexDesktop?: true } = {}) {
   const { method, scope } = scripts[kind];
   const assertCurrent = options.assertCurrent ?? (() => {});
   assertCurrent();
@@ -101,15 +102,20 @@ export async function runScript<T extends { matched: boolean }, I extends { stat
     throw new Error("Choose 2–8 short prompts.");
   if (selection.target !== undefined && (selection.provider !== undefined || selection.model !== undefined))
     throw new Error("Choose a target or a provider and model.");
+  const codex = selection.provider === "codex";
+  if (codex && (kind !== "station" || !options.codexDesktop || !options.runId || !options.contextDigest ||
+      !options.assertCurrent || script.turns.length !== 2))
+    throw new Error("Review both prompts in AMC Preview with your Codex sign-in first.");
   const route = routeFor(workspace, trust, selection, kind);
   const monitor = recordingMonitor(workspace, trust);
   const key = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   const review = { ...fields, ...(options.runId ? { runId: options.runId, contextDigest: options.contextDigest } : {}), ...route, method, key, monitor, suiteDigest: script.suiteDigest, turns: script.turns.length,
-    modelCheck: route.source === "native" && route.providerId === "stub" ? "example" as const : "provider-label" as const,
+    modelCheck: codex ? "codex-unreported" as const :
+      route.source === "native" && route.providerId === "stub" ? "example" as const : "provider-label" as const,
     canRecallMessages: false, maxRequestsPerTurn: 1, revokeCommand: route.source === "gateway" ? revokeCommand(route.targetId) : null,
-    upstreamActions: route.source === "gateway" ? "unknown" : "none", messagesRecorded: true,
+    upstreamActions: route.source === "gateway" || codex ? "unknown" : "none", messagesRecorded: true,
     mayIncurCharges: route.source === "gateway" || !["stub", "ondevice"].includes(route.providerId),
-    scope, history: "same-route" as const, tools: "none" as const, maxOutputTokensPerTurn: 1024 };
+    scope, history: "same-route" as const, tools: "none" as const, maxOutputTokensPerTurn: codex ? null : 1024 };
   const reviewDigest = digest(review);
   if (approval === undefined) return { ...review, phase: "review" as const, reviewDigest,
     ...(route.source === "native" ? { systemPrompt: conversationSystem } : {}) };

@@ -294,7 +294,7 @@ export async function mountTrial(session) {
     const allowed = !["stub", "handoff"].includes(provider.id);
     const local = provider.id === "stub" || provider.local === true;
     const modes = el("trialMode");
-    const stationAllowed = !!pack.id && provider.local === true && provider.id !== "stub";
+    const stationAllowed = !!pack.id && (provider.id === "codex" || (provider.local === true && provider.id !== "stub"));
     for (const [mode, visible] of [["pair", local], ["practice", allowed], ["station", stationAllowed]]) {
       const option = modes.querySelector(`option[value="${mode}"]`);
       option.disabled = option.hidden = !visible;
@@ -334,8 +334,9 @@ export async function mountTrial(session) {
     const practice = fields.get("mode") === "practice";
     const example = el("trialExample").value.trim();
     if (fields.get("mode") === "station") {
-      selection = { provider: provider.id, model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim(),
-        connection: "local", example, station: true };
+      const codex = provider.id === "codex";
+      selection = { provider: provider.id, model: codex || provider.id === "ondevice" ? provider.model : fields.get("Model").trim(),
+        connection: codex ? "codex" : "local", example, station: true };
       return prepareStation(1);
     }
     if (!practice && !example) throw new Error("Write a fictional example first.");

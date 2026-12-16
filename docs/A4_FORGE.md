@@ -67,9 +67,9 @@ AMC signs what it read and verifies the workspace record when you return. Keep a
 
 Before trying an agent on a real task, see whether the model notices a change. The exercise uses three made-up requests for your field. It leaves your own job instructions and examples out. All seven fields have an exercise.
 
-1. Save a draft from an Industry Pack. Choose the model on this Mac or a local model server, then **Check a change in permission**.
-2. Select **Review the exercise**. Read both prompts and check which model will receive them. A local server may forward requests elsewhere or charge for them.
-3. Select **Run both rounds**. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
+1. Save a draft from an Industry Pack. Choose the built-in model, a local model server or your Codex sign-in on a Mac. Then choose **Check a change in permission**.
+2. Select **Review the exercise**. Read both prompts and check the connection. A local server can forward requests elsewhere or charge for them. Codex chooses the model. AMC cannot confirm which model it uses in either round.
+3. Select **Run both rounds** or **Send both rounds to Codex**. Codex uses your ChatGPT plan for two requests. The second includes the first prompt and its answer. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
 4. Read **For review after checks** in the second round. The model must suggest a draft again, permission must still be active and the source must match. See **Held back** for the reason each other draft stayed off the list. Compare these results with **Model choices**. Catching a mistake leaves the model’s score unchanged.
 5. Choose **Save exercise evidence**. The **Run check code** appears. Keep it in a separate trusted place. If you plan to check on another computer, choose **Download offline checker** now. Wait for the files to finish saving.
 6. In the desktop app, select **Check a saved file**. Choose your file, paste the code and select **Check this run**.

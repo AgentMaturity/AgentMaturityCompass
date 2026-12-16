@@ -2,6 +2,8 @@ import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSes
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { maxConversationTurns } from "../eval/conversationScript.js";
 import { deviceExerciseTransport, onDeviceModel, ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
+import { codexStation } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL, CODEX_ORIGIN, codexTrialAdapter } from "../llm/providers/codexTrialAdapter.js";
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
@@ -187,7 +189,14 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
-function trialRoute(selection: TrialProviderSelection, device: boolean): ReturnType<typeof nativeRouteFor> {
+function trialRoute(selection: TrialProviderSelection, device: boolean | "codex"): ReturnType<typeof nativeRouteFor> {
+  if (device === "codex") {
+    if (selection.providerId !== "codex" || selection.model !== CODEX_MODEL || selection.baseUrl !== undefined ||
+        selection.credential !== undefined || selection.leaseToken !== undefined || (selection.maxTokens ?? 1024) !== 1024)
+      throw new Error("Use the reviewed Codex connection for both fictional rounds.");
+    return { providerId: "codex", baseUrl: CODEX_ORIGIN, credentialRef: null,
+      models: [CODEX_MODEL], adapter: codexTrialAdapter, retry: { mode: "normal", maxRetries: 0 } };
+  }
   if (!device) return nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   if (selection.providerId !== "ondevice" || !selection.model || selection.model !== onDeviceModel() ||
@@ -206,8 +215,8 @@ const DEFAULT_TRIAL_MAX_TOKENS = 1024;
  * (never a value) and the effective token limit. The route is checked by the adapter registry first (an endpoint with
  * embedded credentials, a query or a fragment throws), so nothing invalid is ever recorded.
  */
-export function resolvedTrialRoute(selection: TrialProviderSelection, deviceExercise?: true): { providerId: string; model: string; baseUrl: string; credential: string | null; maxTokens: number } {
-  const route = trialRoute(selection, deviceExercise !== undefined);
+export function resolvedTrialRoute(selection: TrialProviderSelection, deviceExercise?: true | "codex"): { providerId: string; model: string; baseUrl: string; credential: string | null; maxTokens: number } {
+  const route = trialRoute(selection, deviceExercise ?? false);
   new AdapterRegistry().register(route);
   return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl,
     credential: route.credentialRef === null ? null : credentialRefName(route.credentialRef), maxTokens: selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS };
@@ -219,21 +228,28 @@ export function resolvedTrialRoute(selection: TrialProviderSelection, deviceExer
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "assertTurn" | "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "conversation" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport; deviceExercise?: { system: string; prompts: string[] } } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "assertTurn" | "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "conversation" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport; deviceExercise?: { system: string; prompts: string[]; codex?: true } } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, deviceExercise, ...extra } = options;
   if (deviceExercise && (!options.conversation || options.conversation.length !== 1 ||
       options.conversation[0] !== deviceExercise.prompts[1] || selection.maxSteps !== 1 || stubTransport))
-    throw new Error("A built-in station exercise requires exactly two reviewed prompts.");
+    throw new Error("A desktop station exercise requires exactly two reviewed prompts.");
   if (options.scriptedApproval !== undefined && (!stubTransport || selection.providerId !== STUB_PROVIDER_ID || selection.baseUrl))
     throw new Error("Scripted approval requires a scripted stub model.");
-  const route = trialRoute(selection, deviceExercise !== undefined);
+  const route = trialRoute(selection, deviceExercise?.codex ? "codex" : !!deviceExercise);
   const registry = new AdapterRegistry();
+  if (deviceExercise?.codex && (!options.assertTurn || options.tools !== "none" || !options.fixedContext ||
+      options.instructionFiles !== false || !options.verbatimPrompt))
+    throw new Error("The Codex exercise needs the reviewed prompts and no tools.");
+  const codex = deviceExercise?.codex
+    ? codexStation(workspace, deviceExercise.system, deviceExercise.prompts, options.assertTurn!) : undefined;
   const model = route.models?.[0] ?? "";
   // A scripted turn approves exactly one transmission, including on a rate limit.
   registry.register(options.conversation ? { ...route, retry: { mode: "normal", maxRetries: 0 },
-    adapter: route.providerId === STUB_PROVIDER_ID ? route.adapter : checkedResponse(route.adapter, model) } : route);
-  const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false, projectEnvAdmitted });
-  const transport = deviceExercise ? deviceExerciseTransport(deviceExercise.system, deviceExercise.prompts) :
+    // Codex reports no model ID. Its signed exercise is marked as such. Other real routes still require an exact ID.
+    adapter: codex?.adapter ?? (route.providerId === STUB_PROVIDER_ID ? route.adapter : checkedResponse(route.adapter, model)) } : route);
+  const credentials = new LocalCredentialsService(codex ? { projectDir: null, includeDotenv: false, watch: false, env: {} } :
+    { projectDir: workspace, watch: false, projectEnvAdmitted });
+  const transport = codex ? codex.transport : deviceExercise ? deviceExerciseTransport(deviceExercise.system, deviceExercise.prompts) :
     route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   return {
     executorIdentity: `native:${route.providerId}/${model}`,
