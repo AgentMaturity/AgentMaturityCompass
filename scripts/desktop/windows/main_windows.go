@@ -3,21 +3,19 @@ package main
 
 import (
 	"context"
-	"golang.org/x/sys/windows"
 	"os"
-	"path/filepath"
 	"runtime"
+
+	"golang.org/x/sys/windows"
 )
 
 var runtimeBody []byte
 var runtimeDigest string
 
-func start(ctx context.Context, notify func(event)) string {
-	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
-	if err != nil {
-		return "profile"
+func start(ctx context.Context, folder string, notify func(event)) string {
+	if !workspaceAvailable() {
+		return "webview"
 	}
-	folder := filepath.Join(local, "AMC Preview")
 	if err := privateFolder(folder); err != nil {
 		return "profile"
 	}
@@ -42,7 +40,8 @@ func start(ctx context.Context, notify func(event)) string {
 
 func main() {
 	runtime.LockOSThread()
-	if windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32) != nil || !showLauncher(start) {
+	folder, err := workspaceFolder()
+	if err != nil || windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32) != nil || !showLauncher(folder, start) {
 		_, _ = windows.MessageBox(0, utf16("The AMC window could not open. Use Windows 10 or 11 and a trusted copy of AMC Preview."),
 			utf16("AMC Preview"), windows.MB_OK|windows.MB_ICONERROR)
 		os.Exit(1)

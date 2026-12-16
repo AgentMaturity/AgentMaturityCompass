@@ -133,7 +133,7 @@ func TestPackagedEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range essentials {
+	for _, name := range append([]string{"runtime/GO-WEBVIEW2-LICENSE", "runtime/GO-WEBVIEW2-LOADER-LICENSE"}, essentials...) {
 		data, err := os.ReadFile(filepath.Join(path, name))
 		if err != nil || len(data) < 128 {
 			t.Errorf("unexpected component %q", name)

@@ -14,6 +14,7 @@ import (
 type inputs struct {
 	modules                                         []component
 	version, packageHash, nodeSource, systemLicense string
+	webviewRoot, webviewVersion                     string
 }
 
 func prepare() (inputs, error) {
@@ -44,7 +45,16 @@ func prepare() (inputs, error) {
 	if err != nil {
 		return inputs{}, err
 	}
+	webview, err := goTool(".", "", nil, "list", "-m", "-f", "{{.Version}} {{.Dir}}", "github.com/wailsapp/go-webview2")
+	if err != nil {
+		return inputs{}, err
+	}
+	v, root, ok := strings.Cut(strings.TrimSpace(webview), " ")
+	if !ok || v == "" || !filepath.IsAbs(root) {
+		return inputs{}, fmt.Errorf("missing WebView2 adapter license location")
+	}
 	return inputs{modules: modules, version: version, packageHash: digest(pkg), nodeSource: distribution,
+		webviewRoot: root, webviewVersion: v,
 		systemLicense: filepath.Join(strings.TrimSpace(system), "LICENSE")}, nil
 }
 
@@ -69,6 +79,8 @@ func buildPayload(in inputs, arch string, out *zip.Writer) error {
 		{"../recorder.mjs", "recorder.mjs"}, {"../windowsSession.mjs", "windowsSession.mjs"},
 		{filepath.Join(runtime.GOROOT(), "LICENSE"), "runtime/GO-LICENSE"},
 		{in.systemLicense, "runtime/GO-SYS-LICENSE"},
+		{filepath.Join(in.webviewRoot, "LICENSE"), "runtime/GO-WEBVIEW2-LICENSE"},
+		{filepath.Join(in.webviewRoot, "webviewloader", "LICENSE"), "runtime/GO-WEBVIEW2-LOADER-LICENSE"},
 	} {
 		b, err := os.ReadFile(file[0])
 		if err != nil {
@@ -81,7 +93,7 @@ func buildPayload(in inputs, arch string, out *zip.Writer) error {
 	inventory, err := json.MarshalIndent(map[string]any{
 		"release": "local preview", "platform": "win32", "arch": arch, "version": in.version, "packageSha256": in.packageHash,
 		"node": "v" + nodeVersion, "nodeSha256": t.Node, "sqlite": sqliteVersion, "sqliteSha256": t.SQLite,
-		"go": runtime.Version(), "components": in.modules,
+		"go": runtime.Version(), "github.com/wailsapp/go-webview2": in.webviewVersion, "components": in.modules,
 	}, "", "  ")
 	if err != nil {
 		return err

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"runtime"
-	"strconv"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -49,6 +49,8 @@ type message struct {
 
 type window struct {
 	model                                 screen
+	studio                                *studioWindow
+	folder                                string
 	handle, title, body, code, open, stop uintptr
 	idLabel, recorder                     uintptr
 	instance                              windows.Handle
@@ -59,32 +61,22 @@ type window struct {
 }
 
 const (
-	wmDestroy    = 2
-	wmClose      = 0x10
-	wmCommand    = 0x111
-	wmTimer      = 0x113
-	wmSetFont    = 0x30
-	emSetSel     = 0xb1
-	openID       = 101
-	stopID       = 102
-	recorderID   = 103
-	enSetFocus   = 0x100
-	wsChild      = 0x40000000
-	wsVisible    = 0x10000000
-	wsTabStop    = 0x10000
-	cwUseDefault = 0x80000000
+	launcherClass = "AmcPreviewStudio"
+	wmDestroy     = 2
+	wmClose       = 0x10
+	wmCommand     = 0x111
+	wmTimer       = 0x113
+	wmSetFont     = 0x30
+	emSetSel      = 0xb1
+	openID        = 101
+	stopID        = 102
+	recorderID    = 103
+	enSetFocus    = 0x100
+	wsChild       = 0x40000000
+	wsVisible     = 0x10000000
+	wsTabStop     = 0x10000
+	cwUseDefault  = 0x80000000
 )
-
-func browserAddress() string {
-	return "http://127.0.0.1:" + strconv.Itoa(studioPort) + "/console/a4?try=1"
-}
-
-func openBrowser(handle uintptr) {
-	address := browserAddress()
-	if windows.ShellExecute(windows.Handle(handle), utf16("open"), utf16(address), nil, nil, windows.SW_SHOWNORMAL) != nil {
-		_, _ = windows.MessageBox(windows.HWND(handle), utf16("Open this address in your browser on this PC.\r\n\r\n"+address), utf16("Open AMC"), windows.MB_OK)
-	}
-}
 
 func (w *window) requestClose() {
 	if w.model.finished {
@@ -95,12 +87,16 @@ func (w *window) requestClose() {
 		return
 	}
 	w.model.close()
+	w.closeWorkspace()
 	w.cancel()
 	w.paint()
 }
 
 func windowProc(hwnd uintptr, id uint32, wp, lp uintptr) uintptr {
 	w := launcher
+	if w != nil && w.studio != nil && hwnd == w.studio.handle {
+		return w.studioMessage(id, wp, lp)
+	}
 	if w != nil && hwnd == w.handle {
 		switch id {
 		case wmCommand:
@@ -111,7 +107,7 @@ func windowProc(hwnd uintptr, id uint32, wp, lp uintptr) uintptr {
 				}
 			case openID:
 				if w.model.page(time.Now()).open {
-					openBrowser(hwnd)
+					w.openWorkspace()
 				}
 			case stopID, 2: // IDCANCEL, including Escape
 				w.requestClose()
@@ -130,9 +126,11 @@ func windowProc(hwnd uintptr, id uint32, wp, lp uintptr) uintptr {
 				}
 			default:
 			}
+			w.tickWorkspace()
 			w.paint()
 			return 0
 		case wmDestroy:
+			w.closeWorkspace()
 			user.NewProc("PostQuitMessage").Call(0)
 			return 0
 		}
@@ -169,6 +167,9 @@ func (w *window) paint() {
 		setText(w.stop, "Close")
 	} else if w.model.closing {
 		setText(w.stop, "Closing…")
+	}
+	if w.studio != nil {
+		return
 	}
 	if p.code != "" {
 		setFocus.Call(w.code)
@@ -217,7 +218,7 @@ func (w *window) create() bool {
 			w.dpi = int(value)
 		}
 	}
-	wc := windowClass{instance: w.instance, proc: windows.NewCallback(windowProc), class: utf16("AmcPreviewStudio"), background: 16}
+	wc := windowClass{instance: w.instance, proc: windows.NewCallback(windowProc), class: utf16(launcherClass), background: 16}
 	wc.size = uint32(unsafe.Sizeof(wc))
 	wc.cursor, _, _ = user.NewProc("LoadCursorW").Call(0, 32512)
 	wc.icon, _, _ = user.NewProc("LoadIconW").Call(uintptr(w.instance), 1)
@@ -231,21 +232,29 @@ func (w *window) create() bool {
 	return w.handle != 0
 }
 
-func showLauncher(run func(context.Context, func(event)) string) bool {
+func showLauncher(folder string, run func(context.Context, string, func(event)) string) bool {
+	// The caller locks this thread. S_FALSE means COM was initialized in the same mode.
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != syscall.Errno(1) {
+		return false
+	}
+	defer windows.CoUninitialize()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := &window{cancel: cancel, queue: make(chan event, 8)}
+	w := &window{folder: folder, cancel: cancel, queue: make(chan event, 8)}
 	launcher = w
+	defer func() { launcher = nil }()
 	if !w.create() {
 		return false
 	}
+	defer user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(utf16(launcherClass))), uintptr(w.instance))
+	defer w.closeWorkspace()
 	plain, title := w.font(16, false), w.font(23, true)
 	defer gdi.NewProc("DeleteObject").Call(plain)
 	defer gdi.NewProc("DeleteObject").Call(title)
 	w.title = w.control("STATIC", "", 0, 0, title, 26, 20, 478, 36)
 	w.body = w.control("STATIC", "", 0, 0, plain, 26, 67, 475, 84)
 	w.code = w.control("EDIT", "", 0, wsTabStop|0x800|1, plain, 26, 157, 474, 33) // read-only centered edit
-	w.open = w.control("BUTTON", "&Open AMC in browser", openID, wsTabStop|1, plain, 26, 218, 222, 42)
+	w.open = w.control("BUTTON", "&Open workspace", openID, wsTabStop|1, plain, 26, 218, 222, 42)
 	w.stop = w.control("BUTTON", "&Stop AMC", stopID, wsTabStop, plain, 340, 218, 160, 42)
 	w.idLabel = w.control("STATIC", "&Recorder fingerprint  ·  Save a copy to check receipts later.", 0, 0, plain, 26, 272, 475, 24)
 	w.recorder = w.control("EDIT", "", recorderID, wsTabStop|0x800|0x80, plain, 26, 299, 474, 30)
@@ -259,19 +268,24 @@ func showLauncher(run func(context.Context, func(event)) string) bool {
 	w.paint()
 	showWindow.Call(w.handle, windows.SW_SHOWNORMAL)
 	go func() {
-		phase := run(ctx, func(e event) { w.queue <- e })
+		phase := run(ctx, folder, func(e event) { w.queue <- e })
 		w.queue <- event{Kind: "finished", Phase: phase}
 	}()
 	receive, dialog, translate, dispatch := user.NewProc("GetMessageW"), user.NewProc("IsDialogMessageW"), user.NewProc("TranslateMessage"), user.NewProc("DispatchMessageW")
+	isChild := user.NewProc("IsChild")
 	for {
 		var m message
 		result, _, _ := receive.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(result) <= 0 {
 			return int32(result) == 0
 		}
-		if handled, _, _ := dialog.Call(w.handle, uintptr(unsafe.Pointer(&m))); handled == 0 {
-			translate.Call(uintptr(unsafe.Pointer(&m)))
-			dispatch.Call(uintptr(unsafe.Pointer(&m)))
+		// The launcher owns its hotkeys. Let WebView2 handle Tab, Escape and text input inside the workspace.
+		if child, _, _ := isChild.Call(w.handle, m.handle); child != 0 || m.handle == w.handle {
+			if handled, _, _ := dialog.Call(w.handle, uintptr(unsafe.Pointer(&m))); handled != 0 {
+				continue
+			}
 		}
+		translate.Call(uintptr(unsafe.Pointer(&m)))
+		dispatch.Call(uintptr(unsafe.Pointer(&m)))
 	}
 }

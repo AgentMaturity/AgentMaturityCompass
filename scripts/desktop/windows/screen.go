@@ -3,8 +3,8 @@ package main
 import "time"
 
 type screen struct {
-	current           event
-	finished, closing bool
+	current                            event
+	finished, closing, workspaceFailed bool
 }
 
 type page struct {
@@ -26,6 +26,7 @@ func (s *screen) close() {
 }
 
 var failureText = map[string]string{
+	"webview":    "AMC needs Microsoft Edge WebView2 Runtime. Install or update the Evergreen Runtime from Microsoft or ask your IT team. Then open AMC Preview again.",
 	"enrollment": "Setup stopped before AMC could confirm the first account and its sign-in link. Keep your protected profile and workspace together. Recover the account before trying to sign in.",
 	"policy":     "Studio could not verify your workspace settings. Keep your records intact. Restore the matching signed settings from a trusted backup before opening AMC again.",
 	"profile":    "Sign in to Windows with the account you used for AMC. Keep the entire AMC Preview folder together, including preview.dat. Restore a matching backup if files are missing.",
@@ -42,6 +43,10 @@ var failureText = map[string]string{
 
 func (s screen) page(now time.Time) page {
 	p := s.content(now)
+	if p.open && s.workspaceFailed {
+		p.title = "The workspace could not open"
+		p.body = "Choose Open workspace to try again. If this continues, stop AMC and update Microsoft Edge WebView2 Runtime. Keep your workspace files in place."
+	}
 	if p.open && fingerprint.MatchString(s.current.Fingerprint) {
 		p.recorder = s.current.Fingerprint
 	}
@@ -62,14 +67,14 @@ func (s screen) content(now time.Time) page {
 	switch s.current.Kind {
 	case "ready":
 		if s.current.Code == "" {
-			return page{title: "Your workspace is ready", body: "Open AMC to sign in and choose an Industry Pack. Keep this window open while you work. Stop AMC when you finish.", open: true}
+			return page{title: "Your workspace is ready", body: "Choose Open workspace. Sign in and choose an Industry Pack. Keep this window open while you work.", open: true}
 		}
 		if now.UnixMilli() >= s.current.ExpiresAtMs {
 			return page{title: "Your setup code expired", body: "Stop AMC and open it again for a fresh code. Your workspace will be here when you return."}
 		}
-		return page{title: "Set up your first account", body: "Copy this private code with Ctrl+C. Open AMC and paste it into the setup form within 10 minutes. Choose a password and pair your authenticator.", code: s.current.Code, open: true}
+		return page{title: "Set up your first account", body: "Copy this private code with Ctrl+C. Choose Open workspace. Paste the code within 10 minutes. Choose a password and pair your authenticator.", code: s.current.Code, open: true}
 	case "claimed":
-		return page{title: "Finish signing in", body: "Stay on the setup page in your browser. Pair your authenticator, then save the recovery codes somewhere private before you continue.", open: true}
+		return page{title: "Finish signing in", body: "Continue in the AMC workspace. Pair your authenticator, then save the recovery codes somewhere private before you continue.", open: true}
 	case "starting":
 		return page{title: "Opening your workspace", body: "AMC is checking the recorder that signs your receipts. Keep this window open until Studio is ready."}
 	}

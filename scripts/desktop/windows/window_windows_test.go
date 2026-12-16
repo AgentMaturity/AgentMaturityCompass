@@ -17,7 +17,7 @@ func TestNativeWindow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	completed := make(chan bool, 1)
-	if !showLauncher(func(ctx context.Context, notify func(event)) string {
+	if !showLauncher(t.TempDir(), func(ctx context.Context, _ string, notify func(event)) string {
 		w := launcher
 		pin := strings.Repeat("2", 64)
 		code := strings.Repeat("a", 32)
@@ -36,7 +36,7 @@ func TestNativeWindow(t *testing.T) {
 			}
 			return false
 		}
-		notify(event{Kind: "ready", Port: studioPort, Fingerprint: pin, Code: code})
+		notify(event{Kind: "ready", Port: studioPort, Fingerprint: pin, Code: code, ExpiresAtMs: time.Now().Add(10 * time.Minute).UnixMilli()})
 		ok := waitFor(32)
 		notify(event{Kind: "claimed", Fingerprint: pin})
 		ok = waitFor(0) && ok
