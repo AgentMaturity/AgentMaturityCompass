@@ -14338,7 +14338,7 @@ paths:
           schema:
             type: boolean
             default: false
-          description: Set to true to include archived closed tasks and stopped approved examples that never opened a
+          description: Set to true to include archived closed tasks and stopped approved examples without an attached
             session. These records keep their request identities and cannot resume. Use only the literal true or
             false.
       responses:

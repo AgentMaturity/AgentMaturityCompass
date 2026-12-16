@@ -141,7 +141,7 @@ export function nativeTasksShell(agentId) {
       ${more("Usage", `<h4>Recorded usage</h4><div id="nativeTaskUsage"><p class="muted">Usage unavailable until reported by Studio.</p></div>`)}
       </div>
     </section>
-    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks and examples stopped before a session opened</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
+    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks and stopped examples with no attached session</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
   </section>`;
 }
 

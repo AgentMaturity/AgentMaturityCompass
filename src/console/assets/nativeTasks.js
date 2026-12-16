@@ -317,8 +317,8 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : config ? "Setup available. This page has not submitted the current draft." : "Task setup unavailable. Check setup before submitting.";
     el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString()}. Task changes and provider activity may occur between reads.`;
     el("nativeTaskActionHelp").textContent = stale ? "Current controls are withheld until Refresh status succeeds. Disconnecting does not cancel server work."
-      : task?.pendingExampleStart ? "This approved example is waiting to open a session. Cancel its start here if the project changed or startup was interrupted."
-      : stoppedExample(task) ? "Startup stopped before a session opened. Find this request again under Show archived tasks. A new run needs a new review."
+      : task?.pendingExampleStart ? "This approved example has no attached session yet. Cancel its start here if the project changed or startup was interrupted."
+      : stoppedExample(task) ? "Startup stopped. No session is attached to this request. Find this request again under Show archived tasks. A new run needs a new review."
       : task?.queue ? queueWords(task.queue)
       : task?.state === "cancel-requested" ? "Cancellation is requested, not confirmed. Wait for a recorded turn ending; no rollback of earlier tool effects is implied."
       : task?.canResume ? "Resume reopens the same recorded session. It does not replay the last prompt; send a follow-up only after resume is acknowledged."

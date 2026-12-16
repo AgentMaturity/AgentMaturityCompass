@@ -76,7 +76,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
         { name: "includeArchived", in: "query", required: false, schema: { type: "boolean", default: false },
-          description: "Set to true to include archived closed tasks and stopped approved examples that never opened a session. These records keep their request identities and cannot resume. Use only the literal true or false." }]),
+          description: "Set to true to include archived closed tasks and stopped approved examples without an attached session. These records keep their request identities and cannot resume. Use only the literal true or false." }]),
       post: operation("Admit a bounded native AMC task using an owner-scoped request ID", "NativeTaskResponse", true, "NativeTaskStart", "202")
     },
     [`${prefix}/{taskId}`]: { get: operation("Read committed native updates and actual task state", "NativeTaskPollResponse", false, undefined, "200", [

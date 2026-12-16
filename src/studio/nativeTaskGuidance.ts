@@ -52,8 +52,8 @@ export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.la
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
 export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
   ?? (d.trial?.approvedPlan && !d.sessionId ? d.pendingTurn
-    ? "Studio saved this request before opening a session. Check its status or cancel the pending start."
-    : "This example stopped before a model session opened. Review a new run when you are ready." : null)
+    ? "Studio saved this request. No session is attached yet. Check its status or cancel the pending start."
+    : "The start stopped with no attached model session. Review a new run when you are ready." : null)
   ?? (d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null);
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
 export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",
