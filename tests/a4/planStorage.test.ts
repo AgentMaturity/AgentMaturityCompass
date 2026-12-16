@@ -455,6 +455,85 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
   } finally { await server.close(); }
 }, 180_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only choice cannot consume a newer plan approval while refreshing", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const { pathToFileURL } = await import("node:url");
+  const { resolve } = await import("node:path");
+  const { randomUUID } = await import("node:crypto");
+  const { fixtureSessionCookie } = await import("../helpers/ownerFactor.js");
+  const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
+  const j = await financeProject();
+  const gate = await j.approve("adapt", "completion");
+  const { workspace, alice } = j.t;
+  const preview = await j.p.ok(alice, path, { action: "inspect", jurisdiction: "US" });
+  await j.p.ok(alice, path, { action: "prepare", jurisdiction: "US", reviewDigest: preview.body.data!.reviewDigest, confirmLocalStorage: true });
+  const server = await built.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
+  try {
+    const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
+    let resumeEvents!: () => void, resumeAccount!: () => void;
+    const votes = new Promise<void>(done => { resumeEvents = done; });
+    const account = new Promise<void>(done => { resumeAccount = done; });
+    try {
+      const page = await browser.newPage({ serviceWorkers: "block" });
+      const cookie = await fixtureSessionCookie(workspace, server.url, "alice", "p235-alice-password");
+      await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
+      let poll = false, refreshing = false, held = false;
+      const attempts: number[] = [];
+      await page.route("**/*", async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.origin !== server.url) return route.abort("blockedbyclient");
+        if (url.pathname.endsWith("/events")) { poll = true; await votes; }
+        if (refreshing && url.pathname.endsWith("/auth/me") && !held) { held = true; await account; }
+        if (url.pathname.endsWith("/adapt/complete")) {
+          attempts.push(Number(req.postDataJSON().expectedHeadSeq));
+          return route.abort("blockedbyclient");
+        }
+        return route.continue();
+      });
+      await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(j.p.projectId) + "&card=activation");
+      const guide = page.locator(".a4-start");
+      const finish = guide.getByRole("button", { name: "Finish with signed plan only" });
+      await check(finish).toBeVisible({ timeout: 18_000 });
+      await check.poll(() => poll, { timeout: 15_000 }).toBe(true);
+      // A second tab opens the request, then two independent reviewers approve it.
+      await j.openEffect("adapt", "completion", gate);
+      refreshing = true;
+      resumeEvents();
+      await check.poll(() => held, { timeout: 15_000 }).toBe(true);
+      await check(finish).toBeVisible();
+      await finish.click();
+      resumeAccount();
+      await check(guide.getByRole("button", { name: "Apply rules to every agent" })).toBeVisible({ timeout: 15_000 });
+      expect(attempts).toEqual([]);
+      const voters = guide.locator("[data-a4-second]");
+      const signedRequest = await voters.getAttribute("data-a4-second");
+      const detailRead = await page.request.get(server.url + "/approvals/requests/" + encodeURIComponent(signedRequest!) + "/view");
+      expect(detailRead.status()).toBe(200);
+      const details = await detailRead.json();
+      expect(details.request?.approvalRequestId).toBe(signedRequest);
+      const digest = await voters.getAttribute("data-plan-digest");
+      expect(details.requestIntegrity.valid && details.chainIntegrity.valid).toBe(true);
+      for (const decision of details.decisions) expect(decision.requestDigestSha256).toBe(digest);
+      expect(details.status).toBe("QUORUM_MET");
+      expect(details.decisions.map((row: { username: string }) => row.username)).toContain("a4-owner");
+
+      await check(voters).toContainText("a4-owner");
+      await check(voters).toContainText("bob");
+      await check(voters).not.toContainText("audrey");
+      const snapshot = loadDestinationRegistrySnapshot(workspace);
+      if (snapshot.state !== "verified") throw new Error("missing signed storage");
+      // An approved request must stop being offered even when a newer signed rule causes no project event.
+      initDestinationRegistry(workspace, { ...snapshot.registry, rules: snapshot.registry.rules.map(rule => ({ ...rule, ruleId: "updated" })) });
+      await check(guide.getByRole("button", { name: "Re-open the plan review" })).toBeVisible({ timeout: 18_000 });
+      await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
+      await check(voters).toHaveCount(0);
+
+      expect(activeControlPlan(workspace)).toBeNull();
+    } finally { resumeEvents(); resumeAccount(); await browser.close(); }
+  } finally { await server.close(); }
+}, 180_000);
+
 test("a new revision keeps the active profile usable until a separate vote switches it", async () => {
   const j = await financeProject();
   const { workspace, alice, audrey } = j.t;

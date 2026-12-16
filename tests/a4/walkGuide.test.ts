@@ -310,8 +310,9 @@ test("the signed plan, the workspace decision and the switch are three different
   const html = start.renderStartHere(signed as never);
   expect(html).toContain("Review workspace rules");
   expect(html).toContain("Finish with signed plan only");
-  const requested = (state: string) => ctx(base, { gates, items: [
-    { id: "plan_review_opened", status: "READY", reasonCodes: ["EFFECT_GATE_OPENED", state] },
+  const requested = (state: string) => ctx({ ...base, project: { ...base.project,
+    planStorage: { matchesReview: true, approvalRequestId: "review" } } }, { gates, items: [
+    { id: "plan_review_opened", status: "READY", reasonCodes: ["EFFECT_GATE_OPENED", "APPROVAL_REQUEST:review:sha", state] },
     { id: "plan_activated", status: "READY", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }
   ] });
   expect(move(requested("REVIEW_STATUS_NOT_READ")).act?.press).toBeUndefined();

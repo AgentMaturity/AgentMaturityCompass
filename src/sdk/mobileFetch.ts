@@ -1,3 +1,4 @@
+import { isCredentialHeader } from "../gateway/credentialHeaders.js";
 import { assertNoSelfScoring, requireBridgeUrl } from "./amcGuards.js";
 import { AMCSDKError } from "./errors.js";
 
@@ -33,9 +34,6 @@ const PROVIDER_HOSTS: Array<{ provider: AMCMobileProvider; host: string }> = [
   { provider: "openrouter", host: "openrouter.ai" },
   { provider: "xai", host: "api.x.ai" }
 ];
-
-const PROVIDER_AUTH_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key", "x-openai-key",
-  "cookie", "proxy-authorization", "x-amc-lease", "x-amc-admin-token"];
 
 function makeCorrelationId(): string {
   const maybeCrypto = globalThis.crypto as Crypto | undefined;
@@ -124,7 +122,7 @@ function mergeMobileHeaders(params: {
     (typeof Request !== "undefined" && params.input instanceof Request ? params.input.headers : undefined);
   const headers = new Headers(sourceHeaders);
   for (const [key, value] of Object.entries(params.opts.injectHeaders ?? {})) headers.set(key, value);
-  for (const header of PROVIDER_AUTH_HEADERS) headers.delete(header);
+  for (const header of Array.from(headers.keys())) if (isCredentialHeader(header)) headers.delete(header);
   headers.set("x-amc-agent-id", params.opts.agentId);
   headers.set("x-amc-correlation-id", params.correlationId);
   headers.set("x-amc-sdk-name", "amc-mobile-fetch");

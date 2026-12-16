@@ -18,7 +18,8 @@ const readiness = (code: string, status: string, step: string) => ({ status: "WA
     decisions: [{ decisionId: "d1", username: "first", decision: "APPROVE" }] } },
   items: [{ id: code, status: "WAITING", mandatory: false, reasonCodes: ["APPROVAL_REQUEST:r9:d1", `APPROVAL_STATUS:${status}`], acknowledged: null, nextAction: null }] });
 const ctx = (stage: string, code: string, status = "PENDING", step = STEP[stage] ?? "reviewed") => ({ stage,
-  project: { projectId: "a4p_1", agentId: "helper", stage, step, hold: false, members: [] },
+  project: { projectId: "a4p_1", agentId: "helper", stage, step, hold: false, members: [],
+    planStorage: stage === "adapt" ? { matchesReview: true, approvalRequestId: "r9" } : undefined },
   gates: [{ gateId: "g7", excludedKeys: [] }], members: { candidates: [] }, questions: [], readiness: readiness(code, status, step),
   me: { userId: "u2", username: "second", roles: ["APPROVER"] }, allowed: { requestChanges: { allowed: true, reasonCodes: [] } } });
 
@@ -40,6 +41,20 @@ describe("a second request's people in the A4 panel", () => {
     }
     // Activate's release before its plan is proposed: no gate and no second request yet, so no place either.
     expect(start.renderStartHere(ctx("activate", "release_effect", "PENDING", "asked") as never)).not.toContain("data-a4-second");
+  });
+
+  test("only the current workspace approval can name reviewers beside Apply", () => {
+    const base = ctx("adapt", "plan_review_opened", "QUORUM_MET");
+    const view = (matchesReview: boolean) => start.renderStartHere({ ...base,
+      project: { ...base.project, planStorage: { matchesReview, approvalRequestId: "r9", status: matchesReview ? "READY" : "REVIEW_CHANGED" } },
+      readiness: { ...base.readiness, items: [...base.readiness.items,
+        { id: "plan_activated", status: "READY", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }] }
+    } as never);
+    expect(view(true)).toContain("Plan and storage reviewers");
+    expect(view(true)).toContain('data-a4-second="r9"');
+    expect(view(true)).not.toContain(">first<");
+    expect(view(false)).not.toContain('data-a4-second="r9"');
+    expect(view(false)).not.toContain(">first<");
   });
 
   test("Activate shows the plan approval's people as the fallback; a failed read reveals it", () => {

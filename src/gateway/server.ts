@@ -56,7 +56,7 @@ import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.
 import { replyStopInfo } from "./replyStop.js";
 import { selectRoute, textDestination } from "./textDestination.js";
 import { requestModel } from "./inferenceEndpoint.js";
-import { consumeOperationDispatch, DISPATCH_HEADER, registerOperationGateway } from "./bridgeOperationDispatch.js";
+import { consumeOperationDispatch, DISPATCH_HEADER, gatewayListenerUrl, registerOperationGateway } from "./bridgeOperationDispatch.js";
 import { textRequestHeaders, type TextRequest } from "./textRequest.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
@@ -79,6 +79,8 @@ export interface StartGatewayOptions {
   credentials?: CredentialsService;
 }
 export interface GatewayHandle {
+  /** The actual HTTP listener, with wildcard addresses mapped to loopback. */
+  listenerUrl: string;
   gatewaySessionId: string;
   host: string;
   port: number;
@@ -1580,6 +1582,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   return {
     get gatewaySessionId() { return session.sessionId; },
     host: runtimeListenHost,
+    listenerUrl: gatewayListenerUrl(httpAddress.address, httpAddress.port),
     port: httpAddress.port,
     routes: routeBaseUrls(config),
     signatureValid: signature.valid,

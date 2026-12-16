@@ -1,3 +1,4 @@
+import { isCredentialHeader, AGENT_AUTH_QUERY_KEYS } from "./credentialHeaders.js";
 import { MAX_REQUEST_SCAN_CHARS, protectedWalk, type ProtectedWalk, type WalkOptions } from "../dataflow/detectors.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -19,22 +20,7 @@ function buildRegex(pattern: string): RegExp {
   return new RegExp(trimmed, "g");
 }
 
-/** Headers and query keys that carry an agent's credential or lease; the gateway strips them before forwarding. */
-export const AGENT_AUTH_HEADER_KEYS = [
-  "x-amc-lease",
-  "authorization",
-  "x-api-key",
-  "x-goog-api-key",
-  "api-key",
-  "x-openai-key",
-  "x-anthropic-api-key"
-] as const;
-export const AGENT_AUTH_QUERY_KEYS = ["key", "api_key", "api-key", "access_token", "amc_lease"] as const;
-// Never stored, whatever the configured denylist says: the credential carriers, proxy and cloud session credentials,
-// session cookies, and any header whose name ends in a credential word (x-auth-token, helicone-auth, x-portkey-api-key).
-const ALWAYS_REDACTED_HEADER_KEYS: readonly string[] = [...AGENT_AUTH_HEADER_KEYS, "proxy-authorization", "x-amz-security-token",
-  "cookie", "set-cookie"];
-const CREDENTIAL_HEADER_NAME = /(?:^|-)(?:token|secret|auth|session|password|api-?key)$/;
+export { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS } from "./credentialHeaders.js";
 
 /**
  * The header values a gateway row stores. The denylist, the always-redacted names above and credential-named headers
@@ -47,7 +33,7 @@ export function redactHeaders(
   denylist: string[],
   options: { readonly textRegexDenylist?: readonly string[]; readonly protectedData?: boolean } = {}
 ): { headers: Record<string, string>; wasRedacted: boolean; redactionReasons: string[] } {
-  const deny = new Set([...denylist, ...ALWAYS_REDACTED_HEADER_KEYS].map((key) => key.toLowerCase()));
+  const deny = new Set(denylist.map((key) => key.toLowerCase()));
   const out = Object.create(null) as Record<string, string>;
   const reasons = new Set<string>();
   const walk = options.protectedData ? protectedWalkFor(reasons) : undefined;
@@ -56,7 +42,7 @@ export function redactHeaders(
   for (const [rawKey, value] of Object.entries(headers)) {
     const key = rawKey.toLowerCase();
     const normalized = Array.isArray(value) ? value.join(",") : value ?? "";
-    if (deny.has(key) || CREDENTIAL_HEADER_NAME.test(key)) {
+    if (deny.has(key) || isCredentialHeader(key)) {
       out[rawKey] = "[REDACTED]";
       redacted = true;
       continue;

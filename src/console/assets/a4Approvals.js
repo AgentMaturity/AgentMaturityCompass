@@ -102,10 +102,22 @@ const secondPeople = new Map();
 export function showSecondPeople(root) {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
-  if (secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
+  const plan = holder.dataset.planStatus;
+  if (!plan && secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
   apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
     const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
     const html = approvalPeopleHtml({ status, quorum: detail?.quorum }, detail);
+    if (plan) {
+      // The full record's hash changes when a vote changes the status. The signed
+      // decisions bind the stable request, the same digest checked by A4 at completion.
+      const binding = holder.dataset.planDigest;
+      const verified = detail?.requestIntegrity?.valid && detail?.chainIntegrity?.valid &&
+        Array.isArray(detail.decisions) && (plan !== "QUORUM_MET" || detail.decisions.length > 0) &&
+        detail.decisions.every(row => row.requestDigestSha256 === binding);
+      if (verified && binding && holder.isConnected && plan === status &&
+        detail.request?.approvalRequestId === id) holder.innerHTML = html;
+      return;
+    }
     secondPeople.set(id, html);
     const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
     if (now) now.innerHTML = html;
@@ -113,14 +125,14 @@ export function showSecondPeople(root) {
 }
 
 /** A signed settings edit can change the project review without adding a project event or an engine vote. */
-export async function planStillPending(projectId, id) {
+export async function planReviewCurrent(projectId, id, expectedStatus) {
   const [project, detail] = await Promise.all([
     apiNativeRequest(API + "/" + encodeURIComponent(projectId)),
     apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`)
   ]);
   const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
   const review = project?.planStorage;
-  return status === "PENDING" && !project?.hold && review?.matchesReview === true && review.approvalRequestId === id;
+  return status === expectedStatus && !project?.hold && review?.matchesReview === true && review.approvalRequestId === id;
 }
 
 /** Password-bearing decisions go straight to the reviewed project, never to the generic inbox or the retry cache. */

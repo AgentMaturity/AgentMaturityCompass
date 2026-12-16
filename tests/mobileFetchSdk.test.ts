@@ -56,6 +56,18 @@ describe("AMC mobile fetch bridge", () => {
     expect(headers["x-amc-sdk-name"]).toBe("amc-mobile-fetch");
   });
 
+  test.each(["request", "injected"])("strips a Claude API key from %s headers", async source => {
+    const carrier = { "X-Anthropic-Api-Key": "fixture-secret" };
+    const send = createAMCMobileFetchBridge({ bridgeUrl: "https://studio.invalid", token: "fixture", agentId: "sample",
+      injectHeaders: source === "injected" ? carrier : {},
+      fetchImpl: async (_input, init) => new Response(JSON.stringify(headersObject(init?.headers)))
+    });
+    const sent = await send("https://api.anthropic.com/v1/messages", { method: "POST", headers: source === "request" ? carrier : {} });
+    const headers = await sent.json();
+    expect(headers).not.toHaveProperty("x-anthropic-api-key");
+    expect(headers.authorization).toBe("Bearer fixture");
+  });
+
   test("the mobile request drops provider keys and never opts in to redirects", async () => {
     let target = "";
     let request: RequestInit | undefined;

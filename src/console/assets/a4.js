@@ -22,7 +22,7 @@ import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
 import { mountProjectReview } from "./a4DraftReview.js";
-import { bindProjectSigners, planStillPending, showSecondPeople } from "./a4Approvals.js";
+import { bindProjectSigners, planReviewCurrent, showSecondPeople } from "./a4Approvals.js";
 const WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 
 const page = document.body.dataset.page;
@@ -486,7 +486,9 @@ function mountProject(projectId, options) {
         // Both Activate gates run an inline effect whose lease token is answered once (the release's staging lease, the
         // deployment approval's production lease; design §10.4); this generic action would drop it.
         if (stage === "activate") throw new Error(`${view.ACTIVATE_COMPLETE}. Nothing was sent.`);
-        const waiting = view.effectHold(met, state.readiness);
+        if (button.dataset.completionPin !== view.completionPin(state, met))
+          throw new Error("The project changed. Review the updated choice before finishing. Nothing was sent.");
+        const waiting = view.effectHold(met, state.readiness, state);
         if (waiting) throw new Error(waiting.note);
         return post(view.completeLabel(met, stage, state.readiness), stagePath("complete"), { gateId: reviewedFor(met).gateId, ...headBinding() });
       }
@@ -714,7 +716,7 @@ function mountProject(projectId, options) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planStillPending)) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent)) await load();
     } catch (error) {
       if (isA4StorageHold(error)) {
         holding = true;

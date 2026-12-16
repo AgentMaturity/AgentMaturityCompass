@@ -21,9 +21,11 @@ test("ready to finish does not imply the workspace uses the plan", () => {
   expect(status("ACTIVATED_AT_COMPLETION")).toContain("Awaiting completion");
   expect(status("PLAN_ACTIVATED")).toContain("Applied at completion");
   expect(status("UNRECOGNIZED")).not.toContain("switched on");
-  const hold = (state: string) => view.effectHold({ gate: "completion" }, { items: [
-    { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] }, { id: "plan_review_opened", reasonCodes: [state] }
-  ] });
+  const hold = (state: string, matchesReview = true) => view.effectHold({ gate: "completion" }, { items: [
+    { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] },
+    { id: "plan_review_opened", reasonCodes: ["APPROVAL_REQUEST:owner-request:sha", state] }
+  ] }, { project: { planStorage: { matchesReview, approvalRequestId: "owner-request", status: matchesReview ? "READY" : "REVIEW_CHANGED" } } });
+  expect(hold("APPROVAL_STATUS:QUORUM_MET", false)).toMatchObject({ allowed: false });
   expect(hold("REVIEW_STATUS_NOT_READ")).toMatchObject({ allowed: false });
   expect(hold("APPROVAL_STATUS:PENDING")).toMatchObject({ allowed: false });
   expect(hold("APPROVAL_STATUS:QUORUM_MET")).toBeNull();

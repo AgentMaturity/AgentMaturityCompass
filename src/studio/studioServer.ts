@@ -431,6 +431,7 @@ import {
 } from "../standard/standardApi.js";
 
 interface StudioApiOptions {
+  gatewayListenerUrl?: string;
   /** Require the same verified head the supervisor selected before starting any service. */
   expectedCatalogRecoveryHead?: string;
   firstOwnerTerminal?: (code: string) => void;
@@ -1442,8 +1443,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         ingress: otlpIngress(req, options, remoteTraces, trustForwarded, clientIp) });
 
       if (pathname.startsWith("/bridge/")) {
-        const state = readStudioState(options.workspace);
-        const gatewayBaseUrl = state ? `http://${state.host}:${state.gatewayPort}` : null;
+        const state = options.gatewayListenerUrl ? null : readStudioState(options.workspace);
+        const gatewayBaseUrl = options.gatewayListenerUrl ?? (state ? `http://${state.host}:${state.gatewayPort}` : null);
         const handled = await handleBridgeRequest({
           workspace: options.workspace,
           req,

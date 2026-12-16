@@ -162,7 +162,7 @@ export function approverChoiceHtml(start, { fold = false } = {}) {
 }
 
 export function stageBanner(stage) {
-  if (stage === "adapt") return chip("AI-drafted, not reviewed", TRUTH.experimental, "adapt");
+  if (stage === "adapt") return chip("Pack needs expert review", TRUTH.experimental, "adapt");
   if (stage === "activate") return chip("Recorded or checked", TRUTH.recorded, "activate");
   return "";
 }
@@ -708,14 +708,21 @@ export function nameOf(ctx, key) {
  */
 export const completeLabel = (met, stage, readiness) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
   : (stage === "adapt" ? planDecision(readiness)?.label : null) ?? `Complete ${stageTitle(stage)}`);
+// Gate approvals can survive a second plan vote, and the old DOM can still be
+// visible while a poll checks the account. Never turn a signed-only click into
+// permission to apply workspace rules on a newer project head.
+export function completionPin(ctx, gate) {
+  return JSON.stringify([ctx.project?.projectId, ctx.project?.headSeq, gate?.gateId,
+    planDecision(ctx.readiness)?.mode, ctx.project?.planStorage?.approvalRequestId]);
+}
 /**
  * Assemble's completion runs a required effect: it is consumed only once an owner opened the effect gate and project
  * approvers approved its request (409 EFFECT_GATE_NOT_OPEN / EFFECT_QUORUM_INSUFFICIENT otherwise); its effect_gate item
  * says which (EFFECT_GATE_NOT_OPEN, or APPROVAL_STATUS: other than QUORUM_MET). Adapt's plan review is optional.
  */
-export function effectHold(met, readiness) {
+export function effectHold(met, readiness, ctx) {
   if (met?.gate !== "completion") return null;
-  const decision = planDecision(readiness);
+  const decision = planDecision(readiness, ctx);
   if (decision && !decision.optional && !decision.deferred && !decision.approved)
     return held(decision.known ? "The workspace plan needs its own approval before you finish." : "Refresh to check the latest plan votes.");
   const effect = readiness.items.find((item) => item.id === "effect_gate");
@@ -759,7 +766,8 @@ export function renderApprovalsBar(ctx) {
     actionButton("Request direction approval", "request-direction", requestOffer(ctx, "direction")),
     actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
     actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
-      : met ? effectHold(met, readiness) ?? pinned(allowed.progress) : NOTHING_TO_USE)].join(" "));
+      : met ? effectHold(met, readiness, ctx) ?? pinned(allowed.progress) : NOTHING_TO_USE,
+    `data-completion-pin="${esc(completionPin(ctx, met))}"`)].join(" "));
   const { html: more, rows: moreNotNow } = collectNotNow(() => [actionButton("Hold", "hold", allowed.hold),
     actionButton("Deny", "deny", open ? pinned(allowed.decide) : NO_OPEN_REQUEST), allowed.resume ? actionButton("Resume", "resume", allowed.resume) : ""].join(" "));
   return `<section class="card a4-approvals"><h4>Approvals</h4>${gateChange ? gateChangeBanner(gateChange) : ""}

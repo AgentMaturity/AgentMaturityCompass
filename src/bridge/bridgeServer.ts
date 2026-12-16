@@ -695,7 +695,8 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     writeControlError(options.res, 403, reason);
     return true;
   }
-  const policy = enforceBridgePolicy({
+  const approvedLease = lease.payload;
+  const checkBridgePolicy = () => enforceBridgePolicy({
     workspace: options.workspace,
     config: bridgeConfig,
     provider: route.provider,
@@ -703,9 +704,10 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     model: intent.model,
     leaseVerification: {
       ok: true,
-      payload: lease.payload
+      payload: approvedLease
     }
   });
+  const policy = checkBridgePolicy();
   if (!policy.ok) {
     const requestId = randomUUID();
     auditDeniedBridgeCall({
@@ -982,6 +984,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       ...(operation ? { checkOperation: () => {
         if (!preparedPrompt.assertOperationCurrent || !verifyBridgeConfigSignature(options.workspace).valid
           || canonicalize(loadBridgeConfig(options.workspace)) !== canonicalize(bridgeConfig)
+          || !checkBridgePolicy().ok
           || runtimeFirewallEnabled(options.workspace) !== firewallActive
           || canonicalize(loadRuntimeFirewallPolicy(options.workspace)) !== firewallBefore)
           throw new Error("Bridge operation policy changed.");

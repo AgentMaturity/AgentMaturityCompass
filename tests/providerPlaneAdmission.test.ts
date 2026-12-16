@@ -198,10 +198,12 @@ function applicationReports(session: string) {
 
 describe("single-use operation relay", () => {
   test("matches listener, workspace, route, grant and bytes exactly, with no replay", async () => {
-    const { registerOperationGateway, beginOperationDispatch, consumeOperationDispatch } =
+    const { gatewayListenerUrl, registerOperationGateway, beginOperationDispatch, consumeOperationDispatch } =
       await import("../src/gateway/bridgeOperationDispatch.js");
     const request = { workspace, gatewayPath: "/openai/v1/audio/speech", leaseToken: "example", requestBody: Buffer.from("one") };
     const gateway = "http://127.0.0.1:45670";
+    expect(gatewayListenerUrl("0.0.0.0", 45670)).toBe(gateway);
+    expect(gatewayListenerUrl("::", 45670)).toBe("http://[::1]:45670");
     const unregister = registerOperationGateway(workspace, "127.0.0.1", 45670);
     const validate = vi.fn();
     const dispatch = (url = gateway) => beginOperationDispatch(request, url, validate);
@@ -277,7 +279,24 @@ describe("the bridge plane", () => {
     expect(JSON.parse(source!.meta_json)).toMatchObject({ bodySha256: digest, trustTier: "OBSERVED" });
   }
 
-  test("withdrawing permission after Bridge approval stops the relay before provider contact", async () => {
+  test("a local relay uses the gateway listener even when the Studio API is bound separately", async () => {
+    registry({ allowedDataClasses: ["phi"] });
+    const runtime = await runStudioForeground({ workspace, apiHost: "127.0.0.1", gatewayHost: "::1", apiPort: await freePort(),
+      dashboardPort: await freePort(), gatewayPort: await freePort(), proxyPort: await freePort(), metricsPort: await freePort() });
+    try {
+      const { AMCClient } = await import("../src/sdk/amcClient.js");
+      const token = issueLeaseForCli({ workspace, agentId: "default", ttl: "10m", scopes: "gateway:inference",
+        routes: "/openai/v1/audio/speech", models: "gpt-fixture", rpm: 10, tpm: 10000, maxCostUsdPerDay: null }).token;
+      const client = new AMCClient({ token, bridgeUrl: `http://${runtime.state.host}:${runtime.state.apiPort}` });
+      await reviewOperations(["audio"]);
+      const reply = await client.openaiAudioSpeech({ model: "gpt-fixture", input: "Read the document title.", voice: "fixture" });
+      expect(reply.status, JSON.stringify(reply.body).slice(0, 180)).toBe(200);
+      assertAudioReceipt(reply.receipt, reply.bodySha256);
+      expect(upstreamHits).toBe(1);
+    } finally { await runtime.stop(); }
+  });
+
+  test.each(["operation", "model"])("withdrawing permission for the %s after Bridge approval stops the relay before provider contact", async decision => {
     const egress = await import("../src/residency/checkEgress.js");
     const send = egress.residencyFetch;
     registry({ allowedDataClasses: ["phi"] });
@@ -293,7 +312,14 @@ describe("the bridge plane", () => {
       let withdrew = false;
       relay.mockImplementation(async (...args) => {
         if (args[1] === "bridge") {
-          await reviewOperations([]);
+          if (decision === "operation") await reviewOperations([]);
+          else {
+            const { saveModelTaxonomy, signModelTaxonomy } = await import("../src/bridge/modelTaxonomy.js");
+            saveModelTaxonomy(workspace, { taxonomy: { version: 1, providers: [
+              { provider: "openai", families: [{ pattern: "another-model", tags: [] }] }
+            ] } });
+            signModelTaxonomy(workspace);
+          }
           withdrew = true;
         }
         return send(...args);

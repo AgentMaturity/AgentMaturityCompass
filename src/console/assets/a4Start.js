@@ -264,7 +264,7 @@ function gateMove(ctx, kind) {
     const what = adapt ? "activates the plan" : "applies what was built";
     const cardName = adapt ? "Plan activation card" : "Completion effect card";
     const cardSel = adapt ? '[data-card="activation"]' : '[data-card="effect"]';
-    const decision = adapt ? planDecision(readiness) : null;
+    const decision = adapt ? planDecision(readiness, ctx) : null;
     if (decision?.optional) {
       const finish = { label: decision.label, press: "complete" };
       const review = { label: "Review workspace rules", focus: cardSel };
@@ -459,7 +459,10 @@ export function renderStartHere(ctx) {
   const gate = stage === project.stage && kind ? liveGate(ctx, kind) : null;
   const live = gate && (gate.status === "PENDING" || gate.status === "QUORUM_MET") ? gate : null;
   // Once the step's own approval has its quorum, the people shown are the second request's, never the first's again.
-  const second = stage === project.stage && live?.status === "QUORUM_MET" ? pendingSecondRequest(ctx) : "";
+  const approved = stage === project.stage && live?.status === "QUORUM_MET";
+  const plan = approved && stage === "adapt" ? planStep(ctx) : null;
+  const planVoters = plan?.current && !plan.needsReview && ["PENDING", "QUORUM_MET"].includes(plan.status);
+  const second = approved && !plan ? pendingSecondRequest(ctx) : "";
   // Stopped: on hold, or this Studio cannot make the release (deployment.same_host); never only because no button is offered.
   // One state for the project's own stage (projectState, as Home and the Build page draw it); at that stage the person's own
   // move says whether it is theirs to do now or someone else's.
@@ -468,8 +471,8 @@ export function renderStartHere(ctx) {
   const shared = projectState(project, here ? ctx.readiness : ctx.headReadiness ?? null);
   const state = shared === "stop" ? "stop" : here ? moveState(project, move, stopped) : shared;
   const names = new Map([...list(project.members), ...list(ctx.members?.candidates)].map((row) => [row.principalKey, row.username]));
-  // What the panel showed before the second request's people: kept hidden under them, shown if their read fails (a4.js).
-  const firstPeople = live && !move.effect ? approvalPeople(live, ctx.readiness, names, ctx.me?.username) : "";
+  // The stage and the workspace plan have separate voters. Never substitute the first group for the second.
+  const firstPeople = live && !move.effect && !plan?.id ? approvalPeople(live, ctx.readiness, names, ctx.me?.username) : "";
   const heading = project.stage === "retired" ? "Retired" : project.hold ? "On hold" : here && state === "stop" ? "Stopped here" : !here ? `Viewing ${STAGE_SHORT[stage] ?? title(stage)}` : STEP_PLAIN[project.step] ?? title(project.step);
   const part = here && at >= 0 ? `<p class="muted">${esc(STAGE_PLAIN[stage] ?? title(stage))}: part ${at + 1} of ${STEPS.length}, ${esc(STEP_PLAIN[project.step] ?? project.step)}
       <small class="muted">(${esc(title(stage))}, ${esc(STEP_TITLES[project.step] ?? project.step)})</small>.</p>` : "";
@@ -489,7 +492,11 @@ export function renderStartHere(ctx) {
       <h3 id="a4StartTitle"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}
       <p class="a4-now"${move.keep ? ` data-a4-keep="${esc(move.keep)}"` : ""}><strong>${esc(move.now)}</strong></p>
-      ${second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
+      ${plan?.id && planVoters ? `<div class="a4-second-people"><strong>Plan and storage reviewers</strong>
+        <div data-a4-second="${esc(plan.id)}" data-plan-status="${esc(plan.status)}" data-plan-digest="${esc(plan.digest ?? "")}">
+          <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
+        </div></div>`
+        : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
       <div class="row wrap">${primary(move.act, move.also)}${primary(move.other, null, "secondary")}</div>${move.people ? peopleFormHtml(ctx) : ""}
       ${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}

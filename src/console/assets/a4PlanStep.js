@@ -1,14 +1,14 @@
 // Readiness may allow the step to finish without ever switching on these rules.
-export function planDecision(readiness) {
+export function planDecision(readiness, ctx) {
   const items = readiness?.items ?? [];
   const codes = items.find(row => row.id === "plan_activated")?.reasonCodes ?? [];
-  if (codes.includes("PLAN_SIGNED_NOT_ACTIVATED")) return { optional: true, label: "Finish with signed plan only" };
+  if (codes.includes("PLAN_SIGNED_NOT_ACTIVATED")) return { mode: "signed", optional: true, label: "Finish with signed plan only" };
   if (codes.includes("PLAN_ACTIVATION_DEFERRED") && codes.includes("OWNER_ACKNOWLEDGED"))
-    return { deferred: true, label: "Finish with activation deferred" };
+    return { mode: "deferred", deferred: true, label: "Finish with activation deferred" };
   if (!codes.includes("ACTIVATED_AT_COMPLETION")) return null;
-  const review = items.find(row => row.id === "plan_review_opened")?.reasonCodes ?? [];
-  const known = review.some(code => code.startsWith("APPROVAL_STATUS:"));
-  return { label: "Apply rules to every agent", known, approved: review.includes("APPROVAL_STATUS:QUORUM_MET") };
+  const step = planStep({ ...ctx, readiness });
+  return { mode: "apply", label: "Apply rules to every agent", known: Boolean(step.status),
+    approved: step.status === "QUORUM_MET" && step.current && !step.needsReview };
 }
 
 // The activation card and next-step guide must agree which signed request a person may decide.
@@ -16,7 +16,7 @@ export function planStep(ctx) {
   const storage = ctx.project?.planStorage;
   const codes = ctx.readiness?.items?.find(row => row.id === "plan_review_opened")?.reasonCodes ?? [];
   const value = key => codes.find(code => String(code).startsWith(key))?.slice(key.length);
-  const id = value("APPROVAL_REQUEST:")?.split(":")[0];
+  const [id, digest] = value("APPROVAL_REQUEST:")?.split(":") ?? [];
   const status = value("APPROVAL_STATUS:");
   const retry = storage?.retryGateId;
   const drifted = storage?.status === "RESOURCE_DRIFTED";
@@ -28,7 +28,7 @@ export function planStep(ctx) {
   const denied = status === "DENIED" && !storage?.canRenew;
   const needsReview = !denied && (storage?.canRenew || storage?.needsNewVote || storage?.status === "REVIEW_CHANGED" || ["EXPIRED", "CANCELLED"].includes(status));
   const canRetry = Boolean(retry && current && !needsReview && status === "QUORUM_MET");
-  return { drifted, reopen, wrongLink, held, current, retry, status, denied, needsReview, canRetry };
+  return { id, digest, drifted, reopen, wrongLink, held, current, retry, status, denied, needsReview, canRetry };
 }
 
 /** An interrupted activation belongs to its original Adapt gate even though the project has advanced to Activate. */
@@ -54,11 +54,11 @@ export function retryMove(ctx) {
   return { now: "Check the renewed plan request and its storage declaration.", act: { label: "Check the plan review", focus: '[data-card="activation"]' } };
 }
 
-// Approval decisions live outside the project event chain. Re-read the signed projection only for a pending plan.
-export async function planVoteChanged(state, stillPending) {
+// Approval decisions live outside the project event chain. Re-read the signed projection until the plan has been applied.
+export async function planVoteChanged(state, stillCurrent) {
   const step = planStep(state);
-  if (!step.current || step.status !== "PENDING") return false;
+  if (state.project?.hold || !step.current || step.needsReview || !["PENDING", "QUORUM_MET"].includes(step.status)) return false;
   const id = state.project.planStorage.approvalRequestId;
-  const pending = await stillPending(state.project.projectId, id).catch(() => null);
-  return id === state.project.planStorage?.approvalRequestId && pending === false;
+  const current = await stillCurrent(state.project.projectId, id, step.status).catch(() => null);
+  return id === state.project.planStorage?.approvalRequestId && current === false;
 }

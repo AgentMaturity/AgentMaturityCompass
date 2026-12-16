@@ -95,6 +95,12 @@ describe("AMCClient SDK ergonomics", () => {
     expect(reply.contentType).toBe("audio/mpeg");
     const { createHash } = await import("node:crypto");
     expect(reply.bodySha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    const { bridgeFetchResponse } = await import("../src/sdk/bridgeResponse.js");
+    expect(reply.body).toBeInstanceOf(Uint8Array);
+    (reply.body as Uint8Array).fill(1);
+    const adapted = bridgeFetchResponse(reply);
+    expect(adapted.headers.get("x-amc-receipt")).toBe("signed");
+    expect(new Uint8Array(await adapted.arrayBuffer())).toEqual(bytes);
     const proxy = instrumentOpenAIClient({ audio: { speech: { create: async (_body: unknown) => new Response() } } }, client);
     const wrapped = await proxy.audio.speech.create(payload);
     expect(new Uint8Array(await wrapped.arrayBuffer())).toEqual(bytes);

@@ -13,11 +13,20 @@ function listenerKey(workspace: string, port: number, address: string) {
   return JSON.stringify([resolve(workspace), port, address]);
 }
 
+function gatewayAddress(address: string) {
+  return address === "0.0.0.0" ? "127.0.0.1" : address === "::" ? "::1" : address;
+}
+
+/** Studio's API and the gateway may be listening on different addresses. */
+export function gatewayListenerUrl(address: string, port: number) {
+  const ip = gatewayAddress(address);
+  return `http://${ip.includes(":") ? `[${ip}]` : ip}:${port}`;
+}
+
 /** Only relay an operation to the gateway running beside this Bridge. */
 export function registerOperationGateway(workspace: string, address: string, port: number) {
   const listener = {};
-  const ip = address === "0.0.0.0" ? "127.0.0.1" : address === "::" ? "::1" : address;
-  const key = listenerKey(workspace, port, ip);
+  const key = listenerKey(workspace, port, gatewayAddress(address));
   listeners.set(key, listener);
   return () => { if (listeners.get(key) === listener) listeners.delete(key); };
 }
