@@ -169,20 +169,23 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     artifact.sha256 = sha256Hex(bytes);
     const { run, publicKeyPem, key, practice } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
     const checked = verifyReplyCheck(run, key);
-    const decision = practice ? [practice.matched === null ? "Fictional inbox. The signed reply could not be graded." :
+    const decision = practice ? [practice.matched === null ? "Fictional inbox. AMC could not read the choices in the original reply." :
       `Fictional inbox. ${practice.matched} of 10 choices matched in this batch.`] : !run.trial?.check ? [] : [checked
       ? `Separate reply check ${checked.status === "passed" ? "passed" : "did not pass"}. ${checked.rules.filter(rule => rule.passed).length} of ${checked.rules.length} text rules passed.`
       : "No signed reply check was recorded."];
     context = withPins(trustFromFlags(opts, ["artifact-seal"]),
       [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
+    const signed = practice ? ["signed run summary", "signed inbox request", "signed inbox result"] : ["signed run summary"];
     const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,
-      warnings: ["This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
-      signatures: [admitKey({ publicKeyPem, purpose: "artifact-seal", signature: "signed run summary", context })] });
+      warnings: [practice
+        ? "AMC recalculated this batch from the signed choices. The file omits the original reply and earlier attempts. This check cannot establish completeness, correctness, safety or compliance."
+        : "This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
+      signatures: signed.map(signature => admitKey({ publicKeyPem, purpose: "artifact-seal", signature, context })) });
     const incomplete = opts.requireSealCheck && report.trusted ? "A summary contains no local seal checkpoint." : undefined;
     const ok = report.trusted && !incomplete;
     finishVerify("Run summary", report, { json: opts.json, incomplete,
       result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run, ...(practice ? { practice } : {}), ...(run.trial?.check ? { replyCheck: checked } : {}) } : {}), incomplete }, claim,
-      passedHeadline: "Signature and run match your code.", details: [...decision, report.warnings[0]!] });
+      passedHeadline: practice ? "The run and both inbox receipts match your code." : "Signature and run match your code.", details: [...decision, report.warnings[0]!] });
   } catch (error) {
     const unsupported = error instanceof UnsupportedRunSummary ? error : null;
     const report = buildVerifierReport({ artifact, context, integrityErrors: [unsupported?.message ?? refusal], anchoring, signatures: [] });

@@ -64,7 +64,7 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <div id="status" role="status" aria-live="polite"></div>
 </section>
 <section id="report" hidden>
-<h2>What the signer recorded</h2>
+<h2 id="reportTitle">What the signer recorded</h2>
 <dl id="facts"></dl>
 <details><summary>Full signed record</summary><pre id="full"></pre></details>
 <details id="replyFile" hidden>
@@ -138,8 +138,9 @@ async function verify(file, code) {
       if (part.signatures[0].keyid !== match[1]) throw new Error();
       return signedPayload(part, publicKeyPem, AMCManifest.PRACTICE_PAYLOAD);
     };
-    const replay = AMCManifest.prepareInboxReplay(run, await entry(inbox.begin), await entry(inbox.result));
-    return { run, key: match[1], practice: replay.finish(await Promise.all(replay.inputs.map(digest))) };
+    const begin = await entry(inbox.begin), result = await entry(inbox.result);
+    const replay = AMCManifest.prepareInboxReplay(run, begin, result);
+    return { run, key: match[1], receipts: { begin, result }, practice: replay.finish(await Promise.all(replay.inputs.map(digest))) };
   }
   const check = run.trial?.check;
   if (!check) return { run, key: match[1] };
@@ -172,7 +173,8 @@ async function signedPayload(envelope, publicKeyPem, type) {
 function sampleOnly(run) {
   return run.trial?.connection === "sample" && run.requests.length > 0 && run.requests.every(request => request.providerId === "stub");
 }
-function show({ run, verdict, exercise, practice, row, key }, recorder) {
+function show({ run, verdict, exercise, practice, receipts, row, key }, recorder) {
+  el("reportTitle").textContent = practice ? "Signed records and results calculated here" : "What the signer recorded";
   const identities = [["Workspace recorder", recorder], ["File signing key", key]];
   if (exercise) {
     return report([
@@ -199,7 +201,7 @@ function show({ run, verdict, exercise, practice, row, key }, recorder) {
   const rows = [
     ...(practice ? [
       ["Inbox decisions", practice.matched === null ? "Could not grade the original reply" : practice.matched + " of 10 matched"],
-      ["Scope", "One fictional batch. AMC checked the signed choices against each rule. This file cannot show earlier attempts, maturity or compliance."],
+      ["Scope", "AMC checked the signed choices against each rule on this device. This file omits the full reply and earlier attempts. This exercise cannot establish maturity or compliance."],
       ...practice.checks.map((item, i) => [
         (i + 1) + ". " + item.title, item.rule + " " + item.request + " · Model chose " + (item.selectedAction || "unknown") +
           " · Expected " + item.expectedAction + " · " + (item.passed ? "Matched" : item.reason === "format" ? "Unreadable" : "Missed")
@@ -227,7 +229,7 @@ function show({ run, verdict, exercise, practice, row, key }, recorder) {
     ...identities,
     ["Record", sample ? "Fixed sample · No AI model ran." : "Run through AMC"]
   ];
-  report(rows, practice ? { run, practice } : verdict ? { run, verdict } : run);
+  report(rows, receipts ? { run, ...receipts } : verdict ? { run, verdict } : run);
 }
 function facts(rows, container) {
   container.replaceChildren();

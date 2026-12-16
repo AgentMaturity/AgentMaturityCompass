@@ -1,26 +1,28 @@
-// The private WK fixture has an empty HOME. Supply only the menu entry, never access a Codex account.
-export function previewCatalog() {
+// The private WK fixture has an empty HOME. Only the sample test supplies a Codex menu entry.
+export function previewCatalog(inbox = false) {
   const send = window.fetch;
   window.fetch = async function (input, ...args) {
     const path = new URL(input.url || input, location.href).pathname;
-    if (path.includes("/trial/station/")) throw new Error("No station requests in the sample test");
+    if (path.includes("/trial/station/")) throw new Error("No station requests in the export test");
     if (path.endsWith("/trial/review") || path.endsWith("/trial/run")) {
       const body = JSON.parse(args[0]?.body || "{}");
-      if (body.provider !== "stub" || body.connection !== "sample") throw new Error("Sample only");
+      const localInbox = body.provider === "ondevice" && body.connection === "local" && body.practice === true;
+      if (inbox ? !localInbox : body.provider !== "stub" || body.connection !== "sample")
+        throw new Error("Unexpected desktop test connection");
     }
     const response = await send.call(this, input, ...args);
-    if (path !== "/api/v1/a4/starters" || !response.ok) return response;
+    if (inbox || path !== "/api/v1/a4/starters" || !response.ok) return response;
     const catalog = await response.json();
     return Response.json({ ...catalog, data: { ...catalog.data, codex: "codex-default" } });
   };
 }
 
-// Passed to WKWebView.callAsyncJavaScript by PreviewJourney.m. Use only the sample provider.
-export async function previewJourney(digits, code, pin) {
+// Passed to WKWebView.callAsyncJavaScript by PreviewJourney.m. Use the fixed sample or the bundled Mac model.
+export async function previewJourney(digits, code, pin, inbox = false) {
   const find = selector => document.querySelector(selector);
   const button = name => Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === name);
-  const wait = async match => {
-    const deadline = Date.now() + 25_000;
+  const wait = async (match, timeout = 25_000) => {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       if (match()) return true;
       await new Promise(resolve => setTimeout(resolve, 140));
@@ -61,6 +63,23 @@ export async function previewJourney(digits, code, pin) {
       [dt.textContent, dt.nextElementSibling?.textContent]));
     if (saved["Workspace recorder"] !== pin || saved["File signing key"] !== signer ||
         !find("#status").textContent.includes("recorder fingerprint matches")) return { error: "recorder comparison" };
+    if (inbox) {
+      if (saved["Model requests"] !== "1" || saved["Inbox decisions"] !== undefined)
+        return { error: "the plain run should not show an inbox grade" };
+      find("#evidence").click();
+      if (!await wait(() => find("#evidence").files[0]?.name === "inbox.json" && find("#report").hidden))
+        return { error: "reopening the decisions" };
+      find("#check").click();
+      if (!await wait(() => find("#status").className === "ok")) return { error: "checking the decisions" };
+      const terms = Array.from(document.querySelectorAll("#facts dt"), dt => dt.textContent);
+      if (!terms.includes("Inbox decisions") || terms.filter(name => /^\d+\. /.test(name)).length !== 10)
+        return { error: "ten decisions" };
+      const raw = JSON.parse(find("#full").textContent);
+      if (raw.begin?.phase !== "begin" || raw.result?.phase !== "result" || raw.run?.monitorFingerprint !== pin ||
+          "practice" in raw || !find("#reportTitle")?.textContent.includes("calculated"))
+        return { error: "keep calculated scores out of the signed record" };
+      return { verified: !find("#report").hidden && find("#status").textContent.includes("both inbox receipts") };
+    }
     if (saved["Sample requests"] !== "1" || saved["Model requests"] !== "0" || saved["Requested model"] ||
         !saved.Record?.includes("No AI model ran.")) return { error: "identifying a saved sample" };
     if (find("#replyFile").hidden) return { error: "checking the sample reply" };
@@ -87,9 +106,33 @@ export async function previewJourney(digits, code, pin) {
   window.fetch = function (input, ...args) {
     const path = new URL(input.url || input, location.href).pathname;
     if (path.endsWith("/trial/review")) reviews++;
-    if (path.endsWith("/trial/run") && (++runs > 1 || picker.value !== "stub")) throw new Error("Sample only");
+    if (path.endsWith("/trial/run") && (++runs > 1 || picker.value !== (inbox ? "ondevice" : "stub"))) throw new Error("Unexpected model request");
     return send.call(this, input, ...args);
   };
+  if (inbox) {
+    picker.value = "ondevice";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    const modes = find("#trialMode");
+    modes.value = "practice";
+    modes.dispatchEvent(new Event("change", { bubbles: true }));
+    if (find("#trialPracticeNote").hidden || reviews || runs) return { error: "on-device inbox" };
+    submit.click();
+    if (!await wait(() => button("Run on this Mac")) || reviews !== 1 || runs) return { error: "reviewing the inbox" };
+    button("Run on this Mac").click();
+    if (!await wait(() => button("Save evidence") && find("#trialPracticeScore"), 130_000))
+      return { error: "recording the inbox" };
+    button("Save evidence").click();
+    if (!await wait(() => document.documentElement.dataset.saved === "1" && find("#trialCode")?.value &&
+        button("Save with decisions")?.offsetWidth && !button("Save with decisions").disabled))
+      return { error: "saving the plain run" };
+    const original = find("#trialCode").value;
+    button("Save with decisions").click();
+    if (!await wait(() => document.documentElement.dataset.saved === "2") || reviews !== 1 || runs !== 1 ||
+        find("#trialCode").value !== original) return { error: "saving both files from one request" };
+    const link = find('#trialEvidence a[href="./assets/desktop-check.html"]');
+    if (!link) return { error: "opening the inbox checker" };
+    return go(link, original);
+  }
   find(shortcut).click();
   if (picker.value !== "handoff" || find(shortcut).getAttribute("aria-pressed") !== "true" ||
       submit.textContent !== "Prepare a prompt") return { error: "manual handoff selection" };

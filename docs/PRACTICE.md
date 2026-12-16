@@ -11,7 +11,7 @@ Compare each choice with the ticket rule. Open a missed check to see what the mo
 - **Save evidence** keeps the signed run summary. It leaves the model’s choices and practice result in this workspace.
 - **Save with decisions** adds the two signed inbox receipts. The file includes the batch ID and the choices the recorder could read. It leaves out the job, the full reply, earlier attempts and practice levels. Anyone with the file can see the recorded choices.
 
-Keep the run check code separately. In **Check a saved file**, choose the file, paste the code and choose **Check this run**. Only the second file lets AMC repeat the ten checks. The checker uses its own copy of the rules. An unreadable reply stays ungraded. A valid signature identifies the recorder and protects the record against undetected edits when you trust the key.
+Keep the run check code separately. In **Check a saved file**, choose the file, paste the code and choose **Check this run**. Only the second file lets AMC repeat the ten checks. The checker verifies the run and both receipts with the same signing key. It uses its own copy of the rules to calculate a result. Open **Full signed record** to inspect the original run and receipts. The score above them is a fresh calculation. An unreadable reply stays ungraded. A valid signature identifies the recorder and protects the record against undetected edits when you trust the key.
 
 The option to include decisions needs a current result and the same signing key for both receipts and the run. After the 30-day window, you can still save the run summary if the workspace kept it. A previously saved batch is a historical record. Opening it does not change any score.
 

@@ -14,8 +14,9 @@ import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
 import type { HttpRequest } from "../../src/llm/adapter/transport.js";
 import { STUDIO_NATIVE_PROVIDERS, isTrialOnlyProvider, supportsTrialPractice } from "../../src/llm/studioProviders.js";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { nativeTaskId, taskBodyHash, taskDescriptorSchema } from "../../src/studio/nativeTaskDescriptors.js";
@@ -124,6 +125,21 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
     const checked = verifyRunCode(file, record.runCode);
     expect(checked.practice).toMatchObject({ batch, matched: kind === "good" ? 10 : kind === "bad" ? 0 : null });
     expect(checked.practice?.checks).toHaveLength(10);
+    if (kind === "good") {
+      const folder = join(root, "offline");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "inbox.json"), JSON.stringify(file));
+      const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "session", "verify-export",
+        "inbox.json", "--run-code", record.runCode, "--json"], {
+        cwd: folder, encoding: "utf8", timeout: 40_000, env: { PATH: process.env.PATH, HOME: folder, AMC_HOME: folder }
+      });
+      expect(cli.status, cli.stderr).toBe(0);
+      const response = JSON.parse(cli.stdout);
+      expect(response).toMatchObject({ ok: true, practice: { matched: 10 }, report: { trusted: true } });
+      expect(response.report.issuerAdmission.signatures.map((item: { signature: string }) => item.signature))
+        .toEqual(["signed run summary", "signed inbox request", "signed inbox result"]);
+      expect(response.report.warnings[0]).toContain("original reply");
+    }
     expect(checked.practice?.checks.map(row => row.questionId).sort()).toEqual(record.practice.checks.map(row => row.questionId).sort());
     expect(checked.practice).not.toHaveProperty("drift");
     expect(checked.practice).not.toHaveProperty("level");
@@ -137,8 +153,9 @@ test("Codex records all ten reviewed choices but never pools runs under a changi
     }
     expect(() => verifyRunCode({ ...file, matched: 10 }, record.runCode)).toThrow();
     if (firstProof) {
+      const { begin } = firstProof;
       expect(() => verifyRunCode({ ...file, proof: firstProof }, record.runCode)).toThrow();
-      expect(() => verifyRunCode({ ...file, proof: { ...proof, begin: firstProof.begin } }, record.runCode)).toThrow();
+      expect(() => verifyRunCode({ ...file, proof: { ...proof, begin } }, record.runCode)).toThrow();
     }
     firstProof ??= proof;
     const receipt = result({ name: "Inbox", projectId, agentId: actor.agentId }, {
@@ -174,7 +191,7 @@ test("the Codex connection is for one reviewed desktop turn only", () => {
   const active = registry.pin({ providerId: "codex", model });
   expect(active.timeouts.connectTimeoutMs).toBeGreaterThan(2 * 12_000 + 60_000);
   expect(active.timeouts.connectTimeoutMs).toBeLessThan(120_000);
-  expect(active.retryPolicy.maxRetries).toBe(0);
+  expect(active.retryPolicy).toMatchObject({ mode: "normal", maxRetries: 0 });
   for (const change of [{ trialReview: undefined }, { model: "other" }, { credential: "OPENAI_API_KEY" },
     { baseUrl: "https://example.org" }, { maxRetries: "1" }, { tools: "workspace" as const }, { maxSteps: 2 }, { maxTokens: 512 }])
     expect(acpRouteFor({ ...init, ...change })).toHaveProperty("error");

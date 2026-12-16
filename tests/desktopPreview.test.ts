@@ -308,7 +308,9 @@ fi
 }
 
 if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI === "1") {
-  test("the native A4 window reopens a sample record after switching connection choices", async () => {
+  const journeys = [{ name: "reopens a sample record after switching connection choices", inbox: false }];
+  if (process.env.AMC_PREVIEW_NATIVE_INBOX === "1") journeys.push({ name: "reopens both inbox exports after one local request", inbox: true });
+  test.each(journeys)("the native A4 window $name", async ({ inbox }) => {
     const { previewCatalog, previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
     const { home, base, start, run } = macTestProfile(app);
     const program = compileMacFixture(home, "PreviewJourney");
@@ -319,13 +321,14 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
       const { step, manualKey } = await challenge.json() as { step: string; manualKey: string };
       expect(step).toBe("enroll");
       const digits = authenticatorCode(manualKey, Date.now());
-      const catalog = "(" + previewCatalog.toString() + ")();";
-      const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ");";
-      const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: 120_000, encoding: "utf8",
-        input: JSON.stringify({ base: base + "/console/", script, catalog, session, digits }) });
+      const catalog = "(" + previewCatalog.toString() + ")(" + inbox + ");";
+      const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ", " + inbox + ");";
+      const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: inbox ? 220_000 : 120_000, encoding: "utf8",
+        input: JSON.stringify({ base: base + "/console/", script, catalog, session, digits, inbox }) });
       const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));
       expect(check.status, why ?? check.error?.message).toBe(0);
-      for (const name of ["check-this-run.json", "reply.txt", "checks.json"]) expect(existsSync(join(home, name))).toBe(true);
+      const files = inbox ? ["check-this-run.json", "inbox.json"] : ["check-this-run.json", "reply.txt", "checks.json"];
+      for (const name of files) expect(existsSync(join(home, name))).toBe(true);
     } finally {
       run("stop");
     }
