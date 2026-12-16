@@ -18,7 +18,7 @@ export async function studioProject(journey: Journey, card: string, inspect: (pa
     const browser = await (web ? webkit : chromium).launch({ headless: true });
     try {
       const cookie = await fixtureSessionCookie(workspace, server.url, login, `p235-${login.replace("a4-", "")}-password`);
-      const page = await browser.newPage({ viewport: { width: web ? 320 : 1280, height: 800 }, serviceWorkers: "block" });
+      const page = await browser.newPage({ viewport: { width: web && process.env.AMC_DESKTOP_BROWSER !== "1" ? 320 : 1280, height: 800 }, serviceWorkers: "block" });
       page.setDefaultTimeout(15_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const errors: string[] = [];

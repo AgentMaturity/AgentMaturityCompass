@@ -50,6 +50,17 @@ test("a desktop owner must consume the local setup permission before the account
   }, true, consume);
 });
 
+test("a live one-time desktop permit creates exactly one signed owner", async () => {
+  const consume = vi.fn(() => true as const);
+  await fresh(async ({ workspace, base, code }) => {
+    expect((await claim(base, code, "desk")).status).toBe(201);
+    expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
+    expect((await claim(base, code, "again")).status).toBe(403);
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(listUsers(workspace).map(user => user.username)).toEqual(["desk"]);
+  }, true, consume);
+});
+
 test("only a local first owner can consume the terminal code, once", async () => {
   await fresh(async ({ workspace, base, code, token }) => {
     expect(code).toMatch(/^[\w-]{32}$/);

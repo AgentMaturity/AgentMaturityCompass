@@ -194,21 +194,29 @@ function mountProject(projectId, options) {
     return loading;
   }
 
-  async function storageAccountCurrent(alwaysCheck = false) {
+  let accountEpoch = 0;
+  async function projectAccountCurrent() {
     // Keep the render due until a canceled navigation settles. A status response
     // obtained during unloading cannot vouch for the account that resumed.
     while (!holding) {
       if (navigationPending() && !await waitForPage()) return false;
       if (holding) return false;
-      if (!alwaysCheck && !root.querySelector(".a4-storage-review")) return true;
-      const version = navigationVersion();
+      const version = navigationVersion(), epoch = accountEpoch;
       const active = await apiGet("/auth/me").catch(() => null);
-      if (version !== navigationVersion() || navigationPending()) continue;
+      if (epoch !== accountEpoch || version !== navigationVersion() || navigationPending()) continue;
       if (holding) return false;
-      if (active?.userId && active.userId === me.userId && active.nativeCsrfToken === me.nativeCsrfToken) return true;
+      if (active?.userId && active.userId === me.userId && active.nativeCsrfToken === me.nativeCsrfToken &&
+          Array.isArray(active.roles) && Array.isArray(me.roles) && JSON.stringify([...active.roles].sort()) === JSON.stringify([...me.roles].sort())) return true;
       holding = true;
       clearTimeout(timer);
       clearInterval(heartbeatTimer);
+      drafts.clear();
+      invited.length = 0;
+      reflection = explanation = reviewed = null;
+      showClaims([]);
+      if (notice) notice.hidden = true;
+      root.hidden = false;
+      root.removeAttribute("aria-busy");
       root.innerHTML = '<section class="card" role="alert"><h2>Check your account</h2><p>AMC could not confirm the same sign-in. Unsaved choices on this page were cleared.</p><a href="">Sign in again or reload this project</a></section>';
     }
     return false;
@@ -237,17 +245,17 @@ function mountProject(projectId, options) {
     cursor = Math.max(cursor, state.project.headSeq + 1);
     const shown = shownReview();
     if (reviewed === null && pinnable(shown)) reviewed = shown;
-    if (!await storageAccountCurrent()) return;
+    if (!await projectAccountCurrent()) return;
     render(true);
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
     const details = await readLater(state.project);
     if (!details) {
       // A browser prompt can cancel the navigation. Re-check the account and reload the current revision.
-      if (await waitForPage() && await storageAccountCurrent(true)) loadAgain = true;
+      if (await waitForPage() && await projectAccountCurrent()) loadAgain = true;
       return;
     }
     Object.assign(state, details);
-    if (!await storageAccountCurrent()) return;
+    if (!await projectAccountCurrent()) return;
     render();
     void startFromPack();
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
@@ -737,7 +745,7 @@ function mountProject(projectId, options) {
   }
 
   async function poll() {
-    if (holding || document.hidden) return;
+    if (holding || document.hidden || root.hidden) return;
     if (navigationPending()) return schedule(1500);
     try {
       const asked = { projectId, headSeq: state.project.headSeq, cursor };
@@ -760,7 +768,7 @@ function mountProject(projectId, options) {
   }
 
   async function heartbeat() {
-    if (holding || document.hidden || navigationPending()) return;
+    if (holding || root.hidden || document.hidden || navigationPending()) return;
     try {
       // The heartbeat's answer carries the presence too, so presence does not depend on the poll alone.
       const data = await apiNativeRequest(projectPath("/presence"), { method: "POST", body: { card: presenceCard() }, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
@@ -808,13 +816,30 @@ function mountProject(projectId, options) {
       render();
     }
   });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clearTimeout(timer);
-    else void storageAccountCurrent().then(current => { if (current) schedule(0); });
-  });
+  // A different tab can replace a session even with a fully loaded draft. Conceal it before
+  // yielding, and reveal it only when the most recent check still binds this user and session.
+  function pauseProject() {
+    accountEpoch++;
+    clearTimeout(timer);
+    if (!holding) root.hidden = true;
+  }
+  async function resumeProject() {
+    if (holding) return;
+    pauseProject();
+    const epoch = accountEpoch;
+    if (document.hidden || !await projectAccountCurrent() || epoch !== accountEpoch || document.hidden || holding) return;
+    root.hidden = false;
+    if (state.project) schedule(0);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseProject(); else void resumeProject(); });
+  window.addEventListener("beforeunload", () => void resumeProject());
+  window.addEventListener("pagehide", pauseProject);
+  window.addEventListener("pageshow", event => { if (event.persisted) void resumeProject(); });
+  window.addEventListener("focus", () => { if (!document.hidden) void resumeProject(); });
 
   return (async () => {
     await load();
+    if (holding) return;
     schedule(0);
     void heartbeat();
     heartbeatTimer = setInterval(() => void heartbeat(), 10_000);

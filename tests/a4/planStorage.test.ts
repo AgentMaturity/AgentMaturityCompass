@@ -790,6 +790,52 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["change owner", "fai
     });
   }, 90_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["loaded draft", "first read", "cancelled after load"])(
+  "returning to Aspire must check the original account (%s)", async scenario => {
+    const { studioProject } = await import("./studioProject.js");
+    const { fixtureSessionCookie } = await import("../helpers/ownerFactor.js");
+    const j = await Journey.start();
+    await studioProject(j, "conversation", async (page, check) => {
+      const origin = new URL(page.url()).origin;
+      const other = await fixtureSessionCookie(j.t.workspace, origin, "bob", "p235-bob-password");
+      const draft = page.locator('.a4-approvals [name="reason"]');
+      if (scenario === "first read") {
+        await page.addInitScript(() => {
+          const request = window.fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+            const response = await request(input, init);
+            if (/\/api\/v1\/a4\/projects\/[^/]+\/gates$/.test(path)) {
+              document.documentElement.dataset.gates = "received";
+              await new Promise<void>(resolve => window.addEventListener("beforeunload", () => resolve(), {once:true}));
+            }
+            return response;
+          };
+        });
+        await page.reload();
+        await check(page.locator("html")).toHaveAttribute("data-gates", "received", { timeout: 15_000 });
+      } else {
+        const loaded = page.waitForResponse(r => r.url().endsWith("/presence") && r.request().method() === "POST");
+        await page.reload();
+        await loaded;
+        await check(page.locator(".a4-storage-review")).toHaveCount(0);
+        await draft.evaluate(input => {
+          (input as HTMLTextAreaElement).value = "Private draft";
+          input.dispatchEvent(new Event("input", { bubbles:true }));
+        });
+      }
+      await page.context().addCookies([{ name: "amc_session", value: other.slice(other.indexOf("=") + 1), url: origin }]);
+      await page.evaluate(mode => {
+        if (mode === "loaded draft") document.dispatchEvent(new Event("visibilitychange"));
+        else window.dispatchEvent(new Event("beforeunload"));
+      },scenario);
+      await check(page.getByRole("heading", { name: "Check your account" })).toBeVisible({ timeout: 8_000 });
+      await check(draft).toHaveCount(0);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await check(page.getByRole("heading", { name: "Check your account" })).toBeVisible();
+    });
+  }, 90_000);
+
 async function movePolicy(workspace: string) {
   const { loadOpsPolicy, opsPolicyPath, signOpsPolicy } = await import("../../src/ops/policy.js");
   const policy = loadOpsPolicy(workspace);
