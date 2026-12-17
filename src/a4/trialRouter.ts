@@ -5,9 +5,8 @@ import { trialPrice } from "./trialPrice.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { practiceBatch } from "../diagnostic/practice/profile.js";
 import { practiceBatchId } from "../diagnostic/practice/receipts.js";
-import { codexInstalled, codexConnectionIssue } from "../llm/providers/codexApp.js";
-import { CODEX_MODEL, CODEX_REQUEST } from "../llm/providers/codexTrialAdapter.js";
-import { checkEgress } from "../residency/checkEgress.js";
+import { codexInstalled, codexConnectionIssue, codexRouteIssue } from "../llm/providers/codexApp.js";
+import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
@@ -90,9 +89,9 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
   const industryPack = checkIndustryBinding(state, values);
   if (body.provider === "codex") {
     if (surface === "pair" || body.connection !== "codex" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" || !codexInstalled())
-      throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "Open AMC Preview on the Mac with your signed-in Codex app, or choose another connection.");
-    try { checkEgress({ workspace: route.workspace, channel: "provider", providerId: "codex", url: CODEX_REQUEST }); }
-    catch { throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "This workspace does not allow Codex to handle the connection. Check workspace controls or choose the built-in model."); }
+      throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "Open AMC Preview on the computer with your Codex sign-in, or choose another connection.");
+    const blocked = codexRouteIssue(route.workspace);
+    if (blocked) throw a4Fail(409, "A4_CODEX_UNAVAILABLE", blocked);
   }
   if (body.provider === "ondevice" && body.model !== onDeviceModel())
     throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Choose the model included with this app or a different connection.");

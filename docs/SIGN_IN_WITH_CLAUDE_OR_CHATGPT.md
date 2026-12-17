@@ -2,16 +2,18 @@
 
 You can try the sample reply in Studio without an account or an API key.
 
-## Use the Codex sign-in on your Mac
+## Use your existing Codex sign-in
 
-The Apple Silicon preview can use Codex from the ChatGPT app in Applications. Open Codex first and check that you signed in with the ChatGPT account you want to use.
+The Apple Silicon preview can use Codex from the ChatGPT app in Applications. The [Windows preview](WINDOWS_PREVIEW.md#use-the-sign-in-you-already-have) checks the standard standalone Codex 0.178.0 installation for x64 or ARM64. The Windows connection still needs a live test on Windows. If AMC does not recognize your version, keep it and use **Continue with ChatGPT** instead.
+
+Open Codex first and check that you signed in with the ChatGPT account you want to use.
 
 1. In AMC Preview, choose **Build an agent**. Pick an example. Save the job and limits.
 2. Choose **Use my Codex sign-in · ChatGPT plan**. Keep the details fictional.
 3. Keep one example or choose **Practice 10 decisions in a fictional inbox**. Choose **Review this run**. Read the job, input and rules. You can still go back.
 4. Choose **Send and run once**. This uses your ChatGPT plan allowance. Read the reply before using it. Choose **Save evidence** to keep the signed run record. For one example, you can also save the reply and any text checks you chose.
 
-AMC asks the signed app to confirm the sign-in method. It does not ask for your password, read your login file or select an account for you. Codex handles its own sign-in and chooses its default model. The record uses `codex-default` for this selection. Check your current account before every run.
+AMC checks the installed program and asks it to confirm the sign-in method. It does not ask for your password, read your login file or select an account for you. Codex handles its own sign-in and chooses its default model. The record uses `codex-default` for this selection. Check your current account before every run.
 
 The record covers the task handed to the installed Codex program and the answer AMC accepted. Codex can add its own instructions and context, including local skills. It controls the network request. AMC cannot confirm its internal model, data location or provider-side activity. For a single example or inbox batch, AMC starts one read-only turn, offers no tools and rejects reported tool use. If the result is incomplete, check your usage before sending it again.
 

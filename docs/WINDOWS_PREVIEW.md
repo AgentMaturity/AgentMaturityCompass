@@ -21,9 +21,17 @@ The launcher also shows a **Recorder fingerprint**. Press **Alt+R**, then **Ctrl
 
 **Stop AMC** closes the workspace and local service. Closing only the workspace leaves Studio running. Choose **Open workspace** to return. Save drafts before closing the workspace and be ready to sign in again. Use [A4 Forge](A4_FORGE.md) to keep working on the project. An example does not give the agent access to tools or authorize a deployment.
 
+## Use the sign-in you already have
+
+Windows support for this option is awaiting a test on a Windows PC. It needs OpenAI’s standalone Codex 0.178.0 for your processor, installed in the usual folder for your Windows account. You do not need this program to try AMC.
+
+If you already use it, check which ChatGPT account is open in Codex. In AMC choose **Use my Codex sign-in · ChatGPT plan** and review one fictional example. AMC sends your example after you confirm. Each request uses your ChatGPT plan allowance. Codex chooses the model. You can also try the ten inbox decisions in a single request. A permission exercise uses two requests.
+
+If AMC cannot check your version, choose **Continue with ChatGPT** or another connection. Keep your current Codex installation. Do not downgrade or copy a login file. AMC cannot use Codex for background tasks, a plan restricted to this device, or a workspace with managed or destination rules.
+
 ## When something goes wrong
 
-- If you choose **Continue with ChatGPT**, Windows opens the provider’s sign-in page. Return to AMC to finish. The separate connection that uses an installed Codex sign-in is available on Mac only.
+- If you choose **Continue with ChatGPT**, Windows opens the provider’s sign-in page. Return to AMC to finish. To use an existing Codex sign-in instead, see [Use the sign-in you already have](#use-the-sign-in-you-already-have).
 - If the workspace cannot open, try **Open workspace** again. If the problem continues, stop AMC and update the WebView2 Evergreen Runtime.
 - If AMC says it is already open, use that window. If startup fails, make sure another local service is not using ports 33230–33232, 34193 or 39464.
 - Keep `%LOCALAPPDATA%\AMC Preview` together. It contains the workspace, logs and checkpoints, installed runtime, the private view’s `Workspace View` folder, and `preview.dat`. The latter protects the vault passphrase, recorder identity and setup state with [Windows account encryption](https://learn.microsoft.com/en-us/windows/desktop/api/dpapi/nf-dpapi-cryptprotectdata). Other processes running as you may also access your files. Treat the entire folder and backups as sensitive.
@@ -67,6 +75,14 @@ npm run qualify:windows-preview
 The check rejects uncommitted changes and untracked files before and after testing. It also checks the source, scripts, catalog and deployment profile folders for files that Git ignores. It rebuilds the package from the checked revision, replacing the earlier build output before it packs the preview. It downloads the two pinned versions above, scans the local npm package, builds both launchers and tests the embedded runtime for this PC. It verifies account protection, the process settings, runtime installation and a Studio restart with a temporary local owner. It rejects a missing or skipped check. It makes no call to a model.
 
 Keep `tmp/windows-preview/report.json` for the commit you tested. A fresh run requires a new checkout or a different location for the earlier report. CI uploads only that report. The temporary files stay on the machine that ran the check. You still need to test the actual window on both kinds of PC.
+
+### Checking the bundled connection rules
+
+The desktop preview checks the [installer layout](https://releases.openai.com/codex/install.ps1) and the complete [0.178.0 release](https://github.com/openai/codex/releases/tag/rust-v0.178.0) before asking Codex for the sign-in method. AMC runs the checked program in the versioned directory. It does not search PATH, read a login file or run the installer. The Windows app contains no copy of Codex.
+
+For each processor, verify the corresponding `codex-package-*-pc-windows-msvc.tar.gz` against [OpenAI’s SHA-256 values](https://github.com/openai/codex/releases/expanded_assets/rust-v0.178.0). Check the digest of `bin/codex.exe` against the matching standalone executable as well. To reproduce the package fingerprint in `src/llm/providers/codexWindows.ts`, sort the 46 files by relative path with forward slashes in ordinal order. Encode each row as an array of path, size in bytes and lowercase SHA-256. Hash the UTF-8 bytes of `JSON.stringify(rows)` without a newline. Check the supported command options and sign-in status again before changing the accepted version.
+
+For a repeatable file check, use separate test profiles in `x64/Example User` and `arm64/Example User` under a test folder. In each profile, reproduce the normal `.codex/packages/standalone/current` link to `releases/0.178.0-<target>` with the matching verified package. Do not supply account files. Set `AMC_TEST_WINDOWS_CODEX_PACKAGES` to the test folder and run `pnpm exec vitest run tests/a4/codexWindows.test.ts`. That check reads files only. A live Windows sign-in and native desktop acceptance remain separate.
 
 ## Check each build on its matching Windows desktop
 

@@ -1,5 +1,9 @@
 # AMC Desktop Packages
 
+## Select your desktop
+
+For Windows 10 or 11, follow [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). Choose the file for your processor. Both private builds still need native Windows acceptance. The [connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) explains which options use an existing sign-in, a key or a local model.
+
 ## Try a local Apple Silicon preview
 
 If you received **AMC Preview.app** directly from a local build you trust, open it and choose **Set Up My Workspace**. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.

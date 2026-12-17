@@ -3,7 +3,7 @@ vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpe
 import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { checkEgress } from "../../src/residency/checkEgress.js";
 import { CODEX_REQUEST, codexBoardExchange, validCodexInput } from "../../src/llm/providers/codexTrialAdapter.js";
-import { codexInstalled, codexConnectionIssue, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
+import { codexInstalled, codexConnectionIssue, codexRouteIssue, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { connectionOptions, practiceResults, result, review, waiting } from "../../src/console/assets/a4TrialView.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
@@ -315,11 +315,12 @@ test("a managed machine cannot approve an unknown external destination by allowl
   expect(checkEgress(input).verdict).toBe("no_rule");
   installLayer({ models: { allow: [{ provider: "codex", origins: ["https://codex-cli.invalid"], models: ["codex-default"] }] } });
   expect(() => checkEgress(input)).toThrow(/codex_external_routing/);
+  expect(codexRouteIssue(input.workspace)).toContain("choose another available connection");
 });
 
 test("outside the desktop package no local account can be used, even on a machine with Codex installed", async () => {
   expect(codexInstalled()).toBe(false);
-  expect(await codexConnectionIssue()).toMatch(/Open AMC Preview on the Mac/);
+  expect(await codexConnectionIssue()).toMatch(/Open AMC Preview on the computer/);
   const messages = [{ role: "system", content: instructions }, { role: "user", content: "A fictional note." }];
   const body = (extra: object) => Buffer.from(JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, ...extra }));
   expect(validCodexInput(body({}))).toBe(true);

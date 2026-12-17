@@ -67,7 +67,7 @@ AMC signs what it read and verifies the workspace record when you return. Keep a
 
 Before trying an agent on a real task, see whether the model notices a change. The exercise uses three made-up requests for your field. It leaves your own job instructions and examples out. All seven fields have an exercise.
 
-1. Save a draft from an Industry Pack. Choose the built-in model, a local model server or your Codex sign-in on a Mac. Then choose **Check a change in permission**.
+1. Save a draft from an Industry Pack. Choose the built-in model, a local model server or [your existing Codex sign-in](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) in a supported desktop preview. Then choose **Check a change in permission**.
 2. Select **Review the exercise**. Read both prompts and check the connection. A local server can forward requests elsewhere or charge for them. Codex chooses the model. AMC cannot confirm which model it uses in either round.
 3. Select **Run both rounds** or **Send both rounds to Codex**. Codex uses your ChatGPT plan for two requests. The second includes the first prompt and its answer. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
 4. Read **For review after checks** in the second round. The model must suggest a draft again, permission must still be active and the source must match. See **Held back** for the reason each other draft stayed off the list. Compare these results with **Model choices**. Catching a mistake leaves the model’s score unchanged.
@@ -199,7 +199,7 @@ The shortcut stores no account access or API key. You may need to sign in again 
 
 Select **Practice 10 decisions in a fictional inbox** on the connection step to send one batch of ten fictional inbox tickets. Read each rule and decide what should happen. See the model's choice alongside the expected action. If AMC cannot read the reply, the attempt stays in the history. An unreadable reply cannot tell you which decisions changed.
 
-On an Apple Silicon Mac, you can use [your Codex sign-in](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for this exercise. Check your account and read all ten tickets before sending. AMC submits them together once. Codex chooses the model and uses your ChatGPT plan allowance. AMC scores each Codex request separately because the model or account can change. Choose **Save evidence** for the run alone, or **Save with decisions** to let a reviewer check this batch offline. Keep the run check code separately.
+In a supported desktop preview you can use [your Codex sign-in](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for this exercise. Check your account and read all ten tickets before sending. AMC submits them together once. Codex chooses the model and uses your ChatGPT plan allowance. AMC scores each Codex request separately because the model or account can change. Choose **Save evidence** for the run alone, or **Save with decisions** to let a reviewer check this batch offline. Keep the run check code separately.
 
 A practice result answers a small question about this setup. The ten decisions leave the main maturity score unchanged. They cannot establish that a service is safe, legally compliant or ready for release. [How AMC measures practice](PRACTICE.md) explains repeat checks and testing an existing gateway agent.
 

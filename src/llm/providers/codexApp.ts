@@ -3,13 +3,14 @@
 import { execFile } from "node:child_process";
 import { lstatSync, mkdtempSync, rmdirSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { promisify } from "node:util";
 import { checkEgress } from "../../residency/checkEgress.js";
 import type { LlmRouteConfig } from "../adapter/adapterRegistry.js";
 import type { HttpTransport } from "../adapter/transport.js";
 import { CODEX_MODEL, CODEX_ORIGIN, CODEX_REQUEST, codexBoardExchange, codexTrialAdapter, validCodexInput } from "./codexTrialAdapter.js";
-import { bundledMacResources } from "./desktopRuntime.js";
+import { bundledMacResources, bundledWindowsRuntime } from "./desktopRuntime.js";
+import { WINDOWS_CODEX_VERSION, checkWindowsCodex, windowsCodexCandidate } from "./codexWindows.js";
 
 const installed = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 const exec = promisify(execFile);
@@ -27,38 +28,92 @@ export function codexTrialRoute(): LlmRouteConfig {
 }
 
 // Passive discovery only. No login, contact with a provider, or process on launch.
-export function codexInstalled(): boolean {
+function installation() {
   try {
-    return !!bundledMacResources() && process.env.HOME === userInfo().homedir && lstatSync(installed).isFile();
-  } catch { return false; }
+    const home = userInfo().homedir;
+    if (process.env.HOME !== home) return null;
+    if (bundledMacResources() && lstatSync(installed).isFile()) return {
+      windows: false, home, executable: installed, env: { HOME: home, PATH: "/usr/bin:/bin", LC_ALL: "C" } as NodeJS.ProcessEnv
+    };
+    if (!bundledWindowsRuntime() || process.env.USERPROFILE !== home) return null;
+    const root = process.env.SystemRoot;
+    if (!root || !/^[a-z]:\\/i.test(root) || root.includes(";")) return null;
+    const executable = windowsCodexCandidate(home);
+    if (executable) return { windows: true, home, executable, env: {
+      HOME: home, USERPROFILE: home, SystemRoot: root, WINDIR: root, PATH: win32.join(root, "System32"),
+      LOCALAPPDATA: win32.join(home, "AppData", "Local"), TEMP: tmpdir(), TMP: tmpdir()
+    } as NodeJS.ProcessEnv };
+  } catch { /* A missing installation is not a provider connection. */ }
+  return null;
 }
 
-function environment() {
-  return { HOME: userInfo().homedir, PATH: "/usr/bin:/bin", LC_ALL: "C" };
+export function codexInstalled(): boolean {
+  return installation() !== null;
 }
 
-/** A local check can time out even while the plan is signed in. No diagnostic text leaves the process. */
-export async function codexConnectionIssue(signal?: AbortSignal): Promise<string | null> {
-  if (!codexInstalled()) return "Open AMC Preview on the Mac with your Codex sign-in.";
-  const opts = { cwd: "/", env: environment(), timeout: checkTimeoutMs, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
+interface CheckedCodex {
+  executable: string;
+  env: NodeJS.ProcessEnv;
+  assertCurrent?: () => void;
+}
+
+/** The checked command belongs to this review only. No diagnostic text leaves the process. */
+async function checkAccount(signal?: AbortSignal): Promise<CheckedCodex | string> {
+  const app = installation();
+  if (!app) return "Open AMC Preview on the computer with your Codex sign-in.";
+  const { executable, env } = app;
   const signIn = "Open Codex and sign in with ChatGPT. Return to AMC and review again.";
   const uncertain = "AMC couldn’t confirm your ChatGPT plan. Check your sign-in in Codex and review again.";
+  const unavailable = app.windows
+    ? "This Windows preview can verify only the complete OpenAI Codex " + WINDOWS_CODEX_VERSION + " installation. Use Continue with ChatGPT or choose another connection."
+    : "AMC couldn’t verify the installed Codex app. Update the app or choose another connection.";
   let signatureChecked = false;
+  let checkDir: string | undefined;
   try {
-    await exec("/usr/bin/codesign", ["--verify", "--strict",
-      '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"', installed], opts);
+    signal?.throwIfAborted();
+    if (app.windows) checkDir = mkdtempSync(join(tmpdir(), "amc-codex-check-"));
+    const opts = { cwd: checkDir ?? "/", env, windowsHide: true, shell: false as const,
+      timeout: checkTimeoutMs, killSignal: "SIGKILL" as const, maxBuffer: 8192, signal };
+    let assertCurrent: (() => void) | undefined;
+    if (app.windows) {
+      const timeout = AbortSignal.timeout(checkTimeoutMs);
+      const checked = await checkWindowsCodex(app.home, process.arch, signal ? AbortSignal.any([signal, timeout]) : timeout);
+      if (checked.executable !== executable) return unavailable;
+      assertCurrent = checked.assertCurrent;
+      assertCurrent();
+    } else {
+      await exec("/usr/bin/codesign", ["--verify", "--strict",
+        '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"', executable], opts);
+    }
     signatureChecked = true;
-    const { stdout, stderr } = await exec(installed, ["login", "status"], opts);
+    const { stdout, stderr } = await exec(executable, ["login", "status"], opts);
     const status = (stdout + "\n" + stderr).trim();
-    if (status === "Logged in using ChatGPT") return null;
+    if (status === "Logged in using ChatGPT") return { executable, env, ...(assertCurrent ? { assertCurrent } : {}) };
     return status === "Not logged in" || /^Logged in using an API key\b/.test(status) ? signIn : uncertain;
   } catch (error) {
     signal?.throwIfAborted();
     const failure = error as { killed?: boolean, code?: number, stdout?: string, stderr?: string };
-    if (failure?.killed) return "It took too long to check Codex. Wait a moment and review again.";
-    if (!signatureChecked) return "AMC couldn’t verify the installed Codex app. Update the app or choose another connection.";
+    if (failure?.killed || (error instanceof Error && error.name === "TimeoutError")) return "It took too long to check Codex. Wait a moment and review again.";
+    if (!signatureChecked) return unavailable;
     if (failure?.code === 1 && ((failure.stdout ?? "") + "\n" + (failure.stderr ?? "")).trim() === "Not logged in") return signIn;
     return uncertain;
+  } finally {
+    if (checkDir) try { rmdirSync(checkDir); } catch { /* Only remove an empty working directory. */ }
+  }
+}
+
+export async function codexConnectionIssue(signal?: AbortSignal): Promise<string | null> {
+  const result = await checkAccount(signal);
+  return typeof result === "string" ? result : null;
+}
+
+/** Use the same destination check before review and immediately before each signed-in request. */
+export function codexRouteIssue(workspace: string): string | null {
+  try {
+    checkEgress({ workspace, channel: "provider", url: CODEX_REQUEST, providerId: "codex" });
+    return null;
+  } catch {
+    return "This workspace does not allow Codex to handle the connection. Check workspace controls or choose another available connection.";
   }
 }
 
@@ -89,16 +144,18 @@ function execute(workspace: string, assertCurrent?: () => void): HttpTransport {
   return async ({ signal, body, headers, method, url }) => {
     if (signal?.aborted || url !== CODEX_REQUEST || method !== "POST" || headers.authorization)
       throw new Error("Codex needs a new reviewed request.");
-    const issue = await codexConnectionIssue(signal);
-    if (issue) throw new Error(issue);
+    const client = await checkAccount(signal);
+    if (typeof client === "string") throw new Error(client);
     assertCurrent?.();
     // Recheck the stop control and handling policy after the local sign-in check.
-    checkEgress({ workspace, channel: "provider", url, providerId: "codex" });
+    const blocked = codexRouteIssue(workspace);
+    if (blocked) throw new Error(blocked);
     signal?.throwIfAborted();
     const cwd = mkdtempSync(join(tmpdir(), "amc-codex-"));
     try {
-      const child = exec(installed, options, { cwd, env: environment(), maxBuffer: 256 * 1024, encoding: "buffer",
-        timeout: answerTimeoutMs, killSignal: "SIGKILL", signal });
+      client.assertCurrent?.();
+      const child = exec(client.executable, options, { cwd, env: client.env, windowsHide: true, shell: false,
+        maxBuffer: 256 * 1024, encoding: "buffer", timeout: answerTimeoutMs, killSignal: "SIGKILL", signal });
       // No task text on the command line or in a project directory.
       child.child.stdin?.on("error", () => child.child.kill("SIGKILL")).end(body);
       const { stdout } = await child;

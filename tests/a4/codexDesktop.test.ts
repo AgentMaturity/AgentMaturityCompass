@@ -2,17 +2,37 @@ import { afterEach, expect, test, vi } from "vitest";
 import { userInfo } from "node:os";
 import { existsSync } from "node:fs";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
-import { codexStation, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
+import { codexConnectionIssue, codexInstalled, codexStation, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { CODEX_REQUEST, CODEX_MODEL } from "../../src/llm/providers/codexTrialAdapter.js";
 
 const fixture = vi.hoisted(() => ({
   path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+  windows: false,
+  windowsPath: "C:\\Users\\Example User\\Codex Fixture\\bin\\codex.exe",
+  verified: true,
+  timeout: false,
+  changeDuringLogin: false,
+  changed: false,
   failAfterText: false,
   reply: false,
   login: "plan",
   launch: vi.fn()
 }));
-vi.mock("../../src/llm/providers/desktopRuntime.js", () => ({ bundledMacResources: () => "/test/Contents/Resources" }));
+vi.mock("../../src/llm/providers/desktopRuntime.js", () => ({
+  bundledMacResources: () => fixture.windows ? null : "/test/Contents/Resources",
+  bundledWindowsRuntime: () => fixture.windows
+}));
+vi.mock("../../src/llm/providers/codexWindows.js", () => ({
+  WINDOWS_CODEX_VERSION: "0.178.0",
+  windowsCodexCandidate: () => fixture.windows ? fixture.windowsPath : null,
+  checkWindowsCodex: async () => {
+    if (fixture.timeout) throw new DOMException("Private local diagnostic", "TimeoutError");
+    if (!fixture.verified) throw new Error("Private local diagnostic");
+    return { executable: fixture.windowsPath, assertCurrent: () => {
+      if (fixture.changed) throw new Error("Private local diagnostic");
+    } };
+  }
+}));
 vi.mock("node:fs", async original => {
   const fs = await original<typeof import("node:fs")>();
   return { ...fs, lstatSync: (path: string, ...args: []) => path === fixture.path ? { isFile: () => true } : fs.lstatSync(path, ...args) };
@@ -26,8 +46,9 @@ vi.mock("node:child_process", async original => {
     fixture.launch(file, args, options);
     if (file === "/usr/bin/codesign" && args.includes(fixture.path))
       return fixture.login === "code" ? Promise.reject(new Error("local diagnostic")) : Promise.resolve({ stdout: "", stderr: "" });
-    if (file !== fixture.path) throw new Error("Unexpected program");
+    if (file !== (fixture.windows ? fixture.windowsPath : fixture.path)) throw new Error("Unexpected program");
     if (args.join(" ") === "login status") {
+      if (fixture.changeDuringLogin) fixture.changed = true;
       if (fixture.login === "signed-out" || fixture.login === "failed") return Promise.reject(Object.assign(new Error("local diagnostic"),
         { code: 1, stdout: "", stderr: fixture.login === "failed" ? "Logged in using ChatGPT" : "Not logged in\n" }));
       if (fixture.login === "empty") return Promise.resolve({ stdout: "", stderr: "" });
@@ -55,6 +76,11 @@ vi.mock("node:child_process", async original => {
 });
 
 afterEach(async () => {
+  fixture.windows = false;
+  fixture.verified = true;
+  fixture.timeout = false;
+  fixture.changeDuringLogin = false;
+  fixture.changed = false;
   fixture.failAfterText = false;
   fixture.reply = false;
   fixture.login = "plan";
@@ -116,6 +142,64 @@ test.each([false, true])("the installed app gets one reviewed input and only a s
   expect(options.env).toEqual({ HOME: userInfo().homedir, PATH: "/usr/bin:/bin", LC_ALL: "C" });
   expect(options.cwd).toContain("amc-codex-");
   expect(existsSync(options.cwd)).toBe(false);
+});
+
+function windowsProfile() {
+  fixture.windows = true;
+  vi.stubEnv("HOME", userInfo().homedir);
+  vi.stubEnv("USERPROFILE", userInfo().homedir);
+  vi.stubEnv("SystemRoot", "C:\\Windows");
+}
+
+test("Windows preview uses only a checked executable and never forwards alternate settings", async () => {
+  windowsProfile();
+  vi.stubEnv("CODEX_HOME", "other");
+  vi.stubEnv("OPENAI_API_KEY", "fictional");
+  expect(codexInstalled()).toBe(true);
+  expect(fixture.launch).not.toHaveBeenCalled();
+  const send = codexTrialTransport(audioWorkspace());
+  const request = reviewedExample();
+  const response = await send(request);
+  expect(response.status).toBe(200);
+  await expect(send(request)).rejects.toThrow(/new reviewed/);
+  const launches = fixture.launch.mock.calls;
+  expect(launches.map(call => call[1][0])).toEqual(["login", "exec"]);
+  for (const [path, , options] of launches) {
+    expect(path).toBe(fixture.windowsPath);
+    expect(options.windowsHide).toBe(true);
+    expect(options.shell).not.toBe(true);
+    expect(options.env.USERPROFILE).toBe(userInfo().homedir);
+    expect(options.env.PATH).toBe("C:\\Windows\\System32");
+    expect(options.env).not.toHaveProperty("CODEX_HOME");
+    expect(options.env).not.toHaveProperty("OPENAI_API_KEY");
+  }
+  expect(launches[1]![1]).toContain("--ignore-user-config");
+});
+
+test("Windows refuses incompatible versions, changed files and other sign-in methods before sending", async () => {
+  windowsProfile();
+  fixture.verified = false;
+  expect(await codexConnectionIssue()).toContain("0.178.0");
+  expect(fixture.launch).not.toHaveBeenCalled();
+  fixture.verified = true;
+  fixture.login = "key";
+  expect(await codexConnectionIssue()).toContain("sign in with ChatGPT");
+  fixture.login = "plan";
+  fixture.launch.mockClear();
+  fixture.changeDuringLogin = true;
+  await expect(codexTrialTransport(audioWorkspace())(reviewedExample())).rejects.toThrow(/Codex/);
+  expect(fixture.launch.mock.calls.map(call => call[1][0])).toEqual(["login"]);
+  vi.stubEnv("USERPROFILE", "not my profile");
+  expect(codexInstalled()).toBe(false);
+});
+
+test("a Windows verification timeout offers a retry and cancellation keeps its own reason", async () => {
+  windowsProfile();
+  fixture.timeout = true;
+  expect(await codexConnectionIssue()).toContain("too long");
+  const stopped = new Error("User cancelled");
+  await expect(codexConnectionIssue(AbortSignal.abort(stopped))).rejects.toBe(stopped);
+  expect(fixture.launch).not.toHaveBeenCalled();
 });
 
 test("a changed review during the second Codex login check stops before a second send", async () => {

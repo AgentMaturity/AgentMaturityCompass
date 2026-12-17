@@ -137,7 +137,7 @@ function desktopChoices(providers, selected) {
 
 export function connectionOptions(provider, model, connection) {
   if (provider.id === "ondevice") return "<p><strong>Qwen3 4B</strong> runs on this Mac. No account, API key or download is needed. The model opens for this example and closes afterward.</p>";
-  if (provider.id === "codex") return "<p>Use the ChatGPT sign-in in Codex on this Mac. Check which account is open before you send. Use fictional details only. No key to copy.</p>";
+  if (provider.id === "codex") return "<p>Use the ChatGPT sign-in in Codex on this computer. Check which account is open before you send. Use fictional details only. No key to copy.</p>";
   if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "handoff") return "<p>Use your subscription in Claude, ChatGPT or another chat app. Copy the prompt yourself and bring a reply back to compare. AMC cannot enforce rules or verify a run in another app.</p>";
   if (provider.id === "stub") return "<p>AMC will repeat your example so you can check the record. No model, API key or payment is needed.</p>";
