@@ -95,6 +95,8 @@ export interface A4LiveFacts {
   readonly activeLocal: string[] | null;
   /** The ACTIVE local users holding the workspace role OWNER, by user id (implicit project owners); null when unreadable, absent when not read. */
   readonly localOwners?: readonly string[] | null;
+  /** From the same verified read as activeLocal. Never returned as part of the readiness response. */
+  readonly localRoles?: ReadonlyMap<string, readonly UserRole[]> | null;
   readonly hostPrincipals: number | null;
   readonly hostedRouter: boolean;
   readonly hostMode: boolean;
@@ -380,16 +382,45 @@ export function proposeNextAction(state: A4ReadinessState, stage: A4Stage, label
   const at = A4_STEPS.indexOf(state.project.step), explained = A4_STEPS.indexOf("explained");
   return at === explained ? { label } : at > explained ? { label: REDO_PROPOSAL } : null;
 }
+function projectDeciders(state: A4ReadinessState): Set<string> {
+  return new Set(state.members.filter((member) => member.roles.includes("approver") || member.roles.includes("owner")).map((member) => member.principalKey));
+}
+
 /**
- * A-4/A-5: who may decide a gate as roleRefusals and assertMember admit them, by key: approver or owner members (any workspace
+ * A-4/A-5: potential approver or owner members before checking the current gate (any workspace
  * role: generous) and the ACTIVE local workspace OWNERs (implicit owners). Null when unread, or with a host session live (a hosted
  * call has one): host roles are unread. ponytail: an OWNER of the host who is not signed in is not seen; read host memberships then.
  */
 export function localDeciders(state: A4ReadinessState, live: A4LiveFacts): Set<string> | null {
   if (live.localOwners == null || live.hostPrincipals !== 0) return null;
-  return new Set([...state.members.filter((member) => member.roles.includes("approver") || member.roles.includes("owner")).map((member) => member.principalKey),
-    ...live.localOwners.map((userId) => `LOCAL_USER:${userId}`)]);
+  return new Set([...projectDeciders(state), ...live.localOwners.map((userId) => `LOCAL_USER:${userId}`)]);
 }
+/** Preview the people who could still vote. Keep votes already counted against the request, using the roles recorded then. */
+export function reviewerAvailability(state: A4ReadinessState, live: A4LiveFacts, options: {
+  regulated: boolean; excluded: ReadonlySet<string>; rolesAllowed: readonly string[]; requiredReviews: readonly A4RequiredReview[];
+  gate?: A4GateStatus;
+}): { eligible: number | null; missingRoleVotes: UserRole[] } {
+  const { excluded, rolesAllowed, requiredReviews, gate, regulated } = options;
+  // A regulated project needs explicit members. The local check cannot speak for host sessions on other projects.
+  const candidates = regulated ? projectDeciders(state) : localDeciders(state, live);
+  // A request that already has a host vote stays bound to that source even after the host session ends.
+  if (!candidates || !live.localRoles || gate?.counted.some((row) => row.auth_source !== "LOCAL_USER"))
+    return { eligible: null, missingRoleVotes: [] };
+  const missing = new Set<UserRole>();
+  for (const review of requiredReviews) if (review.kind === "role_vote" && review.role) missing.add(review.role);
+  const voted = new Set(gate ? state.decisions.filter((decision) => decision.gate_id === gate.row.gate_id).map((decision) => decision.approver_key) : []);
+  const permitted: readonly string[] = ROLE_CLASSES.approver[1];
+  let eligible = gate?.approvals ?? 0;
+  for (const key of candidates) {
+    if (excluded.has(key) || voted.has(key)) continue;
+    const roles = live.localRoles.get(key);
+    if (!roles?.some((role) => permitted.includes(role)) || !roles.some((role) => rolesAllowed.includes(role))) continue;
+    eligible++;
+    for (const role of roles) missing.delete(role);
+  }
+  return { eligible, missingRoleVotes: [...missing] };
+}
+
 /**
  * Whether the one ACTIVE local user self-approves (design §5.3; a stage gate's exclusions then do not bar them), regulated status
  * aside: a regulated project (an unstated risk tier too) has SOD_VIOLATION, and adding a user before the tier is stated ends self-approval.
@@ -472,7 +503,7 @@ function governanceItems(state: A4ReadinessState, query: A4ReadinessQuery, gates
     nextAction: { label: `Required on this gate: ${pending.map((entry) => entry.label).join("; ")}` } }) : item("gate.required_reviews", "READY"));
   const stale = open.some((gate) => gate.counted.length < state.decisions.filter((decision) => decision.gate_id === gate.row.gate_id).length);
   items.push(stale ? item("approvals.fresh", "WAITING", { kind: "evidence_stale", reasonCodes: ["GATE_STALE"], mandatory: false }) : item("approvals.fresh", "READY", { mandatory: false }));
-  items.push(sodItem(state, open, regulated, deciders, solo));
+  items.push(sodItem(state, open, regulated, live, solo));
   if (query.stage === "activate") items.push(lineageItem(state, query, regulated));
   return items;
 }
@@ -544,24 +575,28 @@ function effectsItem(state: A4ReadinessState, lost: readonly string[]): A4Readin
 
 /**
  * The gate-derived SoD view: a regulated gate that the member set cannot satisfy waits with SOD_VIOLATION (design §5.3). A-5:
- * elsewhere a PENDING gate its deciders (localDeciders less its requester, authors and builders; one self-approving user counts
- * once) cannot bring to quorum waits with QUORUM_UNREACHABLE, a warning progress never refuses on (allowedFor).
+ * A PENDING gate too few eligible people can approve or whose required role has no voter warns with QUORUM_UNREACHABLE.
+ * This guidance never changes the decision rules or invalidates an existing approval (allowedFor).
  */
-function sodItem(state: A4ReadinessState, open: readonly A4GateStatus[], regulated: boolean, deciders: ReadonlySet<string> | null, solo: boolean): A4ReadinessItem {
+function sodItem(state: A4ReadinessState, open: readonly A4GateStatus[], regulated: boolean, live: A4LiveFacts, solo: boolean): A4ReadinessItem {
   const selfApproved = open.some((gate) => gate.counted.some((decision) => decision.self_approved === 1));
   for (const gate of open) {
     const excluded = new Set<string>(parseJson(gate.row.excluded_keys_json) as string[] ?? []);
-    const eligible = state.members.filter((member) => (member.roles.includes("approver") || member.roles.includes("owner")) && !excluded.has(member.principalKey));
-    if (regulated && new Set(eligible.map((member) => member.principalKey)).size < gate.required) {
-      return item("sod", "WAITING", { kind: "sod_violation", reasonCodes: ["SOD_VIOLATION"],
-        nextAction: { label: "Add a second member (`amc user add` or a host membership), then re-request the gate", command: "amc user add" } });
-    }
-    const reachable = deciders === null ? null : solo ? deciders.size : [...deciders].filter((key) => !excluded.has(key)).length;
-    if (!regulated && gate.status === "PENDING" && reachable !== null && reachable < gate.required) {
-      return item("sod", "WAITING", { kind: "sod_violation", reasonCodes: [QUORUM_UNREACHABLE, `ELIGIBLE:${reachable}`, `REQUIRED:${gate.required}`],
-        nextAction: addApprovers(state.project.project_id, `This gate can reach ${reachable} of the ${gate.required} approvals it needs: add approvers as project `
-          + "members (a new user first needs `amc user add`); adding one supersedes the gate, so request it again") });
-    }
+    const shortOfMembers = regulated && [...projectDeciders(state)].filter((key) => !excluded.has(key)).length < gate.required;
+    if (!shortOfMembers && gate.status !== "PENDING") continue;
+    const { eligible, missingRoleVotes } = reviewerAvailability(state, live, {
+      regulated, excluded: !regulated && solo ? new Set<string>() : excluded,
+      gate, rolesAllowed: gate.request.rolesAllowed, requiredReviews: pendingReviews(state, gate)
+    });
+    // Structural separation of duties still holds. Only display counts when the live evidence supports them.
+    if (!shortOfMembers && (eligible === null || (eligible >= gate.required && !missingRoleVotes.length))) continue;
+    const counts = eligible === null ? [] : [`ELIGIBLE:${eligible}`, `REQUIRED:${gate.required}`];
+    const need = shortOfMembers ? "Add an eligible reviewer to this project, then ask for approval again."
+      : missingRoleVotes.length ? `This gate still needs a vote from ${missingRoleVotes.join(" and ")}.`
+      : `This gate can reach ${eligible} of the ${gate.required} approvals it needs.`;
+    return item("sod", "WAITING", { kind: "sod_violation",
+      reasonCodes: [shortOfMembers ? "SOD_VIOLATION" : QUORUM_UNREACHABLE, ...counts, ...missingRoleVotes.map((role) => `ROLE_MISSING:${role}`)],
+      nextAction: addApprovers(state.project.project_id, `${need} Check access in Users or add an eligible reviewer in Members. Adding someone cancels this request.`) });
   }
   return item("sod", "READY", { kind: selfApproved ? "self_approved" : null,
     reasonCodes: selfApproved ? ["SOD_DEGRADED_SINGLE_USER", "REVIEW_NOT_INDEPENDENT"] : ["REVIEW_NOT_INDEPENDENT"] });

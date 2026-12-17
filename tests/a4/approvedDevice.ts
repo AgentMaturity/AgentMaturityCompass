@@ -15,7 +15,7 @@ import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { invoiceRequest } from "./invoiceRequest.js";
 import type { Journey } from "./a4Journey.js";
 
-async function packagedStudio(app: string, workspace: string) {
+export async function packagedStudio(app: string, workspace: string) {
   const runtime = join(app, "Contents/Resources/runtime");
   const { HOME, AMC_HOME, AMC_VAULT_PASSPHRASE, AMC_CONTROL_CHECKPOINT_DIR } = process.env;
   if (!HOME || !AMC_HOME || !AMC_VAULT_PASSPHRASE || !AMC_CONTROL_CHECKPOINT_DIR || join(HOME, "../workspace") !== workspace)

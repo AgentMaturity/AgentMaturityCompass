@@ -7,7 +7,7 @@
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { authorsOf, buildersOf } from "./a4SoD.js";
 import { gateQuorum } from "./a4GateRequest.js";
-import { isRegulated, localDeciders, type A4ReadinessQuery, type A4ReadinessState } from "./a4Readiness.js";
+import { isRegulated, reviewerAvailability, type A4ReadinessQuery, type A4ReadinessState } from "./a4Readiness.js";
 import type { A4Principal, A4ReadinessV1 } from "./a4Schema.js";
 import { reviewRefusals } from "./assembleBuild.js";
 
@@ -29,11 +29,11 @@ function nextGateOf(state: A4ReadinessState, query: A4ReadinessQuery, readiness:
   const principal: A4Principal | null = query.principal;
   const excluded = new Set([...authorsOf(state.chain, { gate, revisionNo: project.revision_no }),
     ...(gate === "completion" ? buildersOf(state.chain, project.revision_no) : [])]);
-  const regulated = isRegulated(state, query.floor);
-  const deciders = regulated ? new Set(state.members.filter((member) => member.roles.includes("approver") || member.roles.includes("owner")).map((member) => member.principalKey))
-    : localDeciders(state, query.live);
-  const eligible = principal === null || deciders === null ? null : readiness.selfApprovalAllowed ? deciders.size : [...deciders].filter((key) => !excluded.has(key)).length;
-  return { gate, required, rolesAllowed: [...rolesAllowed], roleVote, eligible };
+  const { eligible, missingRoleVotes } = principal ? reviewerAvailability(state, query.live, {
+    regulated: isRegulated(state, query.floor), excluded: readiness.selfApprovalAllowed ? new Set<string>() : excluded,
+    rolesAllowed, requiredReviews: rule.requiredReviews
+  }) : { eligible: null, missingRoleVotes: [] };
+  return { gate, required, rolesAllowed: [...rolesAllowed], roleVote, eligible, ...(missingRoleVotes.length ? { missingRoleVotes } : {}) };
 }
 
 /** Readiness as the console reads it: `nextGate`, and Review held while a build session of this caller's is still open. */

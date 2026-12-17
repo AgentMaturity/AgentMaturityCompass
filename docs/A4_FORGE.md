@@ -470,20 +470,22 @@ files read unsigned until that verifier admits the pinned notary.
   who may decide (workspace OWNERs, or project members with the approver role): both with APPROVER or OWNER for the
   `WRITE_HIGH` and `DEPLOY` gates, both with OWNER or AUDITOR for Adapt completion, one of them an AUDITOR (for example
   one OWNER and one user with both APPROVER and AUDITOR). With fewer, a gate cannot reach its quorum before it expires.
-  While a gate waits for approvals and the people who may decide it, less its requester, authors and builders, are
-  fewer than its quorum, the `sod` item reads WAITING with `QUORUM_UNREACHABLE`, `ELIGIBLE:<n>` and `REQUIRED:<m>` on a
-  non-regulated project too, and the next action names the members command. It is a warning: completing a gate whose
-  quorum is met is never refused on it. In a single-user workspace self-approval lets the one user count once, so
-  there it warns only on a gate that needs more than one approval. The count is generous: every member with the
-  `approver` or `owner` role counts, whatever their workspace roles and the gate's roles, so it can miss a shortfall.
-  It counts local users only: with a live host (WORKSPACE_ROUTER) session or on a call through the hosted router it is
-  not made, since readiness cannot read host users' roles, and a host OWNER who is not signed in is not counted.
-  Studio's readiness (`GET …/readiness`, `GET …/projects/<id>`) also carries `nextGate` before the stage's gate is
-  requested: its `required` approvals, `rolesAllowed`, the `roleVote` one approver must hold (AUDITOR at Adapt's
-  completion) and `eligible`, the same count made as if an author of the revision asks, so an approver who opens the page
-  before the request still counts (members only on a regulated project).
-  It is guidance for the panel, never a rule: the request records its own quorum, and nothing about who may approve
-  changes.
+  Before you ask, AMC checks which active accounts can approve with their current workspace roles. It excludes
+  authors and builders as the step requires. It also checks whether anyone eligible holds each required role. Two
+  owners who lack the auditor role cannot finish **Fit it to your rules** by themselves. In **Users**, an owner can
+  check a person's access. In **Members**, they can invite a suitable reviewer. Adding a member cancels the open
+  request. Ask again after adding the person.
+
+  Studio returns these counts in `nextGate` on `GET …/readiness` and `GET …/projects/<id>`. It gives the required count,
+  allowed roles, required role vote, eligible count and any `missingRoleVotes`. The preview assumes an author will ask.
+  On regulated projects AMC checks explicit local members. On other projects it includes implicit local owners and
+  counts a solo self-approval once where allowed. If it cannot establish the count, for example because host sessions
+  may qualify, `eligible` is null.
+
+  While a request is open, the `sod` item can report `QUORUM_UNREACHABLE`, `ELIGIBLE:<n>`, `REQUIRED:<m>` and
+  `ROLE_MISSING:<role>`. The count includes approvals already recorded. Changing the role of a previous voter cannot
+  supply a second vote. The warning guides the person taking the next step. AMC checks the actual request and each
+  decision separately. A regulated request without enough eligible project members still stops for separation of duties.
 
 ### The single-user rule
 

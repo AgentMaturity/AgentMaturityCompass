@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSession, initUsersConfig } from "../../src/auth/authApi.js";
+import { createSession, initUsersConfig, revokeUser, setUserRoles } from "../../src/auth/authApi.js";
 import { registerA4Commands } from "../../src/cli-a4-commands.js";
 import * as start from "../../src/console/assets/a4Start.js";
 import * as who from "../../src/console/assets/a4Who.js";
@@ -162,6 +162,57 @@ describe("an approval the project's people cannot reach is said before anyone as
     const how = start.approverHowTo("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
     expect(how).toContain("private window on this one");
     expect(how).toContain("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
+  });
+
+  test("the preview and an open request count only people who can approve with their current workspace roles", async () => {
+    const { workspace, owner, alice, bob } = a4Workspace();
+    const p = await A4Project.create(workspace, owner);
+    await p.addMember(owner, alice);
+    await p.addMember(owner, bob);
+    const access = (roles: ("OPERATOR" | "APPROVER" | "AUDITOR")[]) => setUserRoles({ workspace, username: "alice", roles });
+    const check = async () => (await p.get(owner, "/readiness?stage=aspire")).body.data!;
+    const shortage = async () => ((await check()).items as Array<{ id: string; reasonCodes: string[] }>).find((row) => row.id === "sod")!.reasonCodes;
+    await p.proposeAspire();
+    revokeUser({ workspace, username: "bob" });
+    access(["OPERATOR"]);
+    expect((await check()).nextGate).toMatchObject({ eligible: 0 });
+    access(["AUDITOR"]);
+    expect((await check()).nextGate).toMatchObject({ eligible: 0, rolesAllowed: ["APPROVER", "OWNER"] });
+    access(["APPROVER"]);
+    expect((await check()).nextGate).toMatchObject({ eligible: 1 });
+    const gate = await p.openGate(owner);
+    access(["OPERATOR"]);
+    expect(await shortage()).toEqual(["QUORUM_UNREACHABLE", "ELIGIBLE:0", "REQUIRED:1"]);
+    expect((await p.decide(alice, gate)).status).toBe(403);
+    access(["APPROVER"]);
+    expect(await shortage()).not.toContain("QUORUM_UNREACHABLE");
+    expect((await p.decide(alice, gate)).status).toBe(201);
+  });
+
+  test("a missing auditor is visible even when there are two owners who can vote", () => {
+    const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), allowed: { addMember: { allowed: true } } },
+      { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 2, missingRoleVotes: ["AUDITOR"] } });
+    const m = move(c);
+    expect(m.now).toContain("No eligible reviewer can provide the required AUDITOR vote");
+    expect(m.now).toContain("Users");
+    expect(m.people).toBe(true);
+    expect(m.act?.href).toBe("./users");
+    expect(m.now).not.toContain("Add 1 person");
+  });
+
+  test("a recorded vote does not count as another available reviewer", () => {
+    const gate = { gateId: "g4", status: "PENDING", approvals: 1, required: 2, request: { rolesAllowed: ["APPROVER", "OWNER"] },
+      decisions: [{ username: "sam", decision: "APPROVE_EXECUTE" }] };
+    const c = ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [gate], me: { roles: ["APPROVER"] } },
+      { gates: { completion: gate }, items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"] }] });
+    expect(move(c).now).toContain("1 approval recorded. Nobody else here can approve it yet.");
+    expect(start.renderWhoApproves(c as never, gate)).toContain("0 other reviewers can approve");
+  });
+
+  test("an available request includes the number of reviewers before the user sends it", () => {
+    const choice = move(ctx({}, { nextGate: { gate: "direction", required: 2, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 3 } }));
+    expect(choice.now).toContain("2 reviewers");
+    expect(choice.act?.press).toBe("request-direction");
   });
 
   test("Studio's readiness carries the next gate's quorum before it is requested", async () => {

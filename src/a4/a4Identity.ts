@@ -190,7 +190,12 @@ export function memberCandidates(workspace: string, hostMode: boolean, now = Dat
  * Distinct live host principals and the ACTIVE local user ids, the inputs `deriveSelfApprovalAllowed` reads, and those
  * holding the workspace role OWNER (implicit project owners, as assertMember admits them); null when unreadable.
  */
-export function principalPopulation(workspace: string, now = Date.now()): { activeLocal: string[] | null; localOwners: string[] | null; hostPrincipals: number | null } {
+export function principalPopulation(workspace: string, now = Date.now()): {
+  activeLocal: string[] | null;
+  localOwners: string[] | null;
+  localRoles: ReadonlyMap<string, readonly UserRole[]> | null;
+  hostPrincipals: number | null;
+} {
   let active: ReturnType<typeof listUsers> | null;
   try {
     active = listUsers(workspace).filter((user) => user.status === "ACTIVE");
@@ -199,6 +204,7 @@ export function principalPopulation(workspace: string, now = Date.now()): { acti
   }
   const sessions = liveRouterSessions(workspace, now);
   return { activeLocal: active?.map((user) => user.userId) ?? null, localOwners: active?.filter((user) => user.roles.includes("OWNER")).map((user) => user.userId) ?? null,
+    localRoles: active === null ? null : new Map(active.map((user) => [`LOCAL_USER:${user.userId}`, user.roles])),
     hostPrincipals: sessions === null ? null : new Set(sessions.map((record) => record.userId)).size };
 }
 

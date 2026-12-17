@@ -2673,6 +2673,13 @@
               ],
               "type": "string"
             },
+            "missingRoleVotes": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
             "required": {
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991,

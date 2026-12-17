@@ -318,10 +318,12 @@ function gateMove(ctx, kind) {
   }
   if (status === "PENDING") {
     const sod = codesOf(readiness, "sod");
-    if (sod.includes("QUORUM_UNREACHABLE")) {
+    if (sod.includes("QUORUM_UNREACHABLE") || sod.includes("SOD_VIOLATION")) {
       const auditor = codesOf(readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
-      return peopleMove(ctx, { required: Number(prefixed(sod, "REQUIRED:")[0] ?? gate.required), eligible: Number(prefixed(sod, "ELIGIBLE:")[0] ?? 0),
-        rolesAllowed: list(gate.request?.rolesAllowed), roleVote: auditor ? "AUDITOR" : null, open: true });
+      const count = prefixed(sod, "ELIGIBLE:")[0];
+      if (count === undefined) return { now: "This step needs more eligible project members. Ask a workspace owner to review the Members card." };
+      return peopleMove(ctx, { required: Number(prefixed(sod, "REQUIRED:")[0] ?? gate.required), eligible: Number(count), recorded: gate.approvals ?? 0,
+        missingRoleVotes: prefixed(sod, "ROLE_MISSING:"), rolesAllowed: list(gate.request?.rolesAllowed), roleVote: auditor ? "AUDITOR" : null, open: true });
     }
     const excluded = typeof me?.userId === "string" && list(gate.excludedKeys).some((key) => String(key).endsWith(`:${me.userId}`));
     // Alone on a practice project the excluded author may approve: Studio records it as self-approved (A4 single-user rule).
@@ -347,7 +349,7 @@ function gateMove(ctx, kind) {
   if (status === "DENIED") return { now: "This revision was denied. Change an answer under Ask and save it to start a new revision.", act: { label: "Change an answer", focus: "form[data-a4-answers] textarea" } };
   // Before asking: an approval the project's people cannot reach is said first, with the form that adds them (Studio's nextGate preview).
   const next = readiness?.nextGate;
-  if (next && next.gate === kind && Number.isSafeInteger(next.eligible) && next.eligible < next.required) return peopleMove(ctx, { ...next, open: false });
+  if (next && next.gate === kind && Number.isSafeInteger(next.eligible) && (next.eligible < next.required || list(next.missingRoleVotes).length)) return peopleMove(ctx, { ...next, open: false });
   // Alone, an acknowledgement only meets a second refusal: the words match amc a4 readiness and Studio's refusal (a4Words).
   if (codesOf(readiness, "sod.self_provisioned").includes("NO_SECOND_APPROVER") && list(readiness?.allowed?.requestGate?.reasonCodes).includes("sod.self_provisioned")) {
     return addReviewer(ctx);
@@ -382,8 +384,10 @@ function gateMove(ctx, kind) {
   const cardStep = list(ctx.allowed?.progress?.reasonCodes).find((value) => ITEM_ACTIONS[value] && itemOf(readiness, value)?.status !== "READY");
   if (cardStep) return { now: `Before asking for approval: ${itemOf(readiness, cardStep)?.nextAction?.label ?? cardStep}.`,
     why: "Do this first. Doing it after the approval would cancel the approvals already given.", act: { label: ITEM_ACTIONS[cardStep][0], press: ITEM_ACTIONS[cardStep][1] } };
-  return { now: kind === "direction" ? "Check the plan and the access your agent needs. When it looks right, ask for approval."
-    : "Check the work and the review. When they look right, ask for sign-off.",
+  const count = next?.gate === kind && Number.isSafeInteger(next?.required)
+    ? ` This step needs ${next.required} ${next.required === 1 ? "reviewer" : "reviewers"}${next.roleVote ? `, including one with the ${next.roleVote} role` : ""}.` : "";
+  return { now: (kind === "direction" ? "Check the plan and the access your agent needs. When it looks right, ask for approval."
+    : "Check the work and the review. When they look right, ask for sign-off.") + count,
     act: { label: requestApprovalLabel(kind), press: `request-${kind}` } };
 }
 
@@ -397,18 +401,26 @@ function addReviewer(ctx) {
 }
 
 /** Adding anyone ends solo self-approval. Count the other people the step will then need. */
-function peopleMove(ctx, { required, eligible, rolesAllowed = [], roleVote, open }) {
+function peopleMove(ctx, { required, eligible, recorded = 0, rolesAllowed = [], roleVote, missingRoleVotes, open }) {
   const solo = ctx.readiness?.selfApprovalAllowed === true;
-  const more = Math.max(solo ? required : required - eligible, 1);
+  const more = Math.max(solo ? required : required - eligible, 0);
   const owner = canInvite(ctx);
+  const missing = list(missingRoleVotes);
+  const available = Math.max(eligible - recorded, 0);
+  const gap = (recorded ? `${recorded} ${recorded === 1 ? "approval" : "approvals"} recorded. ` : "")
+    + (missing.length ? `No eligible reviewer can provide the required ${missing.join(" or ")} vote. ` : "")
+    + (available > 0 && !solo ? (missing.length ? "" : `Only ${available} can approve it now. `) : "Nobody else here can approve it yet. ");
+  const how = missing.length ? (owner ? "Review who can approve in Users. You can also invite another reviewer." : "Ask a workspace owner to check access in Users.")
+    : owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them.";
   const now = `This approval needs ${required} ${required === 1 ? "person" : "different people"} other than whoever wrote, built or asked for this step`
-    + `${roleVote ? `, and one of them must hold the ${roleVote} role` : ""}. ${eligible > 0 && !solo ? `Only ${eligible} can approve it now. ` : "Nobody else here can approve it yet. "}`
-    + (owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them.")
+    + `${roleVote ? `, and one of them must hold the ${roleVote} role` : ""}. ${gap}${how}`
     + (list(rolesAllowed).length ? ` Each reviewer needs ${rolesAllowed.join(" or ")}.` : "")
     + (required === 1 ? " Later steps need two reviewers." : "");
   const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
-    open ? "Adding a person cancels this request: ask for the approval again once they are added." : ""].filter(Boolean).join(" ");
-  return owner ? { now, ...(why ? { why } : {}), people: true, act: { label: "Add a person", focus: '.a4-start [name="inviteUsername"]' } } : { now, ...(why ? { why } : {}) };
+    open ? "Adding a person cancels this request. Ask for approval again after adding them." : ""].filter(Boolean).join(" ");
+  const act = missing.length ? { label: "Review access in Users", href: "./users" }
+    : { label: "Add a person", focus: '.a4-start [name="inviteUsername"]' };
+  return { now, ...(why ? { why } : {}), ...(owner ? { people: true, act } : {}) };
 }
 
 /** The primary action: one button (or link) per screen; a4.js moves to or presses the page control it names. */
@@ -431,13 +443,14 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
   const approved = list(gate.decisions).filter((decision) => String(decision.decision).startsWith("APPROVE")).map((decision) => decision.username);
   const auditor = codesOf(ctx.readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
   const short = prefixed(codesOf(ctx.readiness, "sod"), "ELIGIBLE:")[0];
+  const remaining = Math.max(0, Number(short) - (gate.approvals ?? approved.length));
   // Alone, one self-approval meets a one-approval gate; a gate that needs more says what the person's own approval does instead.
   const who = selfApproves(ctx.readiness, required) ? `${esc(SELF_APPROVE)} Self-approval counts once.` : ctx.readiness?.selfApprovalAllowed === true
     ? esc(selfCountsOnce(required)) : `${SOD}${excluded.length ? `: ${excluded.map(esc).join(", ")} cannot approve this one` : ""}.`;
   return `<div class="a4-who"><p><strong>Who must approve:</strong> ${esc(required ?? "?")} ${required === 1 ? "person" : "different people"} with the workspace role
     ${roles.length ? roles.map(code).join(" or ") : "that the approval policy names"}${auditor ? ", one of them holding AUDITOR" : ""}, who are members of this project
     (workspace owners count). ${who}</p>
-    <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${short !== undefined && !formShown ? ` Studio counts ${esc(short)} person(s) who could still approve.` : ""}</p>
+    <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${short !== undefined && !formShown ? ` ${esc(remaining)} other ${remaining === 1 ? "reviewer" : "reviewers"} can approve.` : ""}</p>
     ${formShown ? "" : `<p class="muted">Need another reviewer? A workspace owner can invite them on the Members card or check their access in Users.
     Adding a member cancels this request. Ask for approval again after adding them. ${NOT_INDEPENDENT}.</p>`}</div>`;
 }

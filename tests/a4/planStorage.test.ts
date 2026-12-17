@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { setUserRoles } from "../../src/auth/authApi.js";
 import { activeControlPlan } from "../../src/catalog/compiler/activate.js";
 import { assertStorageAdmission, checkEgress, checkScopedEgress, EgressBlocked } from "../../src/residency/checkEgress.js";
 import { initDestinationRegistry, loadDestinationRegistrySnapshot } from "../../src/residency/destinationRegistry.js";
@@ -23,6 +24,31 @@ async function financeProject(job: Record<string, unknown> = {}) {
   await j.build("adapt", []);
   return j;
 }
+
+test("Adapt reserves a vote for an eligible auditor before and during a request, keeping the other recorded approval", async () => {
+  const j = await financeProject();
+  const { workspace, alice, bob, audrey } = j.t;
+  const check = async () => (await j.p.get(alice, "/readiness?stage=adapt")).body.data!;
+  const auditor = (enabled: boolean) => setUserRoles({ workspace, username: "audrey", roles: enabled ? ["AUDITOR"] : ["APPROVER"] });
+  auditor(false);
+  const preview = await check();
+  expect(preview.nextGate).toMatchObject({ required: 2, eligible: 2, roleVote: "AUDITOR", missingRoleVotes: ["AUDITOR"] });
+  expect(JSON.stringify(preview)).not.toContain("localRoles");
+  auditor(true);
+  expect((await check()).nextGate).toMatchObject({ required: 2, eligible: 3 });
+  expect((await check()).nextGate).not.toHaveProperty("missingRoleVotes");
+  const gate = await j.p.openGate(alice, "adapt", "completion");
+  expect((await j.p.decide(bob, gate)).status).toBe(201);
+  auditor(false);
+  expect((await j.item("sod", "adapt"))?.reasonCodes).toContain("ROLE_MISSING:AUDITOR");
+  // Bob's approval is already recorded. Giving him a second role cannot supply a second vote.
+  setUserRoles({ workspace, username: "bob", roles: ["OWNER", "AUDITOR"] });
+  expect((await j.item("sod", "adapt"))?.reasonCodes).toContain("ROLE_MISSING:AUDITOR");
+  auditor(true);
+  expect((await j.item("sod", "adapt"))?.reasonCodes).not.toContain("QUORUM_UNREACHABLE");
+  expect((await j.p.decide(audrey, gate)).status).toBe(201);
+  expect((await j.p.gate(alice, gate.gateId)).status).toBe("QUORUM_MET");
+});
 
 test("the owner can set up the first local destination and the normal completion still needs two other reviewers", async () => {
   const j = await financeProject();
@@ -97,6 +123,11 @@ test("existing storage and provider names stay usable beside a reserved Mac dest
 
 
 const packagedApp = process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED && process.env.AMC_PREVIEW_TEST_APP;
+if (packagedApp && process.env.AMC_PREVIEW_TEST_INVITES === "1") test("the installed Mac app keeps the audit choice separate for each invitation", async () => {
+  const { installedInvites } = await import("./installedInvite.js");
+  await installedInvites(packagedApp);
+}, 240_000);
+
 if (packagedApp) test("the installed Mac app completes a reviewed local example with a signed run summary", async () => {
   const { installedExample } = await import("./approvedDevice.js");
   const agent = "Invoice helper. Write one sentence asking the reviewer to check a repeated item. Begin with Please check. Give the invoice ID and the item.";

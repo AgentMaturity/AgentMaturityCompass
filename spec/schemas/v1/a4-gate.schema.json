@@ -716,6 +716,13 @@
           "minLength": 1,
           "type": "string"
         },
+        "planReview": {
+          "enum": [
+            "catalog",
+            "project"
+          ],
+          "type": "string"
+        },
         "requestedMode": {
           "enum": [
             "SIMULATE",
