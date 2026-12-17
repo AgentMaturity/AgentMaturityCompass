@@ -142,6 +142,51 @@ async function idle(s: NativeTaskService, id: string, who = actor): Promise<Nati
   }
 }
 
+test("an owner revoked while a required lease is being issued leaves a cancelled claim with no send", async () => {
+  const { createNativeTaskService } = await import("../src/studio/nativeTaskService.js");
+  const { addUser, initUsersConfig, revokeUser } = await import("../src/auth/authApi.js");
+  const { activateStorageFixturePlan } = await import("./helpers/activateStorageFixturePlan.js");
+  const leases = await import("../src/leases/delegatedLease.js");
+  const { taskQueue, queueTerminal } = await import("../src/studio/taskQueueStore.js");
+  const password = randomUUID();
+  initUsersConfig({ workspace: root, username: "operator", password });
+  const other = addUser({ workspace: root, username: "colleague", password, roles: ["OWNER"] });
+  const owner = { agentId: "default", principalId: "session:LOCAL_USER:" + other.userId, demo: false };
+  const policy = defaultToolsConfig();
+  policy.tools.allowedTools = [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }];
+  initToolsConfig(root, policy);
+  initBudgets(root, "default");
+  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+  openSessionEventStore(root, "sqlite").close();
+  activateStorageFixturePlan(root);
+  const queue = taskQueue(root);
+  const s = createNativeTaskService({ workspace: root, credentialsHome: credentialHome,
+    environment: { HOME: credentialHome, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: pass, AMC_TRUST_WORKSPACE: "1", AMC_DETACHED_TASKS: "1" } });
+  services.push(s);
+  const { scope } = await s.configuration(owner);
+  expect(scope.ready, scope.message).toBe(true);
+  // Coordinate revocation precisely at the lease boundary. The real issuer must still check the owner.
+  const issue = leases.issueSessionLease;
+  let claimed = false;
+  const issuing = vi.spyOn(leases, "issueSessionLease").mockImplementationOnce(request => {
+    claimed = !!request.workOrderId && queue.read(request.workOrderId)?.state === "CLAIMED";
+    revokeUser({ workspace: root, username: other.username });
+    return issue(request);
+  });
+  try {
+    const accepted = await s.start(owner, { ...input(), tools: "workspace", toolsDigest: scope.digest!, detached: true });
+    await expect.poll(() => {
+      const head = queue.read(accepted.taskId);
+      return !!head && queueTerminal(head.state);
+    }, { timeout: 30_000, interval: 400 }).toBe(true);
+    expect(claimed).toBe(true);
+    expect(issuing).toHaveBeenCalledTimes(1);
+    expect(issuing.mock.results[0]?.type).toBe("throw");
+    expect(queue.read(accepted.taskId)).toMatchObject({ state: "CANCELLED", reason: "AUTHORITY_REVOKED", teardown: "not-started" });
+    expect(rows().some(row => row.event_type === "request/header")).toBe(false);
+  } finally { issuing.mockRestore(); }
+}, 90_000);
+
 test("Studio refuses invalid tool choices before starting or signing a task", async () => {
   const policy = defaultToolsConfig();
   policy.tools.allowedTools = [{ name: "fs.read", actionClass: "READ_ONLY" }];

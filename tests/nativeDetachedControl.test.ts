@@ -38,6 +38,7 @@ test("an owner can stop a background task, and revoking another owner or stoppin
     await wait(revoked);
     expect(queue.read(revoked)?.reason).toBe("AUTHORITY_REVOKED");
     const stopped = await start("owner");
+    await expect.poll(() => queue.read(stopped)?.state, { interval: 30, timeout: 15_000 }).toBe("CLAIMED");
     await activateKillSwitch({ workspace: f.workspace, issuedBy: "fixture-owner", reason: "test worker stop", incidentId: null,
       scope: { kind: "agent", id: "default" }, mode: "stop_all" });
     await wait(stopped);
@@ -47,8 +48,10 @@ test("an owner can stop a background task, and revoking another owner or stoppin
     for (const task of [id, revoked, stopped]) {
       const head = queue.read(task);
       expect(head?.state).toBe("CANCELLED");
-      expect(head?.teardown).toBeTruthy();
-      if (head?.sessionId) expect(f.history(head.sessionId).events.some(e => e.event_type === "request/header")).toBe(false);
+      if (head?.sessionId) {
+        expect(["released", "sealed"]).toContain(head.teardown);
+        expect(f.history(head.sessionId).events.some(e => e.event_type === "request/header")).toBe(false);
+      } else expect(head?.teardown).toBe("not-started");
     }
   } finally { await f.close(); }
 }, 120_000);

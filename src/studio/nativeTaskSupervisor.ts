@@ -142,12 +142,15 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   // A worker may spend several seconds starting. Losing authority in that window
   // must enter the same signed cancellation and teardown path as a queued stop.
   // A claim never covers a new prompt after authority has been withdrawn.
-  function requireClaimAuthority(d: NativeTaskDescriptor, head: QueueHead): void {
-    try { admitDispatch(d, head); }
-    catch (error) {
+  function authorized(d: NativeTaskDescriptor, head: QueueHead): boolean {
+    try { admitDispatch(d, head); return true; }
+    catch {
       if (!closing) store.advance(head, "CANCELLING", { reason: "AUTHORITY_REVOKED" });
-      throw error;
+      return false;
     }
+  }
+  function requireClaimAuthority(d: NativeTaskDescriptor, head: QueueHead): void {
+    if (!authorized(d, head)) no("This claim is no longer authorized.");
   }
   function beforeSend(d: NativeTaskDescriptor) {
     const head = checked(d);
@@ -282,6 +285,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
         if (status?.writer.state === "released" && unsentText(current, after, status) && !unresolved(workspace, current))
           return interrupt(after, current, "START_DEFERRED");
       }
+      // Lease issuance can detect revocation before beforeSend runs. Recheck only the
+      // still-owned claim after teardown. Preserve ordinary failures and shutdown deferral.
+      if (!closing && after.state === "CLAIMED" && !authorized(current, after)) return;
       if (after.state === "RUNNING") interrupt(after, current, "WORKER_INTERRUPTED");
       else finish(after, current, "FAILED", "START_REFUSED");
     }
@@ -306,9 +312,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     }
     // The pilot switch affects dispatch only. A previously requested stop must still reach a recorded teardown.
     if (!enabled) { pending.delete(id); return; }
-    try { admitDispatch(d, head); }
-    catch {
-      store.advance(head, "CANCELLING", { reason: "AUTHORITY_REVOKED" });
+    if (!authorized(d, head)) {
       if (mine && hooks.active(id)?.client) service.cancel(actor, id, d.revision);
       return;
     }
