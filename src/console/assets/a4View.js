@@ -782,8 +782,8 @@ export function renderApprovalsBar(ctx) {
   const { html: buttons, rows: waiting } = collectNotNow(() => [
     actionButton("Approve", "approve", open ? pinned(approveOffer(allowed.decide, open, readiness, ctx.me)) : NO_OPEN_REQUEST),
     actionButton("Request changes", "request-changes", open ? pinned(allowed.requestChanges) : NO_OPEN_REQUEST),
-    actionButton("Request direction approval", "request-direction", requestOffer(ctx, "direction")),
-    actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
+    actionButton(requestApprovalLabel("direction"), "request-direction", requestOffer(ctx, "direction")),
+    actionButton(requestApprovalLabel("completion"), "request-completion", requestOffer(ctx, "completion")),
     actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
       : met ? effectHold(met, readiness, ctx) ?? pinned(allowed.progress) : NOTHING_TO_USE,
     `data-completion-pin="${esc(completionPin(ctx, met))}"`, waitForNames)].join(" "));
@@ -798,6 +798,28 @@ export function renderApprovalsBar(ctx) {
     <details data-a4-open="more"><summary>More</summary>${more.trim() ? `<div class="row wrap">${more}</div>` : ""}${notNowList([...waiting, ...moreNotNow])}</details>
     ${record(`${shown.map(gateBlock).join("")}${policy.length ? `<p class="muted">${POLICY_ELSEWHERE}: ${policy.map((row) => `<code>${esc(row.gateId)}</code> <code>${esc(row.quorum.status)}</code>`).join(", ")}.</p>` : ""}
       ${earlierRows.length ? `<h5>Earlier gates</h5>${list(earlierRows, "")}` : ""}${otherStale.length ? `<h5>Stale decisions</h5>${list(otherStale, "")}` : ""}`, "approvals")}</section>`;
+}
+
+export const requestApprovalLabel = (kind) => kind === "direction" ? "Ask for plan approval" : "Ask for sign-off";
+
+export function canInvite(ctx) {
+  return ctx.allowed?.addMember?.allowed === true && ctx.readiness?.identityCheck !== "session_record"
+    && Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER");
+}
+
+export const AUDIT_RULE = "To finish Fit it to your rules, two other people must approve. Both must be workspace owners or auditors. At least one must be an auditor.";
+
+/** Each new account can approve. Audit access is a separate choice. An existing account always keeps its roles. */
+export function inviteForm(ctx, card) {
+  if (!canInvite(ctx)) return "";
+  const quick = card === "people";
+  return `<div class="a4-invite${quick ? " a4-people" : ""}" data-card="${quick ? "people" : "members"}">
+    ${quick ? "" : "<h4>Invite someone new</h4>"}
+    <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
+    <p class="muted">New accounts can approve steps. AMC shows the first password once. Existing accounts keep their roles and password.</p>
+    <label><input type="checkbox" name="inviteAuditor" /> Also let this person audit the workspace (new accounts only)</label>
+    <p class="muted">${AUDIT_RULE}</p>
+    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember)}</div>`;
 }
 
 export function renderMembers(ctx) {
@@ -823,11 +845,6 @@ export function renderMembers(ctx) {
       ${list(candidates.map((candidate) => `<li data-principal="${esc(candidate.principalKey)}">
       ${esc(candidate.username)} <select name="role" aria-label="Project role for ${esc(candidate.username)}">${roles.map((role) => `<option value="${role}">${esc(say("projectRole", role))}</option>`).join("")}</select>
       ${actionButton("Add", "add-member", ctx.allowed.addMember, `data-row="member" aria-label="Add ${esc(candidate.username)} to the project"`)}</li>`), "")}` : ""}
-    ${Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER") ? `<div class="a4-invite" data-card="members"><h4>Invite someone new</h4>
-      <p class="muted">AMC creates their account with a first password, shows it to you once, and adds them here as an approver.</p>
-      <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
-      <label><input type="checkbox" name="inviteAuditor" /> They may also audit</label>
-      <p class="muted">Fit it to your rules (Adapt) needs two people besides the one who asks, each an auditor or a workspace owner.</p>
-      ${actionButton("Invite", "invite-member", ctx.allowed.addMember)}</div>` : ""}
+    ${inviteForm(ctx, "members")}
     <p class="muted">${TRUTH.twoUsers}.</p></section>`;
 }

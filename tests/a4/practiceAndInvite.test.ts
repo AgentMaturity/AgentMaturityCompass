@@ -94,6 +94,14 @@ describe("a person alone and a project that names a high risk tier", () => {
 });
 
 describe("inviting the second approver", () => {
+  test("a new person receives approval access alone unless the owner opts in to audit", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const p = await A4Project.create(workspace, owner);
+    const created = await p.post(owner, "/members/invite", { username: "sky" });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ memberAdded: true, user: { username: "sky", workspaceRoles: ["APPROVER"], created: true } });
+  });
+
   test("an owner invites by name: the account, a first password shown once, and the project membership", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const p = await A4Project.create(workspace, owner);
@@ -114,9 +122,12 @@ describe("inviting the second approver", () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const p = await A4Project.create(workspace, owner);
     const maya = addUser({ workspace, username: "maya", roles: ["OPERATOR"], password: "practice-maya-password" });
-    const invited = await p.post(owner, "/members/invite", { username: "Maya" });
-    expect(invited.body.data).toMatchObject({ memberAdded: true, firstPassword: null, user: { userId: maya.userId, created: false } });
-    expect((invited.body.data!.notes as string[]).join(" ")).toContain("cannot approve yet");
+    const invited = await p.post(owner, "/members/invite", { username: "Maya", workspaceRoles: ["APPROVER", "AUDITOR"] });
+    expect(invited.body.data).toMatchObject({ memberAdded: true, firstPassword: null, user: { userId: maya.userId, workspaceRoles: ["OPERATOR"], created: false } });
+    const info = (invited.body.data!.notes as string[]).join(" ");
+    expect(info).toContain("cannot approve yet");
+    expect(info).toContain("Users");
+    expect(info).not.toContain("amc user role set");
     const refused = await p.post({ userId: maya.userId }, "/members/invite", { username: "sam" });
     expect(refusal(refused)).toEqual([403, "PRINCIPAL_ROLE_INSUFFICIENT"]);
     expect(refused.body.error).toContain("Only a workspace owner");

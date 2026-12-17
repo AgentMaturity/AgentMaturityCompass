@@ -296,14 +296,13 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    A workspace APPROVER or AUDITOR decides only as a project member, so add the other two users on the Members card
    before requesting any gate (a membership change supersedes open gates). While an approval is open, the panel's
    **Who must approve** block names how many different people must approve, the workspace role they need (and whether
-   one must hold AUDITOR), who cannot approve this one under separation of duties, who has approved so far, and the
-   `amc user add` command for adding a person. Before you ask for an approval the project's people cannot give, the
-   panel says so first: how many people it needs besides whoever wrote, built or asks for the step, which role one of
-   them needs, and an **Add a person** form right there (a workspace owner only). It creates the account with a first
-   password shown once (or finds an existing one) and adds the person to the project as an approver, with the audit role
-   ticked so the same two people can decide every later step. The panel then says how they approve: they sign in on their
-   own device, or in a private window on this one, and open the project's link. An approver's Home opens with "An
-   approval waits for you" and a button to it. On a practice project, while self-approval is open, the panel and the
+   one must hold AUDITOR), who cannot approve this one under separation of duties and who has approved so far.
+   Before you ask for approval, the panel shows how many reviewers you need. A workspace owner with permission to add
+   members can invite people right there. AMC adds the person to the project. A new account gets approval access and
+   a first password shown once. Select **Also let this person audit the workspace** only if that person should have
+   audit access too. The last approval in **Fit it to your rules** needs two eligible owners or auditors, including
+   at least one auditor. Existing accounts keep their roles and password. Owners can review roles in **Users**.
+   An approver's Home opens with "An approval waits for you" and a button to it. On a practice project, while self-approval is open, the panel and the
    Approvals card say you approve the step yourself and that it is recorded as self-approved. A second approver in the
    same workspace meets separation of duties; it is not an independent review. The command line shows the same state:
 
@@ -515,7 +514,7 @@ approvers, and the What to do now panel then says how many people the approval n
 **Adding the second person.** A signed-in workspace OWNER adds a person in one call: `POST /api/v1/a4/people`
 (`{ username, workspaceRoles: ["APPROVER"] or ["APPROVER", "AUDITOR"] }`) creates the account with a first password AMC
 shows once, and `POST …/projects/{id}/members/invite` also adds them to the project as an approver. An existing ACTIVE
-account is left as it is. The console's Add a person form and the Members card use these.
+account keeps its permissions. New accounts default to APPROVER only. The Add a person form and the Members card use these routes.
 
 ### Acknowledged items
 

@@ -385,7 +385,8 @@ function mountProject(projectId, options, session) {
       }
     }
     for (const [key, field] of fields()) {
-      if (drafts.has(key)) field.value = drafts.get(key);
+      if (field.name === "inviteAuditor") field.checked = drafts.get(key) === true;
+      else if (drafts.has(key)) field.value = drafts.get(key);
       if (key === focused) { field.focus(); if (caret && typeof field.setSelectionRange === "function") field.setSelectionRange(...caret); }
     }
     restoreStorageChoices(root, storage, active);
@@ -538,8 +539,8 @@ function mountProject(projectId, options, session) {
       case "propose": return proposeAction(scope);
       case "build": return post("Build", stagePath("build"), { ...note("content"), ...headBinding() }, [`${card}:content`]);
       case "review": return post("Review", stagePath("review"), { ...note("content"), ...headBinding() }, [`${card}:content`]);
-      case "request-direction": return post("Request direction approval", stagePath("gates/direction/request"), headBinding(), [], repin);
-      case "request-completion": return post("Request completion approval", stagePath("gates/completion/request"), headBinding(), [], repin);
+      case "request-direction": return post(view.requestApprovalLabel("direction"), stagePath("gates/direction/request"), headBinding(), [], repin);
+      case "request-completion": return post(view.requestApprovalLabel("completion"), stagePath("gates/completion/request"), headBinding(), [], repin);
       case "approve": return decide("approve", "Approve", (binding) => binding);
       case "deny": return decide("deny", "Deny", (binding) => binding);
       // P1-57's request-changes body is { reason, expectedGateSeq, clientRequestId, findings } and takes neither digest;
@@ -582,7 +583,7 @@ function mountProject(projectId, options, session) {
         const auditor = scope.querySelector('[name="inviteAuditor"]')?.checked === true;
         // Each person added stays listed with their first password until the page is left, so adding a second keeps the first's.
         const link = `${location.origin}${location.pathname}?project=${encodeURIComponent(projectId)}&stage=${encodeURIComponent(stage)}`;
-        return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${scope.dataset?.card ?? "page"}:inviteUsername`],
+        return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${card}:inviteUsername`, `${card}:inviteAuditor`],
           (data) => { invited.push(start.invitedText(data)); tell(`${invited.join(" ")} ${start.approverHowTo(link)}`); });
       }
       case "comment": {
@@ -832,7 +833,7 @@ function mountProject(projectId, options, session) {
       answerBase ??= state.project.headSeq;
       answerStarts.set(event.target.name, view.answerText(shownAnswers(), event.target.name));
     }
-    drafts.set(key, event.target.value);
+    drafts.set(key, event.target.name === "inviteAuditor" ? event.target.checked : event.target.value);
     // The first specification edit holds deciding at once (the card now shows a draft, not the bound revision); the
     // re-render keeps the draft, the focus and the caret.
     if (key === "specification:spec" && !specBase) {

@@ -10,7 +10,7 @@ import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
 import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
-import { practiceBanner, stageBanner } from "./a4View.js";
+import { AUDIT_RULE, canInvite, inviteForm, practiceBanner, requestApprovalLabel, stageBanner } from "./a4View.js";
 import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -27,11 +27,7 @@ export const PRACTICE_IS = "A practice project lets you try A4 Forge alone. Each
 const SOD = "The person who wrote, built or requested a stage cannot approve it (separation of duties)";
 const NOT_INDEPENDENT = "A second approver in the same workspace meets separation of duties; it is not an independent review";
 
-/** The workspace role a new approver needs for a gate that takes `rolesAllowed` (OWNER is never handed out here). */
-function roleFor(rolesAllowed) {
-  const roles = list(rolesAllowed).filter((role) => role !== "OWNER");
-  return roles.includes("APPROVER") ? "APPROVER" : roles[0] ?? "APPROVER";
-}
+
 const addUserCommand = (role = "APPROVER") => `amc user add --username <name> --role ${role}`;
 const code = (text) => `<code>${esc(text)}</code>`;
 
@@ -231,11 +227,15 @@ function askMove(ctx) {
 /** What the panel's Add a person answered, in words: the first password once and what did not finish (approverHowTo follows once). */
 export function invitedText(data) {
   const name = typeof data?.user?.username === "string" ? data.user.username : "The person";
-  const added = data?.memberAdded === false ? `${name}'s account is ready, but adding them to this project did not finish: add them on the Members card. `
-    : `${name} is now an approver on this project. `;
-  const password = typeof data?.firstPassword === "string" ? `Their first password, shown only this once: ${data.firstPassword}. Write it down now and give it to them yourself. `
-    : `${name} already had an account and keeps its password; if they no longer have it, a workspace owner sets a new one with amc user password ${name} in the workspace folder. `;
-  return `${added}${password}`;
+  const roles = list(data?.user?.workspaceRoles);
+  const canApprove = roles.some((role) => ["APPROVER", "AUDITOR", "OWNER"].includes(role));
+  const added = data?.memberAdded === false ? `${name}'s account is ready. Add them to this project on the Members card. `
+    : canApprove ? `${name} is now an approver on this project. `
+    : `${name} joined the project but cannot approve yet. An owner can review their access in Users. `;
+  const access = roles.length ? `Workspace roles for ${name} are ${roles.join(", ")}. ` : "";
+  const password = typeof data?.firstPassword === "string" ? `Their first password, shown only this once: ${data.firstPassword}. Write it down now and give it to them privately.`
+    : data?.user?.created === false ? "Their password and workspace roles have not changed." : "AMC has no copy of their first password.";
+  return `${added}${access}${password}`;
 }
 
 /** How the person who has to act reaches the decision, and the one action for whoever waits: copy this page's link. */
@@ -321,7 +321,7 @@ function gateMove(ctx, kind) {
     if (sod.includes("QUORUM_UNREACHABLE")) {
       const auditor = codesOf(readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
       return peopleMove(ctx, { required: Number(prefixed(sod, "REQUIRED:")[0] ?? gate.required), eligible: Number(prefixed(sod, "ELIGIBLE:")[0] ?? 0),
-        roleVote: auditor ? "AUDITOR" : null, open: true });
+        rolesAllowed: list(gate.request?.rolesAllowed), roleVote: auditor ? "AUDITOR" : null, open: true });
     }
     const excluded = typeof me?.userId === "string" && list(gate.excludedKeys).some((key) => String(key).endsWith(`:${me.userId}`));
     // Alone on a practice project the excluded author may approve: Studio records it as self-approved (A4 single-user rule).
@@ -335,7 +335,7 @@ function gateMove(ctx, kind) {
       why: WAITING_HOW, act: COPY_LINK };
     if (refusals.includes("GATE_ROLE_NOT_ALLOWED")) {
       const roles = list(gate.request?.rolesAllowed);
-      return { now: `Your workspace role cannot decide this approval: it takes ${roles.join(" or ") || "another role"}. A workspace owner can give you the role in the workspace folder with amc user role set ${me?.username ?? "<username>"} --roles <your roles>,${roleFor(roles)}.` };
+      return { now: `This step needs ${roles.join(" or ") || "another role"}. Ask a workspace owner to check your access in Users, or invite a reviewer who has that role.` };
     }
     // Someone who cannot approve reads why here, not only in a disabled button's tooltip (A4-07).
     if (ctx.allowed?.decide && ctx.allowed.decide.allowed !== true && refusals.length) {
@@ -350,19 +350,14 @@ function gateMove(ctx, kind) {
   if (next && next.gate === kind && Number.isSafeInteger(next.eligible) && next.eligible < next.required) return peopleMove(ctx, { ...next, open: false });
   // Alone, an acknowledgement only meets a second refusal: the words match amc a4 readiness and Studio's refusal (a4Words).
   if (codesOf(readiness, "sod.self_provisioned").includes("NO_SECOND_APPROVER") && list(readiness?.allowed?.requestGate?.reasonCodes).includes("sod.self_provisioned")) {
-    return { now: "Nobody else on this project can approve it. Invite a second person on the Members card (Invite someone new), or add someone who can "
-      + "already sign in there. To learn AMC alone, start a practice project instead.", act: { label: "Invite someone", focus: ".a4-invite input" } };
+    return addReviewer(ctx);
   }
   const ack = toAcknowledge(readiness);
   if (ack.length) return { now: `Before asking for approval, a project owner acknowledges ${ack.map((item) => `"${itemTitle(item.id)}"`).join(", ")}: ${ACK_PLAIN[ack[0].id] ?? ack[0].nextAction?.label ?? "see Missing requirements"}.`,
     why: "Write a short reason in the Approvals card, then press Acknowledge beside the item under What this step still needs (shown below). Acknowledging after the request would cancel it.",
     act: { label: "Write the reason", focus: '.a4-approvals [name="reason"]' }, also: "#a4Missing" };
   if (codesOf(readiness, "members.candidates").includes("NO_SECOND_APPROVER")) {
-    const candidates = list(ctx.members?.candidates).filter((row) => !list(ctx.project.members).some((member) => member.principalKey === row.principalKey));
-    return candidates.length
-      ? { now: `Add a second person before asking for approval. ${SOD}. Pick a person on the Members card, choose the approver role and press Add.`,
-        act: { label: "Choose an approver", focus: "li[data-principal] select" } }
-      : { now: `Add a second person before asking for approval. ${SOD}, and you are the only person here. In the workspace folder run ${addUserCommand()}, then reload and add them on the Members card.`, stop: true, keep: ".a4-members" };
+    return addReviewer(ctx);
   }
   // Never offer a request whose approval would then be held (A4-04): a missing second member or an unresolved plan
   // comes first, because fixing it afterwards cancels the approvals already given.
@@ -387,35 +382,33 @@ function gateMove(ctx, kind) {
   const cardStep = list(ctx.allowed?.progress?.reasonCodes).find((value) => ITEM_ACTIONS[value] && itemOf(readiness, value)?.status !== "READY");
   if (cardStep) return { now: `Before asking for approval: ${itemOf(readiness, cardStep)?.nextAction?.label ?? cardStep}.`,
     why: "Do this first. Doing it after the approval would cancel the approvals already given.", act: { label: ITEM_ACTIONS[cardStep][0], press: ITEM_ACTIONS[cardStep][1] } };
-  return { now: `Ask for approval: request the ${kind} approval. ${kind === "direction" ? "Approvers check the proposed specification." : "Approvers check what was built and reviewed."}`,
-    act: { label: `Request ${kind} approval`, press: `request-${kind}` } };
+  return { now: kind === "direction" ? "Check the plan and the access your agent needs. When it looks right, ask for approval."
+    : "Check the work and the review. When they look right, ask for sign-off.",
+    act: { label: requestApprovalLabel(kind), press: `request-${kind}` } };
 }
 
-/**
- * An approval the project's people cannot reach: how many it needs, who may not count, the role one of them needs, and the
- * Add a person form right in the panel (`people`), set so the people added can decide every later step of a walk too.
- * Alone with self-approval, adding anyone ends it, so every approval then comes from the people added.
- */
-function peopleMove(ctx, { required, eligible, roleVote, open }) {
+/** Older readiness responses may only say a second person is missing. Prefer an existing account. */
+function addReviewer(ctx) {
+  const available = list(ctx.members?.candidates).some((row) => !list(ctx.project.members).some((member) => member.principalKey === row.principalKey));
+  if (available && ctx.allowed?.addMember?.allowed === true) return {
+    now: `Add a second person before asking for approval. ${SOD}. Pick someone on the Members card, choose the approver role and select Add.`,
+    act: { label: "Choose an approver", focus: "li[data-principal] select" } };
+  return peopleMove(ctx, { required: 1, eligible: 0, open: false });
+}
+
+/** Adding anyone ends solo self-approval. Count the other people the step will then need. */
+function peopleMove(ctx, { required, eligible, rolesAllowed = [], roleVote, open }) {
   const solo = ctx.readiness?.selfApprovalAllowed === true;
   const more = Math.max(solo ? required : required - eligible, 1);
-  const owner = Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER");
+  const owner = canInvite(ctx);
   const now = `This approval needs ${required} ${required === 1 ? "person" : "different people"} other than whoever wrote, built or asked for this step`
     + `${roleVote ? `, and one of them must hold the ${roleVote} role` : ""}. ${eligible > 0 && !solo ? `Only ${eligible} can approve it now. ` : "Nobody else here can approve it yet. "}`
-    + `${owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them."} `
-    + `${required < 2 ? "Later steps need two such people, so you can add both now." : "The same people can approve every later step too."}`;
+    + (owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them.")
+    + (list(rolesAllowed).length ? ` Each reviewer needs ${rolesAllowed.join(" or ")}.` : "")
+    + (required === 1 ? " Later steps need two reviewers." : "");
   const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
     open ? "Adding a person cancels this request: ask for the approval again once they are added." : ""].filter(Boolean).join(" ");
   return owner ? { now, ...(why ? { why } : {}), people: true, act: { label: "Add a person", focus: '.a4-start [name="inviteUsername"]' } } : { now, ...(why ? { why } : {}) };
-}
-
-/** The Add a person form inside the panel: the invite route creates the account (or finds it) and adds them as an approver. */
-function peopleFormHtml(ctx) {
-  return `<div class="a4-invite a4-people" data-card="people"><label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
-    <label><input type="checkbox" name="inviteAuditor" checked /> They may also audit (step 3, Fit it to your rules, needs two people who may audit)</label>
-    <p class="muted">AMC creates their account with a first password, shows it to you once here, and adds them to this project as an approver. With both
-      roles ticked, the same two people can approve every later step. ${NOT_INDEPENDENT}.</p>
-    ${actionButton("Add this person", "invite-member", ctx.allowed?.addMember)}</div>`;
 }
 
 /** The primary action: one button (or link) per screen; a4.js moves to or presses the page control it names. */
@@ -438,7 +431,6 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
   const approved = list(gate.decisions).filter((decision) => String(decision.decision).startsWith("APPROVE")).map((decision) => decision.username);
   const auditor = codesOf(ctx.readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
   const short = prefixed(codesOf(ctx.readiness, "sod"), "ELIGIBLE:")[0];
-  const role = auditor ? "APPROVER,AUDITOR" : roleFor(roles);
   // Alone, one self-approval meets a one-approval gate; a gate that needs more says what the person's own approval does instead.
   const who = selfApproves(ctx.readiness, required) ? `${esc(SELF_APPROVE)} Self-approval counts once.` : ctx.readiness?.selfApprovalAllowed === true
     ? esc(selfCountsOnce(required)) : `${SOD}${excluded.length ? `: ${excluded.map(esc).join(", ")} cannot approve this one` : ""}.`;
@@ -446,9 +438,8 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
     ${roles.length ? roles.map(code).join(" or ") : "that the approval policy names"}${auditor ? ", one of them holding AUDITOR" : ""}, who are members of this project
     (workspace owners count). ${who}</p>
     <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${short !== undefined && !formShown ? ` Studio counts ${esc(short)} person(s) who could still approve.` : ""}</p>
-    ${formShown ? "" : `<p class="muted">Need another person? In the workspace folder run ${code(addUserCommand(role))} (or give an existing user the role with
-    ${code(`amc user role set <username> --roles <their current roles>,${role}`)}), then add them on the Members card with the approver role. Adding a member cancels the open
-    request, so request it again afterwards. ${NOT_INDEPENDENT}.</p>`}</div>`;
+    ${formShown ? "" : `<p class="muted">Need another reviewer? A workspace owner can invite them on the Members card or check their access in Users.
+    Adding a member cancels this request. Ask for approval again after adding them. ${NOT_INDEPENDENT}.</p>`}</div>`;
 }
 
 /**
@@ -507,7 +498,7 @@ export function renderStartHere(ctx) {
           <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
         </div></div>`
         : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
-      <div class="row wrap">${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}</div>${move.people ? peopleFormHtml(ctx) : ""}
+      <div class="row wrap">${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}</div>${move.people ? `${inviteForm(ctx, "people")}<p class="muted">${NOT_INDEPENDENT}.</p>` : ""}
       ${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
       ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}
@@ -537,7 +528,7 @@ export function renderIntro({ creating = true, canAdd = false } = {}) {
       <p class="muted">AMC makes a first password for them and shows it here once. Give it to them yourself.</p>
       <label>What they may do <select name="roles"><option value="APPROVER">Approve steps (APPROVER)</option>
         <option value="APPROVER,AUDITOR">Approve steps and audit (APPROVER, AUDITOR)</option></select></label>
-      <p class="muted">Fit it to your rules (Adapt) needs two people besides the one who asks, each an auditor or a workspace owner, so give the audit role to at least two people.</p>
+      <p class="muted">${AUDIT_RULE}</p>
       <p class="a4-form-error status-bad" role="alert" hidden></p>
       <p class="muted" role="status" data-a4-add-status></p>
       <button type="submit" class="secondary">Add this person</button></form>` : ""}
@@ -581,7 +572,7 @@ const ERROR_TEXT = {
   A4_STEP_ORDER: ["That step is not next yet.", "Follow What to do now at the top of the page."],
   A4_NOT_READY: [null, "See Missing requirements on this page."],
   SOD_VIOLATION: ["You cannot approve your own work (separation of duties).", "Ask another approver to decide it."],
-  PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "A workspace owner can add the role with amc user role set <username> --roles <roles>."],
+  PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "Ask a workspace owner to review your access in Users."],
   A4_NOT_A_MEMBER: ["You are not an approver on this project.", "A project owner adds you on the Members card with the approver role."],
   DEMO_REFUSED: ["The demo workspace cannot hold agent projects.", "Use your own workspace: amc init, amc user init, then amc up."],
   A4_AUTH_REQUIRED: ["Your sign-in has ended.", "Sign in again, then retry."],

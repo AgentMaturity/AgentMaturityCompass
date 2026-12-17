@@ -114,8 +114,7 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   }
   const isOwner = (): boolean => principal.authSource === "LOCAL_USER" && liveRolesFor(route.workspace, principal).includes("OWNER");
   if (!isOwner()) {
-    throw a4Fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", "Only a workspace owner signed in to this Studio can invite a person. Ask an owner to do it, or to run "
-      + "`amc user add --username <name> --role APPROVER` in the workspace folder.", ["PRINCIPAL_ROLE_INSUFFICIENT"]);
+    throw a4Fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", "Only a workspace owner signed in to this Studio can invite a person. Ask one to choose Add a person in Agent projects.", ["PRINCIPAL_ROLE_INSUFFICIENT"]);
   }
   if (projectId !== null) precheck(route, projectId, "addMember", (body as z.infer<typeof inviteSchema>).expectedHeadSeq);
   const existing = listUsers(route.workspace).find((user) => user.username.toLowerCase() === body.username.toLowerCase());
@@ -137,7 +136,7 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
       + "one-way hash. They sign in to this Studio with it; a workspace owner can set a new one with `amc user password`."
       : `${user.username} already had an account, so its password and workspace roles (${user.roles.join(", ")}) were left as they are. If they no longer `
         + `have their password, a workspace owner sets a new one in the workspace folder with \`amc user password ${user.username}\` and gives it to them.`,
-    ...(canApprove ? [] : [`${user.username} cannot approve yet: an owner gives the role with \`amc user role set ${user.username} --roles APPROVER\`.`]),
+    ...(canApprove ? [] : [`${user.username} cannot approve yet. An owner can review their current roles in Users. Keep any access they still need when choosing Set roles.`]),
     "Adding a person ends self-approval on this workspace's projects for good, and open approval requests are asked for again.",
     SECOND_PERSON_NOT_INDEPENDENT
   ];

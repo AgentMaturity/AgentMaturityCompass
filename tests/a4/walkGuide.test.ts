@@ -88,24 +88,26 @@ describe("a person alone on a practice project approves their own step", () => {
 });
 
 describe("an approval the project's people cannot reach is said before anyone asks", () => {
-  test("before the request: how many, who does not count, the role, and the Add a person form set for every later step", () => {
+  test("before the request: how many, who does not count, the role, and an invitation with separate consent for audit access", () => {
     const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), allowed: { addMember: { allowed: true, reasonCodes: [] } } },
       { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 0 } });
     const m = move(c);
     expect(m.now).toContain("needs 2 different people other than whoever wrote, built or asked for this step");
     expect(m.now).toContain("one of them must hold the AUDITOR role");
     expect(m.now).toContain("Add 2 people below");
-    expect(m.now).toContain("The same people can approve every later step too");
+    expect(m.now).toContain("OWNER or AUDITOR");
     expect(m.act?.label).toBe("Add a person");
     const html = start.renderStartHere(c as never);
     expect(html).toContain('name="inviteUsername"');
-    expect(html).toMatch(/name="inviteAuditor" checked/);
+    expect(html).toContain('name="inviteAuditor"');
+    expect(html).not.toMatch(/name="inviteAuditor"[^>]*checked/);
+    expect(html).toContain("Also let this person audit the workspace");
     expect(html).toContain('data-a4-action="invite-member"');
-    expect(html).not.toContain("Request completion approval");
+    expect(html).not.toContain("Ask for sign-off");
   });
 
   test("alone with self-approval, adding anyone ends it, so the gate needs its full number of new people", () => {
-    const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) },
+    const m = move(ctx({ allowed: { addMember: { allowed: true } }, stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) },
       { selfApprovalAllowed: true, nextGate: { gate: "completion", required: 2, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 1 } }));
     expect(m.now).toContain("Add 2 people below");
     expect(m.why).toContain("ends self-approval");
@@ -114,7 +116,7 @@ describe("an approval the project's people cannot reach is said before anyone as
   test("an open request the people cannot reach says the same, and that adding a person cancels it", () => {
     const readiness = { gates: { completion: { gateId: "g4", status: "PENDING", approvals: 0, required: 2 } },
       items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"], mandatory: true, acknowledged: null, nextAction: null }] };
-    const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [{ gateId: "g4", request: { rolesAllowed: ["APPROVER"] } }] }, readiness));
+    const m = move(ctx({ allowed: { addMember: { allowed: true } }, stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [{ gateId: "g4", request: { rolesAllowed: ["APPROVER"] } }] }, readiness));
     expect(m.now).toContain("Only 1 can approve it now. Add 1 person below.");
     expect(m.why).toContain("cancels this request");
   });
@@ -150,10 +152,13 @@ describe("an approval the project's people cannot reach is said before anyone as
   });
 
   test("after a person is added: their first password once and how they approve, with the link", () => {
-    const text = start.invitedText({ memberAdded: true, firstPassword: "abcd-efgh", user: { username: "riya" } });
+    const text = start.invitedText({ memberAdded: true, firstPassword: "abcd-efgh", user: { username: "riya", workspaceRoles: ["APPROVER"] } });
     expect(text).toContain("riya is now an approver on this project");
     expect(text).toContain("abcd-efgh");
-    expect(start.invitedText({ memberAdded: true, firstPassword: null, user: { username: "maya" } })).toContain("amc user password maya");
+    const existing = start.invitedText({ memberAdded: true, firstPassword: null, user: { username: "maya", created: false, workspaceRoles: ["OPERATOR"] } });
+    expect(existing).toContain("cannot approve yet");
+    expect(existing).toContain("Users");
+    expect(existing).not.toContain("is now an approver");
     const how = start.approverHowTo("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
     expect(how).toContain("private window on this one");
     expect(how).toContain("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
@@ -286,8 +291,9 @@ test("Adapt's context probe comes before the completion request, so it never can
 });
 
 test("a one-approval step says that later steps need two such people", () => {
-  const m = move(ctx({}, { nextGate: { gate: "direction", required: 1, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 0 } }));
-  expect(m.now).toContain("Add 1 person below. Later steps need two such people, so you can add both now.");
+  const m = move(ctx({ allowed: { addMember: { allowed: true } } }, { nextGate: { gate: "direction", required: 1, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 0 } }));
+  expect(m.now).toContain("Add 1 person below.");
+  expect(m.now).toContain("Later steps need two reviewers.");
 });
 
 test("a regulated plan with unknown facts sends the person to the first fact to answer, in words", () => {

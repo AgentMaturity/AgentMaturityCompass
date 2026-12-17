@@ -47,12 +47,23 @@ describe("What to do now: one next step per screen", () => {
     expect(m.now).not.toContain("plan_unresolved");
     expect(m.act?.focus).toContain("reason");
   });
-  test("with no second person, it says so before a gate is requested, with the exact command when nobody else exists", () => {
+  test("with no second person, owners can invite here and everyone else sees who to ask", () => {
     const lone = { items: [item("members.candidates", { mandatory: false, reasonCodes: ["NO_SECOND_APPROVER"] })] };
-    expect(move(ctx({ project: project({ step: "proposed" }) }, lone)).now).toContain("amc user add --username <name> --role APPROVER");
-    const withCandidate = move(ctx({ project: project({ step: "proposed" }), members: { candidates: [{ principalKey: "LOCAL_USER:u2", username: "alice" }] } }, lone));
+    const p = project({ step: "proposed" });
+    const owner = { project: p, me: { roles: ["OWNER"] }, allowed: { addMember: { allowed: true } } };
+    const html = start.renderStartHere(ctx(owner, lone) as never);
+    expect(html).toContain('data-a4-action="invite-member"');
+    expect(html).not.toMatch(/amc user add|name="inviteAuditor"[^>]*checked/);
+    for (const denied of [{ project: p }, { ...owner, allowed: { addMember: { allowed: false } } }]) {
+      const c = ctx(denied, lone);
+      expect(move(c).act).toBeUndefined();
+      expect(start.renderStartHere(c as never)).not.toContain('name="inviteUsername"');
+    }
+    expect(move(ctx({ project: p }, lone)).now).toContain("Ask a workspace owner");
+    const withCandidate = move(ctx({ ...owner, members: { candidates: [{ principalKey: "LOCAL_USER:u2", username: "alice" }] } }, lone));
     expect(withCandidate.act?.focus).toBe("li[data-principal] select");
-    expect(move(ctx({ project: project({ step: "proposed" }) })).act?.press).toBe("request-direction");
+    expect(move(ctx({ project: p })).act).toMatchObject({ label: "Ask for plan approval", press: "request-direction" });
+    expect(move(ctx({ project: project({ step: "reviewed" }) })).act).toMatchObject({ label: "Ask for sign-off", press: "request-completion" });
   });
   test("an author waits on others and is told why; a met direction continues to Build", () => {
     const gates = { direction: { gateId: "g1", status: "PENDING", approvals: 0, required: 1 } };
@@ -81,12 +92,13 @@ describe("What to do now: one next step per screen", () => {
     expect(m.now).toMatch(/^First: Run the context probe/);
     expect(m.act?.press).toBe("probe");
   });
-  test("an approver whose role the gate does not take is told which role and the command", () => {
+  test("an approver whose role the gate does not take is told which role and where the owner can review access", () => {
     const gates = { completion: { gateId: "g2", status: "PENDING", approvals: 1, required: 2 } };
     const m = move(ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), me: { userId: "u3", username: "alice" },
       gates: [{ gateId: "g2", excludedKeys: [], request: { rolesAllowed: ["OWNER", "AUDITOR"] } }], allowed: { decide: { reasonCodes: ["GATE_ROLE_NOT_ALLOWED"] } } }, { gates }));
     expect(m.now).toContain("OWNER or AUDITOR");
-    expect(m.now).toContain("amc user role set alice");
+    expect(m.now).toContain("Users");
+    expect(m.now).not.toContain("amc user");
   });
   test("Assemble: close the build session before Review; open the effect gate after the completion quorum", () => {
     expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "built" }), allowed: { review: { allowed: false, reasonCodes: ["BUILD_SESSION_OPEN"] } } })).now)
@@ -124,7 +136,8 @@ describe("who must approve", () => {
     expect(html).toContain("owner cannot approve this one");
     expect(html).toContain("separation of duties");
     expect(html).toContain("Approved so far: bob");
-    expect(html).toContain("amc user add --username &lt;name&gt; --role APPROVER");
+    expect(html).toContain("Members");
+    expect(html).not.toContain("amc user add");
     expect(html).toContain("not an independent review");
   });
 });
@@ -270,10 +283,14 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
 
   test("alone on a regulated project the guide names inviting a second person, not an acknowledgement that cannot help", () => {
     const alone = item("sod.self_provisioned", { reasonCodes: ["SOD_DEGRADED_SELF_PROVISIONED", "REVIEW_NOT_INDEPENDENT", "NO_SECOND_APPROVER"] });
-    const m = move(ctx({ project: project({ step: "proposed" }) }, { items: [alone], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } })) as { now: string; act?: { focus?: string } };
-    expect(m.now).toContain("Nobody else on this project can approve it");
+    const waiting = { items: [alone], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } };
+    const p = project({ step: "proposed" });
+    const m = move(ctx({ project: p }, waiting));
+    expect(m.now).toContain("Ask a workspace owner");
     expect(m.now).not.toContain("acknowledges");
-    expect(m.act?.focus).toBe(".a4-invite input");
+    expect(m.act).toBeUndefined();
+    const ready = ctx({ project: p, me: { roles: ["OWNER"] }, allowed: { addMember: { allowed: true } } }, waiting);
+    expect(start.renderStartHere(ready as never)).toContain('data-a4-action="invite-member"');
   });
 });
 
