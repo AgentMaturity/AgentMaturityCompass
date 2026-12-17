@@ -193,7 +193,8 @@ export async function handleNativeTasksRoute(
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
     }
     const result = action === "cancel" ? await native.service.cancel(actor, taskId, expectedRevision)
-      : action === "release" ? await native.service.release(actor, taskId, expectedRevision, intent)
+      : action === "release" && intent ? await native.service.release(actor, taskId, expectedRevision, intent)
+      : action === "release" ? await native.service.release(actor, taskId, expectedRevision)
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);
