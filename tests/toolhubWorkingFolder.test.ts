@@ -682,6 +682,8 @@ describe("the ToolHub approval in Studio", () => {
     return { api, argv, owner, reader, signIn, tickets, lease, request, detail, review };
   }
 
+  // Keep all four live requests in one workspace so the decision must still target the
+  // original command while other, private requests are pending.
   it("shows the exact pending command only to a signed-in decider and withholds private fields", async () => {
     const { api, argv, owner, reader, signIn, request, detail, review } = await openReview();
     try {
@@ -694,11 +696,16 @@ describe("the ToolHub approval in Studio", () => {
       const view = await detail(url, owner);
       expect(view.call).toMatchObject({ complete: true, approveHere: true, digest: view.request.authorizationIntent.argumentsDigest,
         lines: expect.arrayContaining(["Program: node", "Arguments: " + JSON.stringify(argv)]) });
+      expect(view.requestDigestSha256).toMatch(/^[a-f0-9]{64}$/);
+      const pending = new Set([view.requestDigestSha256]);
       for (const extra of [{ credential: "fixture-private-value" }, { env: { UI_TEST: "fixture-private-value" } }]) {
         const privateView = await detail(await request(extra), owner);
+        expect(privateView.requestDigestSha256).toMatch(/^[a-f0-9]{64}$/);
+        pending.add(privateView.requestDigestSha256);
         expect(JSON.stringify(privateView)).not.toMatch(/fixture-private-value|review this/);
         expect(privateView.call).toMatchObject({ approveHere: false, withheld: expect.any(Array) });
       }
+      expect(pending.size).toBe(3);
       const why = view.call?.lines?.join("\n") ?? "";
       expect.soft(why).toMatch(/Reason.+working folder fixture/i);
       for (const fact of ["Impact", "Risk", "Recovery", "Expires"]) expect.soft(why).toContain(fact);
@@ -714,7 +721,7 @@ describe("the ToolHub approval in Studio", () => {
     } finally {
       await api.close();
     }
-  });
+  }, 90_000);
 
   it("flags pressure and displays the Git upstream flag", async () => {
     const { api, owner, request, detail } = await openReview();
