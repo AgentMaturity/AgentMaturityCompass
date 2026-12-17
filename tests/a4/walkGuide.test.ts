@@ -13,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSession, initUsersConfig, revokeUser, setUserRoles } from "../../src/auth/authApi.js";
 import { registerA4Commands } from "../../src/cli-a4-commands.js";
 import * as start from "../../src/console/assets/a4Start.js";
+import { approveOffer } from "../../src/console/assets/a4View.js";
 import * as who from "../../src/console/assets/a4Who.js";
 import { PACK_FIELDS, packAnswers } from "../../src/console/assets/a4Pack.js";
 import { notReadyWords, SELF_APPROVE } from "../../src/a4/a4Words.js";
@@ -207,6 +208,37 @@ describe("an approval the project's people cannot reach is said before anyone as
       { gates: { completion: gate }, items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"] }] });
     expect(move(c).now).toContain("1 approval recorded. Nobody else here can approve it yet.");
     expect(start.renderWhoApproves(c as never, gate)).toContain("0 other reviewers can approve");
+  });
+
+  test("when only an auditor can finish, only an eligible auditor gets the approval prompt", async () => {
+    const gate = { gateId: "g8", status: "PENDING", approvals: 1, required: 2, excludedKeys: [], request: { rolesAllowed: ["OWNER", "AUDITOR"] } };
+    const ready = { gates: { completion: gate }, items: [{ id: "gate.required_reviews", status: "WAITING", reasonCodes: ["REQUIRED_REVIEW_PENDING", "role_vote:AUDITOR"] }] };
+    const decide = { allowed: true, reasonCodes: [] };
+    const owner = { userId: "u3", roles: ["OWNER"] };
+    const auditor = { userId: "u4", roles: ["AUDITOR"] };
+    const common = { stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), gates: [gate], allowed: { decide } };
+    const hint = move(ctx({ ...common, me: owner }, ready));
+    expect(hint.now).toContain("An auditor must give the last approval");
+    expect(hint.act?.focus).toBeUndefined();
+    expect(approveOffer(decide, gate, ready, owner)).toMatchObject({ allowed: false });
+    expect(approveOffer(decide, gate, ready, auditor)).toBe(decide);
+    expect(move(ctx({ ...common, me: auditor }, ready)).act?.focus).toContain("reason");
+    expect(approveOffer(decide, gate, ready, owner, true)).toBe(decide);
+    expect(approveOffer(decide, { ...gate, approvals: 0 }, ready, owner)).toBe(decide);
+    const request = async (path: string) => path.endsWith("/gates") ? [gate] : { ...ready, allowed: { decide } };
+    expect(await who.approvalWaiting([common.project], owner, request)).toBeNull();
+    expect(await who.approvalWaiting([common.project], auditor, request)).toMatchObject({ kind: "completion" });
+  });
+
+  test("the final vote requires an auditor even when another owner is available", () => {
+    const gate = { gateId: "g8", status: "PENDING", approvals: 1, required: 2, request: { rolesAllowed: ["OWNER", "AUDITOR"] },
+      decisions: [{ username: "sam", decision: "APPROVE_EXECUTE" }] };
+    const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), gates: [gate], me: { roles: ["APPROVER"] } },
+      { gates: { completion: gate }, items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:2", "REQUIRED:2", "ROLE_MISSING:AUDITOR"] }] });
+    const html = start.renderWhoApproves(c as never, gate);
+    expect(html).not.toContain("1 other reviewer can approve");
+    expect(html).toContain("An auditor still needs to approve");
+    expect(move(c).now).toContain("required AUDITOR vote");
   });
 
   test("an available request includes the number of reviewers before the user sends it", () => {

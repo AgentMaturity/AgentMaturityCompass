@@ -5,7 +5,7 @@
 import { buildAccess } from "./a4Choices.js";
 import { planDecision, planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
-import { SELF_APPROVE, decidedByMe, selfApproves, selfCountsOnce } from "./a4Who.js";
+import { SELF_APPROVE, decidedByMe, reservedApproval, selfApproves, selfCountsOnce } from "./a4Who.js";
 import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
 import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
@@ -343,6 +343,8 @@ function gateMove(ctx, kind) {
     if (ctx.allowed?.decide && ctx.allowed.decide.allowed !== true && refusals.length) {
       return { now: `You cannot approve this one yet. ${reasonsText(refusals)}`, act: { label: "Go to the Members card", focus: ".a4-members" } };
     }
+    const reserved = reservedApproval(gate, readiness, me);
+    if (reserved) return { now: reserved, waits: true };
     return { now: "Review the specification on this page, write a reason in the Approvals card, then Approve or Request changes.",
       act: { label: "Write your reason", focus: '.a4-approvals [name="reason"]' } };
   }
@@ -443,14 +445,17 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
   const approved = list(gate.decisions).filter((decision) => String(decision.decision).startsWith("APPROVE")).map((decision) => decision.username);
   const auditor = codesOf(ctx.readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
   const short = prefixed(codesOf(ctx.readiness, "sod"), "ELIGIBLE:")[0];
+  const missing = prefixed(codesOf(ctx.readiness, "sod"), "ROLE_MISSING:");
   const remaining = Math.max(0, Number(short) - (gate.approvals ?? approved.length));
+  const availability = missing.length ? (missing.length === 1 && missing[0] === "AUDITOR" ? "An auditor still needs to approve." : `A vote from ${missing.join(" and ")} is still needed.`)
+    : short !== undefined ? `${remaining} other ${remaining === 1 ? "reviewer" : "reviewers"} can approve.` : "";
   // Alone, one self-approval meets a one-approval gate; a gate that needs more says what the person's own approval does instead.
   const who = selfApproves(ctx.readiness, required) ? `${esc(SELF_APPROVE)} Self-approval counts once.` : ctx.readiness?.selfApprovalAllowed === true
     ? esc(selfCountsOnce(required)) : `${SOD}${excluded.length ? `: ${excluded.map(esc).join(", ")} cannot approve this one` : ""}.`;
   return `<div class="a4-who"><p><strong>Who must approve:</strong> ${esc(required ?? "?")} ${required === 1 ? "person" : "different people"} with the workspace role
     ${roles.length ? roles.map(code).join(" or ") : "that the approval policy names"}${auditor ? ", one of them holding AUDITOR" : ""}, who are members of this project
     (workspace owners count). ${who}</p>
-    <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${short !== undefined && !formShown ? ` ${esc(remaining)} other ${remaining === 1 ? "reviewer" : "reviewers"} can approve.` : ""}</p>
+    <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${availability && !formShown ? ` ${esc(availability)}` : ""}</p>
     ${formShown ? "" : `<p class="muted">Need another reviewer? A workspace owner can invite them on the Members card or check their access in Users.
     Adding a member cancels this request. Ask for approval again after adding them. ${NOT_INDEPENDENT}.</p>`}</div>`;
 }

@@ -5,7 +5,7 @@ import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
 import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
-import { exclusionLine, PRACTICE_CHOICE } from "./a4Who.js";
+import { exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
 import { STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
 import { planDecision } from "./a4PlanStep.js";
@@ -676,6 +676,8 @@ function gateChangeBanner({ from, to }) {
  */
 export function approveOffer(decide, gate, readiness, me, effect = false) {
   const key = typeof me?.userId === "string" ? `${readiness.identityCheck === "session_record" ? "WORKSPACE_ROUTER" : "LOCAL_USER"}:${me.userId}` : null;
+  const reason = decide?.allowed && !effect && reservedApproval(gate, readiness, me);
+  if (reason) return held(reason);
   // An effect's request never takes self-approval (src/a4/a4Effects.ts effectApprovalOf: selfApprovalAllowed false).
   if (key === null || (readiness.selfApprovalAllowed === true && !effect) || !Array.isArray(gate?.excludedKeys) || !gate.excludedKeys.includes(key)) return decide;
   return refuse(decide, "SOD_VIOLATION");
