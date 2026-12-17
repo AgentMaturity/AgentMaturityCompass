@@ -4870,11 +4870,13 @@ components:
           enum:
             - sample
             - local
+            - codex
         provider:
           type: string
           enum:
             - stub
             - ondevice
+            - codex
             - ollama
             - lmstudio
             - vllm
@@ -4960,6 +4962,21 @@ components:
             provider:
               type: string
               enum:
+                - codex
+            connection:
+              type: string
+              enum:
+                - codex
+            model:
+              type: string
+              enum:
+                - codex-default
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
                 - ondevice
             connection:
               type: string
@@ -5013,11 +5030,13 @@ components:
           enum:
             - sample
             - local
+            - codex
         provider:
           type: string
           enum:
             - stub
             - ondevice
+            - codex
             - ollama
             - lmstudio
             - vllm
@@ -5110,6 +5129,21 @@ components:
             provider:
               type: string
               enum:
+                - codex
+            connection:
+              type: string
+              enum:
+                - codex
+            model:
+              type: string
+              enum:
+                - codex-default
+          required:
+            - model
+        - properties:
+            provider:
+              type: string
+              enum:
                 - ondevice
             connection:
               type: string
@@ -5164,11 +5198,13 @@ components:
           enum:
             - sample
             - local
+            - codex
         provider:
           type: string
           enum:
             - stub
             - ondevice
+            - codex
             - ollama
             - lmstudio
             - vllm
@@ -5259,6 +5295,21 @@ components:
                   - model
               - required:
                   - repeatOf
+        - properties:
+            provider:
+              type: string
+              enum:
+                - codex
+            connection:
+              type: string
+              enum:
+                - codex
+            model:
+              type: string
+              enum:
+                - codex-default
+          required:
+            - model
         - properties:
             provider:
               type: string
@@ -18311,7 +18362,8 @@ paths:
               $ref: "#/components/schemas/A4DraftReview"
       responses:
         "200":
-          description: Instructions, file names, task IDs and a digest for this pair.
+          description: Instructions, file names, task IDs and a digest for this pair. Desktop Codex uses two requests on
+            the signed-in ChatGPT plan.
           content:
             application/json:
               schema:
@@ -18364,7 +18416,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/trial/drafts/run:
     post:
-      summary: Start two reviewed, tool-free drafts once on this computer.
+      summary: Start both reviewed drafts on this computer. AMC supplies no tools.
       tags:
         - Studio
         - A4 Forge

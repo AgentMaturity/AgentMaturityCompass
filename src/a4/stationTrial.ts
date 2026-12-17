@@ -4,12 +4,11 @@ import { exerciseLabel } from "../assurance/stationClaim.js";
 import { claimFields } from "../claims/eligibility/render.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { runStationPilot } from "../assurance/stationPilot.js";
-import { codexConnectionIssue } from "../llm/providers/codexApp.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { a4Fail, readJson, type A4Route } from "./a4Router.js";
 import { headSeqSchema } from "./a4Schema.js";
-import { localOwner, modelName, prepareReview } from "./trialRouter.js";
+import { confirmCodexConnection, localOwner, modelName, prepareReview } from "./trialRouter.js";
 
 const request = z.strictObject({ expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(),
   provider: z.enum(["ondevice", "codex", ...STUDIO_LOCAL_PROVIDERS]), model: modelName, variant: z.number().int().min(1).max(256) });
@@ -29,11 +28,7 @@ export async function handleStationTrial(route: A4Route, projectId: string, run:
   const { industryPack, binding, controls } = prepare();
   if (!industryPack) throw a4Fail(409, "A4_STATION_REQUIRED", "Start from an industry pack to try its station exercise.");
   const assertCurrent = () => { if (prepare().binding.reviewDigest !== binding.reviewDigest) throw changed(); };
-  if (body.provider === "codex") {
-    const issue = await codexConnectionIssue();
-    if (issue) throw a4Fail(409, "A4_CODEX_LOGIN", issue + " AMC has not sent the exercise.");
-    assertCurrent();
-  }
+  if (body.provider === "codex") await confirmCodexConnection("the exercise", assertCurrent);
   const options = { runId: body.clientRequestId, contextDigest: binding.reviewDigest, assertCurrent,
     ...(body.provider === "codex" ? { codexDesktop: true as const } : {}) };
   const selection = { provider: body.provider, model: body.model, variant: body.variant, station: industryPack.stationId };

@@ -121,7 +121,7 @@ function draftChecks(pair) {
 
 export function secondExample(pair, draftZip = false) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
-    <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
+    <p>Try the same job with two different inputs. AMC puts one example in each request.</p>
     <button type="button" id="trialAlternative" data-trial="use-alternative" class="secondary" hidden>Use changed facts</button>
     <label for="trialSecond">Second fictional input</label>
     <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
@@ -137,12 +137,16 @@ const columns = (rows, content, after = () => "") => `<div class="try-columns">$
   <div class="try-text" dir="auto">${esc(content(row, i))}</div>${after(row, i)}</section>`).join("")}</div>`;
 
 export function reviewPair(data, inputs) {
-  const model = data.provider === "stub" ? "Sample replies only. No AI model will run."
+  const codex = data.provider === "codex";
+  const model = codex ? "AMC will send two requests to OpenAI using the current Codex sign-in and your ChatGPT plan allowance. Check your account before you send. Keep it signed in until both drafts finish. AMC cannot tell if the account changes."
+    : data.provider === "stub" ? "Sample replies only. No AI model will run."
     : "AMC will send each example once to " + (data.provider === "ondevice" ? "Qwen3 4B on this Mac." : data.model + " through your local server.");
-  const destination = data.provider === "stub" ? "Free sample" : data.provider === "ondevice" ? "Built into this Mac" : providerLabel(data.provider);
+  const destination = codex ? "Codex · ChatGPT plan" : data.provider === "stub" ? "Free sample" : data.provider === "ondevice" ? "Built into this Mac" : providerLabel(data.provider);
   return `<div class="try-note"><h3>${esc(destination)}</h3><p>${esc(model)}</p>${projectControls(data)}
     ${data.connection === "local" && data.provider !== "ondevice" ? "<p>Check where your local server processes data. It may forward or log these examples.</p>" : ""}
-    <p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p></div>
+    ${codex ? `<p>Each request includes the job and one example. Codex chooses its model and can add context. AMC supplies no tools and rejects reported tool use.
+      AMC cannot see what Codex does upstream or confirm which model it used.</p>`
+      : "<p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p>"}</div>
     ${columns(inputs, row => row.example, (row, i) => previewReplyRules(row.checks, false, i + 1))}
     ${inputs.some(row => row.checks) ? "<p>AMC keeps the checks out of both requests. Each checked reply gets a signed result. If a rule fails, you can still save each draft separately. Check the facts yourself.</p>" : ""}
     <p>AMC records both requests and replies in this workspace. Use fictional details only.</p>
@@ -150,7 +154,7 @@ export function reviewPair(data, inputs) {
     <details><summary>See the full instructions and file names</summary>
       <p>Shared instructions</p><div class="try-text">${esc(data.children[0].systemPrompt)}</div>
       ${data.children.map(child => `<h3>${esc(child.file)}</h3><div class="try-text">${esc(child.prompt)}</div>`).join("")}
-    </details><div class="try-actions">${button("Edit examples", "back", true)}${button("Make two drafts", "pair-run")}</div>`;
+    </details><div class="try-actions">${button("Edit examples", "back", true)}${button(codex ? "Send both to Codex" : "Make two drafts", "pair-run")}</div>`;
 }
 
 export function pairMessage(result) {
@@ -177,7 +181,9 @@ export function pairResult(result, request, receipt, pack, draft) {
       <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
   const separate = result.state === "separate";
   const missed = result.children.some(row => row.check?.status === "did-not-pass");
-  const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";
+  const intro = request.provider === "stub" ? "These are sample replies." : request.provider === "codex"
+    ? "AMC checked both records. Codex chose the model for each request. The model names and upstream actions are unknown."
+    : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
     ${missed ? '<p role="status" class="try-warn">A text rule failed. AMC kept the drafts separate. See the highlighted rules below.</p>' : ""}
     ${guide}${columns(result.children, row => row.text, (row, i) => request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : "")}

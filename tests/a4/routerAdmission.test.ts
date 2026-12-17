@@ -64,6 +64,10 @@ test.each(["A4StationReview", "A4StationRun", "A4DraftReview", "A4DraftRun", "A4
     if (name === "A4DraftMerge")
       expect.soft(validate({ ...body, provider: "ollama", model: "example", level: "separate" })).toBe(false);
     if (!station) {
+      const codex = { ...body, provider: "codex", model: "codex-default", connection: "codex" };
+      expect.soft(validate(codex)).toBe(true);
+      for (const change of [{ provider: "chatgpt" }, { connection: "key" }, { model: "other" }, { model: undefined }])
+        expect.soft(validate({ ...codex, ...change })).toBe(false);
       expect.soft(validate({ ...body, provider: "stub" })).toBe(false);
       expect.soft(validate({ ...body, provider: "stub", connection: "sample", model: "example" })).toBe(false);
       expect.soft(validate({ ...body, provider: "ondevice", connection: "sample", model: ON_DEVICE_MODEL })).toBe(false);

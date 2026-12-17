@@ -25,7 +25,7 @@ The launcher also shows a **Recorder fingerprint**. Press **Alt+R**, then **Ctrl
 
 Windows support for this option is awaiting a test on a Windows PC. It needs OpenAI’s standalone Codex 0.178.0 for your processor, installed in the usual folder for your Windows account. You do not need this program to try AMC.
 
-If you already use it, check which ChatGPT account is open in Codex. In AMC choose **Use my Codex sign-in · ChatGPT plan** and review one fictional example. AMC sends your example after you confirm. Each request uses your ChatGPT plan allowance. Codex chooses the model. You can also try the ten inbox decisions in a single request. A permission exercise uses two requests.
+If you already use it, check which ChatGPT account is open in Codex. In AMC choose **Use my Codex sign-in · ChatGPT plan** and review one fictional example. AMC sends your example after you confirm. For two examples, choose **Review both drafts**, check both inputs and choose **Send both to Codex**. This sends two requests. Each request uses your ChatGPT plan allowance. Codex chooses the model. You can also try the ten inbox decisions in a single request. A permission exercise uses two requests.
 
 If AMC cannot check your version, choose **Continue with ChatGPT** or another connection. Keep your current Codex installation. Do not downgrade or copy a login file. AMC cannot use Codex for background tasks, a plan restricted to this device, or a workspace with managed or destination rules.
 

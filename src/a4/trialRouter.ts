@@ -69,7 +69,7 @@ function planBinding(route: A4Route, model: string) {
   catch { throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Reconnect ChatGPT and choose a model listed for this account."); }
 }
 
-export function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>, surface: "single" | "pair" | "station") {
+export function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>, surface: "single" | "pair" | "recorded-pair" | "station") {
   const { principal, native } = localOwner(route);
   const state = precheck(route, projectId, "ask", body.expectedHeadSeq, true);
   const project = state.project;
@@ -88,7 +88,8 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
   const values = answerValues(answers);
   const industryPack = checkIndustryBinding(state, values);
   if (body.provider === "codex") {
-    if (surface === "pair" || body.connection !== "codex" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" || !codexInstalled())
+    if (body.connection !== "codex" || body.model !== CODEX_MODEL || process.env.AMC_STUDIO_DESKTOP !== "1" ||
+        (surface !== "recorded-pair" && !codexInstalled()))
       throw a4Fail(409, "A4_CODEX_UNAVAILABLE", "Open AMC Preview on the computer with your Codex sign-in, or choose another connection.");
     const blocked = codexRouteIssue(route.workspace);
     if (blocked) throw a4Fail(409, "A4_CODEX_UNAVAILABLE", blocked);
@@ -125,6 +126,13 @@ export function prepareReview(route: A4Route, projectId: string, body: z.infer<t
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null }, dispatchSession);
   return { input, actor, binding, dispatchSession, pricing, industryPack, controls, systemPrompt: context.systemPrompt, native };
+}
+
+/** Login checks can take time. Only proceed if the same task, permissions and account path still apply. */
+export async function confirmCodexConnection(item: "this example" | "the exercise" | "either example", assertCurrent: () => void): Promise<void> {
+  const issue = await codexConnectionIssue();
+  if (issue) throw a4Fail(409, "A4_CODEX_LOGIN", issue + ` AMC has not sent ${item}.`);
+  assertCurrent();
 }
 
 function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
@@ -171,11 +179,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
       await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
       assertCurrent();
     }
-    if (binding.connection === "codex") {
-      const issue = await codexConnectionIssue();
-      if (issue) throw a4Fail(409, "A4_CODEX_LOGIN", issue + " AMC has not sent this example.");
-      assertCurrent();
-    }
+    if (binding.connection === "codex") await confirmCodexConnection("this example", assertCurrent);
     if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, controls, systemPrompt, ...(pricing ? { pricing } : {}) });
     if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions, model or price changed. Review the task again.");
     if ((body.connection === "key") !== (body.apiKey !== undefined))

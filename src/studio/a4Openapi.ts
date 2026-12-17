@@ -3,7 +3,7 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
-import { STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
+import { STUDIO_DRAFT_CONNECTIONS, STUDIO_DRAFT_PROVIDERS, STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
 import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { ruleKinds } from "../attest/replyCheckSchema.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
@@ -120,8 +120,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     [`${p}/trial/station/run`]: { post: operation("Check both decisions on a disposable local board once.", "A4ResultResponse",
       { write: true, localOwnerResponse: "Signed exercise outcome and portable replay evidence.", body: "A4StationRun", parameters: [project] }) },
     [`${p}/trial/drafts/review`]: { post: operation("Review two fictional inputs and optional local text checks for each draft.", "A4Response",
-      { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair.", body: "A4DraftReview", parameters: [project] }) },
-    [`${p}/trial/drafts/run`]: { post: operation("Start two reviewed, tool-free drafts once on this computer.", "A4Response",
+      { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair. Desktop Codex uses two requests on the signed-in ChatGPT plan.", body: "A4DraftReview", parameters: [project] }) },
+    [`${p}/trial/drafts/run`]: { post: operation("Start both reviewed drafts on this computer. AMC supplies no tools.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and startup status.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/read`]: { post: operation("Read both replies after their recorded requests and seals verify.", "A4Response",
       { write: true, localOwnerResponse: "Status, verified replies and any signed text results. A missed check keeps the drafts separate and withholds the merge digest.", body: "A4DraftRun", parameters: [project] }) },
@@ -238,7 +238,7 @@ export function a4Schemas(): Record<string, unknown> {
     description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
   // Station connections are derived from the provider. Codex requires the desktop owner and a separate review.
   const routesFor = (surface: "single" | "station" | "draft") => STUDIO_TRIAL_ROUTES
-    .filter(({ connections }) => surface === "single" || connections.includes("local") || (surface === "station" && connections.includes("codex")) ||
+    .filter(({ connections }) => surface === "single" || connections.includes("local") || connections.includes("codex") ||
       (surface === "draft" && connections.includes("sample")))
     .map(({ providers, connections, model }) => ({
       properties: { provider: { type: "string", enum: providers },
@@ -261,8 +261,8 @@ export function a4Schemas(): Record<string, unknown> {
     provider: { type: "string", enum: ["ondevice", "codex", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };
   const stationRun = { ...station, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const draft = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
-    connection: { type: "string", enum: ["sample", "local"] },
-    provider: { type: "string", enum: ["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS] },
+    connection: { type: "string", enum: STUDIO_DRAFT_CONNECTIONS },
+    provider: { type: "string", enum: STUDIO_DRAFT_PROVIDERS },
     level: { type: "string", enum: ["separate", "review-merge"] },
     drafts: { type: "array", minItems: 2, maxItems: 2, items: object({ example: trial.example, checks,
       file: { type: "string", pattern: "^[a-z][a-z0-9-]{0,35}\\.txt$", description: "Use a plain name. Device names are reserved." } }, ["example", "file"]) } };

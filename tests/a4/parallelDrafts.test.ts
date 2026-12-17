@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, vi } from "vitest";
@@ -10,6 +10,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { taskQueue } from "../../src/studio/taskQueueStore.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { aspireAnswers } from "./a4Harness.js";
 import { draftGitVersion, draftZipAvailable, supportsDraftZip } from "../../src/a4/draftWorktrees.js";
 
@@ -358,6 +359,87 @@ zipTest("declining the ZIP closes the pair, preserves the separate replies and b
       expect(queue.read(child.taskId)).toMatchObject({ reason: "DRAFT_SEPARATE", sessionId: child.sessionId, teardown: "sealed" });
   } finally { await f.close(); }
 }, 300_000);
+
+test("a Codex pair requires a verified desktop sign-in and two explicit drafts under the same review", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default", level: "separate" };
+    const codexApp = await import(pathToFileURL(resolve("dist/llm/providers/codexApp.js")).href) as typeof import("../../src/llm/providers/codexApp.js");
+    const check = vi.spyOn(codexApp, "codexConnectionIssue").mockResolvedValue("Check the signed-in account.");
+    vi.stubEnv("AMC_STUDIO_DESKTOP", "0");
+    expect((await send("review", pair)).body.code).toBe("A4_CODEX_UNAVAILABLE");
+    vi.stubEnv("AMC_STUDIO_DESKTOP", "1");
+    vi.spyOn(codexApp, "codexInstalled").mockReturnValue(true);
+    for (const edit of [{ provider: "stub" }, { connection: "local" }, { model: "other" }])
+      expect((await send("review", { ...pair, ...edit })).status).not.toBe(200);
+    expect(check).not.toHaveBeenCalled();
+    expect((await send("review", pair)).body.code).toBe("A4_CODEX_LOGIN");
+    check.mockResolvedValue(null);
+    const preview = await send("review", pair);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId, children } = preview.body.data;
+    expect(preview.body.data).toMatchObject({ mayIncurCharges: true, promptCount: 2, upstreamActions: "unknown" });
+    expect(children).toHaveLength(2);
+    expect(children[0].prompt).toContain("Draft a notice.");
+    expect(children[0].prompt).not.toContain("List two details");
+    const html = reviewPair(preview.body.data, pair.drafts);
+    expect(html).toContain("two requests");
+    expect(html).toContain("ChatGPT plan");
+    expect(html).toContain("Send both to Codex");
+    expect(html).not.toMatch(/your local server|cannot use tools/);
+    const run = { ...pair, confirmed: true, reviewDigest };
+    expect((await send("run", { ...run, drafts: pair.drafts.slice().reverse() })).status).toBe(409);
+    check.mockResolvedValue("No longer signed in.");
+    expect((await send("run", run)).body.code).toBe("A4_CODEX_LOGIN");
+    expect(taskQueue(f.workspace).read(parentTaskId)).toBeNull();
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); await f.close();
+  }
+}, 90_000);
+
+test("two recorded Codex drafts reopen with separate checks even after Codex becomes unavailable", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const drafts = body.drafts.map((entry, i) => ({ ...entry, checks: { include: i ? "Second fictional" : "First fictional" } }));
+    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default", level: "separate", drafts };
+    const codex = await import(pathToFileURL(resolve("dist/llm/providers/codexApp.js")).href) as typeof import("../../src/llm/providers/codexApp.js");
+    const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../../src/sdk/nativeAgentClient.js");
+    const start = AMCNativeClient.start.bind(AMCNativeClient);
+    const fixture = pathToFileURL(resolve("tests/fixtures/codexPair.mjs")).href;
+    vi.spyOn(AMCNativeClient, "start").mockImplementation(options =>
+      start(Object.assign(options, { command: [process.execPath, "--experimental-loader", fixture, resolve("dist/cli.js")] as const })));
+    vi.stubEnv("AMC_STUDIO_DESKTOP", "1");
+    const installed = vi.spyOn(codex, "codexInstalled").mockReturnValue(true);
+    const signIn = vi.spyOn(codex, "codexConnectionIssue").mockResolvedValue(null);
+    const preview = await send("review", pair);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, children } = preview.body.data;
+    const approved = { ...pair, reviewDigest, confirmed: true };
+    const run = await send("run", approved);
+    expect(run.body).toMatchObject({ data: { state: "working" } });
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.state).toBe("separate");
+    expect(seen.children).toMatchObject([
+      { taskId: children[0].taskId, text: "First fictional draft.", check: { status: "passed" } },
+      { taskId: children[1].taskId, text: "Second fictional checklist.", check: { status: "passed" } }
+    ]);
+    expect(seen.children[0].sessionId).not.toBe(seen.children[1].sessionId);
+    installed.mockReturnValue(false);
+    expect((await send("read", approved)).body.data).toEqual(seen);
+    expect((await send("review", pair)).body.code).toBe("A4_CODEX_UNAVAILABLE");
+    expect(signIn).toHaveBeenCalledTimes(2);
+    const calls = readFileSync(join(f.workspace, "pair-transport.jsonl"), "utf8").trim().split("\n");
+    expect(calls).toHaveLength(2);
+    for (const line of calls) {
+      expect(line).not.toMatch(/First fictional|Second fictional/);
+      expect(drafts.filter(draft => line.includes(draft.example))).toHaveLength(1);
+    }
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); await f.close();
+  }
+}, 180_000);
 
 test("a pair needs two free native slots before either child can start", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });

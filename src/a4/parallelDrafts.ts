@@ -13,7 +13,8 @@ import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/n
 import { reviewWindow } from "../studio/draftRecovery.js";
 import { readTrialReply } from "../studio/nativePractice.js";
 import { nativeTaskId, NativeTaskDescriptors, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
-import { NativeTaskServiceError, STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
+import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
+import { STUDIO_DRAFT_CONNECTIONS, STUDIO_DRAFT_PROVIDERS } from "../llm/studioProviders.js";
 import { matchesTrialConnection } from "../studio/nativeTrial.js";
 import { assertQueueText, draftChildId, taskQueue, type DraftDelivery } from "../studio/taskQueueStore.js";
 import { actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
@@ -21,14 +22,14 @@ import { sha256Hex } from "../utils/hash.js";
 import { a4Fail, assertNoSecrets, readJson, type A4Route } from "./a4Router.js";
 import { headSeqSchema } from "./a4Schema.js";
 import { combineDrafts, draftGitVersion, draftName, draftZipAvailable, supportsDraftZip } from "./draftWorktrees.js";
-import { localOwner, modelName, prepareReview } from "./trialRouter.js";
+import { confirmCodexConnection, localOwner, modelName, prepareReview } from "./trialRouter.js";
 
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const draft = z.strictObject({ file: draftName, example: z.string().trim().min(1).max(6000), checks: replyRules.optional() });
 const request = z.strictObject({
   expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(),
-  provider: z.enum(["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS]), model: modelName.optional(),
-  connection: z.enum(["sample", "local"]), level: z.enum(["separate", "review-merge"]), drafts: z.tuple([draft, draft])
+  provider: z.enum(STUDIO_DRAFT_PROVIDERS), model: modelName.optional(),
+  connection: z.enum(STUDIO_DRAFT_CONNECTIONS), level: z.enum(["separate", "review-merge"]), drafts: z.tuple([draft, draft])
 });
 const approved = request.extend({ confirmed: z.literal(true), reviewDigest: hex });
 const combine = approved.extend({ mergeDigest: hex });
@@ -50,15 +51,15 @@ function checkApproval(workspace: string, requested: Request["level"]) {
   throw blocked();
 }
 
-function prepare(route: A4Route, project: string, body: Request) {
+function prepare(route: A4Route, project: string, body: Request, surface: "pair" | "recorded-pair") {
   const { level, connection, provider, model, clientRequestId, expectedHeadSeq } = body;
   if (!matchesTrialConnection(provider, connection) || (model === undefined) !== (provider === "stub"))
-    throw a4Fail(400, "INPUT_INVALID", "Choose the sample or a local model for both drafts.");
+    throw a4Fail(400, "INPUT_INVALID", "Choose one matching connection for both drafts.");
   const policyDigest = checkApproval(route.workspace, level);
   const one = (index: 0 | 1) => {
     const { file, example, checks } = body.drafts[index];
     const reviewed = prepareReview(route, project, { provider, connection, model, expectedHeadSeq,
-      clientRequestId: draftChildId(clientRequestId, index), example, checks }, "pair");
+      clientRequestId: draftChildId(clientRequestId, index), example, checks }, surface);
     // Check the fictional text separately. The user's complete brief is kept in the trial, never copied into the queue.
     assertQueueText({ ...reviewed.input, prompt: example });
     const taskId = nativeTaskId(reviewed.actor.principalId, reviewed.input.clientRequestId);
@@ -70,9 +71,13 @@ function prepare(route: A4Route, project: string, body: Request) {
   const parentTaskId = nativeTaskId(actor.principalId, clientRequestId);
   const children = pair.map(({ taskId, file, input, binding, systemPrompt }) =>
     ({ taskId, file, prompt: input.prompt, systemPrompt, reviewDigest: binding.reviewDigest }));
-  const scope = { parentTaskId, level, provider, model: model ?? null, connection, policyDigest, children };
+  const scope = { parentTaskId, level, provider, model: model ?? null, connection, policyDigest, children,
+    ...(connection === "codex" ? { promptCount: 2, mayIncurCharges: true, upstreamActions: "unknown" } : {}) };
   const reviewDigest = taskBodyHash(["amc/parallel-drafts/v1", scope]);
-  return { pair, parent, actor, native, review: { ...scope, reviewDigest, controls, industryPack } };
+  const assertCurrent = (): void => {
+    if (prepare(route, project, body, surface).review.reviewDigest !== reviewDigest) throw changed();
+  };
+  return { pair, parent, actor, native, assertCurrent, review: { ...scope, reviewDigest, controls, industryPack } };
 }
 
 type Plan = ReturnType<typeof prepare>;
@@ -108,16 +113,15 @@ async function handle(route: A4Route, projectId: string, action: string) {
   localOwner(route);
   if (action === "review") {
     const { body } = await readJson(route, request);
-    const { review } = prepare(route, projectId, body);
+    const { review, assertCurrent } = prepare(route, projectId, body, "pair");
     await checkDelivery(review.level);
+    if (review.connection === "codex") await confirmCodexConnection("either example", assertCurrent);
     return review;
   }
   const { body } = action === "merge" || action === "keep" ? await readJson(route, combine) : await readJson(route, approved);
-  const { pair, parent, actor, native, review } = prepare(route, projectId, body);
+  // Reading or saving an existing pair never starts another provider request.
+  const { pair, parent, actor, native, review, assertCurrent } = prepare(route, projectId, body, action === "run" ? "pair" : "recorded-pair");
   const { parentTaskId, level, policyDigest, reviewDigest } = review;
-  const assertCurrent = () => {
-    if (prepare(route, projectId, body).review.reviewDigest !== reviewDigest) throw changed();
-  };
   if (reviewDigest !== body.reviewDigest) throw changed();
   // A changed host must still permit reading and keeping the existing drafts.
   if (level === "review-merge" && (action === "run" || action === "merge")) {
@@ -132,6 +136,7 @@ async function handle(route: A4Route, projectId: string, action: string) {
     return { state: "blocked", parentTaskId, reason: "DRAFT_FAILED" };
   };
   if (action === "run") {
+    if (review.connection === "codex") await confirmCodexConnection("either example", assertCurrent);
     if (!native.service.assertDraftCapacity || !native.service.stopDraftPair) throw blocked();
     native.service.assertDraftCapacity();
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: parent.provider, tools: "none" });

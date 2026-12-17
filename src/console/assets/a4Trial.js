@@ -292,18 +292,18 @@ export async function mountTrial(session) {
   function practiceFields() {
     const provider = config.providers.find(p => p.id === el("trialProvider").value);
     const allowed = !["stub", "handoff"].includes(provider.id);
-    const local = provider.id === "stub" || provider.local === true;
+    const pairsAllowed = provider.id === "stub" || provider.local === true || provider.id === "codex";
     const modes = el("trialMode");
     const stationAllowed = !!pack.id && (provider.id === "codex" || (provider.local === true && provider.id !== "stub"));
-    for (const [mode, visible] of [["pair", local], ["practice", allowed], ["station", stationAllowed]]) {
+    for (const [mode, visible] of [["pair", pairsAllowed], ["practice", allowed], ["station", stationAllowed]]) {
       const option = modes.querySelector(`option[value="${mode}"]`);
       option.disabled = option.hidden = !visible;
       if (!visible && modes.value === mode) modes.value = "example";
     }
-    const practice = allowed && modes.value === "practice", pair = local && modes.value === "pair";
+    const practice = allowed && modes.value === "practice", pair = pairsAllowed && modes.value === "pair";
     const station = stationAllowed && modes.value === "station";
     el("trialStationNote").hidden = !station;
-    el("trialModeField").hidden = modes.disabled = !allowed && !local;
+    el("trialModeField").hidden = modes.disabled = !allowed && !pairsAllowed;
     el("trialPair").hidden = el("trialPair").disabled = !pair;
     el("trialConnect").querySelector("button[type=submit]").textContent = pair ? "Review both drafts" : station ? "Review the exercise" : view.reviewLabel(provider);
     el("trialExampleField").hidden = practice || station;

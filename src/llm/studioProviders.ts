@@ -2,6 +2,8 @@
 export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio",
   "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
 export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
+export const STUDIO_DRAFT_PROVIDERS = ["stub", "ondevice", "codex", ...STUDIO_LOCAL_PROVIDERS] as const;
+export const STUDIO_DRAFT_CONNECTIONS = ["sample", "local", "codex"] as const;
 export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] as const;
 export const STUDIO_TRIAL_CONNECTIONS = ["sample", "local", "configured", "key", "chatgpt", "codex"] as const;
 const interactive = ["chatgpt", "ondevice", "codex"] as const;

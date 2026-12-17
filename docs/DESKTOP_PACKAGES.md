@@ -30,7 +30,7 @@ This small model can miss facts, change figures or invent instructions. Compare 
 
 This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault`, `amc-console` and `amc-monitor` entries scoped to the workspace path. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
 
-To compare two inputs, follow [Review two drafts together](A4_FORGE.md#review-two-drafts-together). Each local request runs separately. A pair can need more memory than one request. You can read and copy both replies without Git.
+To compare two inputs, follow [Review two drafts together](A4_FORGE.md#review-two-drafts-together). Each request runs separately. With Codex, the confirmation sends two examples on your ChatGPT plan. A pair can need more memory than one request. You can read and copy both replies without Git.
 
 ### Save files
 
