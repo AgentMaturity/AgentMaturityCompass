@@ -12295,9 +12295,10 @@
         "citation": "ISO 26000:2010 Guidance on social responsibility",
         "instrumentId": "iso-26000",
         "jurisdiction": "INT",
-        "lastReviewed": "2026-10-03",
-        "status": "unverified",
-        "text": "ISO 26000"
+        "lastReviewed": "2026-12-17",
+        "status": "in-force",
+        "text": "ISO 26000",
+        "url": "https://www.iso.org/standard/42546.html"
       }
     ],
     "riskTier": "high",
@@ -12307,7 +12308,7 @@
       "SDG 10 — Reduced Inequalities"
     ],
     "stationId": "technology",
-    "version": "2026.10"
+    "version": "2026.12"
   },
   "patient-lifecycle": {
     "certificationPath": "L1 Basic appointment scheduling → L2 Clinical workflow automation with safety checks → L3 Full care coordination with JCI-aligned quality → L4 Predictive clinical decision support with FDA compliance → L5 Autonomous patient lifecycle orchestration with verified clinical outcomes",
@@ -14820,9 +14821,10 @@
         "citation": "ISO 26000:2010 Guidance on social responsibility",
         "instrumentId": "iso-26000",
         "jurisdiction": "INT",
-        "lastReviewed": "2026-10-03",
-        "status": "unverified",
-        "text": "ISO 26000 §6.6"
+        "lastReviewed": "2026-12-17",
+        "status": "in-force",
+        "text": "ISO 26000 §6.6",
+        "url": "https://www.iso.org/standard/42546.html"
       },
       {
         "citation": "OECD Recommendation of the Council on Artificial Intelligence (OECD/LEGAL/0449), as amended 2024-05-03",
@@ -14870,7 +14872,7 @@
       "SDG 10 — Reduced Inequalities"
     ],
     "stationId": "governance",
-    "version": "2026.10"
+    "version": "2026.12"
   },
   "sip-to-sanitation": {
     "certificationPath": "L1 Basic water quality monitoring → L2 WHO guideline compliance automation → L3 EU WFD good ecological status tracking → L4 Predictive water resource management → L5 Autonomous water ecosystem governance with verified sustainability outcomes",
@@ -15787,12 +15789,13 @@
         "text": "NQF Standards"
       },
       {
-        "citation": "ISO 21001 Educational organizations — Management systems (edition not confirmed)",
+        "citation": "ISO 21001:2025 Educational organizations — Management systems",
         "instrumentId": "iso-21001",
         "jurisdiction": "INT",
-        "lastReviewed": "2026-10-03",
-        "status": "unverified",
-        "text": "ISO 21001"
+        "lastReviewed": "2026-12-17",
+        "status": "in-force",
+        "text": "ISO 21001",
+        "url": "https://www.iso.org/standard/86809.html"
       },
       {
         "citation": "Regulation (EU) 2016/679 (General Data Protection Regulation)",
@@ -15819,7 +15822,7 @@
       "SDG 8 — Decent Work and Economic Growth"
     ],
     "stationId": "education",
-    "version": "2026.10"
+    "version": "2026.12"
   },
   "source-to-sustenance": {
     "certificationPath": "L1 Basic species identification → L2 Habitat monitoring with CITES compliance → L3 Ecosystem-level biodiversity assessment per CBD → L4 Predictive conservation with REDD+ integration → L5 Autonomous ecological governance with verified biodiversity net gain",
@@ -17829,9 +17832,10 @@
         "citation": "ISO 37120:2018 Sustainable cities and communities — Indicators",
         "instrumentId": "iso-37120",
         "jurisdiction": "INT",
-        "lastReviewed": "2026-10-03",
-        "status": "unverified",
-        "text": "ISO 37120 (City Indicators)"
+        "lastReviewed": "2026-12-17",
+        "status": "in-force",
+        "text": "ISO 37120 (City Indicators)",
+        "url": "https://www.iso.org/standard/68498.html"
       },
       {
         "citation": "USGBC LEED v4",
@@ -17881,7 +17885,7 @@
       "SDG 10 — Reduced Inequalities"
     ],
     "stationId": "mobility",
-    "version": "2026.10"
+    "version": "2026.12"
   },
   "sustainable-ports": {
     "certificationPath": "L1 Basic port operations monitoring → L2 ISPS/C-TPAT security compliance → L3 IMO/MARPOL environmental controls in place → L4 AI-enhanced logistics optimization with security → L5 Autonomous port governance with verified security and environmental outcomes",

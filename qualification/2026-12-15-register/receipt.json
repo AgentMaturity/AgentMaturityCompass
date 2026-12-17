@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "key": "register",
+  "date": "2026-12-15",
+  "commit": "211b7ce41315f18745fbcdb0aa87607734346808",
+  "branch": "codex/amc-launch-1214",
+  "node": "v22.23.1",
+  "pnpm": "10.33.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run --maxWorkers=1 tests/catalog/ tests/usRegister.test.ts tests/wealthOverlay.test.ts tests/compilerStationDefaults.test.ts tests/oscalExport.test.ts tests/regulatoryCalendar.test.ts tests/regulatoryCurrency.test.ts tests/regulatoryCurrencyRegister.test.ts --reporter=default --reporter=json --outputFile.json=complete-catalog42.json",
+      "exit": 0,
+      "durationMs": 379080
+    }
+  ],
+  "tests": {
+    "passed": 2221,
+    "failed": 0,
+    "total": 2221,
+    "skipped": 0
+  },
+  "artifacts": [
+    {
+      "path": "eu.md",
+      "sha256": "73179ced81c5474753106b558ecb8b64bced956eec39eba3b45a9f9ef1cb264b"
+    },
+    {
+      "path": "history/amc.l0.baseline-0.1.0.json",
+      "sha256": "407b5b3c64c950c8245a8964c9980feb1a9224a7d985b5fdf6196a70cd1c4019"
+    },
+    {
+      "path": "history/amc.l1.wealth.us-0.1.0.json",
+      "sha256": "273ab662b9f3609b3f6337f9402b0c639dd554f1c894231832cf5fac17353608"
+    },
+    {
+      "path": "sources.md",
+      "sha256": "32e575d5c29f7c45fcb4526cf92e35ce40d9668970816cbff9132026c14fb3aa"
+    }
+  ],
+  "notes": "Compiled on 17 December from the saved 15 December UTC report. The run began while the EU source changes were in the working tree and ended after commit 211b7ce41. The source notes and the two historical manifests match that revision. This was a development check on the edited tree. It does not establish a clean checkout. The command here gives the equivalent file list and a relative output path."
+}

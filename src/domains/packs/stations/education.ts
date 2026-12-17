@@ -95,6 +95,7 @@ export const higherEducation: IndustryPack = {
 
 export const skillsTraining: IndustryPack = {
   id: "skills-training",
+  version: "2026.12",
   stationId: "education",
   name: "Skills & Vocational Training",
   description: "Occupational skills including trades, crafts, and vocational education — covering AI in skills development, competency assessment, and workforce readiness with emphasis on practical skill validation, industry alignment, and equitable access to training.",

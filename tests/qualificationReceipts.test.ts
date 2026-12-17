@@ -101,6 +101,43 @@ describe("P0-01 qualification receipts", () => {
     expect(errorsFor()).toMatch(/folder key P0-01-NODE differs/);
   });
 
+  test("the OpenTelemetry SDK fixture only contains the two inputs to the local run", () => {
+    write("otel-agent-sdks/record.py", "# synthetic fixture\n");
+    expect(errorsFor()).toContain("missing requirements.txt");
+    write("otel-agent-sdks/requirements.txt", "# dependencies\n");
+    expect(validateQualificationDir(root)).toEqual({ ok: true, receipts: [], errors: [] });
+    write("otel-agent-sdks/receipt.json", "{}");
+    expect(errorsFor()).toContain("unexpected fixture file receipt.json");
+  });
+
+  test("a dated register receipt needs tests and covers every source file, including earlier editions", () => {
+    const name = "2026-12-15-register";
+    const hash = (path: string) => ({ path, sha256: createHash("sha256").update("source\n").digest("hex") });
+    const record = { key: "register", date: "2026-12-15", artifacts: [hash("sources.md")] };
+    write(`${name}/sources.md`, "source\n");
+    write(`${name}/history/prior.json`, "source\n");
+    writeReceipt(receipt(record), name);
+    expect(errorsFor()).toContain("history/prior.json has no recorded hash");
+    record.artifacts.push(hash("history/prior.json"));
+    writeReceipt(receipt({ ...record, tests: null }), name);
+    expect(errorsFor()).toContain("register needs a command and test results");
+    writeReceipt(receipt(record), name);
+    expect(validateQualificationDir(root).errors).toEqual([]);
+    write(`${name}/sources.md`, "changed\n");
+    expect(errorsFor()).toContain("sources.md sha256");
+  });
+
+  test("a dated register still requires a receipt, source material and an exact key", () => {
+    const name = "2026-12-15-register";
+    const date = "2026-12-15";
+    write(`${name}/README.md`, "Source review\n");
+    expect(errorsFor()).toContain("receipt.json is missing");
+    writeReceipt(receipt({ key: "register", date }), name);
+    expect(errorsFor()).toContain("register needs at least one source file");
+    writeReceipt(receipt({ key: "registers", date }), name);
+    expect(errorsFor()).toContain("receipt.json/key");
+  });
+
   test("a gap work package (WP32) is a receipt key; a malformed one is not", () => {
     writeReceipt(receipt({ key: "WP32", date: "2026-10-30" }), "2026-10-30-WP32");
     writeReceipt(receipt({ key: "WP3", date: "2026-10-30" }), "2026-10-30-WP3");

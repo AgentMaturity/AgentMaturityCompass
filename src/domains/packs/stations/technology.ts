@@ -157,6 +157,7 @@ export const infotainment: IndustryPack = {
 
 export const partnershipsProsperity: IndustryPack = {
   id: "partnerships-prosperity",
+  version: "2026.12",
   stationId: "technology",
   name: "Partnerships for Peace & Prosperity",
   description: "Global collaboration and sharing to create intellectual property in an open shared environment — AI agents facilitating multi-stakeholder partnerships, open innovation ecosystems, and IP co-creation with emphasis on governance, fair access, and prevention of exploitation.",

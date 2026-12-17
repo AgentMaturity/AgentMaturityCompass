@@ -10,6 +10,36 @@ const ids = new Set(entries.map((e) => e.id));
 const keyDate = (entryId: string, dateId: string) => getRegisterEntry(entryId)?.keyDates.find((k) => k.id === dateId);
 
 describe("December source review for the industry packs", () => {
+  it("keeps editions and draft events separate from checks on the requirements", () => {
+    const standards = entries.filter(row => row.id.startsWith("intl-iso-") && row.lastReviewed === "2026-12-17");
+    expect(standards).toHaveLength(22);
+    for (const row of standards) {
+      expect(row.verified, row.id).toBe(false);
+      expect(row.agentObligations.some(o => !o.verified && o.basis), row.id).toBe(true);
+      for (const event of row.keyDates.filter(item => !item.observation)) {
+        expect(event, row.id).toMatchObject({ date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), verified: true, retrievedAt: "2026-12-17" });
+        expect(row.sources.some(s => s.fetched && s.url === event.url && s.retrievedAt === event.retrievedAt), event.event).toBe(true);
+      }
+    }
+    expect(getRegisterEntry("intl-iso-37120")?.citation).toBe("ISO 37120:2018");
+    expect(keyDate("intl-iso-37120", "ed3Draft")).toMatchObject({ date: "2026-11-05", event: expect.stringContaining("draft") });
+    expect(keyDate("intl-iso-26262", "ed3Dis")).toMatchObject({ date: "2026-10-14", event: expect.stringContaining("draft ISO 26262-3") });
+    expect(keyDate("intl-iso-29990", "withdrawn")?.date).toBe("2018-12-19");
+    expect(keyDate("intl-iso-29990", "iso21001_2025")?.date).toBe("2025-07-07");
+    expect(keyDate("intl-iso-iec-25012", "published")?.date).toBe("2008-12-03");
+    expect(keyDate("intl-iso-22301", "amd1")?.date).toBe("2024-02-23");
+  });
+
+  it("keeps the previous SPDX edition in the history alongside its replacement", () => {
+    const id = "intl-iso-iec-5962";
+    expect(getRegisterEntry(id)?.citation).toBe("ISO/IEC 5962:2026");
+    expect(getRegisterEntry(id)?.affectedPacks).toEqual(["partnerships-prosperity", "sbom-supply-chain"]);
+    expect(INDUSTRY_PACK_MANIFEST.some(row => row.id === "sbom-supply-chain")).toBe(true);
+    expect(keyDate(id, "published")).toMatchObject({ date: "2021-08-24", url: "https://www.iso.org/standard/81870.html" });
+    expect(keyDate(id, "withdrawn2021")).toMatchObject({ date: "2026-12-01", url: "https://www.iso.org/standard/81870.html" });
+    expect(keyDate(id, "published2026")).toMatchObject({ date: "2026-12-01", url: "https://www.iso.org/standard/93810.html" });
+  });
+
   it("distinguishes entry into force, the optional reporting year and the first full year", () => {
     const csrd = getRegisterEntry("eu-csrd")!;
     expect(csrd.verified).toBe(true);

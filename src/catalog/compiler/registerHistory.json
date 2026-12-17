@@ -1,5 +1,771 @@
 [
   {
+    "digest": "sha256:384c6477c88892f3efd6dc73b613d87dcf5b7be72780132b36b5534d6e92d3a0",
+    "entries": {
+      "intl-iso-iec-42001": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 42001:2023",
+            "summary": "AI management system requirements: AI policy, risk assessment and treatment, AI system impact assessment, operational controls (Annex A).",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2023-12-18",
+            "event": "Publication date (ISO Open Data id 81230, per cross-framework digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/42001",
+            "retrievedAt": "2026-10-04",
+            "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[9]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read; url is the entry's primary source; date from the ISO Open Data CSV (isopublicstorageprod.blob.core.windows.net, read 2026-10-03T17:06:53Z, not an official host) per the receipt."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-42001)",
+            "url": "https://www.iso.org/standard/42001",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-42005": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 42005:2025",
+            "summary": "Guidance for assessing impacts of AI systems on individuals, groups and society, and documenting the assessment.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025-05-28",
+            "event": "Publication date (ISO Open Data id 44545, per cross-framework digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/42005",
+            "retrievedAt": "2026-10-04",
+            "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[10]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read; url is the entry's primary source; date from the ISO Open Data CSV (isopublicstorageprod.blob.core.windows.net, read 2026-10-03T17:06:53Z, not an official host) per the receipt."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-42005)",
+            "url": "https://www.iso.org/standard/42005",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-42006": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 42006:2025",
+            "summary": "Competence and process requirements for certification bodies auditing ISO/IEC 42001 AI management systems.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025-07-07",
+            "event": "Publication date (ISO Open Data id 44546, per cross-framework digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/42006",
+            "retrievedAt": "2026-10-04",
+            "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[11]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read; url is the entry's primary source; date from the ISO Open Data CSV (isopublicstorageprod.blob.core.windows.net, read 2026-10-03T17:06:53Z, not an official host) per the receipt."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-42006)",
+            "url": "https://www.iso.org/standard/42006",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-23894": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 23894:2023",
+            "summary": "AI-specific guidance on applying ISO 31000 risk management.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2023-02-06",
+            "event": "Publication date (ISO Open Data id 77304, per cross-framework digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/77304.html",
+            "retrievedAt": "2026-10-04",
+            "basis": "receipt program-records/2026-10-03/research/cross-framework/digest.json#instruments[12]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read; url is the entry's primary source; date from the ISO Open Data CSV (isopublicstorageprod.blob.core.windows.net, read 2026-10-03T17:06:53Z, not an official host) per the receipt."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-23894)",
+            "url": "https://www.iso.org/standard/77304.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-27799": {
+        "agentObligations": [
+          {
+            "ref": "ISO 27799:2025",
+            "summary": "Health-specific information security controls; replaces ISO 27799:2016.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025",
+            "event": "Third edition published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/84647.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/health/digest.json#instruments[28]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO: ISO 27799:2025 catalogue entry",
+            "url": "https://www.iso.org/standard/84647.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03",
+        "openQuestions": [
+          "Edition seen only in a search-result catalogue entry by the health digest."
+        ]
+      },
+      "intl-iso-iec-40500": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 40500:2025",
+            "summary": "Agent-generated web content and interfaces conform to WCAG 2.2 success criteria (WCAG 2.1 remains the reference in some laws).",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025",
+            "event": "ISO/IEC 40500:2025 (WCAG 2.2) published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/91029.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/education/digest.json#instruments[24]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO/IEC 40500:2025 (WCAG 2.2)",
+            "url": "https://www.iso.org/standard/91029.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03",
+        "openQuestions": [
+          "W3C WCAG 2.2 Recommendation (2024-12-12) is published by W3C, outside the jurisdictions in scope; kept only as context."
+        ]
+      },
+      "intl-iso-29990": {
+        "agentObligations": [
+          {
+            "ref": "ISO 29990:2010",
+            "summary": "Withdrawn; packs should cite ISO 21001 for educational-organisation management systems.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "iso21001_2025",
+            "date": "2025-07",
+            "event": "ISO 21001:2025 published (replacement path per education digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/21001",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/education/digest.json#instruments[25]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO 21001:2025 catalogue page",
+            "url": "https://www.iso.org/standard/21001",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03",
+        "openQuestions": [
+          "Withdrawal status (stage 95.99) and ISO 21001:2025 edition come from the education digest; iso.org unreachable."
+        ],
+        "taskStatus": null
+      },
+      "intl-iso-14001": {
+        "agentObligations": [
+          {
+            "ref": "ISO 14001:2026",
+            "summary": "Environmental management system requirements; 2015 edition withdrawn with certification transition.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2026-04-15",
+            "event": "ISO 14001:2026 published (2015 edition withdrawn)",
+            "verified": false,
+            "url": "https://www.iso.org/news/2026/04/iso-14001-2026-published",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/environment/digest.json#instruments[33]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO news: ISO 14001:2026 published (April 2026)",
+            "url": "https://www.iso.org/news/2026/04/iso-14001-2026-published",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-9001": {
+        "agentObligations": [
+          {
+            "ref": "ISO 9001:2026",
+            "summary": "Quality management system requirements.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2026-09-16",
+            "event": "ISO 9001:2026 published (transition to 2029-09-30 per mobility digest)",
+            "verified": false,
+            "url": "https://www.iso.org/news/2026/04/iso-14001-2026-published",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[41]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO news: ISO 14001:2026 published (April 2026)",
+            "url": "https://www.iso.org/news/2026/04/iso-14001-2026-published",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          },
+          {
+            "title": "ISO catalogue page (iso-9001)",
+            "url": "https://www.iso.org/news/2026/09/ISO9001-2026",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-28000": {
+        "agentObligations": [
+          {
+            "ref": "ISO 28000:2022/Amd 1:2024",
+            "summary": "Supply-chain security management system requirements.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "amd1",
+            "date": "2024-02",
+            "event": "Amendment 1:2024 (climate action) published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/88413.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[41]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/88413.html",
+            "url": "https://www.iso.org/standard/88413.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-37120": {
+        "citation": "ISO 37120 (Ed. 3 at AWI)",
+        "agentObligations": [
+          {
+            "ref": "ISO 37120 (Ed. 3 at AWI)",
+            "summary": "City-service indicators used by smart-city agents.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "ed3Registered",
+            "date": "2025-11",
+            "event": "Edition 3 registered as approved work item (per mobility digest)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/37120",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org unreachable; mobility digest marks it unverified; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-37120)",
+            "url": "https://www.iso.org/standard/37120",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-26262": {
+        "agentObligations": [
+          {
+            "ref": "ISO 26262:2018",
+            "summary": "Functional safety lifecycle for E/E systems in road vehicles.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "ed3Dis",
+            "date": "2026",
+            "event": "ISO/DIS 26262 (edition 3) parts at enquiry stage",
+            "verified": false,
+            "url": "https://www.iso.org/standard/90022.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[8]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/90022.html",
+            "url": "https://www.iso.org/standard/90022.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-21448": {
+        "agentObligations": [
+          {
+            "ref": "ISO 21448:2022",
+            "summary": "SOTIF: hazards from functional insufficiencies of perception/ML in automated driving.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2022",
+            "event": "Edition 1 published (year from citation only)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/21448",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "edition not re-confirmed by the mobility digest; iso.org unreachable; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-21448)",
+            "url": "https://www.iso.org/standard/21448",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-pas-8800": {
+        "agentObligations": [
+          {
+            "ref": "ISO/PAS 8800:2024",
+            "summary": "Safety assurance of AI elements in road vehicles.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2024-12",
+            "event": "Published (Edition 1)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/83303.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[10]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/83303.html",
+            "url": "https://www.iso.org/standard/83303.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-ts-5083": {
+        "agentObligations": [
+          {
+            "ref": "ISO/TS 5083:2025",
+            "summary": "Safety design and verification for automated driving systems.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025-04",
+            "event": "Published; second edition under development",
+            "verified": false,
+            "url": "https://www.iso.org/standard/81920.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[11]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/81920.html",
+            "url": "https://www.iso.org/standard/81920.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-3691-4": {
+        "agentObligations": [
+          {
+            "ref": "ISO 3691-4:2023",
+            "summary": "Safety requirements for driverless industrial trucks and their systems.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2023",
+            "event": "Edition 2 published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/83545.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[26]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/83545.html",
+            "url": "https://www.iso.org/standard/83545.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-27701": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 27701:2025",
+            "summary": "Privacy information management system requirements.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2025",
+            "event": "Standalone PIMS edition published (replaces 2019)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/27701",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/mobility/digest.json#instruments[36]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page https://www.iso.org/standard/27701",
+            "url": "https://www.iso.org/standard/27701",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-29115": {
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 29115:2013",
+            "summary": "Levels of assurance for entity authentication.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2013",
+            "event": "Published (2nd edition at CD stage per search snippet)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/29115",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org unreachable; governance digest had a snippet only; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-29115)",
+            "url": "https://www.iso.org/standard/29115",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-26000": {
+        "agentObligations": [
+          {
+            "ref": "ISO 26000:2010",
+            "summary": "Social-responsibility guidance incl. clause 6.6 fair operating practices.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2010",
+            "event": "Published (guidance, not certifiable)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/26000",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org unreachable; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-26000)",
+            "url": "https://www.iso.org/standard/26000",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-25012": {
+        "citation": "ISO/IEC 25012",
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 25012",
+            "summary": "Data quality characteristics for data used by agents.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "reviewNoEdition",
+            "date": "2026-10-03",
+            "event": "Review date: edition and status could not be confirmed",
+            "observation": true,
+            "verified": false,
+            "url": "https://www.iso.org/standard/35736.html",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org returned HTTP 403; the governance digest has no edition or date; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-25012)",
+            "url": "https://www.iso.org/standard/35736.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-22301": {
+        "agentObligations": [
+          {
+            "ref": "ISO 22301:2019",
+            "summary": "Business continuity management system requirements.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "amd1",
+            "date": "2024",
+            "event": "Amd 1:2024 published",
+            "verified": false,
+            "url": "https://www.iso.org/standard/75106.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          },
+          {
+            "id": "revision",
+            "date": "2026-10-03",
+            "event": "Revision in progress (ISO/CD 22301) at retrieval",
+            "observation": true,
+            "verified": false,
+            "url": "https://www.iso.org/standard/75106.html",
+            "retrievedAt": "2026-10-03",
+            "basis": "receipt program-records/2026-10-03/research/technology/digest.json#instruments[24]",
+            "note": "primary text unreachable 2026-10-03: iso.org returns HTTP 403 to this harness (re-measured 2026-10-04); date quoted from the receipt and not re-read"
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO 22301:2019 page",
+            "url": "https://www.iso.org/standard/75106.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-03",
+            "fetched": false,
+            "note": "iso.org returned HTTP 403 to this harness (2026-10-04); primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03"
+      },
+      "intl-iso-iec-5962": {
+        "instrument": "Information technology — SPDX Specification V2.2.1",
+        "citation": "ISO/IEC 5962:2021",
+        "agentObligations": [
+          {
+            "ref": "ISO/IEC 5962:2021",
+            "summary": "SBOM exchange format for agent software supply chains.",
+            "verified": false,
+            "basis": "not verified: iso.org returned HTTP 403 to this harness (measured 2026-10-04); standard text is paid and not read"
+          }
+        ],
+        "keyDates": [
+          {
+            "id": "published",
+            "date": "2021",
+            "event": "Published (SPDX 2.2.1)",
+            "verified": false,
+            "url": "https://www.iso.org/standard/81870.html",
+            "retrievedAt": "2026-10-04",
+            "basis": "not confirmed",
+            "note": "iso.org unreachable; SPDX 3.0 status from spdx.dev, not an official host; url is the entry's primary source; the date is not stated on this page."
+          }
+        ],
+        "sources": [
+          {
+            "title": "ISO catalogue page (iso-iec-5962)",
+            "url": "https://www.iso.org/standard/81870.html",
+            "publisher": "ISO",
+            "retrievedAt": "2026-10-04",
+            "fetched": false,
+            "note": "HTTP 403 measured 2026-10-04 from this harness; primary text unreachable 2026-10-03"
+          }
+        ],
+        "lastReviewed": "2026-10-03",
+        "openQuestions": []
+      }
+    }
+  },
+  {
     "digest": "sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731",
     "entries": {
       "eu-psr-psd3": {

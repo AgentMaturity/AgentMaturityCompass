@@ -2,9 +2,9 @@
  * International standards, treaties, frameworks and guidance cited by industry
  * packs. Editions marked in-force (current edition) or repealed (superseded
  * edition, with supersededBy) were checked against the issuing
- * body's own catalogue or page on the review date (iso.org listings: the page
- * body returns HTTP 403 to automated fetches, so the edition is taken from the
- * iso.org catalogue title). Everything else is "unverified".
+ * body's catalogue on the review date. The October review used listing titles
+ * when the full page was inaccessible. Edition checks leave the separate
+ * regulatory register's checks on obligations to the reviewer.
  */
 import type { RegulatoryInstrument } from "./regulatorySchema.js";
 import { milestones, unverified, verified } from "./catalogueHelpers.js";
@@ -13,6 +13,16 @@ const ISO_NOTE = "Edition and status taken from the iso.org catalogue listing on
 
 function iso(id: string, citation: string, status: "in-force" | "repealed", url: string, aliases: string[], supersededBy?: string): RegulatoryInstrument {
   return verified(id, citation, "INT", "standard", status, url, aliases, { note: ISO_NOTE, ...(supersededBy ? { supersededBy } : {}) });
+}
+
+function isoEdition(instrument: string, edition: string, supersededBy?: string) {
+  return {
+    lastReviewed: "2026-12-17", retrievedAt: "2026-12-17",
+    instrument, edition, clause: "whole instrument", statusType: "voluntary-standard" as const,
+    dateNote: "The catalogue lists a voluntary standard. Check any dates in the applicable rules or agreement.",
+    note: "Edition and status checked against ISO catalogue history. Check the requirements separately.",
+    ...(supersededBy ? { supersededBy } : {})
+  };
 }
 
 export const INTL_INSTRUMENTS: readonly RegulatoryInstrument[] = [
@@ -32,7 +42,7 @@ export const INTL_INSTRUMENTS: readonly RegulatoryInstrument[] = [
   iso("iso-27799-2025", "ISO 27799:2025 Health informatics — Information security controls in health based on ISO/IEC 27002", "in-force", "https://www.iso.org/standard/84647.html", ["ISO 27799:2025", "ISO 27799"]),
   iso("iso-27799-2016", "ISO 27799:2016 Health informatics — Information security management in health using ISO/IEC 27002", "repealed", "https://www.iso.org/standard/62777.html", ["ISO 27799:2016"], "iso-27799-2025"),
   verified("iso-42001", "ISO/IEC 42001:2023 Artificial intelligence — Management system", "INT", "standard", "in-force", "https://www.iso.org/standard/42001",
-    ["ISO/IEC 42001:2023", "ISO/IEC 42001", "ISO 42001"], { frameworkId: "ISO_42001", note: ISO_NOTE }),
+    ["ISO/IEC 42001:2023", "ISO 42001:2023", "ISO/IEC 42001", "ISO 42001"], { frameworkId: "ISO_42001", note: ISO_NOTE }),
   iso("iso-28000", "ISO 28000:2022 Security and resilience — Security management systems (with Amd 1:2024)", "in-force", "https://www.iso.org/standard/79612.html", ["ISO 28000:2022", "ISO 28000"]),
   iso("iso-22301", "ISO 22301:2019 Security and resilience — Business continuity management systems (with Amd 1:2024)", "in-force", "https://www.iso.org/standard/88412.html", ["ISO 22301:2019", "ISO 22301"]),
   iso("iso-45001", "ISO 45001:2018 Occupational health and safety management systems (with Amd 1:2024)", "in-force", "https://www.iso.org/standard/45001", ["ISO 45001:2018", "ISO 45001"]),
@@ -43,13 +53,24 @@ export const INTL_INSTRUMENTS: readonly RegulatoryInstrument[] = [
   iso("iso-29115", "ISO/IEC 29115:2013 Entity authentication assurance framework", "in-force", "https://www.iso.org/standard/45138.html", ["ISO/IEC 29115:2013", "ISO/IEC 29115"]),
   iso("iso-14044", "ISO 14044:2006 Life cycle assessment — Requirements and guidelines (with amendments 2017, 2020)", "in-force", "https://www.iso.org/standard/38498.html", ["ISO 14044:2006", "ISO 14044"]),
   iso("iso-29990", "ISO 29990:2010 Learning services for non-formal education and training", "repealed", "https://www.iso.org/contents/data/standard/05/33/53392.html", ["ISO 29990:2010", "ISO 29990"], "iso-21001"),
-  unverified("iso-21001", "ISO 21001 Educational organizations — Management systems (edition not confirmed)", "INT", "standard", ["ISO 21001"],
-    "iso.org lists ISO 21001:2018 and its Amd 1:2024; whether a newer edition replaced it was not confirmed."),
+  verified("iso-21001", "ISO 21001:2025 Educational organizations — Management systems", "INT", "standard", "in-force",
+    "https://www.iso.org/standard/86809.html", ["ISO 21001:2025", "ISO 21001"],
+    isoEdition("Educational organizations — Management systems for educational organizations — Requirements with guidance for use", "ISO 21001:2025")),
+  verified("iso-21001-2018", "ISO 21001:2018 Educational organizations — Management systems", "INT", "standard", "repealed",
+    "https://www.iso.org/standard/66266.html", ["ISO 21001:2018"],
+    isoEdition("Educational organizations — Management systems for educational organizations — Requirements with guidance for use", "ISO 21001:2018", "iso-21001")),
   verified("iec-62304", "IEC 62304:2006 + Amd 1:2015 Medical device software — Software life cycle processes", "INT", "standard", "in-force", "https://www.iso.org/standard/64686.html",
     ["IEC 62304:2006/AMD1:2015", "IEC 62304:2006", "IEC 62304"], { note: "Edition 2 (health software) is in development per IEC SC 62A documents; not yet published on the review date." }),
   unverified("iso-22000", "ISO 22000:2018 Food safety management systems", "INT", "standard", ["ISO 22000:2018", "ISO 22000"]),
-  unverified("iso-26000", "ISO 26000:2010 Guidance on social responsibility", "INT", "guidance", ["ISO 26000:2010", "ISO 26000"]),
-  unverified("iso-37120", "ISO 37120:2018 Sustainable cities and communities — Indicators", "INT", "standard", ["ISO 37120:2018", "ISO 37120"]),
+  verified("iso-26000", "ISO 26000:2010 Guidance on social responsibility", "INT", "guidance", "in-force",
+    "https://www.iso.org/standard/42546.html", ["ISO 26000:2010", "ISO 26000"],
+    isoEdition("Guidance on social responsibility", "ISO 26000:2010")),
+  verified("iso-37120", "ISO 37120:2018 Sustainable cities and communities — Indicators", "INT", "standard", "in-force",
+    "https://www.iso.org/standard/68498.html", ["ISO 37120:2018", "ISO 37120"],
+    isoEdition("Sustainable cities and communities — Indicators for city services and quality of life", "ISO 37120:2018")),
+  verified("iso-37120-2014", "ISO 37120:2014 Sustainable development of communities — Indicators", "INT", "standard", "repealed",
+    "https://www.iso.org/standard/68498.html", ["ISO 37120:2014"],
+    isoEdition("Sustainable development of communities — Indicators for city services and quality of life", "ISO 37120:2014", "iso-37120")),
   unverified("iso-37122", "ISO 37122:2019 Sustainable cities and communities — Indicators for smart cities", "INT", "standard", ["ISO 37122:2019", "ISO 37122"]),
   unverified("iso-20022", "ISO 20022 Financial services — Universal financial industry message scheme", "INT", "standard", ["ISO 20022"]),
   unverified("iso-24510", "ISO 24510 / ISO 24512 Water services", "INT", "standard", ["ISO 24510/24512", "ISO 24510 / ISO 24512", "ISO 24510:2007", "ISO 24510"]),

@@ -114,7 +114,7 @@ async function activatedFinanceProject(prepare?: (workspace: string) => Promise<
 
 // Compared independently with the register in 211b7ce41 (digest 966ac748).
 function expectReferenceUpdates(changes: readonly unknown[]) {
-  expect(changes).toHaveLength(40);
+  expect(changes).toHaveLength(60);
   for (const id of ["us-bsa-sar", "coe-ai-convention", "eu-psr-psd3"])
     expect(changes).toContainEqual(expect.objectContaining({ id }));
 }
@@ -126,13 +126,28 @@ test("a register-only update keeps the publisher policy wording beside the chang
   const view = compareRegisters("sha256:966ac748374d73d3259fecdbfabec7feeb5fdb9eab50b8d3b25186493a012676", current);
   expectReferenceUpdates(view.changes);
   const last = compareRegisters("sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131", current);
-  expect(last.changes).toHaveLength(18);
+  expect(last.changes).toHaveLength(38);
   const observations = compareRegisters("sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83", current);
   const dates = compareRegisters("sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731", current);
-  expect(dates.changes.map(change => change.id).sort()).toEqual(["coe-ai-convention", "eu-psr-psd3", "us-bsa-sar"]);
-  const calendar = observations.changes.filter(change => !dates.changes.some(item => item.id === change.id));
-  expect(calendar.map(change => change.id).sort()).toEqual(["intl-iso-22301", "intl-iso-iec-25012"]);
-  for (const change of calendar) expect(change.fields.map(item => item.field)).toEqual(["keyDates"]);
+  const editions = compareRegisters("sha256:384c6477c88892f3efd6dc73b613d87dcf5b7be72780132b36b5534d6e92d3a0", current);
+  expect(editions.changes).toHaveLength(22);
+  expect(editions.changes.every(row => !row.added && row.id.startsWith("intl-iso-"))).toBe(true);
+  expect(editions.changes.find(row => row.id === "intl-iso-iec-5962")?.fields).toContainEqual({
+    field: "citation", previous: "ISO/IEC 5962:2021", updated: "ISO/IEC 5962:2026"
+  });
+  const treaties = dates.changes.filter(change => !editions.changes.some(item => item.id === change.id));
+  expect(treaties.map(change => change.id).sort()).toEqual(["coe-ai-convention", "eu-psr-psd3", "us-bsa-sar"]);
+  // Both ISO records changed again. Compare the two historical sides to isolate the observation correction.
+  const calendar = observations.changes.flatMap(change => {
+    const next = dates.changes.find(item => item.id === change.id);
+    const fields = change.fields.filter(item => {
+      const prior = next?.fields.find(candidate => candidate.field === item.field);
+      // A recorded null means the field was absent. It is distinct from a field that never changed.
+      return digestOf(item.previous) !== digestOf(prior ? prior.previous : item.updated);
+    });
+    return fields.map(item => [change.id, item.field]);
+  });
+  expect(calendar.sort()).toEqual([["intl-iso-22301", "keyDates"], ["intl-iso-iec-25012", "keyDates"]]);
   expect(last.addedHosts).toEqual(["www.justice.gov"]);
   expect(last.removedHosts).toEqual([]);
   expect(last.policyChanges).toEqual([expect.objectContaining({ field: "officialHostsNote" })]);
@@ -160,8 +175,8 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   expect(preview.body.data).toMatchObject({ projectId: j.p.projectId, before: "0.1.7", after: "0.1.10", canRequest: true });
   const register = preview.body.data!.registerChange as { original: string; updated: string; changes: { id: string; fields: unknown[] }[] };
   expect(register.original).toBe(before.lock.register.digest);
-  expect(register.updated).toBe("sha256:384c6477c88892f3efd6dc73b613d87dcf5b7be72780132b36b5534d6e92d3a0");
-  expect(register.changes).toHaveLength(50);
+  expect(register.updated).toBe("sha256:d5f649d168433b459581d8b9b7ab1b7244298f26b5ce580e0bfc94dd89c74cb6");
+  expect(register.changes).toHaveLength(70);
   expect(register.changes.find(item => item.id === "eu-eidas2")?.fields).toContainEqual(expect.objectContaining({ field: "keyDates" }));
   const changes = preview.body.data!.sourceChanges as Array<{ previous: CatalogLockfile["sources"][number]; updated: CatalogLockfile["sources"][number] }>;
   expect(changes).toHaveLength(delta.sources.length);
@@ -227,6 +242,13 @@ test("only a reviewed same-policy catalog refresh can release the storage hold",
   const former = revise(plan => { plan.lock.register.digest = "sha256:f1a71d504d4f253141d073fbb98c033bd056bc1a464d3b70efe706fa57e9e131"; });
   const packReview = revise(plan => { plan.lock.register.digest = "sha256:394ef13ccca745bc2b0a9a88d6165e242c3367d3ddd600b2f90d7346c80d9d83"; });
   const calendar = revise(plan => { plan.lock.register.digest = "sha256:d694a4ef550041ab906619331485c76f6b0493f23ca95b161955429332c79731"; });
+  const treaties = revise(plan => { plan.lock.register.digest = "sha256:384c6477c88892f3efd6dc73b613d87dcf5b7be72780132b36b5534d6e92d3a0"; });
+  expect(() => assertRecordedCatalogRefresh(before, treaties)).not.toThrow();
+  expect(() => assertRecordedCatalogRefresh(calendar, treaties)).not.toThrow();
+  expect(() => assertCatalogRefresh(calendar, treaties)).toThrow();
+  expect(() => assertCatalogRefresh(treaties, active)).not.toThrow();
+  expect(() => assertRecordedCatalogRefresh(active, treaties)).toThrow();
+  expect(() => assertRecordedCatalogRefresh(treaties, calendar)).toThrow();
   expect(() => assertRecordedCatalogRefresh(before, calendar)).not.toThrow();
   expect(() => assertRecordedCatalogRefresh(packReview, calendar)).not.toThrow();
   expect(() => assertCatalogRefresh(packReview, calendar)).toThrow();
@@ -412,7 +434,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("three signed-in people up
       await check(requester.locator("#catalogReview")).toContainText("Updated publisher policy");
       await check(requester.locator("#catalogReview")).toContainText("Singapore");
       const updates = requester.locator("#catalogReview .catalog-rule-change");
-      await check(updates).toHaveCount(50);
+      await check(updates).toHaveCount(70);
       const wallet = updates.filter({ hasText: "eu-eidas2" });
       await wallet.locator("summary").click();
       await check(wallet).toContainText("Previous dates");

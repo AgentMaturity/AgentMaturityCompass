@@ -14,21 +14,60 @@ function milestoneDates(id: string): string[] {
   return (getRegulatoryInstrument(id)?.milestones ?? []).map((m) => m.date);
 }
 
-describe("October 2026 regulatory refresh", () => {
+describe("Industry pack reference reviews", () => {
   test("every pack passes the regulatory-currency validator", () => {
     expect(packs.flatMap((pack) => validatePackRegulatoryCurrency(pack, AS_OF))).toEqual([]);
   });
 
-  test("every pack has references from the October 2026 review, each regulatoryBasis entry resolved", () => {
+  test("keeps the October pack review date and separately dates each refreshed reference", () => {
     for (const pack of packs) {
       expect(pack.lastReviewed, pack.id).toMatch(/^2026-10-0\d$/);
       expect(pack.regulatoryReferences?.length, pack.id).toBeGreaterThan(0);
       expect(pack.regulatoryReferences, pack.id).toHaveLength(pack.regulatoryBasis.length);
       for (const ref of pack.regulatoryReferences ?? []) {
         expect(ref.instrumentId, `${pack.id}: ${ref.text}`).not.toBeNull();
-        expect(ref.lastReviewed, `${pack.id}: ${ref.citation}`).toMatch(/^2026-10-0\d$/);
+        if (["iso-21001", "iso-26000", "iso-37120"].includes(ref.instrumentId ?? "")) {
+          expect(ref).toMatchObject({ lastReviewed: "2026-12-17", status: "in-force", url: expect.stringMatching(/^https:\/\/www\.iso\.org\/standard\//) });
+          expect(pack.version, pack.id).toBe("2026.12");
+        } else {
+          expect(ref.lastReviewed, `${pack.id}: ${ref.citation}`).toMatch(/^2026-10-0\d$/);
+        }
       }
     }
+  });
+
+  test("changes only the four pack versions that include refreshed references", () => {
+    expect(packs.filter(pack => pack.version === "2026.12").map(pack => pack.id).sort()).toEqual([
+      "partnerships-prosperity", "public-private-collaboration", "skills-training", "sustainable-communities"
+    ]);
+    expect(resolveRegulatoryInstrument("ISO 21001:2025")?.id).toBe("iso-21001");
+  });
+
+  test.each([
+    ["ISO 21001:2018", "iso-21001-2018", "iso-21001"],
+    ["ISO 21001:2018/Amd 1:2024", "iso-21001-2018", "iso-21001"],
+    ["ISO 37120:2014", "iso-37120-2014", "iso-37120"]
+  ])("keeps %s withdrawn even when the current edition has a generic alias", (citation, old, current) => {
+    expect(resolveRegulatoryInstrument(citation)).toMatchObject({
+      id: old, status: "repealed", supersededBy: current, statusType: "voluntary-standard"
+    });
+    const outdated = { ...packs[0]!, regulatoryBasis: [citation] };
+    expect(validatePackRegulatoryCurrency(outdated, AS_OF).join(" ")).toContain("is repealed");
+  });
+
+  test("an unfamiliar ISO edition cannot inherit a generic reference", () => {
+    expect(resolveRegulatoryInstrument("ISO 37120:2035")).toBeUndefined();
+    expect(resolveRegulatoryInstrument("ISO 21001: 2017")).toBeUndefined();
+    expect(resolveRegulatoryInstrument("ISO 21001: 2018")?.status).toBe("repealed");
+    expect(resolveRegulatoryInstrument("ISO 26000:2030")).toBeUndefined();
+    expect(resolveRegulatoryInstrument("ISO 37120 (City Indicators)")?.id).toBe("iso-37120");
+    expect(resolveRegulatoryInstrument("ISO 37120:2018")?.id).toBe("iso-37120");
+  });
+
+  test("preserves the dated AI management shorthand while declining unknown editions", () => {
+    expect(resolveRegulatoryInstrument("ISO 42001:2023")?.id).toBe("iso-42001");
+    expect(resolveRegulatoryInstrument("ISO/IEC 42001:2023")?.id).toBe("iso-42001");
+    expect(resolveRegulatoryInstrument("ISO 42001:2034")).toBeUndefined();
   });
 
   test("the six planner-verified instruments carry their official dates and status", () => {

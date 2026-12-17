@@ -48,6 +48,32 @@ test("A4 offers an editable, fictional first task for each pack at every station
   expect((await a4(workspace, "demo", "GET", "/api/v1/a4/starters")).status).toBe(403);
 });
 
+test("A4 separates the current SPDX edition from an unchecked obligation and refuses the old training pack", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const { body } = await a4(workspace, owner, "GET", "/api/v1/a4/starters");
+  const guidance = body.data!.guidance as Array<{ id: string }>;
+  const starters = body.data!.starters as Array<{ id: string }>;
+  expect(guidance.find(row => row.id === "intl-iso-29990")).toMatchObject({ status: "superseded", withdrawn: true });
+
+  expect(guidance.find(row => row.id === "intl-iso-iec-5962")).toMatchObject({
+    instrument: expect.stringContaining("SPDX 3.0"), verified: false, bindingForce: "voluntary",
+    packIds: ["partnerships-prosperity"],
+    sources: expect.arrayContaining([expect.objectContaining({ url: "https://www.iso.org/standard/93810.html", fetched: true })])
+  });
+  expect(starters.find(row => row.id === "skills-training")).toMatchObject({
+    version: "2026.12", references: expect.arrayContaining([expect.objectContaining({
+      instrumentId: "iso-21001", citation: expect.stringContaining("21001:2025"), status: "in-force", lastReviewed: "2026-12-17"
+    })])
+  });
+  // Digest of the actual 2026.10 training pack in the preceding private desktop build.
+  const stale = await a4(workspace, owner, "POST", "/api/v1/a4/projects", {
+    clientRequestId: "trainingBeforeReview", name: "Course checklist", expertise: "novice", packId: "skills-training",
+    packDigest: "fcd704474c9c19e07fa6cc28689fc16110f1271b35e39671bf9652e9af42127e"
+  });
+  expect(stale.status).toBe(409);
+  expect(stale.body.code).toBe("A4_PACK_CHANGED");
+});
+
 test("the signed creation record keeps the pack across browsers and rejects old or unknown choices", async () => {
   const { workspace, owner } = a4Workspace({ solo: true });
   const path = "/api/v1/a4/projects";
