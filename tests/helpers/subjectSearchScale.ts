@@ -5,6 +5,7 @@ import { cachedSigningKey } from "../../src/keys/cachedSigningKey.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { jsonlEventsPath, jsonlSessionsPath, serializeEventRow } from "../../src/persistence/jsonl/jsonlEventLog.js";
 import type { SessionLifecycleLine } from "../../src/persistence/jsonl/sessionRecords.js";
+import { openSessionSealBoundary } from "../../src/session/sessionSealBoundary.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { assertAdmittedSessionRow, buildSessionEventRow, GLOBAL_GENESIS } from "../../src/persistence/sessionEventRows.js";
 import type { SessionStoreAppendInput } from "../../src/persistence/sessionEventStore.js";
@@ -26,7 +27,7 @@ function scaleRows(index: number, sessionId: string, sessions: number, marker: s
   }));
 }
 
-function seedSqlite(workspace: string, sessions: number, marker: string): string {
+async function seedSqlite(workspace: string, sessions: number, marker: string): Promise<string> {
   const ledger = openLedger(workspace);
   let lastId = "";
   try {
@@ -40,6 +41,10 @@ function seedSqlite(workspace: string, sessions: number, marker: string): string
         lastId = ledger.appendEvidenceBatch(rows, { autoLink: false }).at(-1)!.id;
         for (const sessionId of ids) ledger.sealSession(sessionId);
       }))();
+      // Nested seals publish on the next microtask, after the outer transaction commits.
+      await Promise.resolve();
+      if (start === 0 && openSessionSealBoundary(workspace, "sqlite").cutoverEventCount === null)
+        throw new Error("The first committed batch did not record a SQLite session seal checkpoint.");
     }
   } finally {
     ledger.close();
@@ -94,7 +99,7 @@ function seedJsonl(workspace: string, sessions: number, marker: string): string 
   );
 }
 
-export function seedSubjectSearchScale(workspace: string, backend: "sqlite" | "jsonl", sessions: number, marker: string): string {
+export async function seedSubjectSearchScale(workspace: string, backend: "sqlite" | "jsonl", sessions: number, marker: string): Promise<string> {
   openSessionEventStore(workspace, backend).close();
   return backend === "sqlite" ? seedSqlite(workspace, sessions, marker) : seedJsonl(workspace, sessions, marker);
 }

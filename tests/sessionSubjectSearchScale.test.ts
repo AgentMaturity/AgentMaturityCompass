@@ -8,7 +8,7 @@ import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { seedSubjectSearchScale } from "./helpers/subjectSearchScale.js";
 
-test.each(["sqlite", "jsonl"] as const)("searches 5,000 signed %s events without materializing the store", backend => {
+test.each(["sqlite", "jsonl"] as const)("searches 5,000 signed %s events without materializing the store", async backend => {
   const workspace = mkdtempSync(join(tmpdir(), "amc-subject-search-default-scale-"));
   const marker = "subject-fixture-unique";
   try {
@@ -17,7 +17,7 @@ test.each(["sqlite", "jsonl"] as const)("searches 5,000 signed %s events without
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-subject-default-scale-fixture");
     vi.stubGlobal("process", Object.create(process, { stdin: { value: { isTTY: true } } }));
     ensureSigningKeys(workspace);
-    const eventId = seedSubjectSearchScale(workspace, backend, 500, marker);
+    const eventId = await seedSubjectSearchScale(workspace, backend, 500, marker);
     const result = searchSessionSubjects(workspace, [marker], undefined, 30_000);
     expect(result).toMatchObject({ complete: true, rowsChecked: 5000, rowsScanned: 5000, sessionsScanned: 500, sessionsChecked: 500,
       omissions: [], hits: [{ eventId, sessionId: "scale-session-499", field: "metadata" }] });
