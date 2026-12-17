@@ -443,7 +443,9 @@ export async function mountTrial(session) {
     }
     const generation = ++pollGeneration;
     if (action === "pair-run") {
-      el("trialStatus").textContent = "Starting both drafts…";
+      el("trialStatus").textContent = request.connection === "codex"
+        ? "Waiting for the first draft. AMC checks its record before sending the second example. Keep this window open."
+        : "Starting both drafts…";
       const result = await post(endpoint + "run", request);
       status(result);
       if (result.state !== "working") return;

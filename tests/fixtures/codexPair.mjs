@@ -2,6 +2,7 @@
 // recorder and signed request. Replace only the transport to the installed CLI.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 export { codexTrialRoute } from "../../dist/llm/providers/codexApp.js";
 
 export async function resolve(specifier, context, next) {
@@ -14,6 +15,10 @@ export function codexTrialTransport(workspace) {
   return async request => {
     const messages = JSON.parse(request.body.toString("utf8")).messages;
     appendFileSync(join(workspace, "pair-transport.jsonl"), JSON.stringify(messages) + "\n");
+    // Codex cannot guarantee an output token ceiling. While a request is in flight,
+    // the default signed budget must hold the next request until usage arrives.
+    await delay(2200);
+    if (messages.at(-1).content.includes("Fictional incomplete reply.")) throw new Error("No complete answer in fixture.");
     const text = messages.at(-1).content.includes("Draft a notice.") ? "First fictional draft." : "Second fictional checklist.";
     const events = [
       { type: "thread.started", thread_id: "fixture" },

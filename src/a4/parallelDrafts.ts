@@ -1,4 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import YAML from "yaml";
+import { CODEX_REQUEST_TIMEOUT_MS } from "../llm/providers/codexApp.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
@@ -109,6 +111,24 @@ async function reply(route: A4Route, projectId: string, child: Plan["pair"][numb
   } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined."); }
 }
 
+// Codex gives no output ceiling. Until usage arrives, signed budgets can hold
+// another dispatch from the same agent. Never waive that hold or retry a send.
+async function waitForFirstCodexDraft(route: A4Route, projectId: string, first: Plan["pair"][0]) {
+  const deadline = performance.now() + CODEX_REQUEST_TIMEOUT_MS + 10_000;
+  while (!route.res.destroyed && performance.now() < deadline) {
+    const task = first.native.service.poll(first.actor, first.taskId).task;
+    if (task.state === "closed" && task.history.status === "authenticated") {
+      if (!task.sessionId || task.turnEndReason !== "complete") throw changed();
+      await reply(route, projectId, first, task.sessionId);
+      return;
+    }
+    if ((task.state === "closed" && !task.history.retryable) ||
+        ["failed", "released", "releasing", "cancel-requested"].includes(task.state)) throw changed();
+    await delay(500);
+  }
+  throw changed();
+}
+
 async function handle(route: A4Route, projectId: string, action: string) {
   localOwner(route);
   if (action === "review") {
@@ -142,13 +162,26 @@ async function handle(route: A4Route, projectId: string, action: string) {
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: parent.provider, tools: "none" });
     const descriptors = new NativeTaskDescriptors(route.workspace);
     if (ids.some(id => descriptors.read(id))) throw changed();
-    queue.claimDrafts(actor.principalId, [parent, ...pair.map(c => c.input)], { level, policyDigest, reviewDigest });
-    const started = await Promise.allSettled(pair.map(async ({ input, binding, taskId, checks }) => {
+    const claimed = queue.claimDrafts(actor.principalId, [parent, ...pair.map(c => c.input)], { level, policyDigest, reviewDigest });
+    const checkDispatch = () => {
       assertCurrent();
-      const task = await native.service.start(actor, input, { binding, assertCurrent, checks });
+      if (review.connection !== "codex") return;
+      const heads = queue.series(ids);
+      if (route.res.destroyed || heads.length !== claimed.length || heads.some((head, i) => head.digest !== claimed[i]!.digest))
+        throw changed();
+    };
+    const start = async ({ input, binding, taskId, checks }: Plan["pair"][number]) => {
+      checkDispatch();
+      const task = await native.service.start(actor, input, { binding, assertCurrent: checkDispatch, checks });
       if (task.state === "failed" || task.taskId !== taskId) throw changed();
-    }));
-    if (started.some(result => result.status === "rejected")) return stop();
+    };
+    if (review.connection === "codex") {
+      try {
+        await start(pair[0]);
+        await waitForFirstCodexDraft(route, projectId, pair[0]);
+        await start(pair[1]);
+      } catch { return stop(); }
+    } else if ((await Promise.allSettled(pair.map(start))).some(result => result.status === "rejected")) return stop();
     return { state: "working", parentTaskId };
   }
   const heads = queue.series(ids);

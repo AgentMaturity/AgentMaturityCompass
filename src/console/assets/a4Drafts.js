@@ -144,7 +144,7 @@ export function reviewPair(data, inputs) {
   const destination = codex ? "Codex · ChatGPT plan" : data.provider === "stub" ? "Free sample" : data.provider === "ondevice" ? "Built into this Mac" : providerLabel(data.provider);
   return `<div class="try-note"><h3>${esc(destination)}</h3><p>${esc(model)}</p>${projectControls(data)}
     ${data.connection === "local" && data.provider !== "ondevice" ? "<p>Check where your local server processes data. It may forward or log these examples.</p>" : ""}
-    ${codex ? `<p>Each request includes the job and one example. Codex chooses its model and can add context. AMC supplies no tools and rejects reported tool use.
+    ${codex ? `<p>AMC checks the first record before sending the second example. Each request includes the job and one example. Codex chooses its model and can add context. AMC supplies no tools and rejects reported tool use.
       AMC cannot see what Codex does upstream or confirm which model it used.</p>`
       : "<p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p>"}</div>
     ${columns(inputs, row => row.example, (row, i) => previewReplyRules(row.checks, false, i + 1))}

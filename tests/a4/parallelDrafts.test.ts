@@ -9,6 +9,7 @@ import { defaultActionPolicy, initActionPolicy, actionPolicyPath } from "../../s
 import { openLedger } from "../../src/ledger/ledger.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { taskQueue } from "../../src/studio/taskQueueStore.js";
+import { unavailableTaskHistory } from "../../src/studio/nativeTaskProjection.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { reviewPair } from "../../src/console/assets/a4Drafts.js";
 import { aspireAnswers } from "./a4Harness.js";
@@ -45,7 +46,7 @@ async function project(f: Fixture) {
     }
     return res;
   };
-  return { body, send };
+  return { body, send, path };
 }
 
 /** Observe the actual two worker callbacks during the HTTP merge. Keep all
@@ -398,21 +399,63 @@ test("a Codex pair requires a verified desktop sign-in and two explicit drafts u
   }
 }, 90_000);
 
-test("two recorded Codex drafts reopen with separate checks even after Codex becomes unavailable", async () => {
+async function useCodexPairFixture() {
+  const codex = await import(pathToFileURL(resolve("dist/llm/providers/codexApp.js")).href) as typeof import("../../src/llm/providers/codexApp.js");
+  const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../../src/sdk/nativeAgentClient.js");
+  const start = AMCNativeClient.start.bind(AMCNativeClient);
+  const fixture = pathToFileURL(resolve("tests/fixtures/codexPair.mjs")).href;
+  const launch = vi.spyOn(AMCNativeClient, "start").mockImplementation(options =>
+    start(Object.assign(options, { command: [process.execPath, "--experimental-loader", fixture, resolve("dist/cli.js")] as const })));
+  vi.stubEnv("AMC_STUDIO_DESKTOP", "1");
+  const installed = vi.spyOn(codex, "codexInstalled").mockReturnValue(true);
+  const signIn = vi.spyOn(codex, "codexConnectionIssue").mockResolvedValue(null);
+  return { installed, signIn, launch };
+}
+
+test.each(["incomplete reply", "new policy"])("a Codex pair stops before the second dispatch after a first %s", async reason => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send, path } = await project(f);
+    const { launch } = await useCodexPairFixture();
+    if (reason === "incomplete reply") body.drafts[0]!.example = "Fictional incomplete reply.";
+    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default", level: "separate" };
+    const preview = await send("review", pair);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId, children } = preview.body.data;
+    const log = join(f.workspace, "pair-transport.jsonl");
+    const request = f.request(path + "/trial/drafts/run", { body: { ...pair, confirmed: true, reviewDigest } });
+    if (reason === "new policy") {
+      await vi.waitFor(() => expect(existsSync(log)).toBe(true), { timeout: 30_000, interval: 50 });
+      initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "deny" });
+    }
+    const stopped = await request;
+    expect(stopped.body).toMatchObject({ data: { state: "blocked", parentTaskId, reason: "DRAFT_FAILED" } });
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(1);
+    expect(taskQueue(f.workspace).read(children[1].taskId)).toMatchObject({ sessionId: null, teardown: "not-started" });
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); await f.close();
+  }
+}, 120_000);
+
+test("two recorded Codex drafts reopen after a moving ledger, missed first rule and unavailable CLI", async () => {
+  const studio = await import(pathToFileURL(resolve("dist/studio/nativeTaskService.js")).href) as typeof import("../../src/studio/nativeTaskService.js");
+  const opened = vi.spyOn(studio, "createNativeTaskService");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const { body, send } = await project(f);
-    const drafts = body.drafts.map((entry, i) => ({ ...entry, checks: { include: i ? "Second fictional" : "First fictional" } }));
+    const service = opened.mock.results[0]!.value as ReturnType<typeof studio.createNativeTaskService>;
+    const poll = service.poll.bind(service);
+    let moving = true;
+    vi.spyOn(service, "poll").mockImplementation((...args) => {
+      const result = poll(...args);
+      if (!moving || result.task.state !== "closed") return result;
+      moving = false;
+      return { ...result, task: { ...result.task, history: unavailableTaskHistory(true, "Moving ledger", true), turnEndReason: null } };
+    });
+    const drafts = body.drafts.map((entry, i) => ({ ...entry, checks: { include: i ? "Second fictional" : "Missing phrase" } }));
     const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default", level: "separate", drafts };
-    const codex = await import(pathToFileURL(resolve("dist/llm/providers/codexApp.js")).href) as typeof import("../../src/llm/providers/codexApp.js");
-    const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../../src/sdk/nativeAgentClient.js");
-    const start = AMCNativeClient.start.bind(AMCNativeClient);
-    const fixture = pathToFileURL(resolve("tests/fixtures/codexPair.mjs")).href;
-    vi.spyOn(AMCNativeClient, "start").mockImplementation(options =>
-      start(Object.assign(options, { command: [process.execPath, "--experimental-loader", fixture, resolve("dist/cli.js")] as const })));
-    vi.stubEnv("AMC_STUDIO_DESKTOP", "1");
-    const installed = vi.spyOn(codex, "codexInstalled").mockReturnValue(true);
-    const signIn = vi.spyOn(codex, "codexConnectionIssue").mockResolvedValue(null);
+    const { installed, signIn } = await useCodexPairFixture();
     const preview = await send("review", pair);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     const { reviewDigest, children } = preview.body.data;
@@ -421,8 +464,9 @@ test("two recorded Codex drafts reopen with separate checks even after Codex bec
     expect(run.body).toMatchObject({ data: { state: "working" } });
     const seen = await waitForDrafts(send, approved);
     expect(seen.state).toBe("separate");
+    expect(moving).toBe(false);
     expect(seen.children).toMatchObject([
-      { taskId: children[0].taskId, text: "First fictional draft.", check: { status: "passed" } },
+      { taskId: children[0].taskId, text: "First fictional draft.", check: { status: "did-not-pass" } },
       { taskId: children[1].taskId, text: "Second fictional checklist.", check: { status: "passed" } }
     ]);
     expect(seen.children[0].sessionId).not.toBe(seen.children[1].sessionId);
@@ -433,7 +477,7 @@ test("two recorded Codex drafts reopen with separate checks even after Codex bec
     const calls = readFileSync(join(f.workspace, "pair-transport.jsonl"), "utf8").trim().split("\n");
     expect(calls).toHaveLength(2);
     for (const line of calls) {
-      expect(line).not.toMatch(/First fictional|Second fictional/);
+      expect(line).not.toMatch(/Missing phrase|Second fictional/);
       expect(drafts.filter(draft => line.includes(draft.example))).toHaveLength(1);
     }
   } finally {
