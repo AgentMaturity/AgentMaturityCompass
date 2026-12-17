@@ -133,6 +133,8 @@ export interface NativeTaskView {
   readonly trial?: TrialBinding;
   /** An approved local example whose reservation has no session. Cancellation prevents the later session handoff. */
   readonly pendingExampleStart?: true;
+  /** Release can retire a provisional permission without starting a model session. */
+  readonly pendingLeaseRetirement?: true;
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
@@ -193,7 +195,7 @@ export interface NativeTaskService {
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
-  release(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
+  release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */

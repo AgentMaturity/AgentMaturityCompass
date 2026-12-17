@@ -96,12 +96,12 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
   };
   for (const [action, summary] of [
     ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
-    ["release", "Dispose: release the native writer, keeping an eligible session resumable, then stop the runtime process"],
+    ["release", "Release the native writer or end a temporary permission left by an interrupted start"],
     ["resume", "Resume an owned signed session without replaying a pending prompt"],
     ["verify", "Close an active idle writer and verify native evidence; a sealed session cannot resume"],
     ["archive", "Studio-only housekeeping, not an execution verb: archive an owned closed task after authenticating its sealed history; retain evidence and request identities"]
   ]) {
-    paths[`${prefix}/{taskId}/${action}`] = { post: operation(summary!, "NativeTaskResponse", true, "NativeTaskControl",
+    paths[`${prefix}/{taskId}/${action}`] = { post: operation(summary!, "NativeTaskResponse", true, action === "release" ? "NativeTaskRelease" : "NativeTaskControl",
       action === "cancel" ? "202" : "200", [taskParameter, agentParameter]) };
   }
   return paths;
@@ -131,6 +131,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       ] } } }),
       description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
+    NativeTaskRelease: object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 },
+      intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
     NativeTaskSteer: { ...object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 }, text: prompt }),
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
     NativeTaskSteerResponse: envelope({ oneOf: [
@@ -170,6 +172,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer,
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
+      pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
       createdAt: integer, updatedAt: integer, archived: bool, turnEndReason: nullableString, error: nullableString,
       verification: { type: "string", enum: ["not-verified", "workspace-key-consistency", "externally-anchored", "anchored-prefix", "failed"],
@@ -183,7 +186,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage", "trial", "toolNames", "pendingExampleStart", "queue", "completion", "verificationReason"]),
+    }, undefined, ["plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

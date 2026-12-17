@@ -2657,6 +2657,21 @@ components:
           type: integer
           minimum: 1
           maximum: 32
+    NativeTaskRelease:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          maximum: 32
+        intent:
+          type: string
+          description: Refuse if the task gained a session or no permission awaits retirement.
+          enum:
+            - end-permission
     NativeTaskSteer:
       type: object
       additionalProperties: false
@@ -3176,6 +3191,11 @@ components:
             - failed
             - verifying
             - closed
+        pendingLeaseRetirement:
+          type: boolean
+          description: Release can end a provisional permission after an interrupted start without sending the prompt.
+          enum:
+            - true
         pendingExampleStart:
           type: boolean
           description: This approved example is pending with no model session attached.
@@ -15760,8 +15780,7 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/release:
     post:
-      summary: "Dispose: release the native writer, keeping an eligible session resumable, then stop the runtime
-        process"
+      summary: Release the native writer or end a temporary permission left by an interrupted start
       tags:
         - Studio
         - Native Tasks
@@ -15811,7 +15830,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/NativeTaskControl"
+              $ref: "#/components/schemas/NativeTaskRelease"
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.

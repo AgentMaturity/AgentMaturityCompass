@@ -6,13 +6,14 @@ import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny }
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
 const id = z.string().uuid();
+const runtimeLeaseId = z.string().regex(/^lease_[a-f0-9]{32}$/);
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
   principalId: z.string().min(1).max(256), agentId: z.string().min(1).max(128), demo: z.boolean(),
@@ -32,13 +33,19 @@ export const taskDescriptorSchema = z.object({
   // As with validation, omission must preserve the body of existing signed descriptors.
   archivedAt: z.number().int().nonnegative().optional(),
   // P1-67: the id (never the token) of the lease minted for the latest runtime under a compiled plan; omitted likewise.
-  leaseId: z.string().regex(/^lease_[a-f0-9]{32}$/).optional(),
+  leaseId: runtimeLeaseId.optional(),
+  // IDs to retire on recovery. Before handoff this records the proposed runtime. Once a new writer
+  // owns the session this records its predecessors. The per-task claim protects both transitions.
+  retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise.
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
   lastFailure: turnFailureSchema.optional(),
   submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision: z.number().int().min(1).max(32) }).strict()).min(1).max(32)
 }).strict().superRefine((value, ctx) => {
+  if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
+    || new Set(value.retiringLeaseIds).size !== value.retiringLeaseIds.length))
+    ctx.addIssue({ code: "custom", message: "Previous runtime leases must be distinct from the current lease" });
   if (value.submissions.length !== value.revision || value.submissions.some((s, i) => s.revision !== i + 1)
     || new Set(value.submissions.map(s => s.clientRequestId)).size !== value.submissions.length
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
@@ -113,6 +120,26 @@ export class NativeTaskDescriptors {
       if (includeArchived || (descriptor.archivedAt === undefined && !stopped)) selected.push(descriptor);
     }
     return selected;
+  }
+  /** This claim belongs to Studio, separate from the child process's session writer lock. */
+  claimLeasedRuntime(descriptor: NativeTaskDescriptor): () => void {
+    const { taskId } = descriptor;
+    this.path(taskId);
+    if (!this.assertDirectory()) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task disappeared. Refresh the task list.");
+    let release: () => void;
+    try {
+      release = acquireControlFileLock({ root: this.directory, name: `runtime-${taskId}`, queueInRoot: true, timeoutMs: 0 });
+    } catch (error) {
+      if (error instanceof ControlFileLockError) throw new NativeTaskServiceError("ALREADY_ACTIVE", 409,
+        "Another Studio session is already using this task. Release it there first, then refresh.");
+      throw new NativeTaskServiceError("LEASE_UNAVAILABLE", 409, "Studio could not reserve the task. Check access to the workspace and retry.");
+    }
+    try {
+      const current = this.read(taskId);
+      if (!current || taskBodyHash(current) !== taskBodyHash(descriptor))
+        throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed before it could start. Refresh the task list.");
+      return release;
+    } catch (error) { release(); throw error; }
   }
   lock<T>(operation: () => T): T {
     this.assertDirectory();

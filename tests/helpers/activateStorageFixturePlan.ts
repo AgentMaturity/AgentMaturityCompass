@@ -7,10 +7,10 @@ import { catalog } from "../catalog/l0/harness.js";
 import { installFixtureStorage } from "./regulatedStorageFixture.js";
 
 /** A ready plan activated as the L0 fixtures do it (two OWNER decisions on its plan review). */
-export function activateStorageFixturePlan(ws: string): void {
+export function activateStorageFixturePlan(ws: string, options?: { allowStub?: boolean }): void {
   initApprovalPolicy(ws);
   const profile = (catalog.fixtures.get("L0-IDN-01/positive/lease-and-principal.json")?.envelope?.setup as { profile: unknown }).profile;
-  const plan = compilePlan({ profile: installFixtureStorage(ws, profile), catalog, asOf: new Date().toISOString() });
+  const plan = compilePlan({ profile: installFixtureStorage(ws, profile, options), catalog, asOf: new Date().toISOString() });
   const { signed } = signPlan({ workspace: ws, plan, previous: null, reviewAgentId: "default" });
   const approvalId = signed.review.approvalRequestId!;
   for (const userId of ["owner-1", "owner-2"]) {

@@ -51,9 +51,13 @@ export function workspaceToolBlockers(workspace: string, readinessBlockers: read
 export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure) : null;
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
 export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
+  ?? (!d.sessionId && d.retiringLeaseIds?.length
+    ? "No session is attached. If the start was interrupted, choose End temporary permission. Studio will not resend the prompt." : null)
   ?? (d.trial?.approvedPlan && !d.sessionId ? d.pendingTurn
     ? "Studio saved this request. No session is attached yet. Check its status or cancel the pending start."
     : "The start stopped with no attached model session. Review a new run when you are ready." : null)
+  ?? (d.pendingTurn && !d.sessionId && d.tools === "workspace"
+    ? "No session is attached. Check the earlier request before sending another prompt. Studio did not replay it." : null)
   ?? (d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null);
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
 export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",

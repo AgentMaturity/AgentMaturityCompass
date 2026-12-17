@@ -419,8 +419,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       error: unattended && task.verification !== "failed" ? null : task.error,
       resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
   }
-  function manual(actor: NativeTaskActor, id: string, after = false) {
+  function manual(actor: NativeTaskActor, id: string, allow: boolean | "retirement" = false) {
     const d = descriptors.read(id);
+    const after = allow === true || (allow === "retirement" && !d?.sessionId && !!d?.retiringLeaseIds?.length);
     if (d?.detached && d.principalId === actor.principalId && d.agentId === actor.agentId && (!after || !queueTerminal(checked(d).state)))
       throw new NativeTaskServiceError("DETACHED_CONTROL", 409, "Studio controls this detached task. Cancel it or wait for the signed result.");
   }
@@ -449,7 +450,10 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     poll(actor, id, cursor) { const result = service.poll(actor, id, cursor); return { ...result, task: shown(result.task) }; },
     async turn(actor, id, input) { manual(actor, id); return service.turn(actor, id, input); },
     async steer(actor, id, input) { manual(actor, id); return service.steer(actor, id, input); },
-    async release(actor, id, rev) { manual(actor, id); return service.release(actor, id, rev); },
+    async release(actor, id, rev, intent) {
+      manual(actor, id, intent === "end-permission" ? "retirement" : false);
+      return shown(await service.release(actor, id, rev, intent));
+    },
     async resume(actor, id, rev) { manual(actor, id); return service.resume(actor, id, rev); },
     async fork(actor, id, input) { manual(actor, id); return service.fork(actor, id, input); },
     async verify(actor, id, rev) { manual(actor, id, true); return shown(await service.verify(actor, id, rev)); },

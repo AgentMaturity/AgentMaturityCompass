@@ -1,4 +1,5 @@
 import type { Entry } from "./nativeTaskEntry.js";
+import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
 import { NATIVE_DETACHED_TASK_ENV } from "../acp/acpRuntimeContracts.js";
 import { taskConnections, operatorRef } from "./nativeTaskConnections.js";
@@ -22,15 +23,6 @@ import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
-import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
-import { planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
-import { isActionClass } from "../governor/actionCatalog.js";
-import { issueSessionLease } from "../leases/delegatedLease.js";
-import { delegationChainView } from "../agent/delegationChain.js";
-import { loadWorkloadTrustConfig } from "../identity/workload/workloadTrust.js";
-import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
-import { revokeLease, revokedLeaseIdSet } from "../leases/leaseStore.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
@@ -49,7 +41,6 @@ const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxT
 const SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
-const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 export interface NativeTaskServiceOptions {
   readonly workspace: string;
   /** Operator configuration only. Never populated from HTTP input. */
@@ -61,6 +52,8 @@ export interface NativeTaskServiceOptions {
 /** One native ACP client per task. This is a fixed AMC protocol binding, not a command bridge. */
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
+  const { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
+    pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, LIMITS.lifetimeMs, descriptors);
   const environment = { ...(options.environment ?? process.env) };
   // The credentials directory controls key-file permissions and locks. Moving
   // that file must not change the operator's trust roots or workspace consent.
@@ -159,62 +152,22 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         "The signed workspace tool scope changed. Review the current scope and create a new task; this task cannot silently adopt new grants.");
     }
   }
-  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "lastFailure">>): void {
+  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
-      if (!current || current.revision !== entry.descriptor.revision || current.sessionId !== entry.descriptor.sessionId) throw new NativeTaskServiceError("TASK_CHANGED", 409, "Native task descriptor changed during execution.");
+      if (!current || current.revision !== entry.descriptor.revision || current.sessionId !== entry.descriptor.sessionId
+        || current.leaseId !== entry.descriptor.leaseId)
+        throw new NativeTaskServiceError("TASK_CHANGED", 409, "Native task descriptor changed during execution.");
       // A second Studio can cancel an abandoned admission before its original writer attaches a session.
       // The same lock protects that handoff. An in-flight writer cannot restore permission after cancellation.
       if (current.trial?.approvedPlan && patch.sessionId && !current.pendingTurn)
         throw new NativeTaskServiceError("START_CANCELLED", 409, "This example was cancelled before startup finished.");
-      const { lastFailure, ...next } = { ...current, ...patch, updatedAt: Date.now() }; // `lastFailure: undefined` drops it
-      entry.descriptor = lastFailure === undefined ? next : { ...next, lastFailure }; descriptors.write(entry.descriptor);
+      const { lastFailure, retiringLeaseIds, ...next } = { ...current, ...patch, updatedAt: Date.now() };
+      const descriptor = { ...next, ...(lastFailure === undefined ? {} : { lastFailure }),
+        ...(retiringLeaseIds?.length ? { retiringLeaseIds } : {}) };
+      descriptors.write(descriptor);
+      entry.descriptor = descriptor;
     });
-  }
-  /** P1-67: revoke a lease once. Throws when the signed revocation store cannot be verified or written, or no key signs it. */
-  function revokeTaskLease(leaseId: string, reason: string): void {
-    if (!revokedLeaseIdSet(workspace).has(leaseId)) revokeLease(workspace, leaseId, reason);
-  }
-  /** After the runtime is gone: revoke the lease this process minted for it, or say on the task why it still lapses on its own. */
-  function retireLease(entry: Entry): void {
-    if (entry.leaseId === undefined) return;
-    try { revokeTaskLease(entry.leaseId, "native task runtime stopped"); entry.leaseId = undefined; }
-    catch (error) { entry.error = `${entry.error ? `${entry.error} ` : ""}The runtime's lease could not be revoked (${reasonOf(error)}). It lapses within an hour of the runtime's start; fix that, then archive the task to revoke it.`; }
-  }
-  /**
-   * P1-67: under a compiled plan whose identity-binding requires a lease (L0-IDN-01), a lease for this runtime alone (its
-   * agent, this task as the work order, the classes of its pinned signed tools, its own caps, at most the runtime's
-   * lifetime). The token goes to the child alone. prepare records the id, and revokes the previous runtime's lease, only
-   * once this runtime holds the session's writer claim, so a refused resume never touches another process's runtime.
-   */
-  function runtimeLease(entry: Entry, scope: NativeTaskConfiguration["scope"]): ReturnType<typeof issueSessionLease> | null {
-    const d = entry.descriptor;
-    if (d.tools !== "workspace") return null;
-    let plan: ReturnType<typeof loadActiveCompiledPolicy>;
-    try { plan = loadActiveCompiledPolicy(workspace); }
-    catch (error) {
-      if (error instanceof ControlCheckpointRootInWorkspaceError) throw new NativeTaskServiceError(error.code, 409, `${error.message} Nothing was started.`);
-      throw new NativeTaskServiceError("POLICY_UNVERIFIED", 409, `The active compiled policy cannot be verified (${reasonOf(error)}). Nothing was started. Restore .amc/control-plan/ from backup, or recompile and reactivate.`);
-    }
-    if (!planRequiresAgentLease(plan)) return null;
-    if (scope.digest !== d.toolsDigest) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
-      "The signed workspace tool scope changed. Review the current scope and create a new task; this task cannot silently adopt new grants.");
-    let lease: ReturnType<typeof issueSessionLease>;
-    try {
-      // P1-78: the lease names the task's Studio user when they are an active users.yaml user; none refuses here.
-      // P2-25: that user roots the signed delegation chain the lease binds (lease v2).
-      lease = issueSessionLease({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: d.agentId, workOrderId: d.taskId,
-        principalKey: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : null,
-        ttlMs: LIMITS.lifetimeMs, scopes: ["toolhub:execute"], executeActionClasses: [...new Set(scope.tools
-          .filter(tool => !d.toolNames || d.toolNames.includes(tool.name)).map(t => t.actionClass).filter(isActionClass))],
-        routeAllowlist: ["/native-task"], modelAllowlist: [d.model ?? d.provider], maxTokensPerMinute: d.maxTokens, maxRequestsPerMinute: d.maxSteps, maxCostUsdPerDay: null });
-    } catch (error) {
-      if (error instanceof LeasePrincipalRefused) throw new NativeTaskServiceError("PRINCIPAL_UNRESOLVED", 409, `${error.message}. Nothing was started. Sign in as an active workspace user.`);
-      throw new NativeTaskServiceError("LEASE_UNAVAILABLE", 409, `The active compiled plan requires an agent lease for this runtime, and none could be minted (${reasonOf(error)}). Nothing was started.`);
-    }
-    entry.leaseId = lease.payload.leaseId; // From here stop() revokes it.
-    entry.delegationChainDigest = lease.chain?.digest;
-    return lease;
   }
   const { refresh, settledRefresh, observedTrialClose } = nativeTaskReads(workspace);
   function reconcileClosedClient(entry: Entry): void {
@@ -232,16 +185,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     retireLease(entry); // P1-67: a runtime that exited also stops holding a live lease.
     // Keep the signed descriptor, pendingTurn and every submission untouched.
     // Only resume() may rebuild the fixed native approval/validation controller.
-  }
-  /** P2-25: the runtime lease's chain as it verifies now; an unreadable trust config or revocation list reads as refused. */
-  function delegationView(entry: Entry): NativeTaskView["delegation"] {
-    if (entry.delegationChainDigest === undefined) return null;
-    try {
-      return delegationChainView(workspace, entry.delegationChainDigest,
-        { declaredServices: loadWorkloadTrustConfig(workspace)?.services ?? [], revokedIds: revokedLeaseIdSet(workspace) });
-    } catch (error) {
-      return { chainDigest: entry.delegationChainDigest, status: "refused", reason: reasonOf(error), links: [] };
-    }
   }
   function view(entry: Entry, retainProjection = false): NativeTaskView {
     reconcileClosedClient(entry);
@@ -269,6 +212,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
+      ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...verificationNotice(entry, p?.storeHeadEventHash),
@@ -325,7 +269,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret)))
       throw new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
-    const previousLeases = new Set([d.leaseId, entry.leaseId].filter((id): id is string => id !== undefined));
+    const previousLeases = taskLeaseIds(entry);
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
@@ -338,6 +282,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (trial?.secret && credential) childEnv[credential] = trial.secret;
     assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
+    // This provisional ID is recoverable before the child can receive a token. The old writer
+    // stays current until the session is ours. A competing Studio cannot create its own lease.
+    if (lease) persist(entry, { retiringLeaseIds: [lease.payload.leaseId] });
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
@@ -360,10 +307,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
     catch (error) { throw nativeUpdateStartupRefusal(error); }
     finally { entry.startupAbort.signal.removeEventListener("abort", abortSetup); }
-    if (!resume || lease) persist(entry, { ...(resume ? {} : { sessionId: entry.session.sessionId }), ...(lease ? { leaseId: lease.payload.leaseId } : {}) });
-    // P1-67: this runtime now holds the writer claim, so the previous one is gone; its lease must not stay live.
-    try { for (const leaseId of previousLeases) revokeTaskLease(leaseId, "superseded by a new native task runtime"); }
-    catch (error) { throw new NativeTaskServiceError("LEASE_UNREVOKED", 409, `The previous runtime's lease could not be revoked (${reasonOf(error)}), so this runtime was stopped.`); }
+    // Only the successful writer may replace the lease. Sign the outstanding IDs with its new
+    // lease so a restart can finish revocation even if the revocation store is unavailable now.
+    if (!resume || lease) persist(entry, { ...(resume ? {} : { sessionId: entry.session.sessionId }),
+      ...(lease ? { leaseId: lease.payload.leaseId, retiringLeaseIds: previousLeases } : {}) });
+    revokeSuperseded(previousLeases);
+    if (entry.descriptor.retiringLeaseIds) persist(entry, { retiringLeaseIds: [] });
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     entry.state = "idle"; entry.error = null; entry.touchedAt = Date.now(); entry.projectionAt = 0;
   }
@@ -684,9 +633,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
       else if (entry.turn) { entry.state = "cancel-requested"; if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.turn.cancel(); }
       return view(entry); },
-    async release(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
+    async release(actor, taskId, expectedRevision, intent) { const entry = control(actor, taskId, expectedRevision);
       assertContinuable(entry.descriptor);
+      if (intent === "end-permission" && !pendingRetirement(entry))
+        throw new NativeTaskServiceError("TASK_CHANGED", 409, "This task changed. Refresh before ending a permission. This request did not stop a session.");
       if (entry.state === "verifying") throw new NativeTaskServiceError("OPERATION_BUSY", 409, "Wait for native verification to finish.");
+      if (pendingRetirement(entry)) {
+        endProvisionalLease(entry, () => persist(entry, { retiringLeaseIds: [] }));
+        entry.error = restingError(entry.descriptor);
+        return view(entry);
+      }
       await stop(entry); return view(entry); },
     async resume(actor, taskId, expectedRevision) {
       const entry = control(actor, taskId, expectedRevision);
@@ -776,12 +732,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         try { projection = readNativeTaskProjection(workspace, d.sessionId, d.agentId); }
         catch { throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "Native evidence did not authenticate; this task was not archived."); }
         if (!projection.closed) throw new NativeTaskServiceError("ARCHIVE_NOT_CLOSED", 409, "The authenticated native session is still open. Close it before archiving.");
-        try { for (const leaseId of new Set([d.leaseId, entry.leaseId])) if (leaseId !== undefined) revokeTaskLease(leaseId, "native task archived"); }
-        catch (error) { throw new NativeTaskServiceError("LEASE_UNREVOKED", 409, `The task's lease could not be revoked (${reasonOf(error)}). Fix that, then archive; nothing was archived.`); }
-        entry.leaseId = undefined;
+        revokeForArchive(entry);
         if (d.archivedAt === undefined) {
           const now = Date.now();
-          const archived = { ...d, closed: true, archivedAt: now, updatedAt: now };
+          const { retiringLeaseIds: _retired, ...rest } = d;
+          const archived = { ...rest, closed: true, archivedAt: now, updatedAt: now };
           descriptors.write(archived); entry.descriptor = archived;
         }
         entry.state = "closed"; entry.projection = projection; entry.projectionAt = Date.now();

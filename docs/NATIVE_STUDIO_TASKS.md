@@ -24,6 +24,14 @@ The browser cannot create grants, change budgets, load arbitrary plugins or inst
 
 You can use a read-only workspace policy for repository review. The native runtime accepts a signed subset such as `fs.read`, `glob` and `grep` with matching `READ_ONLY` action classes; editing and shell tools need not be granted. **Check setup** shows the supported tools from the signed policy, and explicitly identifies a read-only subset. Studio still requires its configured approval quorum for each workspace tool call. To change an existing policy, review its entries and path restrictions on the host, then use `amc tools sign`; resetting all tool defaults is unnecessary.
 
+### If Studio cannot end a temporary permission
+
+A task that uses workspace tools may need a temporary permission called a lease. If Studio says it could not revoke one, leave the task paused. Ask the workspace owner to check that AMC can read and update its signed list of revoked permissions. Closing the app alone does not prove the permission has ended.
+
+After the owner restores access, refresh the task. Choose **Resume session** for an open task, or **Archive closed task** for a closed one. If the start stopped before Studio attached a session, choose **End temporary permission**. Studio checks the earlier permissions before it lets the task continue or finish archiving. It keeps their IDs in the signed task record so it can retry after a restart. A competing request to resume cannot take permission away from a running session.
+
+Check the recorded messages before you send another prompt. Resume does not replay it.
+
 ## Select public validation checks
 
 An operator can make named checks available through `AMC_NATIVE_VALIDATION_CONFIG`, pointing to an explicit host JSON file. Programmatic Studio service composition can set `validationConfig` instead. Use the [native public-check configuration](NATIVE_AGENT_WORKFLOW.md#public-task-validation): schema version 1, one through eight checks, each with an ID, public title, command and bounded timeout. This configuration is operator input, not model-generated instructions or a hidden benchmark oracle. Its file path and commands are not returned to the browser.
@@ -42,8 +50,9 @@ Open **View check output** for the exact authenticated check-result payload. AMC
 |---|---|
 | Run task / Send follow-up | Records one admission, then executes one bounded native turn. The task must be idle for a follow-up. |
 | Cancel | Requests cancellation of the currently displayed revision. Inspect the ending reason; a canceled task is not a successful result. |
-| Release | Releases an idle native writer while retaining an eligible session for later continuation. |
-| Resume | Reopens your signed, unsealed session under the same agent and scope. It never replays an uncertain prompt automatically. |
+| End temporary permission | Checks and ends a permission left by an interrupted start. It does not send a prompt. |
+| Release for later | Releases an idle native writer while retaining an eligible session for later continuation. |
+| Resume session | Reopens your signed, unsealed session under the same agent and scope. It never replays an uncertain prompt automatically. |
 | Close and verify | Seals an idle session and checks native evidence. A sealed session cannot resume. |
 | Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
 | Archive closed task | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |

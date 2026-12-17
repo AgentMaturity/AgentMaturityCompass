@@ -20,6 +20,7 @@ export interface NativeTaskApiContext {
 
 const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: z.number().int().min(1).max(32) }).strict();
+const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
 const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
@@ -183,7 +184,8 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.fork(actor, taskId, input), 202);
       return true;
     }
-    const { expectedRevision } = await bodyJsonSchema(req, controlSchema);
+    const { expectedRevision, intent } = action === "release" ? await bodyJsonSchema(req, releaseSchema)
+      : { ...await bodyJsonSchema(req, controlSchema), intent: undefined };
     if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
     if (action === "resume") {
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. The task was not resumed.");
@@ -191,7 +193,7 @@ export async function handleNativeTasksRoute(
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
     }
     const result = action === "cancel" ? await native.service.cancel(actor, taskId, expectedRevision)
-      : action === "release" ? await native.service.release(actor, taskId, expectedRevision)
+      : action === "release" ? await native.service.release(actor, taskId, expectedRevision, intent)
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);

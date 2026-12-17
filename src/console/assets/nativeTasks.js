@@ -295,7 +295,9 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
     el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : task?.pendingExampleStart ? "Cancel pending start" : "Stop task";
     steerControls(task?.queue ? null : task, stale || mutation || reconciling || !navigator.onLine);
-    el("nativeTaskRelease").hidden = !task || !!task.trial || !!task.queue || !["idle","failed"].includes(task.state) || !task.sessionId;
+    const retire = task?.pendingLeaseRetirement === true && !task.sessionId && !queueActive(task);
+    el("nativeTaskRelease").hidden = !task || !!task.trial || (!retire && (!!task.queue || !["idle","failed"].includes(task.state) || !task.sessionId));
+    el("nativeTaskRelease").textContent = retire ? "End temporary permission" : "Release for later";
     el("nativeTaskResume").hidden = !task || !task.canResume;
     el("nativeTaskVerify").hidden = !task || queueActive(task) || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
     for (const action of ["Release","Resume","Verify"]) el(`nativeTask${action}`).disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
@@ -549,12 +551,16 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   }
   async function mutate(action) {
     if (!task || mutation || inspecting || reconciling || pending || stale || !navigator.onLine) return;
-    const body={expectedRevision:task.revision};
+    const retiring = action === "release" && task.pendingLeaseRetirement === true;
+    const body={expectedRevision:task.revision, ...(retiring ? { intent: "end-permission" } : {})};
     mutation=true;operationAction=action;abortRead();stale=true;clearError();project();
     try {
       const view=await request(endpoint(task.taskId,`/${action}`),{method:"POST",body,signal:lifetime.signal});
       if (!disposed) {
         receive(view); await poll();
+        if (retiring) tell(view.sessionId === null && !view.pendingLeaseRetirement
+          ? "The temporary permission ended. Studio did not resend your prompt."
+          : "This task changed. Refresh and check its permissions.");
         if (action === "archive") { await list(); tell("Task archived. Its signed history is retained; use Show archived tasks to inspect it."); }
       }
     }

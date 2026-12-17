@@ -12,6 +12,8 @@ export interface Entry {
   preparation?: Promise<void>; runtimeStartedAt: number;
   /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
   leaseId?: string;
+  /** Only the Studio instance holding this claim may start a leased runtime for this task. */
+  releaseLeaseClaim?: () => void;
   /** P2-25: the delegation chain that lease binds, for the session detail; absent for a v1 lease. */
   delegationChainDigest?: string;
   startupCancelled: boolean; startupAbort: AbortController;

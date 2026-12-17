@@ -106,6 +106,17 @@ describe("P10 native media HTTP admission", () => {
     expect(f.service.turn.mock.calls[0]![2].input?.parts).toEqual(body.input.parts);
   });
 
+  test("a stale permission action cannot be mistaken for a normal release or a resume", async () => {
+    const f = await fixture();
+    const cleanup = { expectedRevision: 1, intent: "end-permission" };
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/release`, cleanup)).status).toBe(200);
+    expect(f.service.release).toHaveBeenCalledWith(expect.anything(), taskId, 1, "end-permission");
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/release`, { ...cleanup, intent: "other" })).status).toBe(400);
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/resume`, cleanup)).status).toBe(400);
+    expect(f.service.resume).not.toHaveBeenCalled();
+    expect(f.service.release).toHaveBeenCalledTimes(1);
+  });
+
   test("structured media retains existing intent, cookie proof and origin requirements", async () => {
     const f = await fixture();
     for (const headers of [{ [NATIVE_INTENT_HEADER]: undefined }, { [NATIVE_CSRF_HEADER]: undefined },
