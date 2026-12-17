@@ -27,7 +27,7 @@ button:disabled { opacity: .65; }
 #status:not(:empty), #replyResult:not(:empty), #rulesResult:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
 #status.ok:not(:empty), #replyResult.ok:not(:empty), #rulesResult.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
 #rulesFile { margin-top: 20px; }
-#rulesResult dd { white-space: pre-wrap; font-weight: 400; }
+#rulesResult dd, #savedChecks dd { white-space: pre-wrap; font-weight: 400; }
 #report, #compare, #replyFile, #pairResult:not(:empty), summary + p { margin-top: 16px; }
 #pairResult:not(:empty) { padding: 12px; border-left: 4px solid #00594d; background: #f3f6f6; }
 #pairResult p:last-child { margin-bottom: 0; }
@@ -48,7 +48,7 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <main>
 <header><span>AMC</span> Offline evidence checker</header>
 <h1>Check a saved run</h1>
-<p>Use a saved run, inbox or station exercise. Enter the code you kept separately or received through a trusted channel. Your file stays on this device.</p>
+<p>Choose a saved run, private reply file, inbox or station exercise. Enter the code you kept separately or received through a trusted channel. Your file stays on this device.</p>
 <section aria-label="Check a signature">
 <label for="evidence">Evidence file</label>
 <input id="evidence" type="file" accept=".json,application/json">
@@ -67,6 +67,12 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <h2 id="reportTitle">What the signer recorded</h2>
 <dl id="facts"></dl>
 <details><summary>Full signed record</summary><pre id="full"></pre></details>
+<div id="savedReply" hidden>
+<p id="savedMatch"></p>
+<details id="savedContents"><summary>Read the private reply and checks</summary>
+<pre id="savedText"></pre>
+<div id="savedChecks"></div></details>
+</div>
 <details id="replyFile" hidden>
 <summary>Check a reply file</summary>
 <p>Choose the plain text file you saved for this run. An extra space or line break changes the result. Your file stays on this device.</p>
@@ -120,8 +126,14 @@ async function verify(file, code) {
   const match = /^AMC1-([0-9a-f]{64})-([0-9a-f]{64})$/.exec(code.trim());
   if (!file || !match) return "Choose the file and paste the complete code from Studio.";
   if (!globalThis.crypto?.subtle) return "Open the downloaded checker in a current browser with Web Crypto support.";
-  if (file.size > 4_010_000 || !file.size) return invalid;
-  const data = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
+  if (file.size > AMCManifest.runSummaryByteLimit || !file.size) return invalid;
+  const fileData = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
+  const { manifest, attachment } = AMCManifest.unpackReplyFile(fileData);
+  const result = await verifyManifest(manifest, match);
+  if (typeof result === "string" || !attachment) return result;
+  return { ...result, saved: await AMCManifest.replayReplyAttachment(attachment, result.run, result.verdict) };
+}
+async function verifyManifest(data, match) {
   const station = data?.envelope?.payloadType === AMCManifest.stationType;
   const { manifest, proof: inbox } = AMCManifest.unpackPracticeFile(data);
   const { envelope, publicKeyPem } = (station ? AMCManifest.stationProof : AMCManifest.fileSchema).parse(manifest);
@@ -249,6 +261,37 @@ function report(rows, detail) {
 let sequence = 0, pairSequence = 0, current;
 let replySequence = 0, target;
 let rulesSequence = 0, signedRules, matchedReply;
+function renderRules(replay, sample, output) {
+  const count = replay.rules.length;
+  const passed = replay.rules.filter(rule => rule.passed).length;
+  const summary = document.createElement("p");
+  summary.textContent = (sample ? "Free sample · No AI model ran. " : "") +
+    (count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules") +
+    " against the saved reply. " + passed + " of " + count + " passed. Review the facts yourself.";
+  const details = document.createElement("dl");
+  facts(replay.rules.map(({ kind, passed }) => [
+    AMCManifest.replyRuleLabels[kind] + (passed ? " · Passed" : " · Did not pass"), replay.checks[kind]
+  ]), details);
+  output.replaceChildren(summary, details);
+  if (replay.status === "passed") output.className = "ok";
+  return passed + " of " + count;
+}
+function clearSaved() {
+  el("savedContents").open = false;
+  el("savedText").textContent = "";
+  el("savedMatch").textContent = "";
+  el("savedChecks").replaceChildren();
+  el("savedChecks").className = "";
+  el("savedReply").hidden = true;
+}
+function showSaved({ reply, replay }, run) {
+  el("savedText").textContent = reply;
+  const summary = replay ? renderRules(replay, sampleOnly(run), el("savedChecks")) +
+    " text rules passed on this device." : "There were no text checks.";
+  el("savedMatch").textContent = (sampleOnly(run) ? "Sample only. " : "") +
+    "The saved reply matches the record. " + summary + " Review the facts yourself.";
+  el("savedReply").hidden = false;
+}
 function clearRules() {
   rulesSequence++;
   matchedReply = undefined;
@@ -272,18 +315,7 @@ el("textChecks").addEventListener("change", async () => {
       : undefined;
     if (attempt !== rulesSequence) return;
     if (!replay) { output.textContent = invalidRules; return; }
-    const count = replay.rules.length;
-    const passed = replay.rules.filter(rule => rule.passed).length;
-    const summary = document.createElement("p");
-    summary.textContent = (expected.sample ? "Free sample · No AI model ran. " : "") +
-      (count === 1 ? "Rechecked 1 rule" : "Rechecked all " + count + " rules") +
-      " against the saved reply. " + passed + " of " + count + " passed. Review the facts yourself.";
-    const details = document.createElement("dl");
-    facts(replay.rules.map(({ kind, passed }) => [
-      AMCManifest.replyRuleLabels[kind] + (passed ? " · Passed" : " · Did not pass"), replay.checks[kind]
-    ]), details);
-    output.replaceChildren(summary, details);
-    if (replay.status === "passed") output.className = "ok";
+    renderRules(replay, expected.sample, output);
   } catch {
     if (attempt === rulesSequence) output.textContent = invalidRules;
   }
@@ -343,6 +375,7 @@ function reset() {
   signedRules = undefined;
   clearPair();
   clearReply();
+  clearSaved();
   el("replyFile").open = false;
   el("replyFile").hidden = true;
   el("replyLimit").hidden = true;
@@ -379,7 +412,8 @@ el("check").addEventListener("click", async () => {
       return;
     }
     show(result, recorder);
-    if (result.run?.trial) {
+    if (result.saved) showSaved(result.saved, result.run);
+    else if (result.run?.trial) {
       target = AMCManifest.replyFileTarget(result.run, result.verdict);
       if (target?.source === "check" && result.verdict && result.run.trial.check)
         signedRules = { checksDigest: result.run.trial.check.setup.checksDigest, verdict: result.verdict, sample: sampleOnly(result.run) };
@@ -396,6 +430,7 @@ el("check").addEventListener("click", async () => {
       (expected ? " The recorder fingerprint matches." : "");
   } catch (error) {
     if (attempt === sequence) {
+      clearSaved();
       el("report").hidden = true;
       el("facts").replaceChildren();
       el("full").textContent = "";

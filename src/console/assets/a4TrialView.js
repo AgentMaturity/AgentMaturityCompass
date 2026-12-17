@@ -385,6 +385,9 @@ export function result(project, task, events, details) {
         ${task.trial?.checksDigest && !checked ? "<p>Choose Save evidence to look for the signed checks again. The agent will not run again.</p>" : ""}
         ${btn("Save evidence", "evidence", true)}
         <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
+        ${desktopPreview() && !task.trial?.practice && output && (!task.trial?.checksDigest || (checked && wording)) ? `
+          ${btn("Save with reply", "reply-evidence", true)}
+          <span>One private file with the entire reply, signed record and any text checks. It can include details from your input.</span>` : ""}
         ${practice?.proof && practice.batch === task.trial?.practice && practice.review === task.trial?.reviewDigest ? `
           ${btn("Save with decisions", "inbox-evidence", true)}
           <span>Include the choices for only this batch. A reviewer can check all ten rules offline.

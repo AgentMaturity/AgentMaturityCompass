@@ -161,30 +161,31 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
   const invalidFlags = opts.expectMonitor !== undefined || opts.acceptUnverifiableContent || opts.allowUnanchored;
   const refusal = invalidFlags ? "A summary cannot check monitor pins, ledger content or anchoring. Use a full session export."
     : "The run summary could not be verified. Check the file, code and trusted keys.";
-  const { readRunSummary, UnsupportedRunSummary } = await import("./attest/runManifestSchema.js");
+  const { runSummaryByteLimit, UnsupportedRunSummary } = await import("./attest/runManifestSchema.js");
   try {
     if (invalidFlags) throw new Error(refusal);
-    const { verifyRunCode, verifyReplyCheck } = await import("./attest/runManifestVerification.js");
-    const bytes = boundedFile(path, 4_010_000);
+    const { verifyRunFile } = await import("./attest/runManifestVerification.js");
+    const bytes = boundedFile(path, runSummaryByteLimit);
     artifact.sha256 = sha256Hex(bytes);
-    const { run, publicKeyPem, key, practice } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
-    const checked = verifyReplyCheck(run, key);
+    const { run, publicKeyPem, key, practice, checked, replyEvidence } = await verifyRunFile(bytes, String(opts.runCode).trim());
     const decision = practice ? [practice.matched === null ? "Fictional inbox. AMC could not read the choices in the original reply." :
       `Fictional inbox. ${practice.matched} of 10 choices matched in this batch.`] : !run.trial?.check ? [] : [checked
       ? `Separate reply check ${checked.status === "passed" ? "passed" : "did not pass"}. ${checked.rules.filter(rule => rule.passed).length} of ${checked.rules.length} text rules passed.`
       : "No signed reply check was recorded."];
+    if (replyEvidence) decision.push(`Reply text matches. Text rules replayed offline · ${replyEvidence.replayed}.`);
     context = withPins(trustFromFlags(opts, ["artifact-seal"]),
       [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
     const signed = practice ? ["signed run summary", "signed inbox request", "signed inbox result"] : ["signed run summary"];
     const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,
       warnings: [practice
         ? (await import("./diagnostic/practice/evidence.js")).describeInboxReplay(practice.matched)
+        : replyEvidence ? "A matching reply and reproduced checks cannot establish correctness, safety or compliance."
         : "This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
       signatures: signed.map(signature => admitKey({ publicKeyPem, purpose: "artifact-seal", signature, context })) });
     const incomplete = opts.requireSealCheck && report.trusted ? "A summary contains no local seal checkpoint." : undefined;
     const ok = report.trusted && !incomplete;
     finishVerify("Run summary", report, { json: opts.json, incomplete,
-      result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run, ...(practice ? { practice } : {}), ...(run.trial?.check ? { replyCheck: checked } : {}) } : {}), incomplete }, claim,
+      result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run, ...(replyEvidence ? { replyEvidence } : {}), ...(practice ? { practice } : {}), ...(run.trial?.check ? { replyCheck: checked } : {}) } : {}), incomplete }, claim,
       passedHeadline: practice ? "The run and both inbox receipts match your code." : "Signature and run match your code.", details: [...decision, report.warnings[0]!] });
   } catch (error) {
     const unsupported = error instanceof UnsupportedRunSummary ? error : null;

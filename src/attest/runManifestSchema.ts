@@ -11,8 +11,10 @@ export class UnsupportedRunSummary extends Error {
   }
 }
 
+export const runSummaryByteLimit = 4_010_000;
+
 export function readRunSummary(bytes: Uint8Array): unknown {
-  if (!bytes.byteLength || bytes.byteLength > 4_010_000) throw new Error("Choose an AMC signed run file.");
+  if (!bytes.byteLength || bytes.byteLength > runSummaryByteLimit) throw new Error("Choose an AMC signed run file.");
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   assertNoDuplicateJsonKeys(text);
   const data: unknown = JSON.parse(text);

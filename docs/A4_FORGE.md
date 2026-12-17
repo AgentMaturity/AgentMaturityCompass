@@ -43,6 +43,14 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Save a reply and its evidence together
+
+On Mac or Windows, choose **Save with reply** for one complete draft. For two drafts, open **See the records** and choose **Save draft 1 with evidence** or **Save draft 2 with evidence**. You get one private file per draft. It includes the full reply, its signed run and the text checks you chose. The reply and checks can repeat sensitive details from the input. Choose **Save evidence** on its own to leave that text out.
+
+Keep each code separate from its file. In **Check a saved file**, choose the private file, paste the corresponding code and select **Check this run**. AMC compares the full text with the signed record and repeats any text checks on this device. Open **Read the private reply and checks** to see what matched. A failed rule stays failed. Review the facts before using the reply, even when all checks pass.
+
+The private option needs the full original text. If the reply is hidden, incomplete or missing its original checks, keep the signed record instead. No second model request is needed. Older versions may only accept the separate signed record.
+
 ### Find a pack in your own words
 
 Choose **Build an agent → Find a pack**. Describe a fictional task in English, such as “Help me check missing patient consent forms.” Leave out real records and identifiers. This search compares your words with the pack names, topics, descriptions and examples in the browser. It does not call a model or decide which rules apply.

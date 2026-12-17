@@ -1,4 +1,4 @@
-import { esc } from "./a4View.js";
+import { desktopCheckLink, desktopPreview, esc } from "./a4Html.js";
 import { originalReplyRules, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -194,13 +194,17 @@ export function pairResult(result, request, receipt, pack, draft) {
     ${result.children.map((row, i) => `<section class="try-export"><h3>Draft ${i + 1}</h3>${sampleNotice(request.provider)}
       <div class="try-actions">${button("Save draft " + (i + 1) + " as text", "pair-text-" + i, true)}
       ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}</div>
+      ${desktopPreview() ? `<div class="try-actions">${button("Save draft " + (i + 1) + " with evidence", "pair-private-" + i, true)}</div>
+        <small>One private file with the reply, signed record and any text checks. It can include details from your input.</small>` : ""}
       <div id="pairProof${i}" hidden>
         ${row.check ? ruleDownload("Save checks for draft " + (i + 1)) : ""}
         <label for="pairCode${i}">Check code for draft ${i + 1}</label>
         <textarea id="pairCode${i}" rows="3" readonly spellcheck="false" autocomplete="off"></textarea>
+        ${desktopPreview() ? button("Copy code for draft " + (i + 1), "draft-code-" + i, true) : ""}
       </div>
       <p>${esc(row.file)} · Reply SHA-256 <code>${esc(row.replySha256)}</code></p></section>`).join("")}
     <p>Keep each code separate from its evidence file. Use a trusted channel to give the code to a reviewer.</p>
+    ${desktopPreview() ? `<p>Save both files and codes before leaving. ${desktopCheckLink()} in AMC to review each reply.</p>` : ""}
     <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>
     ${receipt ? `<p role="status">Both files are ready. Save AMC-drafts.zip to keep them.</p><details><summary>Check the ZIP</summary>
       <p>SHA-256 <code>${esc(receipt.archiveSha256)}</code></p><p>Record <code>${esc(receipt.eventId)}</code></p></details>`

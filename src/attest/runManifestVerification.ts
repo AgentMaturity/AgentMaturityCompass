@@ -4,7 +4,8 @@ import { verifyDsse } from "./dsse.js";
 import { PRACTICE_PAYLOAD, practiceEntry, prepareInboxReplay, unpackPracticeFile } from "../diagnostic/practice/evidence.js";
 import { signingKeyIdentity } from "../keys/algorithmPolicy.js";
 import { checkReservation, checkVerdict, REPLY_TYPE, withoutReplyProof } from "./replyCheckSchema.js";
-import { fileSchema, runDigest, MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
+import { replayReplyAttachment, unpackReplyFile } from "./replyEvidence.js";
+import { fileSchema, readRunSummary, runDigest, MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
 export { MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
 
 /** This verifier never loads a workspace, calls a provider or accepts a trust decision from the file. */
@@ -13,12 +14,27 @@ export function runCheckCode(keyFingerprint: string, payload: string): string {
 }
 
 export function verifyRunCode(input: unknown, code: string) {
+  return openRun(input, code).verified;
+}
+
+function openRun(input: unknown, code: string) {
   const { manifest, proof } = unpackPracticeFile(input);
   const file = fileSchema.parse(manifest);
   const key = /^AMC1-([0-9a-f]{64})-[0-9a-f]{64}$/.exec(code)?.[1];
   if (!key || runCheckCode(key, file.envelope.payload) !== code) throw new Error("The file does not match this run code.");
-  const verified = { run: verifyRunManifest(file, key), key, publicKeyPem: file.publicKeyPem };
-  return { ...verified, ...(proof ? { practice: replayInbox(proof, verified) } : {}) };
+  const { run, verdict } = verifyRunWithReply(file, key);
+  const record = { run, key, publicKeyPem: file.publicKeyPem };
+  const verified = { ...record, ...(proof ? { practice: replayInbox(proof, record) } : {}) };
+  return { verified, checked: verdict };
+}
+
+/** Verify the whole file before reporting a signed summary. Never include private text in CLI output. */
+export async function verifyRunFile(bytes: Uint8Array, code: string) {
+  const { manifest, attachment } = unpackReplyFile(readRunSummary(bytes));
+  const { verified, checked } = openRun(manifest, code);
+  const saved = attachment && await replayReplyAttachment(attachment, verified.run, checked);
+  const replyEvidence = saved && { matched: true, replayed: saved.replay?.rules.length ?? 0 };
+  return { ...verified, checked, replyEvidence };
 }
 
 function replayInbox(proof: { begin: unknown; result: unknown }, verified: { run: RunManifest; key: string; publicKeyPem: string }) {

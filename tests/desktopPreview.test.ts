@@ -308,9 +308,12 @@ fi
 }
 
 if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI === "1") {
-  const journeys = [{ name: "reopens a sample record after switching connection choices", inbox: false }];
-  if (process.env.AMC_PREVIEW_NATIVE_INBOX === "1") journeys.push({ name: "reopens both inbox exports after one local request", inbox: true });
-  test.each(journeys)("the native A4 window $name", async ({ inbox }) => {
+  const journeys = [
+    { name: "reopens a sample record after switching connection choices", inbox: false, pair: false },
+    { name: "requires the right code for each private reply", inbox: false, pair: true }
+  ];
+  if (process.env.AMC_PREVIEW_NATIVE_INBOX === "1") journeys.push({ name: "reopens both inbox exports after one local request", inbox: true, pair: false });
+  test.each(journeys)("the native A4 window $name", async ({ inbox, pair }) => {
     const { previewCatalog, previewJourney } = await import("./fixtures/desktop/previewJourney.mjs");
     const { home, base, start, run } = macTestProfile(app);
     const program = compileMacFixture(home, "PreviewJourney");
@@ -322,13 +325,27 @@ if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_NATIVE_UI ==
       expect(step).toBe("enroll");
       const digits = authenticatorCode(manualKey, Date.now());
       const catalog = "(" + previewCatalog.toString() + ")(" + inbox + ");";
-      const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ", " + inbox + ");";
+      const script = "return await (" + previewJourney.toString() + ")(digits, code, " + JSON.stringify(pin) + ", " + inbox + ", " + pair + ");";
       const check = spawnSync(program, [], { cwd: home, env: envFor(home), timeout: inbox ? 220_000 : 120_000, encoding: "utf8",
-        input: JSON.stringify({ base: base + "/console/", script, catalog, session, digits, inbox }) });
+        input: JSON.stringify({ base: base + "/console/", script, catalog, session, digits, inbox, pair }) });
       const why = check.stderr?.split("\n").find(line => line.startsWith("Desktop check failed"));
       expect(check.status, why ?? check.error?.message).toBe(0);
-      const files = inbox ? ["check-this-run.json", "inbox.json"] : ["check-this-run.json", "reply.txt", "checks.json"];
+      if (pair) {
+        const [first, second] = [0, 1].map(i => JSON.parse(readFileSync(join(home, "draft-" + i + ".json"), "utf8")));
+        expect(first.reply).not.toEqual(second.reply);
+        expect(first.textChecks).not.toEqual(second.textChecks);
+        expect(first.manifest.envelope.payload).not.toEqual(second.manifest.envelope.payload);
+        return;
+      }
+      const files = inbox ? ["check-this-run.json", "inbox.json"] : ["check-this-run.json", "reply.txt", "checks.json", "private-reply.json"];
       for (const name of files) expect(existsSync(join(home, name))).toBe(true);
+      if (!inbox) {
+        const text = (name: string) => readFileSync(join(home, name), "utf8");
+        expect(JSON.parse(text("private-reply.json"))).toEqual({
+          kind: "amc.reply-evidence/v1", manifest: JSON.parse(text("check-this-run.json")),
+          reply: text("reply.txt"), textChecks: text("checks.json")
+        });
+      }
     } finally {
       run("stop");
     }

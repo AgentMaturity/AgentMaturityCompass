@@ -32,6 +32,8 @@ This app uses `~/Library/Application Support/Agent Maturity Compass Preview` wit
 
 To compare two inputs, follow [Review two drafts together](A4_FORGE.md#review-two-drafts-together). Each request runs separately. With Codex, the confirmation sends two examples on your ChatGPT plan. A pair can need more memory than one request. You can read and copy both replies without Git.
 
+To keep everything for one draft, choose **Save with reply** and keep its code separate. This private file includes the signed record, reply and any text checks. The reply and checks can reveal details of your input. **Save evidence** on its own leaves that text out. [How to open a private file and check the reply](A4_FORGE.md#save-a-reply-and-its-evidence-together).
+
 ### Save files
 
 The native save panel supports Studio exports with simple filenames ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml` or `.zip`. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.

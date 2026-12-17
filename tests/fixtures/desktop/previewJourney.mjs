@@ -18,7 +18,7 @@ export function previewCatalog(inbox = false) {
 }
 
 // Passed to WKWebView.callAsyncJavaScript by PreviewJourney.m. Use the fixed sample or the bundled Mac model.
-export async function previewJourney(digits, code, pin, inbox = false) {
+export async function previewJourney(digits, code, pin, inbox = false, pair = false) {
   const find = selector => document.querySelector(selector);
   const button = name => Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === name);
   const wait = async (match, timeout = 25_000) => {
@@ -43,6 +43,30 @@ export async function previewJourney(digits, code, pin, inbox = false) {
     return go(find("#ownerConfirm"), "");
   }
   if (location.pathname.endsWith("/desktop-check.html")) {
+    if (pair) {
+      const codes = JSON.parse(code);
+      const replies = [], rules = [];
+      for (const i of [0, 1]) {
+        find("#evidence").click();
+        if (!await wait(() => find("#evidence").files[0]?.name === "draft-" + i + ".json"))
+          return { error: "choosing each private file" };
+        for (const index of [1 - i, i]) {
+          find("#code").value = codes[index];
+          find("#code").dispatchEvent(new Event("input", { bubbles: true }));
+          find("#check").click();
+          if (!await wait(() => !find("#check").disabled && find("#status").textContent))
+            return { error: "checking both codes" };
+          if (index !== i) {
+            if (!find("#report").hidden || find("#savedText").textContent || find("#status").className === "ok")
+              return { error: "one draft must reject the other code" };
+          } else if (find("#report").hidden || find("#savedReply").hidden || find("#status").className !== "ok" ||
+                     !find("#savedMatch").textContent.includes("Sample only")) return { error: "matching each code" };
+        }
+        replies.push(find("#savedText").textContent);
+        rules.push(find("#savedChecks dl")?.textContent);
+      }
+      return { verified: replies.every(Boolean) && replies[0] !== replies[1] && rules.every(Boolean) && rules[0] !== rules[1] };
+    }
     find("#evidence").click();
     if (!await wait(() => find("#evidence").files.length === 1)) return { error: "reopening the evidence" };
     find("#code").value = code;
@@ -90,8 +114,25 @@ export async function previewJourney(digits, code, pin, inbox = false) {
     find("#textChecks").click();
     if (!await wait(() => find("#rulesResult").className === "ok")) return { error: "sample rules" };
     const result = find("#rulesResult").innerText;
-    if (!result.includes("Free sample · No AI model ran.") || !result.includes("1 of 1 passed")) return { error: "sample rules notice" };
-    return { verified: !find("#report").hidden && find("#status").className === "ok" };
+    if (!result.includes("Free sample · No AI model ran.") || !result.includes("2 of 2 passed")) return { error: "sample rules notice" };
+    find("#evidence").click();
+    if (!await wait(() => find("#evidence").files[0]?.name === "private-reply.json" && find("#report").hidden))
+      return { error: "choosing one private file" };
+    find("#check").click();
+    if (!await wait(() => find("#status").className === "ok" && !find("#savedReply").hidden))
+      return { error: "checking reply and rules together" };
+    if (find("#savedContents").open || !find("#replyFile").hidden || !find("#savedMatch").textContent.includes("2 of 2"))
+      return { error: "private text should stay folded" };
+    find("#savedContents").open = true;
+    const twoLines = Array.from(document.querySelectorAll("#savedChecks dd")).find(el => el.textContent.includes("Item  111"));
+    if (twoLines?.innerText !== "Item  111\nItem  222" || getComputedStyle(twoLines).whiteSpace !== "pre-wrap")
+      return { error: "one phrase per line" };
+    if (find("#savedChecks").innerText !== result || !find("#savedText").innerText.includes("No AI model ran."))
+      return { error: "matching the separate files" };
+    find("#code").value = "";
+    find("#code").dispatchEvent(new Event("input", { bubbles: true }));
+    return { verified: find("#report").hidden && !find("#savedText").textContent &&
+      !find("#savedChecks").textContent && !find("#savedContents").open };
   }
   if (!await wait(() => find('[data-trial-station="health"]'))) return { error: "opening the task builder" };
   find('[data-trial-station="health"]').click();
@@ -106,10 +147,46 @@ export async function previewJourney(digits, code, pin, inbox = false) {
   const send = window.fetch;
   window.fetch = function (input, ...args) {
     const path = new URL(input.url || input, location.href).pathname;
+    if (path.includes("/trial/drafts/")) {
+      const body = JSON.parse(args[0]?.body || "{}");
+      if (!pair || body.provider !== "stub" || body.connection !== "sample" || body.level !== "separate")
+        throw new Error("Only sample drafts are allowed");
+      if (path.endsWith("/review")) reviews++;
+      if (path.endsWith("/run") && ++runs > 1) throw new Error("Duplicate pair");
+    }
     if (path.endsWith("/trial/review")) reviews++;
     if (path.endsWith("/trial/run") && (++runs > 1 || picker.value !== (inbox ? "ondevice" : "stub"))) throw new Error("Unexpected model request");
     return send.call(this, input, ...args);
   };
+  if (pair) {
+    picker.value = "stub";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    const mode = find("#trialMode");
+    mode.value = "pair";
+    mode.dispatchEvent(new Event("change", { bubbles: true }));
+    if (!await wait(() => find("#trialAlternative"))) return { error: "pack alternative" };
+    find("#trialAlternative").click();
+    const suggested = find('[name="draftSuggested"]');
+    if (!suggested || suggested.checked || find('[name="combine"]')?.checked) return { error: "pair defaults" };
+    suggested.click();
+    button("Review both drafts").click();
+    if (!await wait(() => button("Make two drafts"))) return { error: "reviewing both drafts" };
+    button("Make two drafts").click();
+    if (!await wait(() => find("#pairCode1"), 50_000)) return { error: "recording two sample replies" };
+    const panel = find("#pairCode0").closest("details");
+    panel.open = true;
+    const codes = [];
+    for (const i of [0, 1]) {
+      const save = find('[data-trial="pair-private-' + i + '"]');
+      if (!save || save.disabled) return { error: "separate private files" };
+      save.click();
+      if (!await wait(() => document.documentElement.dataset.saved === String(i + 1) &&
+          find("#pairCode" + i)?.value && !save.disabled)) return { error: "saving private draft " + i };
+      codes.push(find("#pairCode" + i).value);
+    }
+    if (codes[0] === codes[1] || reviews !== 1 || runs !== 1) return { error: "one submission, two codes" };
+    return go(panel.querySelector('a[href="./assets/desktop-check.html"]'), JSON.stringify(codes));
+  }
   if (inbox) {
     picker.value = "ondevice";
     picker.dispatchEvent(new Event("change", { bubbles: true }));
@@ -163,6 +240,8 @@ export async function previewJourney(digits, code, pin, inbox = false) {
   find("#replyRules").open = true;
   find("#trialInclude").value = rule;
   find("#trialInclude").dispatchEvent(new Event("input", { bubbles: true }));
+  find("#trialAvoid").value = "Item  111\nItem  222";
+  find("#trialAvoid").dispatchEvent(new Event("input", { bubbles: true }));
   submit.click();
   if (!await wait(() => button("Run sample")) || reviews !== 1 || runs) return { error: "reviewing the sample" };
   if (!find("#checkPreview")?.textContent.includes(rule)) return { error: "reviewing the sample rule" };
@@ -177,6 +256,12 @@ export async function previewJourney(digits, code, pin, inbox = false) {
   if (!await wait(() => saved(2))) return { error: "saving the reply" };
   button("Save text checks").click();
   if (!await wait(() => saved(3))) return { error: "saving the rules" };
+  const firstCode = find("#trialCode").value;
+  if (!button("Save with reply")) return { error: "private file option" };
+  button("Save with reply").click();
+  if (!await wait(() => saved(4) && !button("Save with reply").disabled) ||
+      find("#trialCode").value !== firstCode || reviews !== 1 || runs !== 1)
+    return { error: "one private file for the existing run" };
   const link = find('#trialEvidence a[href="./assets/desktop-check.html"]');
   if (!link) return { error: "opening the checker" };
   return go(link, find("#trialCode").value);

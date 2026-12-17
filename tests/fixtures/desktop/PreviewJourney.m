@@ -11,8 +11,8 @@ static void fail(NSString *step) {
 
 @interface Journey : AMCStudioDelegate
 @property (copy) NSString *script, *digits, *code;
-@property (strong) NSURL *evidence, *reply, *checks, *inbox;
-@property BOOL inboxMode;
+@property (strong) NSURL *evidence, *reply, *checks, *inbox, *privateFile;
+@property BOOL inboxMode, pairMode;
 @property NSUInteger picked, saved;
 @end
 
@@ -24,9 +24,17 @@ static void fail(NSString *step) {
   suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))finish {
   if (![self isEvidenceURL:response.URL] || !AMCBlobFilename(name)) fail(@"download");
   NSURL *dir = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
-  if ([name hasPrefix:@"AMC-run-"] && [name hasSuffix:@".json"] && !self.evidence) {
+  if (self.pairMode && [name hasPrefix:@"AMC-private-"] && [name hasSuffix:@".json"] && self.saved < 2) {
+    NSURL *url = [dir URLByAppendingPathComponent:self.saved ? @"draft-1.json" : @"draft-0.json"];
+    if (self.saved) self.privateFile = url;
+    else self.evidence = url;
+    finish(url);
+  } else if ([name hasPrefix:@"AMC-run-"] && [name hasSuffix:@".json"] && !self.evidence) {
     self.evidence = [dir URLByAppendingPathComponent:@"check-this-run.json"];
     finish(self.evidence);
+  } else if (!self.inboxMode && [name hasPrefix:@"AMC-private-"] && [name hasSuffix:@".json"] && !self.privateFile) {
+    self.privateFile = [dir URLByAppendingPathComponent:@"private-reply.json"];
+    finish(self.privateFile);
   } else if (self.inboxMode && [name hasPrefix:@"AMC-inbox-"] && [name hasSuffix:@".json"] && !self.inbox) {
     self.inbox = [dir URLByAppendingPathComponent:@"inbox.json"];
     finish(self.inbox);
@@ -49,12 +57,18 @@ static void fail(NSString *step) {
   [self.webView evaluateJavaScript:mark completionHandler:nil];
 }
 - (NSUInteger)fileCount {
-  return self.inboxMode ? 2 : 3;
+  return self.inboxMode || self.pairMode ? 2 : 4;
 }
 - (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
   if (!check || multiple || self.saved != self.fileCount || self.picked >= self.fileCount) fail(@"file picker");
-  if (!self.evidence || (self.inboxMode ? !self.inbox : !self.reply || !self.checks)) fail(@"expected files");
-  NSArray *files = self.inboxMode ? @[self.evidence, self.inbox] : @[self.evidence, self.reply, self.checks];
+  if (self.pairMode) {
+    if (!self.evidence || !self.privateFile) fail(@"missing draft");
+    finish(@[self.picked ? self.privateFile : self.evidence]);
+    self.picked++;
+    return;
+  }
+  if (!self.evidence || (self.inboxMode ? !self.inbox : !self.reply || !self.checks || !self.privateFile)) fail(@"expected files");
+  NSArray *files = self.inboxMode ? @[self.evidence, self.inbox] : @[self.evidence, self.reply, self.checks, self.privateFile];
   finish(@[files[self.picked]]);
   self.picked++;
 }
@@ -92,6 +106,7 @@ int main(void) {
     app.digits = args[@"digits"];
     app.script = args[@"script"];
     app.inboxMode = [args[@"inbox"] boolValue];
+    app.pairMode = [args[@"pair"] boolValue];
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     WKUserScript *catalog = [[WKUserScript alloc] initWithSource:args[@"catalog"]

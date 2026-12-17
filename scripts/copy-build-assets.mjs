@@ -44,6 +44,7 @@ await build({
   stdin: { resolveDir: root, contents: `export { replyRules } from "./src/attest/replyCheckSchema.ts";
     export { exactReplyBytes } from "./src/attest/replyTextFile.ts";
     export { replyRuleFile } from "./src/attest/replyRuleFile.ts";
+    export { replyEvidenceBytes } from "./src/attest/replyEvidence.ts";
     export { matchReplyRules } from "./src/attest/replyTerms.ts";` },
   outfile: join(root, "dist/console/assets/a4LocalChecks.js"),
   bundle: true, platform: "browser", format: "esm", target: "es2021", minify: true, legalComments: "inline"
