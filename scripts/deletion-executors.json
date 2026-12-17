@@ -1603,7 +1603,7 @@
     {
       "siteId": "src/ledger/ledger.ts:Ledger.pruneEventPayloadColumns:337b577588b0d8d2:1",
       "path": "src/ledger/ledger.ts",
-      "line": 1128,
+      "line": 1116,
       "call": "Ledger.pruneEventPayloadColumns",
       "source": "pruneEventPayloadColumns(eventIds: string[], prunedTs: number): void {",
       "status": "blocked-pending",
@@ -1734,9 +1734,18 @@
       "reason": "The nativeUpdatePolicy.ts entry uses its caller-selected path, store, or DB handle. The effect (removeContained(workspace, SIGNATURE);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/llm/providers/codexApp.ts:rmdirSync:570d6bd60adf79c1:1",
+      "path": "src/llm/providers/codexApp.ts",
+      "line": 101,
+      "call": "rmdirSync",
+      "source": "if (checkDir) try { rmdirSync(checkDir); } catch { /* Only remove an empty working directory. */ }",
+      "status": "non-data-exempt",
+      "reason": "Windows Codex login status creates its own temporary working directory. Non-recursive rmdir can remove it only while empty and leaves any unexpected files intact."
+    },
+    {
       "siteId": "src/llm/providers/codexApp.ts:rmdirSync:b096ecc51e199737:1",
       "path": "src/llm/providers/codexApp.ts",
-      "line": 85,
+      "line": 169,
       "call": "rmdirSync",
       "source": "try { rmdirSync(cwd); } catch { /* Do not recursively remove anything created by another program. */ }",
       "status": "non-data-exempt",
@@ -1854,7 +1863,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 111,
+      "line": 109,
       "call": "rmSync",
       "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
       "status": "gated",
@@ -1864,7 +1873,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 239,
+      "line": 237,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
@@ -1874,7 +1883,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 482,
+      "line": 480,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1884,7 +1893,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 747,
+      "line": 745,
       "call": "rmSync",
       "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",

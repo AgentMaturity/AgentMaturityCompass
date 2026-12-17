@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { userInfo } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
 import { codexConnectionIssue, codexInstalled, codexStation, codexTrialTransport } from "../../src/llm/providers/codexApp.js";
 import { CODEX_REQUEST, CODEX_MODEL } from "../../src/llm/providers/codexTrialAdapter.js";
@@ -173,7 +174,22 @@ test("Windows preview uses only a checked executable and never forwards alternat
     expect(options.env).not.toHaveProperty("CODEX_HOME");
     expect(options.env).not.toHaveProperty("OPENAI_API_KEY");
   }
+  expect(existsSync(launches[0]![2].cwd)).toBe(false);
   expect(launches[1]![1]).toContain("--ignore-user-config");
+});
+
+test("Windows sign-in leaves unexpected files in its temporary working directory alone", async () => {
+  windowsProfile();
+  const work = audioWorkspace();
+  for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, work);
+  let marker = "";
+  fixture.launch.mockImplementationOnce((_file, args, options) => {
+    expect(args).toEqual(["login", "status"]);
+    marker = join(options.cwd, "keep-me.txt");
+    writeFileSync(marker, "keep this file");
+  });
+  expect(await codexConnectionIssue()).toBeNull();
+  expect(readFileSync(marker, "utf8")).toBe("keep this file");
 });
 
 test("Windows refuses incompatible versions, changed files and other sign-in methods before sending", async () => {

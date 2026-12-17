@@ -140,29 +140,15 @@ function contextFromEvidenceMeta(meta: Record<string, unknown>): {
   triggerIds: string[];
   questionIds: string[];
 } {
-  const explicitIncidentIds = [
-    ...stringArray(meta.incidentId),
-    ...stringArray(meta.incident_id),
-    ...stringArray(meta.incidentIds),
-    ...stringArray(meta.incident_ids)
-  ];
-  const triggerIds = [
-    ...stringArray(meta.triggerId),
-    ...stringArray(meta.trigger_id)
-  ];
-  const questionIds = [
-    ...stringArray(meta.questionId),
-    ...stringArray(meta.question_id),
-    ...stringArray(meta.questionIds),
-    ...stringArray(meta.question_ids),
-    ...stringArray(meta.affectedQuestionIds),
-    ...stringArray(meta.affected_question_ids)
-  ];
+  const unique = (...values: unknown[]) => [...new Set(values.flatMap(stringArray))];
   return {
     agentId: firstString(meta, ["agentId", "agent_id"]),
-    explicitIncidentIds: [...new Set(explicitIncidentIds)],
-    triggerIds: [...new Set(triggerIds)],
-    questionIds: [...new Set(questionIds)]
+    explicitIncidentIds: unique(meta.incidentId, meta.incident_id, meta.incidentIds, meta.incident_ids),
+    triggerIds: unique(meta.triggerId, meta.trigger_id),
+    questionIds: unique(
+      meta.questionId, meta.question_id, meta.questionIds, meta.question_ids,
+      meta.affectedQuestionIds, meta.affected_question_ids
+    )
   };
 }
 

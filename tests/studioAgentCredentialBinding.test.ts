@@ -113,7 +113,8 @@ function request(f: Fixture, path: string, method: "GET" | "POST", headers: Reco
       response.on("error", reject);
       response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
     });
-    req.setTimeout(10_000, () => req.destroy(new Error("credential-binding request timed out")));
+    // Allow the same 30 seconds as Vitest for a cold Studio request during a full run.
+    req.setTimeout(30_000, () => req.destroy(new Error("credential-binding request timed out")));
     req.on("error", reject); req.end(payload);
   });
 }

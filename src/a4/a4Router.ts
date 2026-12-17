@@ -57,8 +57,8 @@ import { planStorageView } from "./a4StorageView.js";
 import { approvedExample } from "./a4DeviceReview.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { verifyA4Chain } from "./a4Verify.js";
-import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
-export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
+import { a4Fail, A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
+export { a4Fail, A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { currentRelease } from "./spec/activate.js";
 import { residencyView } from "../residency/admissionWords.js";
 const BODY_LIMIT = 1024 * 1024;
@@ -84,10 +84,6 @@ export interface A4Route {
   readonly params: URLSearchParams;
   readonly req: IncomingMessage;
   readonly res: ServerResponse;
-}
-
-export function a4Fail(status: number, code: string, message: string, detail?: unknown): A4StoreError {
-  return new A4StoreError(status, code, message, detail);
 }
 
 /** Every supported query parameter, once; anything else is 400 (proxies and the server must read one URL alike). */

@@ -8,15 +8,13 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs
 import { sha256Hex } from "../../utils/hash.js";
 import { verifyDecryptedFiles, verifyControlCheckpoints } from "./verifyBackupPayload.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
-import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
-import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
-import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
-import { verifyLedgerForRestore, verifyLedgerIntegrity } from "../../ledger/ledgerVerification.js";
-import { HEAD_ANCHOR_UNAVAILABLE, ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
+import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicyBytes } from "../policy.js";
+import { currentTransparencyMerkleRoot } from "../../transparency/merkleIndexStore.js";
+import { transparencySealSigPath, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
+import { HEAD_ANCHOR_UNAVAILABLE } from "../../ledger/ledgerIssuanceVerdict.js";
 import { writeContained } from "../../utils/containedFs.js";
-import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
-import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
+import { isInfo, sealRestore } from "./sealRestore.js";
 import { checkOfflineDestination, commitRestore, restoreStage } from "./restoreCommit.js";
 import { withRestoreLock, withWriterAdmission } from "../../lifecycle/restoreLock.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
@@ -769,63 +767,6 @@ export async function restoreBackup(params: {
   } finally {
     if (!published) cleanupScratch(operator, scratch, "backup.restore-scratch", failure);
   }
-}
-
-/** An informational restore note (an open session in the copy): kept in the warnings, never a reason to distrust the restore. */
-const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
-
-/** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
-function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext, inspection: boolean) {
-  const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
-  const opsSig = verifyOpsPolicySignature(stage);
-  if (!opsSig.valid) {
-    warnings.push(`ops policy invalid after restore: ${opsSig.reason ?? "unknown"}`);
-  }
-  const tlog = verifyTransparencyLog(stage);
-  if (!tlog.ok) warnings.push(...tlog.errors.map((row) => `transparency: ${row}`));
-  const merkle = verifyTransparencyMerkle(stage);
-  if (!merkle.ok) warnings.push(...merkle.errors.map((row) => `merkle: ${row}`));
-  // D-INT-7: the restored ledger is verified as of the backup's createdTs, iff the backup verified as trusted.
-  const now = verifyInstantFor({ signedTs: manifest.createdTs, admitted: report.trusted });
-  // M2-5: the structured verdict every issuer uses (operator's pin, payloads, quarantine), never inferred from warning text.
-  const checked = inspection ? verifyLedgerIntegrity(stage, { now, trust }) : verifyLedgerForRestore(stage, target, { now, trust });
-  const verdict = ledgerIssuanceVerdict(checked, { requireHeadAnchor: checked.headAnchor?.status === "mark-unreadable" });
-  const ledger = { ...verdict, status: verdict.ok ? "verified" : verdict.notClean ?? "failed" };
-  if (checked.headAnchor?.status === "copy") {
-    warnings.push("INFO: This machine has the original at another path. Keep this copy offline and verify its history before use.");
-  }
-  if (!ledger.ok) warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
-  const open = openSessionsAt(verdict, now);
-  if (open) warnings.push(`INFO: ${open}`);
-  if (inspection) warnings.push("Offline inspection only. Checkpoints remain bound to the source. Do not operate this copy.");
-  const problems = warnings.filter((warning) => !isInfo(warning));
-  if (problems.length > 0) {
-    writeFileAtomic(
-      join(stage, ".amc", "RESTORE_WARNING.txt"),
-      ["Workspace restored but verification warnings were found:", ...warnings].join("\n"),
-      0o644
-    );
-  }
-  let stagedEventHash = "";
-  const publishHead = stageRestoreAuditHead(stage, target, () => {
-    const event = appendOpsAuditEvent({
-      workspace: stage, auditType: "BACKUP_RESTORED",
-      payload: { phase: "staged", backupId: manifest.backupId, source, target, inspection, warnings: problems.length,
-        verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
-      severity: problems.length > 0 ? "HIGH" : "LOW"
-    });
-    stagedEventHash = event.eventHash;
-    return event;
-  });
-  appendTransparencyEntry({
-    workspace: stage,
-    type: "BACKUP_RESTORED",
-    agentId: "system",
-    artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
-  });
-  return { publishHead, copy: checked.headAnchor?.status === "copy", stagedEventHash, warnings,
-    ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
 }
 
 function backupReplacementTrust(workspace: string): TrustContext {

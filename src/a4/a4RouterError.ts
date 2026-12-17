@@ -12,6 +12,10 @@ import { A4StoreError } from "./a4Store.js";
 
 export const A4_API_PREFIX = "/api/v1/a4";
 
+export function a4Fail(status: number, code: string, message: string, detail?: unknown): A4StoreError {
+  return new A4StoreError(status, code, message, detail);
+}
+
 /**
  * Every A4 integrity failure's detail (design §17: the project reads BLOCKED). The problems name failed rows, member
  * principal keys included, and are answered before membership is decided, so they reach only `GET …/verify`.

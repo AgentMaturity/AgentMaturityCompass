@@ -833,7 +833,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:78583a58bcda1c6c:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 171,
+      "line": 164,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(encryptedPath, encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -843,7 +843,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 173,
+      "line": 166,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -853,7 +853,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1138789a59b63af3:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 215,
+      "line": 208,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -863,7 +863,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 231,
+      "line": 224,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -873,7 +873,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:7dc48af7c9836c6b:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 232,
+      "line": 225,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(keysDir, \"auditor.pub\"), Buffer.from(policySigner.publicKeyPem, \"utf8\"), 0o644);",
       "status": "blocked-pending",
@@ -883,7 +883,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 244,
+      "line": 237,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "blocked-pending",
@@ -893,7 +893,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:f2b65572b1cb2598:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 446,
+      "line": 439,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);",
       "status": "blocked-pending",
@@ -903,7 +903,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 451,
+      "line": 444,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -913,7 +913,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 452,
+      "line": 445,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -923,7 +923,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 463,
+      "line": 456,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.json\"), manifestBytes, 0o644);",
       "status": "blocked-pending",
@@ -933,7 +933,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 468,
+      "line": 461,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -943,7 +943,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:ce8ce8286765a60e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 469,
+      "line": 462,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"keys\", \"auditor.pub\"), policySigner.publicKeyPem, 0o644);",
       "status": "blocked-pending",
@@ -953,7 +953,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 487,
+      "line": 480,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "blocked-pending",
@@ -971,9 +971,9 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:0af1b27a785d6407:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 760,
+      "siteId": "src/ops/backup/sealRestore.ts:writeFileAtomic:0af1b27a785d6407:1",
+      "path": "src/ops/backup/sealRestore.ts",
+      "line": 44,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(",
       "status": "blocked-pending",
