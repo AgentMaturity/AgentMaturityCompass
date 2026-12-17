@@ -148,11 +148,12 @@ export async function previewJourney(digits, code, pin, inbox = false, pair = fa
   window.fetch = function (input, ...args) {
     const path = new URL(input.url || input, location.href).pathname;
     if (path.includes("/trial/drafts/")) {
+      // Count attempts before the fixture rejects a request for a real account.
+      if (path.endsWith("/review")) reviews++;
+      if (path.endsWith("/run") && ++runs > 1) throw new Error("Duplicate pair");
       const body = JSON.parse(args[0]?.body || "{}");
       if (!pair || body.provider !== "stub" || body.connection !== "sample" || body.level !== "separate")
         throw new Error("Only sample drafts are allowed");
-      if (path.endsWith("/review")) reviews++;
-      if (path.endsWith("/run") && ++runs > 1) throw new Error("Duplicate pair");
     }
     if (path.endsWith("/trial/review")) reviews++;
     if (path.endsWith("/trial/run") && (++runs > 1 || picker.value !== (inbox ? "ondevice" : "stub"))) throw new Error("Unexpected model request");
@@ -220,8 +221,12 @@ export async function previewJourney(digits, code, pin, inbox = false, pair = fa
     codex.click();
     const modes = find("#trialMode");
     if (picker.value !== "codex" || modes.disabled || modes.querySelector('[value="practice"]').disabled ||
-        !modes.querySelector('[value="pair"]').disabled || modes.querySelector('[value="station"]').disabled)
+        modes.querySelector('[value="pair"]').disabled || modes.querySelector('[value="station"]').disabled)
       return { error: "Codex choices" };
+    modes.value = "pair";
+    modes.dispatchEvent(new Event("change", { bubbles: true }));
+    if (find("#trialPair").hidden || find("#trialPair").disabled || submit.textContent !== "Review both drafts" ||
+        find("#trialKey") || reviews || runs) return { error: "two Codex drafts need a separate review" };
     modes.value = "station";
     modes.dispatchEvent(new Event("change", { bubbles: true }));
     if (find("#trialStationNote").hidden || !find("#trialExample").disabled || reviews || runs ||
