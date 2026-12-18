@@ -3,6 +3,7 @@ import YAML from "yaml";
 import { CODEX_REQUEST_TIMEOUT_MS } from "../llm/providers/codexApp.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
+import { mentionsRecord } from "../console/assets/a4RecordHint.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { replyFileTarget } from "../attest/runManifestSchema.js";
 import { readReplyText } from "../attest/replyTextFile.js";
@@ -221,10 +222,14 @@ async function handle(route: A4Route, projectId: string, action: string) {
     replies: [children[0].replySha256, children[1].replySha256] };
   assertCurrent();
   if (action === "keep" && (!("mergeDigest" in body) || body.mergeDigest !== mergeDigest)) throw changed();
+  // A sample repeats the owner's input. Only a model reply can hold an invented reference.
+  const reference = parent.provider !== "stub" && children.some(child => mentionsRecord(child.text));
+  if (reference && action === "merge") throw a4Fail(409, "A4_DRAFT_EVIDENCE_ID",
+    "A reply contains what looks like an AMC evidence ID. AMC supplied none for these examples. Check each draft separately. No files were combined.");
   const missed = children.some(child => "check" in child && child.check.status !== "passed");
   if (missed && action === "merge") throw a4Fail(409, "A4_DRAFT_CHECK_FAILED",
     "A draft missed a text rule. Read the replies separately. No files were combined.");
-  if (finished || separate || missed || action === "keep") {
+  if (finished || separate || reference || missed || action === "keep") {
     if (!finished) queue.finishDrafts(heads, "SEPARATE", { sessionIds, delivery });
     else if (heads[0]!.delivery?.mergeDigest !== mergeDigest) throw changed();
     return { state: "separate", parentTaskId, children };

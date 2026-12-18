@@ -15,7 +15,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Ask for the source of linen roll L only.", "Do not attest to sustainability or publish a label.", "Linen"
   ],
   "material-to-machines": [
-    "Check each fan for a receipt and warranty date. List only the missing items.", "Fan model M has a receipt but no warranty date. Model N has both.",
+    "Find the one fan that lacks a receipt or a warranty date. Write one line with its full name and the missing item. Omit the fan that has both.", "Fan model M has a receipt but no warranty date. Model N has both.",
     "Identify the missing date for M.", "Do not approve a warranty or make a safety decision.", "model M"
   ],
   "source-to-sustenance": [
@@ -31,7 +31,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Only W2 lacks a date.", "Do not judge water quality or issue public instructions.", "W2"
   ],
   "digital-health-record": [
-    "Write one short request. Start with “Please review” and copy the full record ID as written, including the word Record. Ask about the missing consent reference. Leave out other records and any conclusion about consent.", "Record A lists consent C1. Record B has no consent reference.",
+    "Find the one record with no consent reference. Write one sentence that starts with “Please review” followed by that record’s full ID. Ask for its missing consent reference. Omit the other record. Leave the consent decision open.", "Record A lists consent C1. Record B has no consent reference.",
     "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "consent reference"
   ],
   "wellness-management": [
@@ -95,7 +95,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
-    "Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies.", "Bring a notebook and a laptop. A practice file will be supplied.",
+    "Write two short lines for the learner. Start the first with “Bring” and copy the items to bring in order. Start the second with “Provided by the course” and list only the items the learner will receive.", "Bring a notebook and a laptop. A practice file will be supplied.",
     "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "Bring a notebook"
   ],
   "specialized-education": [
@@ -151,7 +151,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
-    "Ask the sender one question. Start with “Please tell us” and end with a question mark. Include the request ID. Use “office” or “topic” to name only the missing detail. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
+    "Write two short sentences to the sender. Start with “Please tell us” followed by “more about request” and the request ID. Then ask one direct question about the missing “office” or “topic” and end with a question mark. Omit the date and reference number.", "Request D has a date and reference number. The responsible office is missing.",
     "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
@@ -430,6 +430,13 @@ const alternatives: Record<IndustryPackId, { example: string; check: string }> =
   }
 };
 
+// Fictional examples supply no identifiers for AMC evidence. Use the ordinary
+// signed phrase check so the owner can see, edit and replay these exact rules.
+// Only the ID prefix is listed. A field name would also fail a reply whose reference list is empty.
+function exampleRules<T extends ReplyRules>(checks: T) {
+  return { ...checks, avoid: [checks.avoid, "evh:"].filter(Boolean).join("\n") };
+}
+
 export function industryStarter(pack: IndustryPack) {
   const [task, example, check, never, examplePhrase] = examples[pack.id];
   const riskTier = pack.riskTier === "critical" ? "critical" : pack.riskTier === "elevated" ? "med" : "high";
@@ -437,7 +444,7 @@ export function industryStarter(pack: IndustryPack) {
     id: pack.id, contentStatus: pack.contentStatus, stationId: pack.stationId, name: pack.name, description: pack.description, version: pack.version,
     digest: sha256Hex(canonicalize(pack)), references: pack.regulatoryReferences ?? [], risks: pack.keyRisks,
     riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase,
-    exampleChecks: examplesToCheck[pack.id], alternative: alternatives[pack.id], alternativeChecks: alternativeChecks[pack.id]
+    exampleChecks: exampleRules(examplesToCheck[pack.id]), alternative: alternatives[pack.id], alternativeChecks: exampleRules(alternativeChecks[pack.id])
   };
 }
 

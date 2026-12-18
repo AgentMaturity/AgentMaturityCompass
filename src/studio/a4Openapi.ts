@@ -124,7 +124,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     [`${p}/trial/drafts/run`]: { post: operation("Start both reviewed drafts on this computer. AMC supplies no tools.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and startup status.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/read`]: { post: operation("Read both replies after their recorded requests and seals verify.", "A4Response",
-      { write: true, localOwnerResponse: "Status, verified replies and any signed text results. A missed check keeps the drafts separate and withholds the merge digest.", body: "A4DraftRun", parameters: [project] }) },
+      { write: true, localOwnerResponse: "Status, verified replies and any signed text results. A missed check, or a model reply that looks as if it holds an AMC evidence ID, keeps the drafts separate and withholds the merge digest.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/keep`]: { post: operation("Decline the ZIP and finish both trials separately.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and both replies. This pair cannot be merged later.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",

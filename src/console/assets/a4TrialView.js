@@ -3,6 +3,7 @@ import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Dr
 import { matchIndustryPacks } from "./industrySearch.js";
 import { checkerGuide, desktopCheckLink, desktopPreview, esc, referenceLink, windowsPreview } from "./a4Html.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
+import { recordWarning } from "./a4RecordHint.js";
 import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields, sampleNotice } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
@@ -239,7 +240,7 @@ export function handoff(project, prompt, checks) {
 
 export function manualResult(project, example, reply, check, result, guide) {
   return frame(4, "Compare the reply you pasted", `<div class="try-columns" id="trialManual">
-    <div><h3>Self-reported reply</h3><div class="try-text">${esc(reply)}</div>${compareFacts(example, reply)}</div>
+    <div><h3>Self-reported reply</h3><div class="try-text">${esc(reply)}</div>${recordWarning(reply)}${compareFacts(example, reply)}</div>
     <div class="try-note">${result ? pastedRuleResults(result) : ""}<h3>${esc(guide?.title ?? "Your success check")}</h3><p>${esc(guide?.text ?? check)}</p>
       <p>Check the reply yourself. AMC did not observe the run and cannot verify the model, the instructions or any actions.</p>
       <p>This comparison has no score or receipt. Leaving clears the pasted reply.</p>
@@ -350,11 +351,13 @@ export function result(project, task, events, details) {
     ? "Choose Check signature again to check the current record. This will not repeat the task."
     : guide?.text ?? draft.check;
   const checked = verified && tools && answered && replyCheck;
-  const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
+  // A sample repeats the owner's input. Only a model reply can hold an invented reference.
+  const warning = output && !sample && !task.trial?.practice ? recordWarning(output, verified && answered && tools) : "";
+  const needsReview = !!warning || (task.trial?.checksDigest && checked?.status !== "passed");
   const canSave = !guide?.unavailable && !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
     (!task.trial?.checksDigest || wording) && assessment === "met";
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
-    !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
+    warning ? "The reply may contain an AMC evidence ID" : !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
     <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This copy shows what AMC recorded. Connect a model to try the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
@@ -362,18 +365,19 @@ export function result(project, task, events, details) {
     ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${reviewText(output)}</div></details>` :
       !sample && output && answered && !incomplete ? modelReply(output) :
       `<div class="try-text">${reviewText(output || "No reply was recorded.")}</div>`}
-    ${!sample && output ? compareInput(events, output) : ""}
+    ${warning || ""}${!sample && output ? compareInput(events, output) : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording, "", task.provider) : ""}
     ${comparisonPanel(project, comparison)}
     ${matched ? `<div class="try-assess"><h4>${guide?.title ?? (task.trial?.repeatOf ? "Your original success check" : "Your success check")}</h4><p>${esc(guidance)}</p>
       ${sample ? "<p>Connect a model to see how it handles the same example.</p>" :
       assessment === "met" || assessment === "revise" ? `<p>Saved as a personal assessment (self-reported)</p><strong>${assessment === "met" ? "Meets my check" : "Needs changes"}</strong>` :
       assessment === "unavailable" ? `<p>Assessment unavailable. Check your saved note before adding one.</p>${btn("Check my note again", "retry-assessment", true)}` :
+      warning ? "<p>AMC does not offer acceptance for this reply. Read the note above and check where the value came from.</p>" :
       needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
       !guide?.unavailable && verified && answered && tools && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
-    ${!approval && !sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
+    ${!warning && !approval && !sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
     ${canSave ? savePanel(wording) : ""}
     ${matched && task.trial?.repeatOf ? btn("Use saved task", "repeat", true) : ""}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}

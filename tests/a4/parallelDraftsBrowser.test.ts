@@ -132,7 +132,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           await check(page.locator("#trialAlert")).toContainText("Draft 2");
           expect(sent).toEqual([]);
           await secondRules.getByLabel("Required words or numbers").fill("Wednesday");
-          await check(secondRules.getByLabel("Must avoid")).toHaveValue("denied\nRecord B");
+          await check(secondRules.getByLabel("Must avoid")).toHaveValue("denied\nRecord B\nevh:");
           await secondRules.getByLabel("Must avoid").fill("New\nnew");
           await click("Review both drafts");
           await check(page.locator("#trialAlert")).toContainText("Draft 2");

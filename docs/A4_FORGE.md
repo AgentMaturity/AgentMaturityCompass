@@ -95,7 +95,7 @@ Use this when you want the same job tried on two different inputs. For example, 
 5. Compare each reply with its own input. A separate checker signs each set of results. Different wording can fail a rule even when the answer is right. Open **What should change?** for a guide to the two pack examples. For Health records, draft 1 should flag record B and draft 2 should flag A. AMC leaves the guide and the text rules out of both requests.
 6. Open **See the records**. Choose **Save evidence for draft 1** and **Save draft 1 as text**. If you chose rules for this draft, also select **Save checks for draft 1**. Repeat for draft 2 with **Save evidence for draft 2**, **Save draft 2 as text** and, when available, **Save checks for draft 2**. Keep each code separate from the files. Check each set of files with its matching code in the offline checker.
 7. Keep this tab open for a combined download. **Previous runs** lets you reopen the individual records. Studio checks the saved input before it shows a guide. For a changed input, compare the reply with your own facts. If the record changed during verification, choose **Check signature again**. The model will not repeat the job.
-8. If a text rule fails, AMC keeps the drafts separate. You can still inspect and save the individual files. Otherwise, if you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. Select **Keep replies separate** to finish without a ZIP. The combined download closes 30 minutes after starting. After a restart, Studio checks abandoned reviews on its next sweep and discards only worktrees matching the signed directory record.
+8. If a text rule fails, or Studio marks a reply for an AMC evidence ID (see [Check a reply automatically](#check-a-reply-automatically)), AMC keeps the drafts separate. You can still inspect and save the individual files. Otherwise, if you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. Select **Keep replies separate** to finish without a ZIP. The combined download closes 30 minutes after starting. After a restart, Studio checks abandoned reviews on its next sweep and discards only worktrees matching the signed directory record.
 
 If both drafts finish together, AMC may still be checking the records. Keep the review open. If the record cannot be verified, check the original sessions in **Previous runs**. Do not submit the same work again to recover a record. AMC will not combine unverified replies.
 
@@ -121,7 +121,7 @@ The references under **Rules to check with your team** are separate pack notes. 
 
 ### Check a reply automatically
 
-Read the optional checks beside **Look for**. The Digital Health Record example checks for “consent reference” and an opening of “Please review Record B”. With **Use changed facts** the opening changes to “Please review Record A”. Both examples flag “denied” because the notes do not say whether anyone denied consent. Editing the example clears your selection.
+Read the optional checks beside **Look for**. The Digital Health Record example checks for “consent reference” and an opening of “Please review Record B”. With **Use changed facts** the opening changes to “Please review Record A”. Both examples flag “denied” because the notes do not say whether anyone denied consent. Every pack’s suggested list also flags “evh:”, the prefix AMC uses for an evidence ID, because AMC supplies none with a fictional example. Editing the example clears your selection.
 
 The switch appears for a single draft when the pack’s job, limits, success check and example still match. You can try it with a sample, a connected model or a prompt you copy by hand. Expand **Check the reply automatically** to choose your own wording. Pasted replies receive a local comparison without a signed record.
 
@@ -146,6 +146,8 @@ For the Circular Economy example the budget is 100, spending is 70 and the claim
 
 **Review** shows the checks separately. Changing or dropping one requires a new review. If a rule fails, AMC shows which one, withholds the acceptance button and still lets you save the evidence. A valid record can describe a failed check. If the separate checker stops, AMC cannot recreate a pass by downloading the record again.
 
+AMC supplies no evidence IDs with a fictional example. If a model reply contains “evh:” or a field whose name is, or ends in, `evidenceRefs`, Studio marks the reply and says that AMC has not looked the reference up. For a marked reply Studio withholds the acceptance button, **Preview what to share** and **Combine and save both**. You can still read the reply and save its evidence. The field is not marked when it is empty or holds one of null, none, n/a or unknown. Studio does not read what follows an empty value or one of those four words as the field's value, so a reference written there can go unmarked. A value that starts any other way is marked, even one that says in other words that no reference was given, such as “not provided”. Text on the lines after the field name counts as its value. This check reads wording only. It can miss a reference written another way. It can also mark an abbreviation such as “EVH:”, a longer field name such as `hasEvidenceRefs`, or a label that your own input contained. Sample replies are not checked because they repeat your input.
+
 The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
 
 ### Ask someone to check one reply
@@ -155,7 +157,7 @@ account on the same computer. This step records feedback. It cannot release the 
 permissions, or count as independent approval.
 
 1. As the project creator and a local owner, use a connected model for one example with a text check.
-   When the check passes, select **Preview what to share**. Read the full input, including the job
+   When the check passes and Studio has not marked the reply for an AMC evidence ID, select **Preview what to share**. Read the full input, including the job
    instructions, and the reply. Check the model name and which kinds of text checks passed.
 2. Choose one person. They need a local approver account and a reviewer or approver role on this project.
    Adding someone changes project access and may end self-approval. If no one qualifies, you can keep working alone.
@@ -184,7 +186,7 @@ Text checks use the full original reply, including field names.
 ### Run the same task with another example
 
 1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.
-2. If a complete, verified reply meets your requirements and passes any text checks, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
+2. If a complete, verified reply meets your requirements, passes any text checks and is not marked for an AMC evidence ID, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
 3. Next time, choose **Try this draft** on Home if it shows your project, or open **Build an agent** from Home (or **Choose a task** from Agent projects), open **Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
 4. Review the job, limits, model, example and checks again. Authorize just that run. AMC rechecks the earlier record and the saved settings. If the setup changed, open the draft, review it and save a new setup.
 5. Compare the two results. With signed text checks on both runs, Studio shows whether the request body and the reply text matched exactly. It names any check that stopped passing. For a repeatability test, enter the same fictional example. A different answer can be ordinary variation. Review the facts before acting.

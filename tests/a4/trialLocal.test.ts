@@ -120,7 +120,7 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const prefix = startsWith && folded(startsWith.trim());
       const reply = folded(answer).trimStart();
       const rules = [{ kind: "include", passed: included },
-        ...(avoid ? [{ kind: "avoid", passed: !includesPhrase(answer, avoid) }] : []),
+        ...(avoid ? [{ kind: "avoid", passed: avoid.split("\n").every(phrase => !includesPhrase(answer, phrase)) }] : []),
         ...(requiredTerms ? [{ kind: "requiredTerms", passed: containsRequiredTerms(answer, requiredTerms) }] : []),
         ...(prefix ? [{ kind: "startsWith", passed: reply.startsWith(prefix) &&
           (!/[\p{L}\p{N}\p{M}_]$/u.test(prefix) || !/^[\p{L}\p{N}\p{M}_]/u.test(reply.slice(prefix.length))) }] : [])];

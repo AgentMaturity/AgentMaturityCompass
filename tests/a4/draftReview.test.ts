@@ -67,15 +67,47 @@ test("a sample result stays private and cannot open an A4 draft review", async (
   } finally { await f.close(); }
 }, 200_000);
 
-async function countedModel() {
+async function countedModel(reply = answer) {
   let calls = 0;
-  const server = localTaskModel("notice-fixture", () => { calls++; return answer; });
+  const server = localTaskModel("notice-fixture", () => { calls++; return reply; });
   server.listen(9931, "127.0.0.1");
   await once(server, "listening");
   return { calls: () => calls, close: () => server.close() };
 }
 
 // Opt in to the dedicated loopback fixture port. Never accept a pre-existing provider.
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("an AMC evidence ID written by the model blocks sharing even if the selected words passed", async () => {
+  const model = await countedModel(answer + "\nEvidenceRef: evh:notice_c");
+  try {
+    const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+    try {
+      const { ref, send } = await makeTrial(f, "local", "notice C");
+      const preview = await send("preview", ref);
+      expect(preview.status).toBe(409);
+      expect(preview.body.code).toBe("A4_REVIEW_EVIDENCE_ID");
+      // The same sentence answers an owner's preview and an invited reviewer's open, so it tells neither of them to run or share.
+      expect(preview.body.error).toMatch(/: The reply contains what looks like an AMC evidence ID\. AMC supplied none for this example, so AMC does not share this reply for review\.$/);
+      expect(JSON.stringify(preview.body)).not.toContain("evh:notice_c");
+      expect(model.calls()).toBe(1);
+    } finally { await f.close(); }
+  } finally { model.close(); }
+}, 200_000);
+
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("a checked reply with an empty reference list still opens for sharing", async () => {
+  const reply = JSON.stringify({ content: answer, evidenceRefs: [] });
+  const model = await countedModel(reply);
+  try {
+    const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+    try {
+      const { ref, send } = await makeTrial(f, "local", "notice C");
+      const preview = await send("preview", ref);
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      expect(preview.body.data.reply).toBe(reply);
+      expect(model.calls()).toBe(1);
+    } finally { await f.close(); }
+  } finally { model.close(); }
+}, 200_000);
+
 if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("a pending early v1 invitation still opens after the descriptor binding upgrade", async () => {
   const model = await countedModel();
   try {

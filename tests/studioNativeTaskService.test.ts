@@ -981,11 +981,18 @@ test("a signed A4 trial is bound to one reviewed prompt and cannot be resumed, f
   const s = service(root, { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
   const request = { ...input(), maxSteps: 1, maxTokens: 1024 };
   const { contextDigest } = trialContext(root, who.agentId, "stub");
-  const binding = trialReview(who, request, { contextDigest, projectId: "a4p_" + "a".repeat(32),
-    headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" });
+  const reviewed = { contextDigest, projectId: "a4p_" + "a".repeat(32),
+    headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" } as const;
+  const binding = trialReview(who, request, reviewed);
   const trial = { binding, assertCurrent: vi.fn() };
   await expect(s.start(who, { ...request, prompt: "Changed" }, trial)).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
   await expect(s.start(who, request, { ...trial, secret: "irrelevant" })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  // A review made under other instructions is well formed, yet startup compares it with the instructions in force.
+  // The task fails before a session is attached, so nothing reaches a model. It has its own recheck hook, so the
+  // count below still needs the recheck at dispatch.
+  const other = { ...request, clientRequestId: randomUUID() };
+  expect(await s.start(who, other, { assertCurrent: vi.fn(), binding: trialReview(who, other, { ...reviewed, contextDigest: "9".repeat(64) }) }))
+    .toMatchObject({ state: "failed", sessionId: null, error: "The instructions changed before startup. Review the example again." });
   const started = await s.start(who, request, trial);
   expect(started.trial).toEqual(binding);
   expect(trial.assertCurrent.mock.calls.length).toBeGreaterThanOrEqual(2);

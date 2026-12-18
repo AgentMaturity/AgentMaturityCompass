@@ -38,7 +38,7 @@ export const sampleReplies: Record<IndustryPackId, string> = {
   "os-sustainable-outcomes": "The group discussed a pilot. It agreed on neither an owner nor a budget.",
   infotainment: "Please add the missing image credit.",
   "partnerships-prosperity": "Partner A agreed to review only.\nPartner B has yet to respond.",
-  "digital-citizens-rights": "Please tell us, which office handles request D?",
+  "digital-citizens-rights": "Please tell us more about request D. Which office is responsible for it?",
   "dance-of-democracy": "The meeting is at 4 pm on Friday. The notice gives no venue.",
   "petition-to-law": "The proposal was filed and reviewed. No vote is recorded.",
   "citizen-services": "Desk A opens from 9 to 3 on weekdays. Holiday hours are undecided.",

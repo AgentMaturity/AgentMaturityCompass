@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { MODEL_PRICING } from "../../src/product/modelPricing.js";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, a4Workspace, A4Project, aspireAnswers } from "./a4Harness.js";
 
@@ -69,6 +70,25 @@ test("a review reproduces the saved task and example before any model call or ch
   expect((await run({ apiKey: "irrelevant-secret" })).status).toBe(400);
   expect((await project.get(owner)).body.data!.headSeq).toBe(project.head);
   expect(new NativeTaskDescriptors(workspace).list()).toEqual([]);
+});
+
+// Each of the 82 Codex desktop records signed by private build 35 stores this hash as requests[0].systemPromptSha256.
+// The 11 approved local-model records of that build ran under their own instructions and carry other hashes. The
+// context digest is the one that build-35 source produces for a workspace with no prompt pack or context plugin.
+// A saved shortcut, a reviewer invitation and a kept pair of drafts all compare against that context, so new draft
+// wording belongs in a new version of the binding, never in these lines.
+const SIGNED_INSTRUCTIONS = "fdc0269dc83e2dc688ed038b326e98cedce6edf02ab07efbd25521be3bbaed90";
+const SIGNED_CONTEXT = "054f02b4dd7fc2c8e237d82e5dda31d43c0983b00b01d9db0300e60d47b02015";
+
+test("a new review gives the draft instructions that earlier signed desktop records are bound to", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const project = await A4Project.create(workspace, owner);
+  await project.ok(owner, "/stages/aspire/answers", { answers: aspireAnswers() });
+  const result = await a4(workspace, owner, "POST", project.path + "/trial/review", { ...trial(), expectedHeadSeq: project.head }, local);
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const { systemPrompt, contextDigest } = result.body.data!;
+  expect({ instructions: sha256Hex(systemPrompt as string), contextDigest })
+    .toEqual({ instructions: SIGNED_INSTRUCTIONS, contextDigest: SIGNED_CONTEXT });
 });
 
 test("Industry Pack answers may strengthen the risk controls but may not downgrade them or change station", async () => {

@@ -13,6 +13,10 @@ function ruleText(name, value, tag) {
   return `<${tag}>${esc(text)}</${tag}>`;
 }
 
+// The suggestion and a rule preview say what the phrase is when the Must avoid list holds the line “evh:”. A pair says it
+// once for both drafts (a4Drafts.js). Result lists do not repeat it.
+export const prefixNote = avoid => avoid?.split("\n").includes("evh:") ? " AMC supplied no evidence IDs for these examples. “evh:” is the prefix AMC uses for one." : "";
+
 export const originalReplyRules = pack => ({ include: pack.examplePhrase, ...pack.exampleChecks });
 
 export function replySuggestion({ checks: extra, changed }, selected = false) {
@@ -20,7 +24,7 @@ export function replySuggestion({ checks: extra, changed }, selected = false) {
   return `<label class="try-phrase"><input type="checkbox" id="trialSuggested" data-changed="${changed}" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
     <div id="trialSuggestedDetail">${extra.startsWith ? `Start with “${esc(extra.startsWith)}”. ` : ""}${extra.requiredTerms ? `Also require these whole words or numbers — ${ruleText("requiredTerms", extra.requiredTerms, "b")}. ` : ""}
-      ${extra.avoid ? `Flag the reply if it contains any phrase in this list.${ruleText("avoid", extra.avoid)}` : ""}
+      ${extra.avoid ? `Flag the reply if it contains any phrase in this list.${ruleText("avoid", extra.avoid)}${prefixNote(extra.avoid)}` : ""}
       Optional. A correct answer in different words can miss a check. Review the facts yourself.</div>`;
 }
 
@@ -92,6 +96,7 @@ export function previewReplyRules(checks, saved = false, draft = "") {
   if (!checks) return "";
   return `<section id="checkPreview${draft}"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
     `<li><strong>${esc(replyRuleLabels[name])}</strong> ${ruleText(name, value, "span")}</li>`).join("")}</ul>
+    ${!draft && prefixNote(checks.avoid) ? `<p>${prefixNote(checks.avoid).trim()}</p>` : ""}
     ${checks.exact ? "<p>Before you run, check your exact wording. Hidden control characters prevent a checks file from being saved.</p>" : ""}
     ${draft ? "" : `<p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p>`}</section>`;
 }

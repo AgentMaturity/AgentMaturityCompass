@@ -19,7 +19,11 @@ export function codexTrialTransport(workspace) {
     // the default signed budget must hold the next request until usage arrives.
     await delay(2200);
     if (messages.at(-1).content.includes("Fictional incomplete reply.")) throw new Error("No complete answer in fixture.");
-    const text = messages.at(-1).content.includes("Draft a notice.") ? "First fictional draft." : "Second fictional checklist.";
+    const input = messages.at(-1).content;
+    const text = input.includes("Fictional office electricity report.")
+      ? "Electricity use fell by 15 kWh.\nEvidenceRef: evh:office_a_energy_use_may_june"
+      : input.includes("Fictional empty reference list.") ? '{"content":"Third fictional draft.","evidenceRefs":[]}'
+      : input.includes("Draft a notice.") ? "First fictional draft." : "Second fictional checklist.";
     const events = [
       { type: "thread.started", thread_id: "fixture" },
       { type: "turn.started" },

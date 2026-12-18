@@ -46,7 +46,7 @@ async function project(f: Fixture) {
     }
     return res;
   };
-  return { body, send, path };
+  return { body, send, path, agentId: create.body.data.agentId as string };
 }
 
 /** Observe the actual two worker callbacks during the HTTP merge. Keep all
@@ -197,6 +197,19 @@ zipTest("two drafts with the same destination block the parent without overwriti
     expect((await send("read", approved)).body.data).toEqual(result.body.data);
   } finally { await f.close(); }
 }, 300_000);
+
+/** Wait for both workers without reading the pair. A read records how the pair ended. */
+async function waitForBothRecords(f: Fixture, agentId: string) {
+  const start = Date.now();
+  for (;;) {
+    const tasks: { state: string }[] = (await f.request("/api/v1/native-tasks?agentId=" + agentId)).body.data?.tasks ?? [];
+    const states = tasks.map(task => task.state);
+    if (states.filter(state => state === "closed").length === 2) return;
+    // A failed draft never closes. Report it at once, and stop well inside the limit of the test that waits here.
+    if (states.includes("failed") || Date.now() - start > 60_000) throw new Error("The drafts did not finish: " + JSON.stringify(states));
+    await delay(500);
+  }
+}
 
 async function waitForDrafts(send: Awaited<ReturnType<typeof project>>["send"], approved: object) {
   const start = Date.now();
@@ -382,6 +395,8 @@ test("a Codex pair requires a verified desktop sign-in and two explicit drafts u
     const { reviewDigest, parentTaskId, children } = preview.body.data;
     expect(preview.body.data).toMatchObject({ mayIncurCharges: true, promptCount: 2, upstreamActions: "unknown" });
     expect(children).toHaveLength(2);
+    // requests[0].systemPromptSha256 in each of the 82 Codex records signed by private build 35.
+    expect(sha256Hex(children[0].systemPrompt)).toBe("fdc0269dc83e2dc688ed038b326e98cedce6edf02ab07efbd25521be3bbaed90");
     expect(children[0].prompt).toContain("Draft a notice.");
     expect(children[0].prompt).not.toContain("List two details");
     const html = reviewPair(preview.body.data, pair.drafts);
@@ -411,6 +426,74 @@ async function useCodexPairFixture() {
   const signIn = vi.spyOn(codex, "codexConnectionIssue").mockResolvedValue(null);
   return { installed, signIn, launch };
 }
+
+zipTest("an AMC evidence ID written by the model keeps the two replies separate even without wording checks", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send, path, agentId } = await project(f);
+    await useCodexPairFixture();
+    body.drafts[1]!.example = "Fictional office electricity report.";
+    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default" };
+    const preview = await send("review", pair);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const approved = { ...pair, reviewDigest: preview.body.data.reviewDigest, confirmed: true };
+    expect((await send("run", approved)).status).toBe(200);
+    // Ask to combine before anything reads the pair. The refusal then comes from the reply text, not from a recorded outcome.
+    await waitForBothRecords(f, agentId);
+    const combine = () => f.request(path + "/trial/drafts/merge", { body: { ...approved, mergeDigest: "2".repeat(64) } });
+    let refused = await combine();
+    // The second record can still be settling. That answer changes nothing, so ask again.
+    for (let tries = 0; refused.body.code === "A4_EVIDENCE_UNAVAILABLE" && tries < 40; tries++) { await delay(500); refused = await combine(); }
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.code).toBe("A4_DRAFT_EVIDENCE_ID");
+    expect(refused.body.error).toContain("looks like an AMC evidence ID");
+    expect(JSON.stringify(refused.body)).not.toContain("evh:office_a");
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.children[1].text).toContain("evh:office_a_energy_use_may_june");
+    expect(seen.state).toBe("separate");
+    expect(seen).not.toHaveProperty("mergeDigest");
+    expect(seen).not.toHaveProperty("archive");
+    expect((await send("merge", { ...approved, mergeDigest: "2".repeat(64) })).body.code).toBe("A4_REVIEW_CHANGED");
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); await f.close();
+  }
+}, 300_000);
+
+zipTest("a sample pair is not read for an AMC evidence ID, because a sample repeats the owner's input", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    body.drafts[1]!.example = "The Oak desk opens on Tuesday. EvidenceRef: evh:office_a";
+    const review = await send("review", body);
+    expect(review.status, JSON.stringify(review.body)).toBe(200);
+    const approved = { ...body, reviewDigest: review.body.data.reviewDigest, confirmed: true };
+    expect((await send("run", approved)).status).toBe(200);
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.children[1].text).toContain("EvidenceRef: evh:office_a");
+    expect(seen.state).toBe("review");
+    expect(seen.mergeDigest).toMatch(/^[a-f0-9]{64}$/);
+  } finally { await f.close(); }
+}, 300_000);
+
+zipTest("an empty reference list leaves the two replies ready to combine", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    await useCodexPairFixture();
+    body.drafts[1]!.example = "Fictional empty reference list.";
+    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default" };
+    const preview = await send("review", pair);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const approved = { ...pair, reviewDigest: preview.body.data.reviewDigest, confirmed: true };
+    expect((await send("run", approved)).status).toBe(200);
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.children[1].text).toBe('{"content":"Third fictional draft.","evidenceRefs":[]}');
+    expect(seen.state).toBe("review");
+    expect(seen.mergeDigest).toMatch(/^[a-f0-9]{64}$/);
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); await f.close();
+  }
+}, 300_000);
 
 test.each(["incomplete reply", "new policy"])("a Codex pair stops before the second dispatch after a first %s", async reason => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });

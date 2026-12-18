@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
+import { mentionsRecord } from "../console/assets/a4RecordHint.js";
 import { loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
 import { listVerifiedUsers } from "../auth/authApi.js";
@@ -107,6 +108,9 @@ function checkedDraft(route: A4Route, state: A4ReadinessState, taskId: string, s
   const reply = textBlocks.join("");
   if (!reply.trim() || sha256Hex(reply) !== check.textDigest || run.endings.length !== 1 || run.endings[0] !== "complete" ||
       run.requests[0]?.offeredTools?.length !== 0 || /[\0\u202a-\u202e\u2066-\u2069]/u.test(prompt + reply)) return changed();
+  // The owner's preview and request, and an invited reviewer's open and decide, all stop here.
+  if (mentionsRecord(reply)) throw a4Fail(409, "A4_REVIEW_EVIDENCE_ID",
+    "The reply contains what looks like an AMC evidence ID. AMC supplied none for this example, so AMC does not share this reply for review.");
   assertNoSecrets({ prompt, reply }, "This example");
   return { prompt, reply, policy, descriptor: sha256Hex(canonicalize(task)), runDigest: check.runDigest, fingerprint: result.keyFingerprint,
     checked: check.rules.map(rule => rule.kind), checkedAt: check.recordedAt,

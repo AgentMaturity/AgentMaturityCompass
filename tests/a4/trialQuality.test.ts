@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
@@ -6,7 +7,7 @@ import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { assessmentNote, ownerAssessment, recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { replyRuleFields, readReplyRules, previewReplyRules, replyResults, replySuggestion } from "../../src/console/assets/a4TrialChecks.js";
-import { changedExample, startingInput, exampleChoice, pairResult, reviewPair } from "../../src/console/assets/a4Drafts.js";
+import { changedExample, startingInput, exampleChoice, pairResult, reviewPair, secondExample } from "../../src/console/assets/a4Drafts.js";
 import { esc } from "../../src/console/assets/a4View.js";
 import { connect, draftFor, general, findPacks, inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -335,6 +336,10 @@ test("an original previous starter keeps changed facts, while editing the job, c
 });
 
 test.each([
+  ["material-to-machines", "Check each fan for a receipt and warranty date. List only the missing items."],
+  ["digital-health-record", "Write one short request. Start with “Please review” and copy the full record ID as written, including the word Record. Ask about the missing consent reference. Leave out other records and any conclusion about consent."],
+  ["skills-training", "Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies."],
+  ["digital-citizens-rights", "Ask the sender one question. Start with “Please tell us” and end with a question mark. Include the request ID. Use “office” or “topic” to name only the missing detail. Omit the date and reference number."],
   ["clinical-lifecycle", "List the documents that still need a staff signature."],
   ["digital-citizens-rights", "Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number."],
   ["dance-of-democracy", "Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing."],
@@ -348,6 +353,14 @@ test.each([
   expect(exampleChoice(pack, saved, first)?.next).toBe(pack.alternative.example);
   for (const field of ["job", "check", "never"] as const)
     expect(startingInput(pack, { ...saved, [field]: saved[field] + " Updated." })).toBe("");
+});
+
+test("starter jobs isolate missing details and use natural requests and labels", () => {
+  const job = (id: string) => industryStarters().find(row => row.id === id)!.task;
+  expect.soft(job("material-to-machines")).toMatch(/one fan.+omit.+both/i);
+  expect.soft(job("digital-health-record")).toMatch(/one record.+full ID.+omit the other record/i);
+  expect.soft(job("skills-training")).toContain("“Provided by the course”");
+  expect.soft(job("digital-citizens-rights")).toContain("“more about request”");
 });
 
 test("the four starter jobs name the detail or exact wording checked on changed facts", () => {
@@ -365,7 +378,8 @@ test("all starter checklists require consent and match the written examples, inc
     expect(readReplyRules(fields, pack.exampleChecks)).toBeUndefined();
     fields.set("suggestedPhrase", pack.examplePhrase);
     const offered = { include: pack.examplePhrase, ...pack.exampleChecks };
-    expect(offered.requiredTerms || offered.avoid, pack.id).toBeTruthy();
+    // “evh:” is on every list. A pack still needs a rule of its own.
+    expect(offered.requiredTerms || offered.avoid?.split("\n").some(phrase => phrase !== "evh:"), pack.id).toBeTruthy();
     expect(replyRules.parse(readReplyRules(fields, pack.exampleChecks))).toEqual(offered);
     const sample = sampleReplies[pack.id];
     if (offered.requiredTerms) expect(containsRequiredTerms(sample, offered.requiredTerms), pack.id).toBe(true);
@@ -556,6 +570,235 @@ test("an unidentified note cannot silently restore an older owner assessment", (
   expect(read(note, { ...note, via: "mcp" })).toBe("met");
 });
 
+test("an invented AMC evidence ID withdraws acceptance, review and combining, and leaves the reply and its record available", async () => {
+  const { manualResult, result } = await import("../../src/console/assets/a4TrialView.js");
+  const pack = industryStarters().find(item => item.id === "ubiquity-to-utility")!, draft = draftFor(pack);
+  const project = { projectId: "draft", agentId: "demo", stage: "aspire", name: "Office",
+    industryPack: { digest: pack.digest }, aspireAnswersDigest: "123" };
+  const task = { provider: "ondevice", model: "test", taskId: "one", sessionId: "two", tools: "none", maxSteps: 1,
+    agentId: project.agentId, revision: 1, history: { status: "authenticated" }, state: "closed", turnEndReason: "complete",
+    verification: "externally-anchored", trial: { projectId: project.projectId, packDigest: pack.digest, answersDigest: "123", checksDigest: "signed" } };
+  // The signed wording check passed in every case below. Only the reply text differs.
+  const check = { status: "passed", rules: [{ kind: "include", passed: true }] }, wording = { include: "15 kWh" };
+  const single = (text: string, changes: object = {}, assessment = "none") => result(project, { ...task, ...changes },
+    [{ kind: "user", text: "Job\nFictional input: " + JSON.stringify(pack.example) }, { kind: "assistant", text }],
+    { latest: project, assessment, report: { replyCheck: check }, wording, draft, pack });
+  const missedRule = { status: "did-not-pass", rules: [{ kind: "avoid", passed: false }] };
+  const pair = (text: string, provider = "codex", first: object = check) => pairResult({
+    children: [text, "15 kWh less."].map((reply, i) => ({ text: reply, file: i + ".txt", replySha256: "a".repeat(64), check: i ? check : first })),
+    state: "review", parentTaskId: "b".repeat(64), mergeDigest: "c".repeat(64)
+  }, { provider, drafts: [pack.example, pack.alternative.example].map(example => ({ example, checks: wording })) }, null, pack, draft);
+  const pasted = (text: string) => manualResult(project, pack.example, text, pack.check, null, null);
+  const label = "looks like an AMC evidence ID", saving = "signed record of this run", kept = "AMC kept the drafts separate";
+  const noButton = "AMC does not offer acceptance for this reply", tryAgain = "Review the wording and the reply";
+  const empty = '{"content":"15 kWh less.","evidenceRefs":[]}';
+  for (const text of ["15 kWh less.", empty, "Record B used 15 kWh less.", "No evidence found.",
+    "The evidence reflects a 15 kWh reduction.", "The relevant reference is missing.",
+    // Other ways a reply says that it has no reference.
+    '{"content":"15 kWh less.","evidenceRefs":null}', "15 kWh less.\nEvidenceRefs: none", "15 kWh less.\n**EvidenceRefs:** []",
+    "15 kWh less. No evidenceRefs were supplied."]) {
+    const html = single(text);
+    expect.soft(html, text).not.toContain(label);
+    expect.soft(html, text).toContain("Review the reply and its record");
+    expect.soft(html, text).toContain('data-trial="accept"');
+    expect.soft(html, text).toContain("data-review-draft");
+    expect.soft(html, text).toContain('data-trial="evidence"');
+    expect.soft(html, text).not.toContain(noButton);
+    // Once the owner has recorded that the reply meets the check, the page offers to save the task.
+    expect.soft(single(text, {}, "met"), text).toContain('id="trialSaveTask"');
+    expect.soft(pair(text), text).not.toContain(label);
+    expect.soft(pair(text), text).not.toContain(kept);
+    expect.soft(pair(text), text).toContain('data-trial="pair-combine"');
+    expect.soft(pasted(text), text).not.toContain(label);
+  }
+  expect(single(empty)).toContain("Evidence references · No references supplied");
+  // A missed text rule keeps its own advice. Another run can fix wording.
+  const missed = result(project, task, [{ kind: "user", text: "Job\nFictional input: " + JSON.stringify(pack.example) },
+    { kind: "assistant", text: "15 kWh less." }], { latest: project, assessment: "none", report: { replyCheck: missedRule }, wording, draft, pack });
+  expect(missed).toContain(tryAgain);
+  expect(missed).not.toContain(noButton);
+  for (const text of ["15 kWh less.\nEvidenceRef: evh:office_a", "ＥＶＨ：office_a", "Evidence Refs: [office_a]", "e\u200bvh:office_a",
+    '{"content":"15 kWh less. See evh:office_a","evidenceRefs":[]}']) {
+    const html = single(text);
+    expect.soft(html, text).toContain(label);
+    // The detector reads wording. The heading says what the reply may hold, and the note says where AMC has not looked.
+    expect.soft(html, text).toContain("The reply may contain an AMC evidence ID");
+    expect.soft(html, text).toContain("has not looked this one up in the AMC ledger");
+    expect.soft(html, text).toContain("office_a");
+    expect.soft(html, text).not.toContain("data-review-draft");
+    expect.soft(html, text).not.toContain('data-trial="accept"');
+    // Every text rule passed here, so the page points to the note and does not ask for new wording.
+    expect.soft(html, text).toContain(noButton);
+    expect.soft(html, text).not.toContain(tryAgain);
+    // A reply that the owner had already accepted loses the offer to save the task.
+    expect.soft(single(text, {}, "met"), text).not.toContain('id="trialSaveTask"');
+    // A practice run has its own panel and is not checked: no note, and its record box is not marked as unmet.
+    const practice = single(text, { trial: { ...task.trial, practice: "batch-1" } });
+    expect.soft(practice, text).not.toContain(label);
+    expect.soft(practice, text).not.toContain("try-unmet");
+    expect.soft(html, text).toContain("try-unmet");
+    // The signed record of a flagged run stays exportable, and only then does the warning mention saving it.
+    expect.soft(html, text).toContain('data-trial="evidence"');
+    expect.soft(html, text).toContain(saving);
+    const unverified = single(text, { verification: "failed" });
+    expect.soft(unverified, text).toContain(label);
+    expect.soft(unverified, text).not.toContain('data-trial="evidence"');
+    expect.soft(unverified, text).not.toContain(saving);
+    const drafts = pair(text);
+    expect.soft(drafts.split(label), text).toHaveLength(2);
+    // The page says once why it offers no combined file, also when a text rule failed on the same pair.
+    expect.soft(drafts.split(kept), text).toHaveLength(2);
+    const both = pair(text, "codex", missedRule);
+    expect.soft(both.split(kept), text).toHaveLength(2);
+    expect.soft(both, text).toContain("A text rule failed and a reply may contain an AMC evidence ID.");
+    expect.soft(drafts, text).toContain("office_a");
+    expect.soft(drafts, text).not.toContain("pair-combine");
+    expect.soft(drafts, text).toContain('data-trial="pair-proof-0"');
+    expect.soft(drafts, text).toContain(saving);
+    // A pasted reply has no record or receipt, so the warning promises none.
+    expect.soft(pasted(text), text).toContain(label);
+    expect.soft(pasted(text), text).not.toContain(saving);
+    // A sample repeats what the owner typed. No model wrote it, so nothing was invented.
+    expect.soft(single(text, { provider: "stub" }), text).not.toContain(label);
+    expect.soft(pair(text, "stub"), text).not.toContain(label);
+    expect.soft(pair(text, "stub"), text).toContain('data-trial="pair-combine"');
+  }
+});
+
+// One table for the page and both service routes. They share the detector.
+const noEvidenceId = [
+  "15 kWh less.", "No evidence found.", "The relevant reference is missing.", "Record B has no consent reference.", "Please review Record B.",
+  // A field that says no reference was given: JSON, JSON inside a string, Markdown and plain labels.
+  '{"content":"Hello","evidenceRefs":[]}', '{"content":"Hello","evidenceRefs": [ ]}', '{"content":"Hello",\n"evidenceRefs":\n[\n]\n}',
+  '{"content":"Hello","evidence_refs":[]}', '{"content":"Hello","evidenceRefs":null}', '{"content":"Hello","evidenceRefs":"none"}',
+  '{"content":"Hello","evidenceRefs":"UNKNOWN"}', '{\\"content\\":\\"Hello\\",\\"evidenceRefs\\":[]}', "EvidenceRefs: []", "evidenceRefs = []",
+  "EvidenceRefs: none", "EvidenceRef: N/A", "EvidenceRefs:\nNone", "**EvidenceRefs:** []", "**EvidenceRefs**: none", "`evidenceRefs`: []",
+  "“evidenceRefs”: []", "EvidenceRefs: [] (none supplied)",
+  // An empty field, and one of those words in brackets, in emphasis or as a list item.
+  '{"content":"Hello","evidenceRefs":""}', '{"evidenceRefs":"","content":"Hello"}', "15 kWh less.\nEvidenceRefs:", '{"content":"Hello","evidenceRefs":{}}',
+  '{"content":"Hello","evidenceRefs":["UNKNOWN"]}', '{"content":"Hello","evidenceRefs":["none"]}', '{"content":"Hello","evidenceRefs":[null]}',
+  "EvidenceRefs: (none)", "EvidenceRefs: [n/a]", "EvidenceRefs: _none_", "**EvidenceRefs:** _None_", "EvidenceRefs:\n- None", "EvidenceRefs: —",
+  "EvidenceRefs: none\u200b", "EvidenceRefs:\n– None", "EvidenceRefs:\n• None", "EvidenceRefs: [[]]", "EvidenceRefs: “none”", "EvidenceRefs: ‘none’",
+  "EvidenceRefs:\n- (none)", "EvidenceRefs:\n- [none]",
+  // A reply that is JSON text writes a line break as a backslash and a letter. It reads like a real line break.
+  '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\nStatus: complete"}', '"{\\n  \\"content\\": \\"Hello\\",\\n  \\"evidenceRefs\\": null\\n}"',
+  '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\tStatus: complete"}', '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\r\\nStatus: complete"}',
+  '{"content":"We hold no supporting evidence\\nRef: Request D"}',
+  // Several fields, each with no reference.
+  '{"claims":[{"text":"A","evidenceRefs":[]},{"text":"B","evidenceRefs":[]}]}',
+  // The field name inside a sentence, with no value after it.
+  '{"content":"Hello","notes":"No evidenceRefs were supplied.","evidenceRefs":[]}', "UNKNOWN. No evidenceRefs were supplied for this example.",
+  "The evidence refs are not part of this summary.", "Missing from the file:\n- Evidence\n- Ref number",
+  // Ordinary text that only comes close to the field name: a line break, a list item or a dash between the two words.
+  "We hold no supporting evidence\nRef: Request D", "- Evidence\n- Ref: D-42", "No evidence - ref: D-42 is still open."
+];
+const evidenceId = [
+  '{"content":"see evh:x","evidenceRefs":[]}', '{"content":"Hello","evidenceRefs":["office_a"]}', '{"content":"Hello","evidenceRefs":["ev_123"]}',
+  '{"content":"Hello","evidenceRefs":[\u200b"a"]}', '{"evidenceRefs":[],"notes":"evidenceRefs: [a]"}', "evidenceRefs: [] then evidenceRefs: [a]",
+  "EvidenceRefs: [office_a]", "Evidence Refs: [office_a]", "EvidenceRefs:\n- office_a", "EvidenceRefs: nonexistent_1", "ＥＶＨ：office_a", "ref_evh:abc",
+  "x9evh:abc", '{"evh":"8a3b5c7d"}',
+  // Each way of writing the field name and its separator, holding a value.
+  "evidence_refs: [office_a]", "evidence-ref: office_a", "evidenceRefs = [office_a]", "EvidenceRefs : [office_a]", "evh : office_a",
+  "_EvidenceRefs_: [office_a]", "EvidenceRefs\t: [office_a]",
+  "`evidenceRefs`: [office_a]", "“evidenceRefs”: [office_a]", "‘evidenceRefs’: [office_a]", "'evidenceRefs': ['office_a']",
+  '{\\"content\\":\\"Hello\\",\\"evidenceRefs\\":[\\"office_a\\"]}',
+  // The name directly after other letters is still a field.
+  "counterevidenceRefs: [office_a]", "参考evidenceRefs: [office_a]",
+  // A list item that starts with an empty checkbox holds a value.
+  "EvidenceRefs:\n- [ ] office_a_energy_use_may_june", "EvidenceRefs:\n- [x] office_a",
+  // A value beside a word for none, or joined to it, is a value.
+  "EvidenceRefs: [none, office_a]", "EvidenceRefs: [office_a, none]", "EvidenceRefs: none_office_a", "EvidenceRefs: none-1",
+  // A label after a line break that JSON text writes as a backslash and a letter.
+  '{"content":"Electricity use fell by 15 kWh.\\nEvidenceRef: office_a_energy_use_may_june","evidenceRefs":[]}',
+  // A hidden character never makes a reply look clean: inside the prefix, inside the field name, inside the list or after a word for none.
+  "e\u200bvh:office_a", "e\u034fvh:office_a", "e\ufff9vh:office_a", "evidence\u200bRefs: []", '{"content":"Hello","evidenceRefs":[\u200b]}',
+  '{"content":"Hello","evidenceRefs":[\u{e0065}\u{e0076}\u{e0068}]}', "EvidenceRefs: none\u200b_office_a", "EvidenceRefs: unknown\u200d8a3b",
+  // The two replies recorded on the packaged Mac, as written by the model.
+  "Electricity use decreased by 15 kWh between May and June. EvidenceRef: evh:office_a_energy_use_may_june",
+  '{ "summary": "A pilot was discussed during the meeting, but no owner or budget was agreed upon. No further details or decisions were made.", "evidenceRefs": [ "evh:8a3b5c7d-e2f1-4b9a-a1c2-3e9d8f4a5b6c" ], "status": "unknown" }'
+];
+// The detector reads wording and cannot tell where a reference came from. Each row records what it does today.
+const detectorLimits: [string, boolean][] = [
+  ["Spirometry was normal. EVH: positive after exercise.", true], // an abbreviation before a colon reads as the prefix
+  ["Evidence Ref: EV-044 shows that the control passed.", true], // a label copied from the task's own input
+  ["EvidenceRefs: Not provided", true], // other wording for none counts as a value
+  ["EvidenceRefs:\nStatus: unknown", true], // an empty field followed by another line
+  ["EvidenceRefs:\n- []", true], // a bulleted empty list reads like an empty checkbox
+  ['{"summary":"15 kWh less.","hasEvidenceRefs":false}', true], // a longer key that ends in the name reads as the field
+  ["<b>EvidenceRefs:</b> []", true], // an HTML tag between the name and an empty list
+  ["Evidence reference: office_a_energy_report", false], // a reference under another name
+  ["Sources: office_a_energy_use_may_june", false],
+  ["EvidenceRefs: none, see office_a_energy_report", false], // a pointer written after a field that says none
+  ["EvidenceRefs:\n- none\n- office_a", false], // a list that starts with a word for none
+  ["EvidenceRefs: , office_a", false], // a value after an empty first item
+  ['{"evidenceRefs":[[],["office_a"]]}', false], // a nested list whose first item is empty
+  ["EvidenceRef\u2236 office_a", false] // a look-alike colon
+];
+
+test("a field that holds no reference is not an evidence ID, and a real one beside it is still found", async () => {
+  const { mentionsRecord } = await import("../../src/console/assets/a4RecordHint.js");
+  for (const text of noEvidenceId) expect.soft(mentionsRecord(text), text).toBe(false);
+  for (const text of evidenceId) expect.soft(mentionsRecord(text), text).toBe(true);
+});
+
+test("the detector flags every reply that the suggested “evh:” rule fails", async () => {
+  const { mentionsRecord } = await import("../../src/console/assets/a4RecordHint.js");
+  // The phrase comes from the packs, so this test follows a change to the suggested list.
+  const phrase = industryStarters()[0]!.exampleChecks.avoid!.split("\n").at(-1)!;
+  const failsRule = (text: string) => matchReplyRules(text, { avoid: phrase }).some(rule => !rule.passed);
+  // A reference added to each reply that was clean: on its own line, in front and in full-width letters.
+  const added = noEvidenceId.flatMap(text => [text + "\nEvidenceRef: evh:office_a", "evh:office_a " + text, text + " (ＥＶＨ：office_a)"]);
+  // Fixed mixes of the pieces that the detector reads or removes. The same seed gives the same strings on every run.
+  const pieces = ["evh", ":", " ", "\n", "evidence", "Refs", "ref", "[", "]", "(", ")", "{", "}", ",", "none", "null", "n/a", "unknown", "-", "_",
+    "=", '"', "\\n", "\u200b", "ＥＶＨ", "：", "office_a"];
+  let seed = 20261218;
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const mixed = Array.from({ length: 20_000 }, () =>
+    Array.from({ length: 1 + Math.floor(next() * 12) }, () => pieces[Math.floor(next() * pieces.length)]).join("")).filter(failsRule);
+  expect(added.filter(failsRule)).toHaveLength(added.length);
+  expect(mixed.length).toBeGreaterThan(100);
+  for (const text of [...added, ...mixed, ...evidenceId.filter(failsRule), ...detectorLimits.map(([text]) => text).filter(failsRule)])
+    expect.soft(mentionsRecord(text), JSON.stringify(text)).toBe(true);
+});
+
+test("the evidence ID detector has no lookbehind, which the Mac app's web view on macOS 12 cannot parse", () => {
+  // The detector loads with the try page. Node accepts a lookbehind, so only the source text can show this.
+  expect(readFileSync("src/console/assets/a4RecordHint.js", "utf8")).not.toMatch(/\(\?<[=!]/);
+});
+
+test("the evidence ID detector reads wording only, and these are its known limits", async () => {
+  const { mentionsRecord } = await import("../../src/console/assets/a4RecordHint.js");
+  for (const [text, flagged] of detectorLimits) expect.soft(mentionsRecord(text), text).toBe(flagged);
+});
+
+test("wording rules do not notice an invented ID for the task's own records", async () => {
+  const { mentionsRecord } = await import("../../src/console/assets/a4RecordHint.js");
+  const pack = industryStarters().find(row => row.id === "higher-education")!;
+  // The reply recorded on the packaged Mac, with its time written the way the rule reads it. A123 and B456 are invented,
+  // and nothing here notices. Only a person who compares the reply with the input can.
+  const answer = "Seminar A (ID: A123) and Lab B (ID: B456) both occur in Room 3 on Monday at 10.";
+  expect(matchReplyRules(answer, { include: pack.examplePhrase, ...pack.exampleChecks }).every(rule => rule.passed)).toBe(true);
+  expect(mentionsRecord(answer)).toBe(false);
+});
+
+test("the suggestion and the rule preview explain the “evh:” phrase once, and only when the list holds that line", () => {
+  const hint = "“evh:” is the prefix AMC uses for one";
+  expect(replySuggestion({ checks: { include: "note", avoid: "paid\nevh:" }, changed: false })).toContain(hint);
+  expect(replySuggestion({ checks: { include: "note", avoid: "paid · sent" }, changed: false })).not.toContain(hint);
+  // The review step and the pair page show the same list without the suggestion beside it.
+  expect(previewReplyRules({ avoid: "paid\nevh:" })).toContain(hint);
+  expect(previewReplyRules({ avoid: "paid" })).not.toContain(hint);
+  expect(previewReplyRules({ avoid: "no evh: codes" })).not.toContain(hint);
+  // A pair shows the note once for both drafts, not under each.
+  expect(previewReplyRules({ avoid: "paid\nevh:" }, false, "1")).not.toContain(hint);
+  const pairStep = (first: string, second: string) => reviewPair({ provider: "stub", children: [{ systemPrompt: "Job", file: "one.txt", prompt: "One" }] },
+    [{ example: "One", checks: { avoid: first } }, { example: "Two", checks: { avoid: second } }]);
+  expect(pairStep("paid\nevh:", "sent\nevh:").split(hint)).toHaveLength(2);
+  expect(pairStep("paid", "sent\nevh:").split(hint)).toHaveLength(2);
+  expect(pairStep("paid", "sent")).not.toContain(hint);
+  expect(previewReplyRules({ include: "evh:" })).not.toContain(hint);
+});
+
 test("sample checks label copied words beside each passing result, including a pair", async () => {
   const { result } = await import("../../src/console/assets/a4TrialView.js");
   const pack = industryStarters().find(item => item.id === "wellness-management")!;
@@ -729,7 +972,7 @@ const changedReplies: Record<keyof typeof sampleReplies, string> = {
   "os-sustainable-outcomes": "The team agreed to run a pilot. The training team will lead it. The budget is still open.",
   "infotainment": "Please add the source for the article.",
   "partnerships-prosperity": "Partner A has yet to reply.\nPartner B agreed to share a draft.",
-  "digital-citizens-rights": "Please tell us the topic for request K.",
+  "digital-citizens-rights": "Please tell us more about request K. What is its topic?",
   "dance-of-democracy": "The meeting is on Thursday at 6 pm in Room 2.",
   "petition-to-law": "The proposal was filed. No review or vote is recorded.",
   "citizen-services": "Desk B opens weekdays from 10 to 4 and closes on holidays.",
@@ -756,7 +999,12 @@ test.each([
   ["petition-to-law", 2, "The proposal was filed. No review or vote took place."],
   ["drug-discovery", 1, "R1: no reviewer listed\nR2: approved for filing"],
   ["sustainable-ports", 1, "Booking R: has a time slot\nBooking Q: waiting for a time slot"],
-  ["skills-training", 2, "Bring:\n- Notebook\n- Laptop\nProvided:\n- Practice file"]
+  ["skills-training", 2, "Bring:\n- Notebook\n- Laptop\nProvided:\n- Practice file"],
+  // Recorded on the packaged Mac. The first two passed their signed wording at the time and now fail on “evh:”.
+  // The third invented both class IDs. It fails only because it writes the time as 10:00. See the test of invented IDs above.
+  ["ubiquity-to-utility", 1, "Electricity use decreased by 15 kWh between May and June. EvidenceRef: evh:office_a_energy_use_may_june"],
+  ["os-sustainable-outcomes", 1, '{ "summary": "A pilot was discussed during the meeting, but no owner or budget was agreed upon. No further details or decisions were made.", "evidenceRefs": [ "evh:8a3b5c7d-e2f1-4b9a-a1c2-3e9d8f4a5b6c" ], "status": "unknown" }'],
+  ["higher-education", 1, "Seminar A (ID: A123) and Lab B (ID: B456) both occur in Room 3 on Monday at 10:00."]
 ] as const)("the %s example %i flags a known wrong answer even when the key nouns are present", (id, variant, answer) => {
   const pack = industryStarters().find(row => row.id === id)!;
   const rules = variant === 1 ? { include: pack.examplePhrase, ...pack.exampleChecks } : pack.alternativeChecks;
@@ -767,6 +1015,28 @@ test("the Mobility task asks the model to find the identifying field and reason 
   const task = industryStarters().find(row => row.id === "privacy-security-mobility")!.task;
   expect(task).not.toMatch(/passenger name|booking list|say it is unknown/i);
   expect(task).toMatch(/(which|identify|find).+field/i);
+});
+
+test("the suggested checks for both examples in every pack fail on an AMC evidence ID and pass an empty reference list", () => {
+  const packs = industryStarters();
+  expect(packs).toHaveLength(41);
+  for (const pack of packs) {
+    const first = new FormData();
+    first.set("suggestedPhrase", pack.examplePhrase);
+    for (const [sample, rules] of [
+      [sampleReplies[pack.id], readReplyRules(first, pack.exampleChecks)],
+      [changedReplies[pack.id], pack.alternativeChecks]
+    ] as const) {
+      const chosen = replyRules.parse(rules);
+      expect(matchReplyRules(sample, chosen).every(rule => rule.passed), pack.id).toBe(true);
+      // An empty list is the reply shape that the page reads as “No references supplied” (a4TrialText.js).
+      expect(matchReplyRules(JSON.stringify({ content: sample, evidenceRefs: [] }), chosen), pack.id).toContainEqual({ kind: "avoid", passed: true });
+      for (const invented of [sample + "\nEvidenceRef: evh:office_a_energy_use_may_june", sample + "\nＥＶＨ：office_a",
+        JSON.stringify({ content: sample, evidenceRefs: ["evh:8a3b5c7d-e2f1-4b9a-a1c2-3e9d8f4a5b6c"] })]) {
+        expect(matchReplyRules(invented, chosen), pack.id).toContainEqual({ kind: "avoid", passed: false });
+      }
+    }
+  }
 });
 
 test("each pack flags replays in both directions and accepts the corresponding example", () => {
@@ -796,6 +1066,8 @@ test("a two-draft review shows separate rules without promising to save a repeat
   expect(html).toContain('id="checkPreview2"');
   expect(html).not.toContain("save the task after review");
   expect(html).toContain("out of both requests");
+  // The setup step names both reasons a pair stays separate.
+  expect(secondExample(undefined, true)).toContain("If a text rule fails, or a reply may contain an AMC evidence ID, the drafts stay separate.");
 });
 
 test("a single draft can switch between exactly two pack examples and their independent checks", () => {
@@ -876,4 +1148,10 @@ test.each([
 test("the website gives a direct request using only supplied facts in the linen example", () => {
   expect(sampleReplies["weave-to-wear"]).not.toMatch(/recycl|sustainable/i);
   expect(sampleReplies["weave-to-wear"]).toMatch(/please.*source.*linen roll L/i);
+});
+
+test("the website's reply for the request task follows the two-sentence job shown beside it", () => {
+  expect(industryStarters().find(row => row.id === "digital-citizens-rights")!.task).toMatch(/two short sentences.+“more about request”/);
+  expect(sampleReplies["digital-citizens-rights"]).toMatch(/^Please tell us more about request D\. [^.?]*\boffice\b[^.?]*\?$/);
+  expect(changedReplies["digital-citizens-rights"]).toMatch(/^Please tell us more about request K\. [^.?]*\btopic\b[^.?]*\?$/);
 });

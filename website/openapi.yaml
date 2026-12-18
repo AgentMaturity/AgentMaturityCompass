@@ -18570,8 +18570,8 @@ paths:
               $ref: "#/components/schemas/A4DraftRun"
       responses:
         "200":
-          description: Status, verified replies and any signed text results. A missed check keeps the drafts separate
-            and withholds the merge digest.
+          description: Status, verified replies and any signed text results. A missed check, or a model reply that looks
+            as if it holds an AMC evidence ID, keeps the drafts separate and withholds the merge digest.
           content:
             application/json:
               schema:

@@ -1,13 +1,17 @@
 import { desktopCheckLink, desktopPreview, esc } from "./a4Html.js";
-import { originalReplyRules, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
+import { recordWarning, mentionsRecord } from "./a4RecordHint.js";
+import { originalReplyRules, prefixNote, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
 
 // Exact previous job text only. The same pack, unchanged success check, boundary and input are still required.
 const previousJobs = Object.freeze({
+  "material-to-machines": ["Check each fan for a receipt and warranty date. List only the missing items."],
+  "skills-training": ["Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies."],
   "sip-to-sanitation": ["Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions."],
-  "digital-health-record": ["Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent."],
+  "digital-health-record": ["Write one short request. Start with “Please review” and copy the full record ID as written, including the word Record. Ask about the missing consent reference. Leave out other records and any conclusion about consent.",
+    "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent."],
   "clinical-trials": ["Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions."],
   "circular-economy": ["Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough."],
   "higher-education": ["Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence."],
@@ -17,7 +21,8 @@ const previousJobs = Object.freeze({
   "citizen-services": ["Write two short sentences about the desk. Copy the weekday time range exactly, with no extra letters or punctuation inside it. Then report what the notice says about holidays."],
   "public-private-collaboration": ["Write two sentences. Start with “Please supply” and ask for the date of the undated review by its full ID. Copy the sentence about the award word for word. Leave out the dated review."],
   "clinical-lifecycle": ["List the documents that still need a staff signature."],
-  "digital-citizens-rights": ["Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number."],
+  "digital-citizens-rights": ["Ask the sender one question. Start with “Please tell us” and end with a question mark. Include the request ID. Use “office” or “topic” to name only the missing detail. Omit the date and reference number.",
+    "Write one question to the sender. Start with “Please tell us” and ask for the missing detail. Use the request ID. Omit the date and reference number."],
   "dance-of-democracy": ["Write the scheduled day and time of the public meeting. If the notice gives no venue, say explicitly that the venue is missing."]
 });
 
@@ -127,7 +132,7 @@ export function secondExample(pair, draftZip = false) {
     <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
     ${draftChecks(pair)}
     ${draftZip ? `<label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
-      <p class="muted">Review both replies before saving a ZIP. If a text rule fails, the drafts stay separate. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>`
+      <p class="muted">Review both replies before saving a ZIP. If a text rule fails, or a reply may contain an AMC evidence ID, the drafts stay separate. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>`
       : "<p>Save each draft as a text file. This computer can’t combine drafts into a ZIP.</p>"}
   </fieldset>`;
 }
@@ -148,7 +153,7 @@ export function reviewPair(data, inputs) {
       AMC cannot see what Codex does upstream or confirm which model it used.</p>`
       : "<p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p>"}</div>
     ${columns(inputs, row => row.example, (row, i) => previewReplyRules(row.checks, false, i + 1))}
-    ${inputs.some(row => row.checks) ? "<p>AMC keeps the checks out of both requests. Each checked reply gets a signed result. If a rule fails, you can still save each draft separately. Check the facts yourself.</p>" : ""}
+    ${inputs.some(row => row.checks) ? `<p>AMC keeps the checks out of both requests. Each checked reply gets a signed result. If a rule fails, you can still save each draft separately. Check the facts yourself.${prefixNote(inputs.map(row => row.checks?.avoid ?? "").join("\n"))}</p>` : ""}
     <p>AMC records both requests and replies in this workspace. Use fictional details only.</p>
     <p>${data.level === "review-merge" ? "You have 30 minutes from the start to save both replies together. You can also keep them separate." : "You chose to keep the replies separate."}</p>
     <details><summary>See the full instructions and file names</summary>
@@ -179,14 +184,21 @@ export function pairResult(result, request, receipt, pack, draft) {
     ? `<details class="try-note"><summary>What should change?</summary>
       <p>Check each reply against its own example. Studio does not add these notes to the model instructions.</p>
       <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
-  const separate = result.state === "separate";
+  // A sample repeats the owner's input. Only a model reply can hold an invented reference.
+  const model = request.provider !== "stub", flagged = model && result.children.some(row => mentionsRecord(row.text));
+  const separate = result.state === "separate" || flagged;
   const missed = result.children.some(row => row.check?.status === "did-not-pass");
+  // One line says why there is no combined file, also when both reasons hold.
+  const held = missed && flagged ? "A text rule failed and a reply may contain an AMC evidence ID. AMC kept the drafts separate. See the highlighted rules and the note under that reply."
+    : missed ? "A text rule failed. AMC kept the drafts separate. See the highlighted rules below."
+    : flagged ? "A reply may contain an AMC evidence ID. AMC kept the drafts separate. See the note under that reply." : "";
   const intro = request.provider === "stub" ? "These are sample replies." : request.provider === "codex"
     ? "AMC checked both records. Codex chose the model for each request. The model names and upstream actions are unknown."
     : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
-    ${missed ? '<p role="status" class="try-warn">A text rule failed. AMC kept the drafts separate. See the highlighted rules below.</p>' : ""}
-    ${guide}${columns(result.children, row => row.text, (row, i) => request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : "")}
+    ${held ? `<p role="status" class="try-warn">${held}</p>` : ""}
+    ${guide}${columns(result.children, row => row.text, (row, i) => (model ? recordWarning(row.text, true) : "") +
+      (request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : ""))}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>
     <p>Shared task <code>${esc(result.parentTaskId)}</code></p>
