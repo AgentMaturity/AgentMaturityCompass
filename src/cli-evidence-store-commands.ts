@@ -8,7 +8,7 @@
  */
 import type { Command } from "commander";
 import chalk from "chalk";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { retentionRunCliAsync, retentionStatusCli, retentionVerifyCli } from "./ops/retention/retentionCli.js";
 import { LEDGER_UNANCHORED_MESSAGE, type VerifyResult } from "./ledger/ledgerVerification.js";
 import { describeOpenSessions } from "./ledger/sessionLiveness.js";
