@@ -85,6 +85,24 @@ it("describes responses on standalone paths without an invented API prefix", asy
   }
 }, 30_000);
 
+it("limits the assessment history to signed-in workspace readers and an exact agent ID", async () => {
+  const path = "/agents/default/status?view=assessment";
+  expect((await request(path, undefined, false)).status).toBe(401);
+  const token = issueAgentToken(workspace, "default").token;
+  const denied = await fetch(server.url + path, { headers: { "x-amc-agent-token": token } });
+  expect(denied.status).toBe(403);
+  for (const invalid of ["DEFAULT", "---", "%GG", "%2F", "%20", "a".repeat(129)]) {
+    expect.soft((await request("/agents/" + invalid + "/status?view=assessment")).status, invalid).toBe(400);
+  }
+  expect((await request("/agents/unbuilt/status?view=assessment")).status).toBe(200);
+  const viewer = createSession({ workspace, user: addUser({ workspace, username: "assessment-reader", password: randomUUID(), roles: ["VIEWER"] }) });
+  const read = await fetch(server.url + path, { headers: { cookie: "amc_session=" + viewer.token } });
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual({ agentId: "default", state: "empty", latest: null, comparison: null });
+  expect(await fromContract(path, undefined, "/agents/{agentId}/status")).toMatchObject({ state: "empty" });
+  expect(await (await request("/agents/default/status")).json()).toEqual({ agentId: "default", latestRun: null });
+});
+
 it("distinguishes owner setup, public pages and a human-only lifecycle change from a token read", async () => {
   for (const page of ["/console", "/console/dashboard", "/console/dashboard.html", "/console/score"]) {
     const response = await fetch(server.url + page, { redirect: "manual" });

@@ -1,5 +1,6 @@
 import { desktopCheckLink, desktopPreview, esc } from "./a4Html.js";
 import { recordWarning } from "./a4RecordHint.js";
+import { idWarning } from "./a4InputIds.js";
 import { originalReplyRules, prefixNote, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -202,6 +203,7 @@ export function pairResult(result, request, receipt, pack, draft) {
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
     ${held ? `<p role="status" class="try-warn">${held}</p>` : ""}
     ${guide}${columns(result.children, row => row.text, (row, i) => warnings[i] +
+      (request.provider === "stub" ? "" : idWarning(request.drafts[i].example, row.text)) +
       (request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : ""))}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>

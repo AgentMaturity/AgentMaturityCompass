@@ -7,7 +7,7 @@ export const replyRuleLabels = {
 export const textRuleNames = Object.freeze(Object.keys(replyRuleLabels).filter(name => name !== "maxCharacters"));
 const numberOf = rules => rules.filter(item => item.passed).length;
 // A literal separator can itself be part of a forbidden phrase. Keep each entry distinct in all three views.
-function ruleText(name, value, tag) {
+export function ruleText(name, value, tag) {
   if (name === "avoid") return `<ol class="try-phrases">${value.split("\n").map(item => `<li><bdi>${esc(item)}</bdi></li>`).join("")}</ol>`;
   const text = name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
   return `<${tag}>${esc(text)}</${tag}>`;

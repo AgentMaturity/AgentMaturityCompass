@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, appendFileSync, renameSync } from "node:fs";
+import { getAgentPaths } from "../../src/fleet/paths.js";
 import { approvalPolicyPath, verifyApprovalPolicySignature, initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { join } from "node:path";
@@ -11,6 +12,8 @@ import { withStudio } from "./withStudio.js";
 import { describe, expect, test } from "vitest";
 import { addUser } from "../../src/auth/authApi.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
+import { getQuestionSet } from "../../src/diagnostic/questionSets.js";
+import { evaluateDiagnosticEvidenceReadiness } from "../../src/diagnostic/evidenceReadiness.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { asPerson, episode } from "../helpers/reasoningMemoryFixture.js";
 import { writeReasoningMemoryFromEpisode } from "../../src/learning/reasoningMemory.js";
@@ -22,7 +25,7 @@ test("the Studio browser fixture can load Chromium support", async () => {
   await expect(import("@playwright/test")).resolves.toHaveProperty("chromium");
 });
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in Chromium", () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE_WEBKIT === "1" ? "Studio navigation in WebKit" : "Studio navigation in Chromium", () => {
   test("an owner previews a local preset and explicitly approves only the current digest", async () => {
     await withStudio(async (page, base, workspace) => {
       await page.goto(base + "/console/agent");
@@ -597,7 +600,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
           expect(await picker.locator("option").allTextContents()).toEqual(["default", "first"]);
         }
       }
-      // A signed empty report is still awaiting evidence. Exercise the dial with a scored fixture.
+      // A signed report for only one question has coverage but cannot support a level for this agent.
       const ledger = openLedger(workspace);
       try {
         for (let day = 0; day < 3; day++) {
@@ -613,7 +616,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       } finally { ledger.close(); }
       const report = await runDiagnostic({ workspace, agentId: "second", window: "14d", targetName: "default", claimMode: "auto" });
       expect(report.evidenceCoverage).toBeGreaterThan(0);
-      const average = report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length;
+      expect(evaluateDiagnosticEvidenceReadiness(report).claimEligible).toBe(false);
       await page.goto(base + "/console/agent?agent=first");
       await picker.waitFor();
       expect(await picker.locator("option").allTextContents()).toEqual(["default", "first", "second"]);
@@ -622,10 +625,81 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       await picker.selectOption("second");
       await page.waitForURL("**/console/agent?agent=second");
       const dial = page.locator(".agent-score .dial-value");
+      await page.getByText("Level withheld.", { exact: true }).waitFor();
+      expect(await dial.count()).toBe(0);
+      expect(await picker.inputValue()).toBe("second");
+      const readiness = evaluateDiagnosticEvidenceReadiness(report);
+      expect.soft(await page.locator(".agent-card").textContent()).toContain(readiness.label);
+      for (const route of ["agent", "home"]) {
+        if (route === "home") {
+          await page.goto(base + "/console/home?agent=second");
+          await page.locator("#homeMore").waitFor({ state: "attached" });
+          expect.soft(await page.locator("#homeAssessment").textContent()).toContain(readiness.label);
+        }
+        expect.soft(await page.locator("#claimStrip .claim-badge").allTextContents()).toEqual([expect.stringMatching(/not evaluated/i)]);
+        const banner = await page.locator("#ucBanner").innerHTML();
+        expect.soft(banner).toContain("Code: " + readiness.status);
+        expect.soft(banner).not.toMatch(/Code: (ELIGIBLE|UNVERIFIED)/);
+      }
+      await page.goto(base + "/console/agent?agent=second");
+      await picker.waitFor();
+
+      // The registered coverage fixture from diagnosticAccounting, explicitly scoped to the second test agent.
+      const scoped = openLedger(workspace), sessionId = randomUUID();
+      try {
+        scoped.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });
+        const questionIds = getQuestionSet().questions.map(q => q.id);
+        for (const eventType of ["stdout", "artifact"] as const) scoped.appendEvidence({
+          sessionId, runtime: "unknown", eventType, payload: "Two items", inline: true, ts: Date.now() - 100,
+          meta: { agentId: "second", questionIds, trustTier: "OBSERVED" }
+        });
+        scoped.sealSession(sessionId);
+      } finally { scoped.close(); }
+      const scored = await runDiagnostic({ workspace, agentId: "second", window: "14d", targetName: "default", claimMode: "auto" });
+      expect(evaluateDiagnosticEvidenceReadiness(scored).claimEligible).toBe(true);
+      const average = scored.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / scored.layerScores.length;
+      await picker.selectOption("first");
+      await page.waitForURL("**/console/agent?agent=first");
+      await picker.waitFor();
+      expect(await dial.count()).toBe(0);
+      await picker.selectOption("second");
+      await page.waitForURL("**/console/agent?agent=second");
       await dial.waitFor();
       expect(await dial.innerText()).toBe(average.toFixed(1));
       expect(await picker.inputValue()).toBe("second");
       expect(await page.locator("#agentRunScore").isVisible()).toBe(true);
+      const observed = page.locator('#claimStrip [data-claim-kind="observed"]');
+      expect(await observed.count()).toBe(1);
+      expect.soft(await page.locator("#ucBanner").innerHTML()).toContain("Code: ELIGIBLE");
+      const home = async () => {
+        await page.goto(base + "/console/home?agent=second");
+        await page.locator("#homeMore").waitFor({ state: "attached" });
+        expect.soft(await page.locator("#overallTrend, #integrityTrend").count()).toBe(0);
+        return page.locator("#homeAssessment").allTextContents();
+      };
+      expect.soft((await home()).join(" ")).toContain(average.toFixed(2) + " / 5");
+      expect.soft(await page.locator("#homeAssessment a").evaluateAll(links => links.map(a => a.getAttribute("href"))))
+        .toEqual(["./agent?agent=second"]);
+      expect.soft(await page.locator("#ucBanner").innerHTML()).toContain("Code: ELIGIBLE");
+      // A good latest report cannot vouch for an incomplete history. Check the entire page.
+      const old = join(getAgentPaths(workspace, "second").runsDir, report.runId + ".json");
+      renameSync(old, old + ".parked");
+      try {
+        const summary = (await home()).join(" ");
+        expect.soft(summary).toContain("No confirmed maturity level");
+        expect.soft(summary).not.toContain(" / 5");
+        expect.soft(await page.locator("#ucBanner").innerHTML()).not.toMatch(/Code: (ELIGIBLE|READY)|Records check out/);
+        expect.soft(await observed.count()).toBe(0);
+        await page.goto(base + "/console/agent?agent=second");
+        await page.getByText("Level withheld.", { exact: true }).waitFor();
+        expect(await dial.count()).toBe(0);
+        expect.soft(await observed.count()).toBe(0);
+        expect.soft(await page.locator("#ucBanner").innerHTML()).not.toMatch(/Code: (ELIGIBLE|READY)|Records check out/);
+        expect.soft(await page.locator(".agent-card").innerHTML()).not.toMatch(/Code: (ELIGIBLE|READY|VALID)|HIGH TRUST/);
+      } finally { renameSync(old + ".parked", old); }
+      await page.reload();
+      await dial.waitFor();
+      expect(await observed.count()).toBe(1);
       await page.locator("#app").getByRole("link", { name: "All agents" }).click();
       await page.waitForURL("**/console/fleet");
     });

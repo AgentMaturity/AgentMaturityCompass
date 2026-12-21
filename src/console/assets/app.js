@@ -7,7 +7,7 @@ import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetail
 import { bindLeaseFields, clearLeaseToken, leaseFields, leaseServices } from "./leaseControls.js";
 import { bindBudgetFields, pageRows, workspaceLinks } from "./workspaceControls.js";
 import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
-import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
+import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, mountHomePacks, syncWaiting } from "./homeView.js";
 import { complianceEvidence, evidenceSelection } from "./complianceEvidence.js";
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
@@ -37,7 +37,7 @@ import { renderPluginDiff } from "./components/pluginDiff.js";
 import { renderTrustPage } from "./trust.js";
 import { renderForecastScopePage } from "./forecast.js";
 import { renderAdvisoriesPage } from "./advisories.js";
-import { awaitingEvidence, notYetScoredReason } from "./firstScore.js";
+import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "./firstScore.js";
 import { renderPortfolioForecastPage } from "./portfolioForecast.js";
 import { renderCompassPage } from "./compass.js";
 import { renderContextGraphPage } from "./contextGraph.js";
@@ -60,6 +60,7 @@ const page = document.body.dataset.page || "home";
 const root = document.getElementById("app");
 const statusEl = document.getElementById("status");
 const bannerEl = document.getElementById("ucBanner");
+let agentStrip;
 const OFFLINE_BANNER_ID = "offlineBanner";
 const approvalActivityState = {
   query: "",
@@ -219,7 +220,7 @@ function firstUseCard(agentId, demoMode) {
   return `
     <section id="firstUse" class="card first-use" aria-labelledby="firstUseTitle">
       <h2 id="firstUseTitle">See what an AI agent really does</h2>
-      <p class="first-use-lead">AMC records every action an agent takes and turns that record into a trust score and a short list of gaps to fix.</p>
+      <p class="first-use-lead">Connect an agent to record the actions AMC can observe. Run an assessment to see which questions those records answer and where you need more evidence.</p>
       <div class="first-use-actions">
         <div>
           <button type="button" id="firstUseConnectButton" class="secondary" data-first-intent="firstUseConnect" aria-controls="firstUseConnect" aria-expanded="false">Watch an agent I already use</button>
@@ -1176,41 +1177,46 @@ async function verifyTransparencyClientSide(raw) {
  * `latestSealVerified` is Studio's seal check of the newest run (null when there is none): a run whose seal fails is a
  * problem, never "Records check out".
  */
-function plainStatusLine({ readOnly, notaryBroken, transparencyOk, hasResult, latestSealVerified = null }) {
+function plainStatusLine({ readOnly, notaryBroken, transparencyOk, hasResult, latestSealVerified = null, assessmentHeld = false, noLevel = false }) {
   const problem = readOnly ? ["AMC settings are not signed, so AMC is read-only.", "./trust", "Why and how to fix it"]
     : notaryBroken ? ["the separate signing service is not answering.", "./trust", "Check signing"]
       : !transparencyOk ? ["AMC's log of signed records does not check out.", "./transparency", "See what changed"]
-        : latestSealVerified === false ? ["the newest result does not pass its seal check: its record was changed after it was signed, or it was never signed. Do not rely on it; run a new check with amc run.", "./agent", "See the result"] : null;
+        : latestSealVerified === false ? ["the newest result does not pass its seal check: its record was changed after it was signed, or it was never signed. Do not rely on it; run a new check with amc run.", "./agent", "See the result"]
+          : assessmentHeld ? ["AMC could not confirm a maturity claim for this assessment.", "./trust", "Check trust settings"] : null;
   if (problem) {
     return `<p class="uc-line status-bad"><strong>Needs attention:</strong> ${htmlEscape(problem[0])} <a href="${problem[1]}">${htmlEscape(problem[2])}</a></p>`;
   }
   const workspace = currentWorkspaceLabel();
   const where = workspace === "demo" ? "Demo workspace" : workspace === "local" ? "Local workspace" : `Workspace ${workspace}`;
+  if (noLevel) return `<p class="uc-line">${htmlEscape(where)} · Assessment recorded · No maturity level</p>`;
   return `<p class="uc-line">${htmlEscape(where)} · ${hasResult ? "Results ready" : "No results yet"} · Records check out</p>`;
 }
 
-async function refreshUnifiedBanner() {
+async function refreshUnifiedBanner(assessment) {
   if (!bannerEl) {
     return;
   }
   try {
     const status = await apiGet("/status");
     const transparency = await apiGet("/transparency/verify");
-    const agentId = currentAgent();
+    const agentId = assessment?.agentId ?? currentAgent();
     let integrity = null;
     let trustLabel = "N/A";
     let evidenceStatus = "NO RUN";
     let claimEligible = false;
-    const agentStatus = currentWorkspaceLabel() === "demo"
+    const agentStatus = assessment ? assessment.status : currentWorkspaceLabel() === "demo"
       ? null
       : await apiGet(`/agents/${encodeURIComponent(agentId)}/status`).catch(() => null);
-    if (agentStatus?.latestRun?.runId) {
-      const report = await apiGet(`/runs/${encodeURIComponent(agentStatus.latestRun.runId)}/report`).catch(() => null);
-      if (report) {
+    const report = agentStatus?.latestRun;
+    const confirmed = assessment ? assessment.confirmed : await confirmedAssessment(apiGet, agentId, agentStatus);
+    const assessmentHeld = Boolean((report && !confirmed) || (!agentStatus && currentWorkspaceLabel() !== "demo"));
+    if (report) {
+      if (assessmentHeld) evidenceStatus = "UNVERIFIED";
+      if (confirmed) {
         integrity = Number(report.integrityIndex || 0);
         trustLabel = String(report.trustLabel || "N/A");
-        evidenceStatus = String(report.evidenceReadiness?.status || "UNVERIFIED");
-        claimEligible = report.evidenceReadiness?.claimEligible === true;
+        evidenceStatus = confirmed.evidenceStatus;
+        claimEligible = confirmed.level !== null;
       }
       // The report route keeps a failing file's own trust label and integrity; never show those as if they held.
       if (runSealFails(agentStatus.latestRun)) {
@@ -1231,7 +1237,7 @@ async function refreshUnifiedBanner() {
     const freezeLine = freezes > 0 ? `<div class="danger"><strong>Freeze active:</strong> ${freezes} ${freezes === 1 ? "pause is" : "pauses are"} stopping some agent actions until a person lifts ${freezes === 1 ? "it" : "them"}.</div>` : "";
     bannerEl.innerHTML = `${killLine}${freezeLine}
       ${plainStatusLine({ readOnly: status.readOnlyMode, notaryBroken: trustMode === "NOTARY" && !trustOk, transparencyOk: transparency.ok, hasResult: evidenceStatus !== "NO RUN",
-        latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null })}
+        latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null, assessmentHeld, noLevel: confirmed?.level === null })}
       <details class="uc-details">
       <summary>Details</summary>
       <strong>Unified Clarity</strong>
@@ -1393,9 +1399,11 @@ async function renderAuthScreen() {
 const STUDIO_VAULT_NOTE = "Vault state of the running Studio process; each CLI process unlocks the vault on its own.";
 
 async function renderHome() {
+  agentStrip?.reset();
   const homeStart = document.getElementById("homeStart");
   // The three ways in come first, before anything is fetched; the agent is filled in once Studio names it.
-  if (homeStart && !homeStart.firstElementChild) homeStart.innerHTML = homeStartHtml({ agentId: currentAgent(), demoMode: currentWorkspaceLabel() === "demo" });
+  if (homeStart && !homeStart.firstElementChild) homeStart.innerHTML = homeStartHtml({ agentId: currentAgent(),
+    demoMode: getCurrentUser()?.userId === "local-demo", access: homeStart.dataset.a4Access ?? "off" });
   const status = await apiGet("/status");
   const agentsResp = await apiGet("/agents");
   // A linked Studio agent selection takes precedence over the host's CLI default.
@@ -1407,18 +1415,28 @@ async function renderHome() {
   const activeFreezes = Array.isArray(status.studio?.activeFreezes) ? status.studio.activeFreezes.length : 0;
   const vaultState = status.vaultLocked ? "LOCKED" : "UNLOCKED";
   const studioRunning = status.studio?.running === false ? "STOPPED" : "RUNNING";
-  const demoMode = currentWorkspaceLabel() === "demo";
-  const modeDescription = demoMode
-    ? "explore the product in a loopback-only demo workspace."
-    : "operate through the workspace-authenticated trust boundary.";
+  const demoMode = getCurrentUser()?.userId === "local-demo";
+  const modeDescription = demoMode ? "Use your own workspace to save a project and assess recorded evidence."
+    : "Check the agent ID and your permissions before running an assessment.";
   const modeMeta = demoMode
     ? '<span class="pill ok">loopback-only demo</span><span class="pill muted">mutable local data</span><span class="pill muted">unsigned outputs</span>'
-    : `<span class="pill ok">workspace authenticated</span><span class="pill muted" title="${STUDIO_VAULT_NOTE}">Studio vault ${vaultState.toLowerCase()}</span><span class="pill muted">evidence-first runtime</span>`;
+    : `<span class="pill ok" title="workspace-authenticated trust boundary">workspace authenticated</span><span class="pill muted" title="${STUDIO_VAULT_NOTE}">Studio vault ${vaultState.toLowerCase()}</span>`;
   const launchCommand = demoMode ? "$ amc up --demo --no-open" : "$ amc up";
-  const agentStatus = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`).catch(() => ({ latestRun: null }));
-  const latestRun = agentStatus.latestRun;
+  const agentStatus = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`).catch(() => null);
+  const latestRun = agentStatus?.latestRun;
+  const confirmed = await confirmedAssessment(apiGet, agentId, agentStatus);
+  await refreshUnifiedBanner({ agentId, status: agentStatus, confirmed });
+  agentStrip?.replace(confirmed?.claimLabel ? [confirmed] : []);
   // The greeting and its three ways in, then "Waiting for you" (a4.js adds its approval tile there).
-  if (homeStart) homeStart.innerHTML = homeStartHtml({ agentId, demoMode, activation: onboarding?.activation });
+  if (homeStart) {
+    const draw = () => {
+      const selected = homeStart.querySelector("#homePack")?.value;
+      homeStart.innerHTML = homeStartHtml({ agentId, demoMode, activation: onboarding?.activation, access: homeStart.dataset.a4Access ?? "off" });
+      void mountHomePacks(homeStart, demoMode, selected);
+    };
+    draw();
+    if (!homeStart.dataset.a4Access) homeStart.addEventListener("a4-ready", draw, { once: true });
+  }
   const waitingApprovals = document.getElementById("homeWaitingApprovals");
   if (waitingApprovals) {
     const firstCount = await pendingApprovalCount();
@@ -1487,22 +1505,24 @@ async function renderHome() {
     </div>
 
     ${latestRun ? `
-    <div class="studio-section-label">runtime telemetry</div>
-    <div class="studio-chart-grid">
-      ${card("Overall Trend", `<canvas id="overallTrend" width="360" height="140" role="img" aria-label="Overall maturity trend chart for the selected agent."></canvas>`)}
-      ${card("Integrity Trend", `<canvas id="integrityTrend" width="360" height="140" role="img" aria-label="Integrity index trend chart for the selected agent."></canvas>`)}
-    </div>` : ""}
+    <section class="card" id="homeAssessment">
+      <h3>Latest assessment · ${htmlEscape(agentId)}</h3>
+      <p>${confirmed?.level === null ? `No maturity level · ${htmlEscape(confirmed.label)}`
+        : confirmed ? `<strong>${confirmed.level.toFixed(2)} / 5</strong> · layer average · ${htmlEscape(formatTime(confirmed.ts))}`
+        : "No confirmed maturity level"}</p>
+      <a href="./agent?agent=${encodeURIComponent(agentId)}">Review this agent’s evidence</a>
+    </section>` : ""}
 
     <div class="studio-section-label">advanced and developer details</div>
     <details class="advanced-section">
-      <summary>Advanced: local command center (for developers)</summary>
+      <summary>Runtime and assessment tools</summary>
     <section class="card studio-hero studio-hero-polished">
       <div>
-        <div class="studio-kicker">local command center</div>
-        <h2 class="studio-title">Score<span>Watch</span><strong>Ship proof_</strong></h2>
+        <div class="studio-kicker">Studio</div>
+        <h2 class="studio-title">Agent tools</h2>
         <p class="studio-sub">
-          A polished local control plane for the full AMC trust stack. Run the 244-question score,
-          inspect evidence, watch drift, browse Industry Packs, and ${modeDescription}
+          Review records for <code>${htmlEscape(agentId)}</code>. ${modeDescription}
+          In A4 projects, use Test, Score, Tune and Deploy to review each step.
         </p>
         <div class="studio-hero-meta">
           ${modeMeta}
@@ -1531,20 +1551,14 @@ async function renderHome() {
     </section>
     </details>
     <details class="advanced-section">
-      <summary>Advanced: desktop app details</summary>
+      <summary>Desktop app details</summary>
     <section class="card studio-desktop-note">
       <div>
-        <div class="studio-kicker">Desktop app</div>
-        <h3>Native macOS shell, same AMC evidence-first surface.</h3>
+        <h3>Private desktop preview</h3>
         <p class="muted">
-          The macOS app now starts local demo-mode Studio and renders this Console inside a native WebKit window. Windows still launches the same local URL in the system browser. Both keep the same flow: 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs, and 1,523 CLI paths.
+          The Mac preview uses a native WebKit window. The Windows preview uses WebView2.
+          The source catalog includes 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs and 1,523 CLI paths. Access depends on your workspace and role.
         </p>
-      </div>
-      <div class="row wrap">
-        <span class="pill ok">macOS native WebKit</span>
-        <span class="pill ok">local demo session</span>
-        <span class="pill muted">Windows launcher</span>
-        <span class="pill muted">no Electron</span>
       </div>
     </section>
     </details>
@@ -1555,15 +1569,10 @@ async function renderHome() {
     </details>
   `;
   void renderAgentSessionsInto(root, agentId, 3, { quietWhenEmpty: true });
-  // Every claim-bearing number on Home (trends, KPI tiles) sits under "More", so its labels sit there too.
+  // The assessment sits under "More", so its label sits there too.
   if (claimStrip) document.getElementById("homeMore")?.querySelector("summary")?.after(claimStrip);
   bindFirstUse();
   installWelcomeGuide(document, window);
-  // No run yet: no charts at all, rather than blank skeletons.
-  if (latestRun) {
-    renderLine(document.getElementById("overallTrend"), [latestRun.integrityIndex, latestRun.integrityIndex]);
-    renderLine(document.getElementById("integrityTrend"), [latestRun.integrityIndex, latestRun.integrityIndex]);
-  }
   bindFullScore("studioRunFullScore", renderHome);
   if (!replaceInHostMode(document.getElementById("studioRunOnboarding"), window.location.pathname, getCurrentUser()?.userId === "local-demo")) onAction(document.getElementById("studioRunOnboarding"), "click", async (event) => {
     const button = event.currentTarget;
@@ -1602,8 +1611,9 @@ async function renderHome() {
 }
 
 async function renderAgent() {
+  agentStrip?.reset();
   const agentId = currentAgent();
-  const [row, fleet] = await Promise.all([
+  const [status, fleet] = await Promise.all([
     apiGet(`/agents/${encodeURIComponent(agentId)}/status`),
     apiGet("/api/v1/fleet/agents").then(apiPayload).catch(() => null)
   ]);
@@ -1611,32 +1621,45 @@ async function renderAgent() {
   const agents = Array.isArray(fleet?.agents) ? [{ id: "default" }, ...fleet.agents.filter(a => a.id !== "default")] : [];
   const options = agents.map(({ id }) => `<option value="${htmlEscape(id)}"${id === agentId ? " selected" : ""}>${htmlEscape(id)}</option>`).join("");
   let report = null;
-  if (row.latestRun?.runId) {
-    report = await apiGet(`/runs/${encodeURIComponent(row.latestRun.runId)}/report?agentId=${encodeURIComponent(agentId)}`);
+  const latest = status.latestRun;
+  if (latest?.runId) {
+    report = await apiGet(`/runs/${encodeURIComponent(latest.runId)}/report?agentId=${encodeURIComponent(agentId)}`);
   }
   // A run whose seal fails shows nothing taken from its file: no score, coverage, readiness, chart or pass state.
-  const sealFails = runSealFails(row.latestRun);
+  const sealFails = runSealFails(latest);
   // No accepted evidence yet is "Not yet scored." with the reason; an invalid or unverified run keeps its red warning.
   const awaiting = awaitingEvidence(report, sealFails);
   const notScoredReason = awaiting
     ? notYetScoredReason(await apiGet(`/forecast/latest?scope=agent&targetId=${encodeURIComponent(agentId)}`).catch(() => null)) : "";
-  const layers = report?.layerScores || [];
-  const overall = layers.reduce((s, x) => s + x.avgFinalLevel, 0) / Math.max(1, layers.length);
-  const trust = sealFails ? UNTRUSTED_SEAL_LABEL : String(report?.trustLabel ?? "");
+  const layers = Array.isArray(report?.layerScores) ? report.layerScores : [];
+  // Readiness in the report alone cannot attest the history. A new run may arrive between these requests.
+  const matches = report?.agentId === agentId && report.runId === latest?.runId
+    && report.evidenceReadiness?.status === latest?.evidenceStatus && report.evidenceReadiness?.claimEligible === latest?.claimEligible;
+  let confirmed = matches ? await confirmedAssessment(apiGet, agentId, status) : null;
+  if (confirmed && confirmed.level !== null && (!layers.length
+    || confirmed.level !== layers.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / layers.length)) confirmed = null;
+  const overall = confirmed?.level ?? null;
+  // The banner, claim strip, details and dial share one assessment decision.
+  await refreshUnifiedBanner({ agentId, status, confirmed });
+  agentStrip?.replace(confirmed?.claimLabel ? [confirmed] : []);
+  const row = { latestRun: latest && { ...latest, claimEligible: overall !== null,
+    ...(!confirmed && latest.status === "VALID" ? { status: "UNVERIFIED", trustLabel: "N/A" } : {}) } };
+  const trust = sealFails ? UNTRUSTED_SEAL_LABEL : confirmed ? String(report?.trustLabel ?? "") : "N/A";
   // The score in ink with its labels, the layers as ink bars and the first gaps; the run's full wording one click away.
-  const score = report && !sealFails && !awaiting ? `<div class="agent-score">${scoreDialHtml(overall, { notes: [trust, report.evidenceReadiness?.label] })}
+  const score = overall !== null ? `<div class="agent-score">${scoreDialHtml(overall, { notes: [trust, report.evidenceReadiness?.label] })}
       <div class="agent-score-side">${statRowHtml([["Integrity, out of 1", Number(report.integrityIndex || 0).toFixed(3)], ["Evidence coverage", `${(Number(report.evidenceCoverage || 0) * 100).toFixed(1)}%`],
-          ["Claims", report.evidenceReadiness?.claimEligible === true ? "Allowed" : "Blocked"]])}
+          ["Claims", "Allowed"]])}
         ${layerBarsHtml(layers)}</div></div>
       <h3 class="section-title">What to improve next</h3>${gapListHtml(report)}` : "";
   const details = `<p>${runStateSummary(agentId, row.latestRun)}</p>` + (report ? `
-      <p>Overall: <strong>${sealFails || awaiting ? "N/A" : overall.toFixed(3)}</strong></p>
-      <p>IntegrityIndex: <strong>${sealFails ? "N/A" : Number(report.integrityIndex || 0).toFixed(3)}</strong> (${htmlEscape(trust)})</p>
-      <p>Evidence Coverage: ${sealFails ? "N/A" : `${(Number(report.evidenceCoverage || 0) * 100).toFixed(1)}%`}</p>
-      <p>Artifact status: <strong>${plainCodeHtml(sealFails ? "INVALID" : String(report.status || "UNKNOWN"))}</strong></p>
-      <p>Evidence Readiness: <strong>${plainCodeHtml(sealFails ? "UNVERIFIED" : String(report.evidenceReadiness?.status || "UNVERIFIED"))}</strong></p>
-      <p>Claims: <strong>${plainCodeHtml(report.evidenceReadiness?.claimEligible === true && !sealFails ? "ELIGIBLE" : "BLOCKED")}</strong></p>
+      <p>Overall: <strong>${overall === null ? "N/A" : overall.toFixed(3)}</strong></p>
+      <p>IntegrityIndex: <strong>${!confirmed ? "N/A" : Number(report.integrityIndex || 0).toFixed(3)}</strong> (${htmlEscape(trust)})</p>
+      <p>Evidence Coverage: ${!confirmed ? "N/A" : `${(Number(report.evidenceCoverage || 0) * 100).toFixed(1)}%`}</p>
+      <p>Artifact status: <strong>${plainCodeHtml(sealFails ? "INVALID" : String(row.latestRun.status || "UNKNOWN"))}</strong></p>
+      <p>Evidence Readiness: <strong>${plainCodeHtml(!confirmed ? "UNVERIFIED" : String(report.evidenceReadiness.status))}</strong></p>
+      <p>Claims: <strong>${plainCodeHtml(overall !== null ? "ELIGIBLE" : "BLOCKED")}</strong></p>
       <p class="muted">${htmlEscape(sealFails ? "This run's record does not pass its seal check, so none of these numbers can back a claim."
+        : !confirmed ? "Check the latest record and the evidence before assessing again."
         : String(report.evidenceReadiness?.claimBoundary || "Verify evidence readiness before relying on this score."))}</p>` : "");
   root.innerHTML = `${pageIntroHtml("How your agent is doing", `Agent ${agentId}: its latest score, and what to improve next.`, { id: "agentIntro" })}
     <div class="row wrap agent-selector">
@@ -1651,6 +1674,8 @@ async function renderAgent() {
         action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })
         + `<p class="muted" id="agentNotScoredReason">${htmlEscape(notScoredReason)}</p>` : ""}
       ${awaiting && report ? "" : runStateWarning(row.latestRun)}
+      ${report && !awaiting && !sealFails && overall === null
+        ? `<p><strong>Level withheld.</strong> ${confirmed ? htmlEscape(confirmed.label) : "AMC could not confirm a claim for this result. Check the evidence and refresh the run history."}</p>` : ""}
       ${score}
       ${report ? moreInfo("About this score", details) : details}
     </section>
@@ -3972,20 +3997,21 @@ async function renderPage() {
     setStatus("Using admin token session.");
   }
   if (page === "native-tasks") { if (bannerEl) bannerEl.hidden = true; }
-  else await refreshUnifiedBanner();
+  else if (page !== "agent" && page !== "home") await refreshUnifiedBanner();
 
   try {
     if (page === "home") return await renderHome();
-    if (page === "native-tasks") {
-      // Opened from an agent project's build session (?project=): a way back to it, kept in view while the page scrolls, so it
-      // is there right after Close and verify (the project's next step, Review, is on that page).
-      const project = new URLSearchParams(location.search).get("project");
-      if (/^a4p_[0-9a-f]{32}$/.test(project ?? "") && !document.getElementById("a4BackLink")) {
-        root.insertAdjacentHTML("beforebegin", `<p id="a4BackLink" style="position:sticky;top:0;z-index:5;margin:0;padding:8px 0;background:var(--bg)"><a class="button" href="./a4Project?project=${project}&amp;stage=assemble">Back to the agent project</a></p>`);
+    if (page === "native-tasks" || page === "agent") {
+      // A separate task or layer review returns to score history. Build sessions return to Assemble for Review.
+      const query = new URLSearchParams(location.search);
+      const project = query.get("project"), score = query.get("tool") === "score";
+      if ((score || page === "native-tasks") && /^a4p_[0-9a-f]{32}$/.test(project ?? "") && !document.getElementById("a4BackLink")) {
+        const target = score ? "tool=score" : "stage=assemble";
+        root.insertAdjacentHTML("beforebegin", `<p id="a4BackLink" style="position:sticky;top:0;z-index:5;margin:0;padding:8px 0;background:var(--bg)"><a class="button" style="min-height:44px" href="./a4Project?project=${project}&amp;${target}">${score ? "Back to A4 score" : "Back to the agent project"}</a></p>`);
         // A control the page scrolls into view (a focused field, a result) stops below the bar, never under it.
         document.documentElement.style.scrollPaddingTop = "76px";
       }
-      return await renderNativeTasksPage({ root, initialAgent: currentAgent() });
+      if (page === "native-tasks") return await renderNativeTasksPage({ root, initialAgent: currentAgent() });
     }
     // The claims strip sits under the page on the daily screens, so the page's own heading comes first.
     if (["agent", "evidence", "runtime", "approvals", "industrypacks"].includes(page)) {
@@ -4396,6 +4422,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   void installPwa();
   if (root) new MutationObserver(() => applyRoleGates(root)).observe(root, { childList: true, subtree: true });
   // The compliance page places each label beside its own result, including individual agents.
-  if (page !== "compliance") installClaimStrip(page, onClaims);
+  if (page === "agent" || page === "home") agentStrip = installClaimStrip(page);
+  else if (page !== "compliance") installClaimStrip(page, onClaims);
   await renderPage();
 });

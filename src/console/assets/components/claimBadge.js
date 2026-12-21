@@ -83,9 +83,11 @@ export function installClaimStrip(page, onClaims) {
     strip.classList.toggle("claim-strip-empty", seen.size === 0);
   };
   render();
-  onClaims((claims) => {
+  function add(claims) {
     for (const claim of claims) seen.set(claim.claimLabel, claim);
     render();
-  });
-  return { reset() { seen.clear(); render(); } };
+  }
+  // A page that reconciles multiple reads can publish the confirmed set explicitly.
+  onClaims?.(add);
+  return { reset() { seen.clear(); render(); }, replace(claims) { seen.clear(); add(claims); } };
 }

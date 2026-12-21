@@ -29,13 +29,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
   await withStudio(async (page, base) => {
     const failures: string[] = [];
     const location = () => new URL(page.url()).pathname;
+    const streams = new Set<import("@playwright/test").Request>();
+    const outgoing = new WeakSet<import("@playwright/test").Request>();
+    const visit = (file: string) => {
+      // WebKit reports close() in the departing page's pagehide handler as cancellation.
+      // Only previously opened 200 event streams qualify, never a failed connection.
+      for (const request of streams) outgoing.add(request);
+      streams.clear();
+      return page.goto(base + "/console/" + file);
+    };
     page.on("console", msg => {
       if (msg.type() === "error") failures.push(location() + " console " + msg.text().slice(0, 160));
     });
     page.on("response", response => {
       if (response.status() >= 400) failures.push(location() + " " + response.status() + " " + new URL(response.url()).pathname);
+      if (response.url() === base + "/events/org" && response.status() === 200 &&
+          response.headers()["content-type"]?.startsWith("text/event-stream")) streams.add(response.request());
     });
-    page.on("requestfailed", request => failures.push(location() + " " + new URL(request.url()).pathname + " " + request.failure()?.errorText));
+    page.on("requestfailed", request => {
+      const error = request.failure()?.errorText;
+      if (outgoing.has(request) && error === "cancelled") return;
+      failures.push(location() + " " + new URL(request.url()).pathname + " " + error);
+    });
     page.on("pageerror", error => failures.push(new URL(page.url()).pathname + " " + (error.stack ?? error.message).slice(0, 380)));
     async function checkView(file: string, step?: string) {
       if (step && !await page.locator("main").locator(step).first().isVisible()) {
@@ -60,7 +75,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
       if (small.length) failures.push(name + " mobile " + [...new Set(small)].join(", "));
     }
     for (const file of routes) {
-      const response = await page.goto(base + "/console/" + file);
+      const response = await visit(file);
       if (!response?.ok()) { failures.push(file + " HTTP " + response?.status()); continue; }
       await page.waitForLoadState("networkidle");
       const actual = new URL(page.url()).pathname.replace(/\.html$/, "");
@@ -72,7 +87,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
     }
     await page.setViewportSize({ width: 375, height: 812 });
     for (const name of ["evidence", "users", "a4", "home"]) {
-      await page.goto(base + "/console/" + name);
+      await visit(name);
       await page.waitForLoadState("networkidle");
       await checkTargets(name);
       if (name === "a4") {

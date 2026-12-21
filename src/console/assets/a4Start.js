@@ -3,14 +3,16 @@
 // answers. Pure: data in, HTML or plain values out; every server string goes through esc(). Studio re-checks every
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
 import { buildAccess } from "./a4Choices.js";
+import { projectTools } from "./a4ProjectTools.js";
+import { desktopPreview, windowsPreview } from "./a4Html.js";
 import { planDecision, planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
-import { SELF_APPROVE, decidedByMe, reservedApproval, selfApproves, selfCountsOnce } from "./a4Who.js";
+import { SELF_APPROVE, activeDraft, decidedByMe, reservedApproval, selfApproves, selfCountsOnce } from "./a4Who.js";
 import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
-import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, stepRoute } from "./a4Journey.js";
+import { approvalPeople, moveState, projectState, releaseBlocked, releaseEvidence, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
-import { AUDIT_RULE, canInvite, inviteForm, practiceBanner, requestApprovalLabel, stageBanner } from "./a4View.js";
+import { AUDIT_RULE, canInvite, inviteForm, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
 import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -104,9 +106,9 @@ function rawMove(ctx) {
     act: { label: "Show what is missing", focus: "#a4Missing" }, ...(blocked.id.startsWith("sod") || blocked.id.startsWith("members") ? { keep: ".a4-members" } : {}) };
   const step = project.step;
   if (step === "asked") return askMove(ctx);
-  if (step === "understood") return { now: "Explain: AMC explains the choices it will make, at the level you pick.", act: { label: "Explain", press: "explain" } };
-  if (step === "explained") return { now: "Propose: AMC drafts this stage's specification from your answers. You review it before anyone approves it.",
-    act: { label: "Propose", press: "propose" } };
+  if (step === "understood") return { now: "See how your answers affect the plan. You can choose how much detail to see.", act: { label: "Explain the choices", press: "explain" } };
+  if (step === "explained") return { now: "AMC will use your answers to draft this part of the plan. You can review it before anyone approves it.",
+    act: { label: "Draft the plan", press: "propose" } };
   if (step === "proposed") return gateMove(ctx, "direction");
   if (step === "direction_approved") {
     if (stage === "activate") return { now: "Activate's build is the release: the Release card builds it once the release approval is in.", act: { label: "Open the Release card", focus: '[data-card="release"]' } };
@@ -119,6 +121,9 @@ function rawMove(ctx) {
     return { now: "Review: AMC checks what was built; you can add your own findings.", act: { label: "Review", press: "review" } };
   }
   if (step === "reviewed") return gateMove(ctx, "completion");
+  if (stage === "activate" && step === "completion_approved") {
+    return { now: releaseOutcome(project, readiness), act: { label: "Review release records", focus: "[data-card=release] [data-a4-action=load-views]" } };
+  }
   const nextStage = STAGES[STAGES.indexOf(stage) + 1];
   return nextStage ? { now: `${title(stage)} is complete.`, act: { label: `Go to ${title(nextStage)}`, href: `./a4Project?project=${encodeURIComponent(project.projectId)}&stage=${nextStage}` } }
     : { now: `${title(stage)} is complete.` };
@@ -204,8 +209,8 @@ function askMove(ctx) {
   const stale = prefixed(codes, "ANSWER_STALE:");
   if (stale.length) return { now: "Some answers need confirming because an answer they depend on changed. Confirm each one that is still correct.",
     act: { label: "Confirm the first answer", focus: `[data-a4-action="confirm-answer"][data-question="${esc(stale[0])}"]` } };
-  if (prefixed(codes, "CARRIED_MISSING:").length) return { now: "Run Understand first: it brings in your answers from the earlier stages, then you answer the new questions.",
-    act: { label: "Run Understand", press: "understand" } };
+  if (prefixed(codes, "CARRIED_MISSING:").length) return { now: "Start with your saved answers from earlier stages. Then answer the new questions.",
+    act: { label: "Bring in earlier answers", press: "understand" } };
   // An answer AMC does not accept is named, with what it takes, instead of being counted with the empty ones.
   const invalid = prefixed(codes, "ANSWER_INVALID:").find((id) => list(ctx.questions).some((question) => question.id === id));
   if (invalid) {
@@ -219,9 +224,11 @@ function askMove(ctx) {
   const fillable = missing.find((id) => list(ctx.questions).some((question) => question.id === id && id !== "expertise"));
   if (fillable) return { now: `Answer the questions marked (required) under Ask, then press Save answers. ${missing.length} still need an answer.`,
     act: { label: "Answer the first question", focus: `form[data-a4-answers] [name="${esc(fillable)}"]` } };
-  if (ctx.reflection || ctx.understandingCurrent) return { now: "Check what AMC understood from your answers. If it is right, confirm it; if not, change your answers.",
-    act: { label: "Yes, that's it", press: "confirm" } };
-  return { now: "Run Understand: AMC reads your answers and says back what it understood.", act: { label: "Run Understand", press: "understand" } };
+  if (ctx.reflection || ctx.understandingCurrent) return { now: "Read the summary before you confirm it. If anything is wrong, change your answers first.",
+    act: { label: "Confirm summary", press: "confirm" },
+    other: ctx.allowed?.ask?.allowed && ctx.questions?.some(q => ctx.answers?.some(answer => answer.questionId === q.id))
+      ? { label: "Change my answers", focus: '[data-a4-open="change-answers"] > summary' } : null };
+  return { now: "AMC will summarize your saved answers. You can check the summary and make changes before drafting the plan.", act: { label: "Summarize my answers", press: "understand" } };
 }
 
 /** What the panel's Add a person answered, in words: the first password once and what did not finish (approverHowTo follows once). */
@@ -487,11 +494,14 @@ export function renderStartHere(ctx) {
   // move says whether it is theirs to do now or someone else's.
   const stopped = releaseBlocked(here ? ctx.readiness : ctx.headReadiness);
   const shared = projectState(project, here ? ctx.readiness : ctx.headReadiness ?? null);
-  const state = shared === "stop" ? "stop" : here ? moveState(project, move, stopped) : shared;
+  const state = !here || shared === "stop" || shared === "done" ? shared : moveState(project, move, stopped);
   const names = new Map([...list(project.members), ...list(ctx.members?.candidates)].map((row) => [row.principalKey, row.username]));
   // The stage and the workspace plan have separate voters. Never substitute the first group for the second.
   const firstPeople = live && !move.effect && !plan?.id ? approvalPeople(live, ctx.readiness, names, ctx.me?.username) : "";
-  const heading = project.stage === "retired" ? "Retired" : project.hold ? "On hold" : here && state === "stop" ? "Stopped here" : !here ? `Viewing ${STAGE_SHORT[stage] ?? title(stage)}` : STEP_PLAIN[project.step] ?? title(project.step);
+  const nextTitle = { understand: "Review your answers", confirm: "Check AMC’s summary", explain: "See what AMC proposes",
+    propose: "Draft the plan", build: "Build the approved plan", review: "Review the result" }[move.act?.press];
+  const heading = project.stage === "retired" ? "Retired" : project.hold ? "On hold" : here && state === "stop" ? "Stopped here"
+    : !here ? `Viewing ${STAGE_SHORT[stage] ?? title(stage)}` : nextTitle ?? STEP_PLAIN[project.step] ?? title(project.step);
   const part = here && at >= 0 ? `<p class="muted">${esc(STAGE_PLAIN[stage] ?? title(stage))}: part ${at + 1} of ${STEPS.length}, ${esc(STEP_PLAIN[project.step] ?? project.step)}
       <small class="muted">(${esc(title(stage))}, ${esc(STEP_TITLES[project.step] ?? project.step)})</small>.</p>` : "";
   const fold = (summary, html, key) => moreInfo(summary, html).replace('<details class="more-info"', `<details class="more-info" data-a4-open="start:${key}"`);
@@ -500,16 +510,18 @@ export function renderStartHere(ctx) {
       noticeChip("Preview", "A4 Forge is a preview.").replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="start:preview"')}${
       noticeChip("Self-reported", `${TRUTH.signatures}. Every A4 record is self-reported; nothing here says the agent is safe, correct or lawful.`)
         .replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="start:self"')}</div></div>
+    ${projectTools(ctx)}
     ${stageRoute(project, stage, state)}
-    ${project.approvedExample && here && !project.hold ? `<section class="a4-storage-review" aria-label="Approved local example">
+    ${project.approvedExample && !project.deployedReleaseId && here && !project.hold ? `<section class="a4-storage-review" aria-label="Approved local example">
       <h3>Try this plan on your Mac</h3>
       <p>Qwen3 can draft a reply to one fictional example. Read the instructions before it runs. The agent stays on this Mac and cannot act on the reply.</p>
       <a class="button" href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try an example under this plan</a>
     </section>` : ""}
     <div class="a4-step-panel" data-state="${here ? state : "todo"}">
-      <h3 id="a4StartTitle"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
+      <h3 id="a4StartTitle" tabindex="-1"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}
       <p class="a4-now"${move.keep ? ` data-a4-keep="${esc(move.keep)}"` : ""}><strong>${esc(move.now)}</strong></p>
+      ${move.act?.press === "confirm" ? savedAnswersForReview(ctx) : ""}
       ${reviewAccess}
       ${plan?.id && planVoters ? `<div class="a4-second-people"><strong>Plan and storage reviewers</strong>
         <div data-a4-second="${esc(plan.id)}" data-plan-status="${esc(plan.status)}" data-plan-digest="${esc(plan.digest ?? "")}">
@@ -536,8 +548,8 @@ function introStepperHtml() {
  */
 export function renderIntro({ creating = true, canAdd = false } = {}) {
   const steps = STAGES.map((name, index) => `<li><strong>${index + 1}. ${esc(STAGE_PLAIN[name])}</strong><small class="muted">${esc(title(name))}</small></li>`).join("");
-  return `<section class="card a4-intro"><h2>Build an agent</h2>
-    <p class="first-use-lead">Say what the agent is for and AMC drafts it with you in four steps.</p>
+  return `<section class="card a4-intro"><h2>A4 project workflow</h2>
+    <p class="first-use-lead">Define the job, build the agent and set its rules. Review the evidence and approvals before deployment.</p>
     ${introStepperHtml()}
     <div class="row wrap">${canAdd ? '<button type="button" class="secondary" data-a4-add-person aria-expanded="false" aria-controls="a4AddPerson">Add a person</button>' : ""}
       ${creating ? "" : '<button type="button" class="secondary" data-a4-show-create>Start another project</button>'}</div>
@@ -577,9 +589,16 @@ export function previewOffHtml() {
 
 /** The demo workspace is view-only: projects need your own workspace. */
 export function demoHtml() {
-  return `<section class="card a4-start"><h3>Agent projects need your own workspace</h3><p>${esc(WHAT_IS_A_PROJECT)}</p>
-    <p>This is the view-only demo, so it cannot hold agent projects. To start one, use a workspace of your own: in an empty folder run
-    ${code("amc init")}, then ${code("amc user init")} to create your sign-in, then ${code("amc up")}, and sign in.</p></section>`;
+  return `<section class="card a4-lab">
+    <div class="a4-eyebrow">A4 Forge · Practice</div>
+    <h2>Test a reply</h2>
+    <p>This view-only demo checks fictional replies on your device. No model runs and nothing is saved.</p>
+    <div id="a4Practice" aria-busy="true">Loading practice examples…</div>
+    <details class="more-info"><summary>How do I test my own agent?</summary>
+      <p>${esc(WHAT_IS_A_PROJECT)}</p>
+      ${desktopPreview() && !windowsPreview() ? "<p>In the Studio menu, choose <strong>Open My Workspace</strong>. Then choose an industry pack on Home.</p>" : ""}
+      <p>From a terminal in an empty folder, run ${code("amc init")}, then ${code("amc user init")} to create your sign-in, then ${code("amc up")}. Sign in to open your workspace.</p>
+    </details></section>`;
 }
 
 /** An error as a sentence, the next step, and its code for the small print. */
@@ -672,6 +691,7 @@ export async function understandingIsCurrent(spec) {
  * from that project's readiness; null otherwise (STEP_NEXT then names the part).
  */
 export function releaseNext(project, readiness) {
+  if (project?.stage === "activate" && project.step === "completion_approved") return releaseOutcome(project, readiness);
   if (project?.stage !== "activate" || project.step !== "proposed" || readiness?.gates?.direction?.status !== "QUORUM_MET") return null;
   const codes = codesOf(readiness, "release_effect");
   if (codes.includes("ASSURANCE_REQUIRED")) return deploymentChecks(codes, itemOf(readiness, "release_effect"));
@@ -680,6 +700,12 @@ export function releaseNext(project, readiness) {
   if (status === "PENDING") return "Next: the project's approvers approve the release request on the Release card.";
   if (status === "QUORUM_MET") return "Next: the release request is approved; a project owner releases it on the Release card.";
   return null;
+}
+
+function releaseOutcome(project, readiness) {
+  return releaseEvidence(project, readiness).recorded
+    ? "The operator reported a successful production deployment for this cycle. Check AMC’s verification separately."
+    : "Sign-off recorded. Check this cycle’s production receipt and verification on the Release card before relying on the deployment.";
 }
 
 /** Home's "Next:" at an approval one person on a practice project gives alone (the same steps the route draws as "now"). */
@@ -703,8 +729,9 @@ export function latestProject(projects) {
 export function homeCardHtml({ projects = [], waiting = null, industryHtml = "", demo = false, start = null, latestReadiness = null, owner = "" } = {}) {
   const lead = "Pick your industry, answer plain questions, and AMC drafts the agent with you. A second person approves each step before it moves on.";
   if (demo) {
-    return `<h2 id="a4HomeTitle">Build an agent for your industry</h2><p class="first-use-lead">${esc(lead)}</p>
-      <p>This demo workspace is view-only, so it cannot hold agent projects. <a href="./a4">See how building works</a></p>`;
+    return `<h2 id="a4HomeTitle">Ready to test your own agent?</h2>
+      <p>This demo cannot hold agent projects. In your own workspace you can choose a model, record actions, compare assessments and tune the agent.${desktopPreview() && !windowsPreview()
+        ? "" : ' <a href="./a4">See how to start</a>'}</p>`;
   }
   if (isObject(waiting?.project)) {
     const { project: row, kind } = waiting;
@@ -727,10 +754,11 @@ export function homeCardHtml({ projects = [], waiting = null, industryHtml = "",
     const route = at >= 0 ? routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: `${STAGE_PLAIN[name]} (${title(name)})`,
       state: index < at ? "done" : index > at ? "todo" : state })), { label: `Where ${project.name} is` }) : "";
     const alone = state === "now" && ["proposed", "reviewed"].includes(project.step);
-    const guided = owner && project.createdByKey === owner && project.stage === "aspire" && project.revisionNo > 0 && !project.hold;
+    const guided = owner && project.createdByKey === owner && activeDraft(project) && project.revisionNo > 0;
     return `<h2 id="a4HomeTitle">Continue ${esc(project.name)}</h2>
       ${route}
       <p class="first-use-lead">${esc(project.hold ? STOPPED_NEXT.hold : state === "stop" && releaseBlocked(latestReadiness) ? STOPPED_NEXT.release
+        : state === "done" ? "Release recorded. Review the outcome, check the evidence with Score or use Tune to start another cycle."
         : releaseNext(project, latestReadiness) ?? (alone ? SELF_NEXT[project.step] : null) ?? STEP_NEXT[project.step] ?? "Open it to see what it needs next.")}</p>
       <div class="row wrap a4-home-actions"><a class="button" href="./a4Project?project=${encodeURIComponent(project.projectId ?? "")}">Continue</a>
       ${guided ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}

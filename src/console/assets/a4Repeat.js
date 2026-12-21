@@ -1,4 +1,5 @@
 import { esc } from "./a4Html.js";
+import { activeDraft } from "./a4Who.js";
 import { previewReplyRules, replyRuleLabels, textRuleNames } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -51,7 +52,7 @@ export function mountDrafts(element, owner, load) {
     list.textContent = "Looking for drafts…";
     try {
       const { projects } = await load();
-      const drafts = projects.filter(row => row.createdByKey === owner && row.stage === "aspire" && !row.hold)
+      const drafts = projects.filter(row => row.createdByKey === owner && activeDraft(row))
         .sort((a, b) => b.updatedTs - a.updatedTs);
       if (!drafts.length) {
         list.textContent = "No active drafts yet. Start with an example below.";

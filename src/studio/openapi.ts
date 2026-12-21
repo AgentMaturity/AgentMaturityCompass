@@ -115,11 +115,17 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
       get: {
         summary: "Get agent latest status",
         tags: ["Studio", "Fleet"],
-        parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
+        parameters: [
+          { name: "agentId", in: "path", required: true, schema: { type: "string" } },
+          { name: "view", in: "query", required: false, schema: { type: "string", enum: ["assessment"] },
+            description: "For a workspace reader with the exact agent ID, return the trusted assessment and comparison in place of latestRun. Agent tokens cannot request this view." },
+        ],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
           "200": jsonResponse("Agent status with latest run", "#/components/schemas/AgentSummary"),
+          "400": errJson("Invalid assessment agent ID"),
           "401": errJson("Unauthorized"),
+          "403": errJson("Insufficient scope"),
           "404": errJson("Agent not found"),
         },
       },
@@ -771,6 +777,32 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       properties: {
         agentId: { type: "string" },
+        state: { type: "string", enum: ["setup", "empty", "reported", "untrusted"], description: "Assessment view only." },
+        reason: { type: "string", enum: ["MONITOR_UNPINNED"], description: "The current monitor lacks an operator pin. No assessment is returned." },
+        latest: { type: ["object", "null"], properties: {
+          runId: { type: "string" }, ts: { type: "integer" }, level: { type: ["number", "null"], minimum: 0, maximum: 5, description: "Eligible mean of layer scores. Null when withheld." },
+          evidenceStatus: { type: "string" }, claimKind: { type: "string" }, nextStep: { type: "string" },
+          claimLabel: { type: "string", description: "Omitted with the other claim fields when the assessment withholds a proposed pass." },
+          coverage: { type: "object", description: "Counted questions with matching evidence in this verified report. Coverage alone establishes no maturity level.",
+            properties: {
+              matched: { type: "integer", minimum: 0 }, total: { type: "integer", minimum: 1 },
+              examples: { type: "array", maxItems: 3, description: "Examples of questions matched in the current verified report.", items: {
+                type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"]
+              } },
+              gap: { type: "object", description: "An included question without evidence, with the saved report's guidance.",
+                properties: { id: { type: "string" }, title: { type: "string" }, hint: { type: "string" } }, required: ["id", "title", "hint"] },
+            }, required: ["matched", "total"] },
+        } },
+        comparison: { type: ["object", "null"], properties: {
+          kind: { type: "string", enum: ["comparable", "scope", "withheld", "unavailable"] }, previousRunId: { type: "string" },
+          previousLevel: { type: "number" }, delta: { type: "number" },
+          previousMatched: { type: "integer", minimum: 0, description: "Prior count for the same scope. Can be present when maturity levels are withheld." },
+          areas: { type: "array", description: "Paired layer averages, only for comparable eligible assessments.", items: {
+            type: "object", properties: {
+              name: { type: "string" }, previous: { type: "number", minimum: 0, maximum: 5 }, current: { type: "number", minimum: 0, maximum: 5 },
+            }, required: ["name", "previous", "current"],
+          } },
+        } },
         latestRun: {
           type: ["object", "null"],
           properties: {

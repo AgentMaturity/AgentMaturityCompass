@@ -112,6 +112,7 @@ const navLink = (link) => {
   return `<a href="${esc(href)}"${id ? ` id="${esc(id)}"` : ""}${classes ? ` class="${classes}"` : ""}${hidden ? " hidden" : ""}`
     + (link.name ? ` aria-label="${esc(link.name)}"` : "")
     + ` title="${esc(desc || label)}">${icon(link.icon || "file")}<span class="nav-label">${esc(label)}</span>`
+    + (link.id === "a4NavLink" ? '<span class="nav-a4" aria-hidden="true">A4</span>' : "")
     + `${link.short ? `<span class="nav-short" aria-hidden="true">${esc(link.short)}</span>` : ""}`
     + `${desc ? `<small class="nav-desc">${esc(desc)}</small>` : ""}</a>`;
 };
@@ -265,10 +266,15 @@ export function renderTopbar(doc, me, onSignOut, agent) {
     bar.className = "topbar";
     main.insertBefore(bar, main.firstChild);
   }
+  const finder = bar.querySelector("#a4FindButton");
   const prefix = String(doc.location?.pathname || "").match(/^\/w\/([^/]+)\//)?.[1];
   const workspace = prefix ? decodeURIComponent(prefix) : "local";
   bar.innerHTML = topbarHtml({ workspace, demoMode: workspace === "demo", agent: agent || bar.dataset.agent || "default", title: pageTitle(doc) });
   if (agent) bar.dataset.agent = agent;
+  if (finder) {
+    const actions = bar.querySelector(".topbar-actions");
+    actions?.insertBefore(finder, actions.firstChild ?? null);
+  }
   bar.querySelector("#topbarStatus")?.addEventListener("click", () => toggleStatus(doc));
   syncStatus(doc);
 }

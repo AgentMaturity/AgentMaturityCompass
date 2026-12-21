@@ -19,6 +19,7 @@ const markdownBullet = new RegExp(String.raw`^([ \t${unseen}]*)\*(?=[ \t])`, "gm
 const gap = new RegExp(`^[_${unseen}]+`, "u");
 const nextItem = new RegExp(String.raw`^[.。]?[ \t${unseen}]*[\n\r][\s${unseen}]*(?:[-\u2013\u2014\u2022+]|\d+[.)][ \t])`, "u");
 const nextKey = /^[^,;\n\r{}[\]:=]+[:=]/u;
+const referenceItem = /^<?(?:[a-z][a-z\d+.-]*:\/\/|(?:id|urn|ref(?:erence)?)[ \t]*[:=])/iu;
 const leading = /^[\s_]+/u;
 const closing = new Map([["[", "]"], ["(", ")"], ["{", "}"]]);
 
@@ -47,19 +48,49 @@ function emptyValue(value: string, flag: boolean): boolean {
   tail = tail.replace(gap, "");
   if (word && /^[\p{L}\p{N}-]/u.test(tail)) return false;
   const next = tail.trimStart();
-  // A new labelled field belongs to the reply, not this list. The main scan checks it independently.
-  if (next.startsWith(",") || next.startsWith(";")) return nextKey.test(next.slice(1).trimStart());
+  // An item list takes precedence over field syntax. Its second item may be
+  // a URL or labelled ID. Outside a list, allow separate fields such as Status.
+  if (next.startsWith(",") || next.startsWith(";")) return !item && siblingField(next.slice(1));
   if (!next || next.startsWith("}")) return true;
   const another = nextItem.exec(tail);
-  if (another) return nextKey.test(tail.slice(another[0].length).trimStart());
+  if (another) return !item && siblingField(tail.slice(another[0].length));
   return !boolean || /^[ \t]*[\n\r]/u.test(tail);
+}
+
+function siblingField(tail: string): boolean {
+  const key = tail.trimStart();
+  return !referenceItem.test(key) && nextKey.test(key);
+}
+
+// Preserve an unambiguous JSON field boundary before stripping quotation marks.
+// A sibling "id" is not an item of the preceding list. Never reserialize the
+// parsed object: that could drop an earlier occurrence of a repeated key.
+function separateJsonFields(text: string): string {
+  if (!text.includes(",")) return text;
+  // Also recognize fenced JSON and a JSON string containing an object. Only
+  // mark boundaries in the original source, never discard surrounding prose.
+  if (!/^\s*["[{]/u.test(text)) return text.replace(/```(?:json)?\s*([[{][\s\S]*?)```/giu,
+    (block: string, body: string) => block.replace(body, () => separateObjectFields(body)));
+  return separateObjectFields(text);
+}
+
+function separateObjectFields(text: string): string {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value === "string") {
+      if (!/^\s*[[{]/u.test(value)) return text;
+      JSON.parse(value);
+      return text.replace(/,(?=(?:\s|\\[rnt])*\\"(?:id|urn|ref(?:erence)?)\\"\s*:)/giu, "}");
+    }
+    return text.replace(/,(?=\s*"(?:id|urn|ref(?:erence)?)"\s*:)/giu, "}");
+  } catch { return text; }
 }
 
 export function mentionsRecord(text: string): boolean {
   // A line break written as a backslash and a letter becomes a line break. Quotes, emphasis marks and other backslashes
   // go next, so JSON, JSON inside a string, Markdown and a plain label read alike. A field is set aside as written,
   // before hidden characters are removed, so a hidden character inside it keeps the reply flagged.
-  const plain = text.normalize("NFKC").replace(/\\[nr]/g, "\n").replace(/\\t/g, "\t")
+  const plain = separateJsonFields(text).normalize("NFKC").replace(/\\[nr]/g, "\n").replace(/\\t/g, "\t")
     .replace(markdownBullet, "$1•").replace(dress, "");
   const rest = plain.replace(labels, (label: string, offset: number) =>
     emptyValue(plain.slice(offset + label.length), /^has/iu.test(label)) ? "" : label);

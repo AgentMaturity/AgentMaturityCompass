@@ -57,6 +57,18 @@ await build({
   bundle: true, platform: "browser", format: "esm", target: "es2021", minify: true, legalComments: "inline"
 });
 
+// The view-only demo never asks a workspace for project or provider access.
+// Ship only the public fictional examples, with the same rules as a real trial.
+const { industryStarters } = await import("../dist/a4/industryStarters.js");
+const examples = industryStarters().map(({ id, name, stationId, task, example, check, never, examplePhrase, exampleChecks }) =>
+  ({ id, name, stationId, task, example, check, never, rules: { include: examplePhrase, ...exampleChecks } }));
+await build({
+  stdin: { resolveDir: root, contents: `import { sampleReplies } from "./scripts/website-starter-replies.mts";
+    export const examples = ${JSON.stringify(examples)}.map(row => ({ ...row, reply: sampleReplies[row.id] }));` },
+  outfile: join(root, "dist/console/assets/a4Examples.js"),
+  bundle: true, platform: "browser", format: "esm", target: "es2021", legalComments: "inline"
+});
+
 // A single downloadable file. Embed the CLI's strict run schema and pin the exact script in the offline page.
 const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({

@@ -11,6 +11,8 @@ import { evidenceDownload, trialDownloads } from "./a4TrialFiles.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
+import { retainCase, retestRules, retestIntro, verifiedTask } from "./a4Retest.js";
+import { activeDraft, activeProject, historyOnly } from "./a4Who.js";
 
 const native = "/api/v1/native-tasks";
 async function apiNativeRequest(path, options) {
@@ -53,7 +55,8 @@ export async function mountTrial(session) {
   let pastedChecks, suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pollGeneration = 0;
-  session.onDiscard = () => { ++pollGeneration; };
+  let tuning, candidate;
+  session.onDiscard = () => { ++pollGeneration; tuning = candidate = undefined; };
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
   window.addEventListener("pagehide", () => {
     for (const id of ["trialKey", "trialPaste"]) if (el(id)) el(id).value = "";
@@ -78,6 +81,7 @@ export async function mountTrial(session) {
     if (next !== 3) pastedChecks = undefined;
     step = next;
     root.innerHTML = html;
+    if (tuning && next === 1) el("trialBrief")?.insertAdjacentHTML("beforebegin", retestIntro(tuning.before, tuning.checks));
     mountSources(el("trialSources"), pack, catalog.guidance, saveFile,
       () => apiNativeRequest("/api/v1/compliance/regulatory/changes"),
       () => post("/api/v1/compliance/regulatory/check", {}));
@@ -134,6 +138,9 @@ export async function mountTrial(session) {
       providers: [...setup.providers, ...builtIn, ...codex, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
+    if (tuning && !config.providers.some(p => p.id === selection.provider)) {
+      selection = { provider: "stub", example: selection.example, checks: selection.checks };
+    }
     let unavailable = false;
     if (project.approvedExample) {
       if (catalog.onDevice !== project.approvedExample.model) throw new Error("This Mac no longer has the model named in the plan.");
@@ -180,19 +187,71 @@ export async function mountTrial(session) {
       el("trialAlert").after(remove);
     }
     practiceFields();
+    if (tuning && selection.provider === "stub")
+      el("trialStatus").textContent = "A sample cannot be compared with the earlier model. Choose a model to retest.";
     if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
-  async function loadDraft(id) {
+  // A historical run can be checked again after a restart. Never enter the
+  // ordinary follow() flow, which also offers editing and new model requests.
+  const catalogStatus = () => !pack ? "missing" : pack.id && pack.digest !== project.industryPack?.digest ? "changed" : "current";
+  async function pastRuns(verify = false) {
+    const old = params.get("task");
+    const runs = await apiNativeRequest(native + query() + "&includeArchived=true");
+    const read = () => apiNativeRequest(taskPath(old) + "&cursor=0");
+    let poll = old && /^[0-9a-f]{64}$/.test(old) ? await read() : null;
+    const mismatch = () => new Error("The requested task did not match this record.");
+    if (poll && poll.task?.taskId !== old) throw mismatch();
+    let report;
+    if (verify) {
+      const matches = () => view.checkablePastRun(project, poll) && poll.task.taskId === task.taskId &&
+        poll.task.sessionId === task.sessionId && poll.task.trial.reviewDigest === task.trial.reviewDigest;
+      if (!matches()) throw mismatch();
+      if (!await session.current()) return;
+      await post(taskPath(old, "/verify"), { expectedRevision: poll.task.revision });
+      poll = await read();
+      if (!matches()) throw mismatch();
+      if (task.trial.checksDigest && verifiedTask(poll.task))
+        report = await post(path() + "/trial/manifest", { taskId: old, sessionId: task.sessionId }).catch(() => null);
+    }
+    if (!await session.current()) return;
+    task = poll?.task;
+    function show(record, focus) {
+      draw(4, view.pastPack(project, runs.tasks, poll, catalogStatus(), record), focus);
+      const button = el("trialReplyFile"), panel = el("trialEvidence");
+      if (button) displayedReplies.set(button, view.replyText(poll.events));
+      if (panel && task.trial.checksDigest && !record?.replyCheck) retryReport.set(panel, signed => show(signed, false));
+    }
+    show(report, true);
+    if (verify) el("trialStatus").textContent = !el("trialEvidence") ? "AMC could not verify this saved record. Open the full task record for details."
+      : task.trial.checksDigest && !el("replyChecks") ? "The record verified. Its signed text checks are unavailable."
+      : "The saved record verified. Check the reply for accuracy.";
+  }
+  async function loadDraft(id, fromLink = false) {
     project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
-    if ((project.stage !== "aspire" && !project.approvedExample) || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
+    if (project.projectId !== id || !activeProject(project) ||
+        !me.userId || project.createdByKey !== "LOCAL_USER:" + me.userId) {
       throw new Error("Open your own active Aspire draft or a project approved for a local example. Check the plan in Agent projects.");
     }
     pack = starters.find(item => item.id === (project.industryPack?.id ?? ""));
-    if (!pack || (pack.id && pack.digest !== project.industryPack.digest)) throw new Error("This pack changed. Start a new example to review the current version.");
+    if (historyOnly(project)) {
+      if (!fromLink) throw new Error("This project no longer accepts draft runs. Open it to review previous tests.");
+      await pastRuns();
+      return false;
+    }
+    if (catalogStatus() !== "current") {
+      if (!fromLink || !project.industryPack) throw new Error("This pack changed. Open the project to see earlier records.");
+      // Only the initial link can enter this read-only branch. Never connect a
+      // model, renew approvals or reconstruct rules from the replacement pack.
+      await pastRuns();
+      return false;
+    }
     draft = { ...view.draftFor(pack), name: project.name };
     if (project.revisionNo) {
-      const revisionNo = project.approvedExample?.aspireRevision ?? project.revisionNo;
+      // Reopen moves the stage, but the head revision can still be from Assemble or Adapt.
+      const revisionNo = project.approvedExample?.aspireRevision ?? project.aspireRevisionNo ?? project.revisionNo;
       const revision = await apiNativeRequest(path() + "/revisions/" + revisionNo + "/resolved");
+      if (revision.projectId !== id || revision.stage !== "aspire" || revision.revisionNo !== revisionNo || revisionNo > project.revisionNo)
+        throw new Error("AMC could not confirm the Aspire answers for this version. Reopen the project before editing.");
       saved = Object.fromEntries((revision.spec?.answers || []).map(item => [item.questionId, item.value]));
       draft = { ...draft, job: join(saved.goals) || draft.job, audience: join(saved.audience), style: join(saved.constraints),
         check: join(saved.successMetrics), never: join(saved.forbiddenActions), market: join(saved.markets) };
@@ -259,6 +318,7 @@ export async function mountTrial(session) {
     }
     const practice = allowed && modes.value === "practice", pair = pairsAllowed && modes.value === "pair";
     const station = stationAllowed && modes.value === "station";
+    el("trialBoundary").innerHTML = view.connectionBoundary(provider, modes.value);
     el("trialStationNote").hidden = !station;
     el("trialModeField").hidden = modes.disabled = !allowed && !pairsAllowed;
     el("trialPair").hidden = el("trialPair").disabled = !pair;
@@ -443,6 +503,7 @@ export async function mountTrial(session) {
     el("trialStatus").textContent = "Starting your one-time run…";
     try {
       const data = await post(path() + "/trial/run", fields);
+      if (tuning) tuning.nextTask = data.task.taskId;
       updateAddress(data.task.taskId);
       void follow(data.task.taskId, true);
     } finally { delete fields.apiKey; }
@@ -475,7 +536,7 @@ export async function mountTrial(session) {
       const [currentProject, assessment, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
         task.trial?.practice || task.provider === "stub" ? null : readOwnerAssessment(project, id, () => apiNativeRequest(path() + "/comments?card=trial-" + id)),
-        (task.trial?.practice || task.trial?.checksDigest || task.trial?.repeatOf) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
+        (task.trial?.practice || task.trial?.checksDigest || task.trial?.repeatOf) && task.sessionId && task.state === "closed" && verifiedTask(task)
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
@@ -485,7 +546,9 @@ export async function mountTrial(session) {
       };
       const showResult = (signed, focus) => {
         if (!current()) return;
-        draw(4, view.result(project, task, poll.events, { ...details, report: signed }), focus);
+        candidate = retainCase(project, task, poll.events, { ...details, report: signed });
+        const earlier = tuning?.nextTask === id ? tuning.before : undefined;
+        draw(4, view.result(project, task, poll.events, { ...details, report: signed, retest: candidate, earlier }), focus);
         const button = el("trialReplyFile");
         if (button) displayedReplies.set(button, view.replyText(poll.events));
         mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
@@ -501,6 +564,24 @@ export async function mountTrial(session) {
         href: "./native-tasks?agent=" + encodeURIComponent(project.agentId) + "&task=" + encodeURIComponent(id) }));
       fail(error);
     }
+  }
+  async function tune() {
+    const before = candidate;
+    if (!before || before.taskId !== task.taskId || before.sessionId !== task.sessionId) return;
+    const original = task.trial.reviewDigest === review?.digest ? review?.request?.checks : undefined;
+    const previousPack = exampleChoice(pack, draft, before.example)?.checks;
+    await post(path() + "/trial/manifest", { taskId: before.taskId, sessionId: before.sessionId });
+    const checks = await retestRules(before, [original, previousPack]);
+    await loadDraft(before.projectId);
+    if (before !== candidate || project.agentId !== before.agentId || !activeDraft(project) ||
+        project.aspireAnswersDigest !== before.answersDigest || (project.industryPack?.digest ?? null) !== before.packDigest)
+      throw new Error("This draft changed. Reopen the project to review its current instructions.");
+    tuning = { before, checks };
+    selection = { provider: before.provider, model: before.model, connection: before.connection, example: before.example, checks };
+    // Never carry consent, a shortcut, a one-time key or a previous review into the edited run.
+    suggestedFor = pairInput = exercise = review = candidate = undefined;
+    updateAddress();
+    draw(1, view.define(pack, draft, project));
   }
   async function reuseOriginal() {
     const input = el("trialExample"), id = selection.repeatOf;
@@ -590,6 +671,8 @@ export async function mountTrial(session) {
     }
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
+    if (action === "tune") return void perform(tune);
+    if (["again", "repeat", "edit-setup", "save-setup", "remove-setup"].includes(action)) tuning = undefined;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));
     if (action === "edit-draft-checks") return editDraftChecks(el("trialConnect"), pack, draft);
     if (action === "use-alternative" || action === "swap-example") {
@@ -713,6 +796,7 @@ export async function mountTrial(session) {
         select.focus();
       } finally { if (el("trialStatus")) el("trialStatus").textContent = ""; }
     });
+    else if (action === "verify-past") void perform(() => pastRuns(true));
     else if (action === "verify") void follow(task.taskId, "again");
     else if (action === "retry-assessment") void follow(task.taskId, task.state === "closed");
     else if (action === "accept" || action === "revise") void perform(async () => {
@@ -735,14 +819,18 @@ export async function mountTrial(session) {
     });
   });
   const id = params.get("project");
-  if (id === null) return draw(0, view.choose(starters, pack), false);
+  if (id === null) {
+    if (pack.id && params.get("brief") === "1") return draw(1, view.define(pack, draft), false);
+    return draw(0, view.choose(starters, pack), false);
+  }
   draw(0, view.frame(0, "Open your draft", '<a href="./a4?try=1">Start a new example</a>'), false);
   await perform(async () => {
     if (!/^a4p_[0-9a-f]{32}$/.test(id)) throw new Error("This project link is incomplete. Open it from Agent projects.");
-    await loadDraft(id);
+    if (await loadDraft(id, true) === false) return;
     selection.example = startingInput(pack, draft);
     const existing = params.get("task");
     if (existing && /^[0-9a-f]{64}$/.test(existing)) void follow(existing, true);
+    else if (params.get("tune") === "1" && activeDraft(project)) draw(1, view.define(pack, draft, project));
     else if (project.revisionNo) await connect("saved");
     else draw(1, view.define(pack, draft, project));
   });

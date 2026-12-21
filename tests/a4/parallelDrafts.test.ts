@@ -441,7 +441,9 @@ async function runCodexFixturePair(f: Fixture, secondExample: string) {
 
 zipTest.each([
   { example: "Fictional office electricity report.", id: "evh:office_a_energy_use_may_june", privatePrefix: "evh:office_a" },
-  { example: "Fictional nested reference list.", id: "office_b", privatePrefix: "office_b" }
+  { example: "Fictional nested reference list.", id: "office_b", privatePrefix: "office_b" },
+  { example: "Fictional item with a label.", id: "id: office_a", privatePrefix: "office_a" },
+  { example: "Fictional second item after punctuation.", id: "id: office_b", privatePrefix: "office_b" }
 ])("an AMC evidence ID keeps the replies separate without wording checks for $example", async ({ example, id, privatePrefix }) => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {

@@ -153,7 +153,7 @@ describe("every console page with a nav reaches the shell", () => {
 describe("app.js shows the Unified Clarity banner only with content", () => {
   test("refreshUnifiedBanner unhides the banner on each of its three content paths", () => {
     const app = readFileSync("src/console/assets/app.js", "utf8");
-    const body = app.match(/async function refreshUnifiedBanner\(\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    const body = app.match(/async function refreshUnifiedBanner\(assessment\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(body).toContain("Unified Clarity (Offline Snapshot)");
     expect(body.match(/bannerEl\.hidden = false;/g) ?? []).toHaveLength(3);
     // Each unhide sits right after a content write.
@@ -188,7 +188,8 @@ describe("canonical navigation", () => {
     expect(html).toContain('<span class="nav-label">More</span></summary><div class="more-panel"><input type="search" class="more-filter"');
     expect(html).toContain('<div class="more-group"><p class="nav-section">Rules and limits</p>');
     for (const heading of ["Rules and limits", "Scores and reports", "Watch and review", "Teams and many agents", "Workspace"]) expect(html).toContain(`<p class="nav-section">${heading}</p>`);
-    expect(html).not.toMatch(/>Login|>A4<|>Native Tasks</);
+    expect(html).not.toMatch(/>Login|class="nav-label">A4<|>Native Tasks</);
+    expect(html).toContain('>Build an agent</span><span class="nav-a4" aria-hidden="true">A4</span>');
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
@@ -352,9 +353,13 @@ describe("renderTopbar", () => {
     doc.location.pathname = "/w/demo/console/home";
     pageWithNav(doc, ["./home"]);
     draw(doc, null, undefined, "bot-1");
+    const finder = doc.createElement("button");
+    finder.setAttribute("id", "a4FindButton");
+    doc.querySelector(".topbar-actions")!.appendChild(finder);
     draw(doc, { username: "a" }, () => undefined);
     const bars = doc.querySelectorAll(".topbar");
     expect(bars).toHaveLength(1);
+    expect(bars[0]!.querySelector("#a4FindButton")).toBe(finder);
     expect(bars[0]!.dataset.agent).toBe("bot-1");
     expect(bars[0]!.querySelector("#topbarPrimaryAction")!.getAttribute("href")).toContain("agent=bot-1");
   });

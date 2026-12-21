@@ -6,6 +6,7 @@ import "./focusableScroll.js";
 import { reloadWhenRestored } from "./consoleRefresh.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainErrorText } from "./plainError.js";
+import { desktopPreview, windowsPreview } from "./a4Html.js";
 
 // A cancelled WebKit request can reject just before pagehide. Wait for that event
 // before checking connectivity and group simultaneous failures into one health read.
@@ -122,6 +123,8 @@ export function getCurrentUser() {
 
 /** The one visible line a page shows when it greys out at least one control; the hover title alone went unseen. */
 export function roleGateNoteText(me) {
+  if (me?.userId === "local-demo" && desktopPreview() && !windowsPreview())
+    return "View-only demo. Choose Studio → Open My Workspace to use your own agents.";
   return me?.userId === "local-demo"
     ? "View-only demo. To use this, start your own workspace: run amc up in a terminal."
     : `Your role (${(me?.roles || []).join(", ")}) cannot use the greyed-out controls on this page.`;
@@ -265,7 +268,7 @@ async function requestOnce(path, options) {
     throw new ConsoleApiError(typeof parsed.error === "string" ? parsed.error : `HTTP ${response.status}`,
       response.status, typeof parsed.code === "string" ? parsed.code : "HTTP_ERROR", parsed);
   }
-  recordClaims(parsed);
+  recordClaims(parsed, path);
   return {
     ok: true,
     status: response.status,
@@ -287,14 +290,14 @@ export function onClaims(listener) {
   claimListeners.add(listener);
 }
 
-function recordClaims(body) {
+function recordClaims(body, path) {
   if (!body || typeof body !== "object" || claimListeners.size === 0) return;
   const claims = typeof body.claimKind === "string" ? [body] : [];
   const holder = body.data && typeof body.data === "object" ? body.data : body;
   for (const value of Object.values(holder)) {
     if (Array.isArray(value)) claims.push(...value.map((item) => item?.claim).filter((claim) => typeof claim?.claimKind === "string"));
   }
-  if (claims.length > 0) for (const listener of claimListeners) listener(claims);
+  if (claims.length > 0) for (const listener of claimListeners) listener(claims, path);
 }
 
 export async function firstOwnerStatus() {
@@ -354,6 +357,7 @@ export async function whoami() {
   });
   const body = typeof document === "undefined" ? null : document.body;
   state.me = result.ok ? result.data : null;
+  if (body && state.me?.userId === "local-demo" && state.me.a4Preview !== true) document.getElementById?.("a4NavLink")?.setAttribute("hidden", "");
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
   // Standalone pages such as A4 use the shared session client without loading app.js.

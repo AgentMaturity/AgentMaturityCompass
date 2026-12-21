@@ -13,6 +13,14 @@ Start with one job you can check. For example, ask your agent to draft a reminde
 
 AMC keeps a signed project history. Each approval names the exact version someone reviewed. A person’s assessment stays labelled as self-reported. Check correctness, safety and legal requirements separately before any real use. [See what deployment involves](#deployment-boundary).
 
+## Start on Home
+
+Choose an industry pack in **A4 Forge**. For a first example, choose **Digital Health Record**. One fictional record has a consent reference and the other has none. Check that the reply asks about the right record, copies its whole ID and leaves the consent decision open.
+
+- In the desktop demo, choose **Try the example**. Edit the reply and select **Check reply**. Try **Load sample reply** and check again. The demo runs the text rules locally without a model. It saves no project or assessment. Even a copy of the input can pass a wording check.
+- As the local owner of a writable workspace, choose **Review this task** to edit the job before choosing a model. **Build an agent** also lets you write your own job. An operator can start a project with the pack. In a read-only workspace, choose **View A4 projects** to inspect existing work.
+- On Home or in A4, use **Find** to reach a project, a pack or a page available in your workspace. Press Command+K in the Mac app or Ctrl+K on Windows. Type `score` and a project name or agent ID to open its score history. In a writable workspace, builders can also use `test`, `tune` or `deploy` before a name. Use the arrow keys and Enter to open a result, or Escape to return. Save any edits first. Opening a panel starts no model run, assessment or deployment.
+
 ## First approval rules
 
 Studio normally signs the first rules during setup. If A4 Forge offers **Save these approval rules**, sign in as a workspace owner and review what will apply to everyone. Check the workspace name before you save. Your chosen pack stays selected when the page reloads.
@@ -42,6 +50,20 @@ Studio offers the text file only when the words on screen match the recorded rep
 The signed summary leaves out the example and reply text. It includes technical names and fingerprints that can reveal how you configured your agent. Check them before sharing. Give a reviewer the code through a separate channel they trust. A match confirms the signer and the contents of that summary. A reviewer can run `amc session verify-export summary.json --run-code CODE --json` with the code they received separately.
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
+
+### Test, score and tune the same agent
+
+Choose **Continue in A4 Forge** on the result. Check the agent ID, pack and version above the four actions. Use the actions in this order for a first comparison.
+
+1. **Test** opens the available example or the build session. When **Set up a separate task** is offered, it opens Run a task with the same agent ID. Review its model and permissions before starting. This separate task has no approval from the project’s example. Read the input and the exact reply. A text rule may accept “Record A-7890” when it checks for the opening “Record A”. Check unfamiliar IDs character by character. The on-screen hint looks for short letter prefixes followed by digits. It can miss errors or flag valid codes. It leaves the signed rule result unchanged.
+2. **Tune** lets you change the draft or inspect the current stage, model, tools and limits. For a controlled test, choose **Tune and retest** on a complete, verified model reply from your current Aspire draft. Change one instruction. Check the model, input, destination and rules again before sending. Each new request can count against a plan or incur a charge. Keep the result page open through the retest.
+3. Compare the replies. With the same fictional input and matching signed rules, AMC shows which rules changed and whether the model or connection labels changed. **Open earlier run** opens the previous record. If AMC cannot recover private rule wording, supply it again. Pass counts describe wording only. After the project moves past Aspire or records a release, its owner can use **Test** and **View earlier tests** when no new example is available. If the pack changed since the project was saved, **Previous runs** can still show the original authenticated replies. Choose **Check saved record** to verify a closed run after restarting Studio and recover any signed text results. This does not send another prompt. Use **Save evidence** to export the record. Start a new example to use the current pack.
+4. **Score** reads the history for this agent across projects. **Check agent maturity** on a current, verified model reply opens the same history. Opening the panel or returning to the window checks history without starting an assessment. If the profile is missing, finish the Build step of Aspire. An owner or operator in a writable workspace can choose an evidence window and select **Run assessment** to save a diagnostic. Choose **Assessment settings** to include additional lifecycle questions on governance, traceability and operations. AMC offers the last question set again while Studio supports it. Check the selected set and window before each run. Changing either one prevents a direct comparison. A pack supplies industry context and does not change scoring weights. The assessment itself makes no model request. With no accepted evidence, review **Evidence to collect**. Use **Record a task for this agent** to open the same agent, review permissions and choose an authorized task. A model reply alone cannot establish maturity. After you close and verify a task, select **Back to A4 score**. Review the previous settings, then select **Run assessment** to count new evidence.
+5. Check the date, method, evidence sources and run ID under **How AMC assessed this agent**. The evidence count shows how many included questions had a match in the verified report. Choose **What matched** to see up to three examples. If the two most recent assessments have matching scope and verified coverage, AMC shows the previous count even when the evidence still cannot support a level. A match says a question has evidence. It does not say that an answer was correct or a control was effective. Repeating the same task can leave coverage unchanged. Choose **Explore an evidence gap** for a question without a match and the guidance that was saved with the assessment. A displayed level is the average across areas on a scale of zero to five. Before showing a level, AMC rechecks the live ledger against the operator’s current trust settings and checks the saved history and claim. If a monitor pin is missing, compare the fingerprint with the one recorded at setup before running `amc trust pin-monitor` in the workspace. Choose **Check history** after resolving a trust issue. **Review layers and gaps** opens My agent. **Back to A4 score** returns to the project without starting an assessment. Improve one weak area and assess again using the same settings. **Compare by area** shows the two latest eligible results when the two most recent reports have matching scope, including the same window length, rubric and counted questions. An incomplete assessment or an intervening unsigned preview prevents comparison. Overlapping windows can contain the same observations. An increase alone cannot prove which change helped.
+6. To change work that has passed a gate, an owner can open **Tune** on the current stage. Choose an earlier stage when available. For an agent with a recorded release at Activate, choose **Model, tools or capabilities** to return to Assemble or **Operating rules or limits only** to start in Adapt if the build still matches. Give a reason without personal data, choose **Review change** and check the destination and the release ID before confirming. The earlier release stays in place. AMC refuses stale changes. Before a first release, reopening Aspire brings back the last Aspire answers. After release, use **Test → View earlier tests** to check saved replies and **Set up a separate task** to try the same agent. Follow the new stage, obtain fresh approvals and reassess the agent.
+7. **Deploy** opens the requirements for Activate. It does not send or deploy the agent. Choose **Go to release records** in Activate, then load the release, value and monitor views. Review the permissions, the exact release, approvals and target. A desktop workspace supports local testing and assessment. For deployment, start the project on the Compose or Helm installation where it will run. Expand **Deployment checks** when available to review the image and target limits. The operator applies the approved plan on the same Compose or Helm host that built the agent and records the outcome. Check whether the receipt is for staging or production in this cycle. A sign-off authorizes the next step. It does not record a deployment. The previous production release can remain active while a new candidate is in staging. Read the operator’s report alongside AMC’s check. A reachable service can be running a different release. An owner’s acknowledgement leaves expert review pending. A high score confers no permission to deploy and establishes no regulatory compliance.
+
+For automation, a signed-in workspace reader can request `GET /agents/<agentId>/status?view=assessment` using the exact agent ID. The response state is `setup`, `empty`, `untrusted` or `reported`. Treat a null level as withheld. AMC omits the claim fields if the stored result proposes a pass that the assessment cannot confirm. An untrusted response returns no assessment. The optional `MONITOR_UNPINNED` reason identifies a missing pin. A comparison marked `unavailable` omits previous levels. The ordinary status response is unchanged. A score request before the agent has a profile returns HTTP 409 with `AGENT_CONTEXT_REQUIRED`.
 
 ### Save a reply and its evidence together
 
@@ -154,7 +176,7 @@ The warning is separate from the signed text checks. An empty `evidenceRefs` lis
 
 If an older invitation now points to a marked reply, the reviewer cannot open it. Withdraw the pending request on the project page or wait for it to expire after 24 hours before requesting another review.
 
-Studio reads wording only. An empty list such as `"evidenceRefs": []` and a flag such as `"hasEvidenceRefs": false` are fine. A field can also say `null`, `none`, `n/a` or `unknown`. Studio checks for another item after an empty first item, including a second bullet or a nested list. It still checks the rest of the reply for `evh:` and other fields.
+Studio reads wording only. An empty list such as `"evidenceRefs": []` and a flag such as `"hasEvidenceRefs": false` are fine. A field can also say `null`, `none`, `n/a` or `unknown`. Studio checks for another item after an empty first item, including a second bullet, a nested list, a URL after a comma or a labelled ID after a semicolon. In a JSON object, a separate field such as `"id": "visit-4"` can follow an empty list. It still checks the rest of the reply for `evh:` and other fields.
 
 Studio can miss a reference in prose after “none”, under another name, or after a field name without a colon or equals sign, as in a table cell or under a heading. It can flag “not provided”, a value on the next line, a checkbox such as `- [ ]`, a list with several empty entries, a longer name ending in `evidenceRefs`, an abbreviation such as “EVH:” or a label copied from your input.
 
@@ -1114,14 +1136,24 @@ prepares Compose and Helm only (D-18). Neither is qualified in CI yet: Helm pass
 (`TOPOLOGY_NOT_QUALIFIED`), and Railway and Vercel stay documented but unqualified. The image is pinned by tag
 (`IMAGE_TAG_ONLY`): the bootstrap report records no digest of the image the Studio runs, so the Helm overlay leaves the
 chart's `image.digest` unset. The overlay, the plan's `topology` and `gaps` and the package README state both. Both are
-WAITING items, never blockers. The Compose overlay sets `AMC_CONTROL_CHECKPOINT_DIR` on its own named volume outside the
-workspace; the chart mounts only the workspace, so the Helm overlay cannot and the plan says so. The chart also renders
-a fixed environment list, so the Helm overlay cannot set `AMC_A4_PREVIEW=1` (`A4_PREVIEW_NOT_SET_BY_CHART`): the plan's
-deploy step sets it on the Studio container after the upgrade. Since 2026-11-14 A4 is on by default, so that step only
-matters where the container's environment sets `AMC_A4_PREVIEW=0`; the plan text is unchanged because the overlay and plan
-bytes are digest-bound into each release's records. The lease token is mounted
-as an operator-supplied secret file. The update policy is `update-policy.yaml`, signed beside it (`A4_PACKAGE`); nothing
-enforces it yet (P2-34).
+WAITING items. The Compose overlay sets `AMC_CONTROL_CHECKPOINT_DIR` on its own named volume outside the
+workspace. Since chart 0.4.1 the Helm ConfigMap sets it under `amcHomeState.mountPath`. Check that the state volume
+persists across restarts. The Compose overlay mounts the lease token as an operator-supplied secret file.
+With Helm the operator creates a separate secret for the gateway client. The chart does not mount it.
+
+**Before a Helm upgrade**, check the existing release, namespace, chart version and saved values.
+New plans use `helm upgrade` with `--reuse-values`. The prepared overlay sets only the tag, keeping the configured registry
+and repository. In these plans `image.referenceScope: chart-default` identifies the reference for the default repository.
+An existing `image.digest` takes precedence over the tag. Confirm the effective image and expected monitor fingerprint.
+Check for a new Studio pod. A new Helm revision can leave the pod unchanged. In that case arrange an approved restart.
+Verify the running image and record the observed restart time before reporting success.
+A4 is on by default. A Studio with `AMC_A4_PREVIEW=0` cannot record the receipt. Respect the operator’s decision.
+
+**Earlier Helm plans** can omit `--reuse-values`, replace the configured image repository, recommend forcing A4 on and describe an older chart.
+Studio marks those deployment steps for review and hides their copy buttons. It preserves the original signed files.
+Check the release and chart with the operator before using any old command.
+
+The package includes `update-policy.yaml` and its signature (`A4_PACKAGE`). Enforcement remains open (P2-34).
 
 `POST …/releases/:rid/deployments` (owner, owner mode) records the operator's receipt
 (`amc.a4-deployment-receipt/v1`, signed `a4-deployment-receipt`, `self_reported`): `kind` (`deploy`, or `rollback` after

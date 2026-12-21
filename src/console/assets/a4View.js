@@ -5,7 +5,7 @@ import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
 import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
-import { exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
+import { activeDraft, exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
 import { STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
 import { planDecision } from "./a4PlanStep.js";
@@ -199,6 +199,7 @@ export function renderCreateForm(open, industryHtml = "", { home = false, start 
 }
 
 /** Each project as a row: its name, its route (projectState, from its readiness when read) and Open; codes in small print. */
+/** @param {string | null} [trialOwner] Local user key allowed to open their draft. */
 export function renderProjectList(projects, readinessOf = new Map(), trialOwner = null) {
   if (projects.length === 0) return "";
   const where = (project) => routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: STAGE_PLAIN[name],
@@ -208,7 +209,7 @@ export function renderProjectList(projects, readinessOf = new Map(), trialOwner 
     <div class="a4-project-words"><a href="./a4Project?project=${encodeURIComponent(project.projectId)}"><strong>${esc(project.name)}</strong></a>
     <span class="muted">${esc(STAGE_PLAIN[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
     <small class="a4-code">${project.readiness ? `${sayCode("readinessStatus", project.readiness.status)} · ` : ""}agent <code>${esc(project.agentId)}</code> · r${esc(project.revisionNo)}</small>${holdBanner(project)}</div>
-    ${where(project)}${trialOwner && project.createdByKey === trialOwner && project.stage === "aspire" && !project.hold ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}</li>`).join("")}</ul></section>`;
+    ${where(project)}${trialOwner && project.createdByKey === trialOwner && activeDraft(project) ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}</li>`).join("")}</ul></section>`;
 }
 
 /** The page keeps the stage it opened on (a4.js); when the project is at another stage, it says so. */
@@ -329,6 +330,24 @@ export function answerText(answers, questionId) {
 const NOTES = { id: "notes", prompt: "Notes for this stage (no questions are registered for it yet)" };
 const RESTARTS = "Saving answers records a new revision, which supersedes the current revision's gates, and returns this stage to Ask; Understand, Explain and Propose then run again.";
 
+function savedAnswer(ctx, answer) {
+  return `<span title="${esc(answer.questionId)}">${esc(QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId)}</span>
+    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(answerSummary(ctx, answer))}`;
+}
+
+// The same saved revision and source labels as Ask. Draft form values never form part of this review.
+export function savedAnswersForReview(ctx) {
+  const answers = ctx.answers ?? [];
+  if (!answers.length) return "";
+  const key = answers.filter(answer => ["agent", "problem"].includes(answer.questionId));
+  const first = key.length ? key : answers.slice(0, 2);
+  const rest = answers.filter(answer => !first.includes(answer));
+  const rows = items => list(items.map(answer => `<li>${savedAnswer(ctx, answer)}</li>`), "");
+  return `<div data-saved-answers>${rows(first)}
+    ${rest.length ? `<details data-a4-open="review-saved-answers"><summary>Review ${rest.length} more saved ${rest.length === 1 ? "answer" : "answers"}</summary>${rows(rest)}</details>` : ""}
+  </div>`;
+}
+
 /**
  * Ask: unanswered questions are open fields. Answers so far are listed read-only and collapsed, carried and inferred
  * ones with Confirm (records that value, unchanged, as the user's); "Change my answers" holds their fields. Save sends
@@ -355,8 +374,7 @@ export function renderConversation(ctx) {
       ${display.help ? `<small class="a4-q-help muted" id="${helpId}">${esc(display.help)}</small>` : ""}
       <textarea name="${esc(question.id)}" rows="2"${display.help ? ` aria-describedby="${helpId}"` : ""}${lines ? " data-lines" : json ? " data-json" : ""}${display.example ? ` placeholder="${esc(display.example)}"` : ""}>${esc(lines ? answer.value.join("\n") : answerText(answers, question.id))}</textarea></label>`;
   };
-  const answerRow = (answer) => `<li><span title="${esc(answer.questionId)}">${esc(QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId)}</span>
-    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(answerSummary(ctx, answer))}${
+  const answerRow = (answer) => `<li>${savedAnswer(ctx, answer)}${
     answer.source === "user" ? "" : ` ${actionButton("Confirm", "confirm-answer", ask, `data-question="${esc(answer.questionId)}"`)}`}</li>`;
   const notMine = answers.filter((answer) => answer.source !== "user").length;
   const change = questions.filter((question) => answered.has(question.id));
@@ -380,8 +398,9 @@ export function renderConversation(ctx) {
       <details class="more-info" data-a4-open="saving"><summary>What happens when I save?</summary><p class="muted">${RESTARTS} ${IN_RECORD}</p>${ctx.exampleOffered && open.length
         ? "<p class=\"muted\">Not sure what to write? Each empty field shows an example. Use an example fills the empty fields with sample answers marked (sample), which you can change before saving.</p>" : ""}</details>
       <div class="row wrap">${actionButton("Save answers", "answers", answerDrift ? held(ANSWER_CHANGED) : ask)}${ctx.exampleOffered && open.length
-        ? ' <button type="button" class="secondary" data-a4-action="use-example">Use an example</button>' : ""}${answerDrift
-        ? ` <button type="button" class="secondary" data-a4-action="discard-answers">Discard my answer edits</button>` : ""}</div></form>
+        ? ' <button type="button" class="secondary" data-a4-action="use-example">Use an example</button>' : ""}
+        <button type="button" class="secondary" data-a4-action="discard-answers"${answerDrift ? "" : " hidden"}>Discard my answer edits</button></div>
+      <p data-answer-warning tabindex="-1" class="status-bad" hidden>Save or discard your answer edits before continuing. AMC only uses saved answers.</p></form>
     ${laterFold(ctx, "Understand and Explain", `<h4>Understand</h4>
     <label>What this stage should achieve, in your words <textarea name="understanding" rows="3" maxlength="${CONTENT_MAX}"></textarea></label>
     <p class="muted">${NO_PRODUCER} ${RETAINED}</p>

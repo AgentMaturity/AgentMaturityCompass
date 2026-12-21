@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setQuestionApplicability } from "../../src/diagnostic/questionApplicability.js";
 import { getQuestionSet } from "../../src/diagnostic/questionSets.js";
 import { handleScoreRoute } from "../../src/api/scoreRouter.js";
+import { agentAssessmentStatus } from "../../src/studio/agentAssessment.js";
 import { getPublicKeyPem } from "../../src/crypto/keys.js";
 import { setCurrentAgent } from "../../src/fleet/paths.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
@@ -52,7 +53,7 @@ function workspaceFixture(agents: readonly string[]): string {
 }
 
 async function call(workspace: string, method: "GET" | "POST", url: string, body?: Record<string, unknown>):
-  Promise<{ status: number; data: Record<string, unknown> }> {
+  Promise<{ status: number; data: Record<string, unknown>; code?: string; error?: string }> {
   const pathname = url.split("?")[0]!;
   const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(chunks), { method, url, headers: {} }) as unknown as IncomingMessage;
@@ -61,8 +62,8 @@ async function call(workspace: string, method: "GET" | "POST", url: string, body
   const res = { headersSent: false, writeHead: (code: number) => { status = code; return res; }, setHeader: () => res,
     end: (chunk?: string) => { payload += chunk ?? ""; } } as unknown as ServerResponse;
   expect(await handleScoreRoute(pathname, method, req, res, workspace)).toBe(true);
-  const parsed = JSON.parse(payload) as { data?: Record<string, unknown> };
-  return { status, data: parsed.data ?? {} };
+  const parsed = JSON.parse(payload) as { data?: Record<string, unknown>; code?: string; error?: string };
+  return { status, data: parsed.data ?? {}, code: parsed.code, error: parsed.error };
 }
 
 /** Two runs through POST /api/v1/score/run with the given body; returns their run ids. */
@@ -113,6 +114,29 @@ function expectReadsOf(reads: Awaited<ReturnType<typeof readAll>>, agentId: stri
     expect.soft(Array.isArray(reads[route]!.data.questionDeltas), `${route} question deltas`).toBe(true);
   }
 }
+
+test("scoring a new A4 project explains the missing setup without exposing a workspace path", async () => {
+  const workspace = workspaceFixture([]);
+  const result = await call(workspace, "POST", "/api/v1/score/run", { agentId: "not-built", claimMode: "auto", window: "14d" });
+  expect(result.status).toBe(409);
+  expect(result.code).toBe("AGENT_CONTEXT_REQUIRED");
+  expect(result.error).toContain("Aspire");
+  expect(result.error).not.toContain(workspace);
+});
+
+test("A4 distinguishes initial setup, an empty history and two sealed runs without accepted evidence", async () => {
+  const workspace = workspaceFixture(["alfa", "bravo"]);
+  setCurrentAgent(workspace, "bravo");
+  expect(agentAssessmentStatus(workspace, "not-built")).toMatchObject({ state: "setup", latest: null });
+  expect(agentAssessmentStatus(workspace, "alfa")).toMatchObject({ state: "empty", latest: null });
+  const [first, second] = await twoRuns(workspace, { agentId: "alfa", window: "14d", claimMode: "auto" });
+  expect(agentAssessmentStatus(workspace, "alfa")).toMatchObject({
+    agentId: "alfa", state: "reported",
+    latest: { runId: second, level: null, evidenceStatus: "INSUFFICIENT_EVIDENCE", reasons: expect.arrayContaining(["NO_ACCEPTED_EVIDENCE"]) },
+    comparison: { kind: "withheld", previousRunId: first }
+  });
+  expect(agentAssessmentStatus(workspace, "bravo")).toMatchObject({ state: "empty", latest: null });
+});
 
 test("quick scores cannot issue a partial grade for the selected agent", async () => {
   const workspace = workspaceFixture(["bravo"]);

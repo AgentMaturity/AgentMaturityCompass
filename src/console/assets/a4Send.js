@@ -35,6 +35,7 @@ export const editorActive = () => !retired && root.isConnected;
 let paused;
 export function pauseWrites() {
   if (paused || retired) return;
+  root?.dispatchEvent?.(new Event("a4-pause"));
   let resume;
   const done = new Promise(resolve => { resume = resolve; });
   paused = { done, resume };
@@ -51,6 +52,7 @@ export async function requireEditor() {
 
 export function retireEditor(refusedId) {
   retired = true;
+  root?.dispatchEvent?.(new Event("a4-retire"));
   resumeWrites();
   const unconfirmed = pending !== null || (writing !== null && writing !== refusedId);
   writing = null;

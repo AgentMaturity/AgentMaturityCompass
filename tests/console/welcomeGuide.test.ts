@@ -39,6 +39,14 @@ describe("welcome guide steps", () => {
     expect(guideStepHtml(1)).toContain('"Try a demo task"');
   });
 
+  test("How AMC works explains the A4 loop and when to withhold a claim", () => {
+    const text = GUIDE_STEPS.map(step => step.body).join(" ");
+    for (const term of ["A4", "Try the example", "Test", "Score", "Tune", "Deploy", "approval", "withhold", "fictional"]) {
+      expect.soft(text).toContain(term);
+    }
+    expect(text).not.toContain("Every action goes into");
+  });
+
   test("the glossary names the seven words", () => {
     expect(GLOSSARY.map(([term]) => term)).toEqual(["Evidence", "Claim", "Vault", "Lease", "Signed", "Freeze", "Trust label"]);
   });

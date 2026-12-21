@@ -1,6 +1,8 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, uuid } from "./a4Send.js";
 import { replyRuleLabels } from "./a4TrialChecks.js";
+import { unfamiliarIdNote } from "./a4InputIds.js";
+import { originalExample } from "./a4Repeat.js";
 
 const element = (tag, text, style) => {
   const node = document.createElement(tag);
@@ -88,6 +90,8 @@ export function mountDraftReview(panel, project, task, reload) {
       note("Text checks passed · " + checks + ". Only the check names appear here."), instruction,
       element("h5", "Input sent to the model"), element("div", view.prompt, "try-text"),
       element("h5", "Model reply"), element("div", view.reply, "try-text"), note(boundary));
+    const ids = unfamiliarIdNote(originalExample([{ kind: "user", text: view.prompt }]), view.reply);
+    if (ids) content.append(element("p", ids, "try-warn"));
     const hide = () => {
       if (panel.isConnected) {
         reset("The example was hidden for privacy.");

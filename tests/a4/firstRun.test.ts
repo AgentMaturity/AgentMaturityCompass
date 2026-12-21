@@ -30,10 +30,38 @@ describe("What to do now: one next step per screen", () => {
   test("answers carried from an earlier stage: Understand comes first", () => {
     const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble" }) }, { items: [item("ask_complete", { reasonCodes: ["CARRIED_MISSING:riskTier", "ANSWER_MISSING:capabilities"] })] }));
     expect(m.act?.press).toBe("understand");
+    expect(m.act?.label).toBe("Bring in earlier answers");
+  });
+  test("the first buttons tell a new owner what they will create or confirm", () => {
+    for (const [view, label, action] of [
+      [ctx(), "Summarize my answers", "understand"],
+      [ctx({ understandingCurrent: true }), "Confirm summary", "confirm"],
+      [ctx({ project: project({ step: "understood" }) }), "Explain the choices", "explain"],
+      [ctx({ project: project({ step: "explained" }) }), "Draft the plan", "propose"]
+    ] as const) {
+      const html = start.renderStartHere(view as never);
+      const button = html.match(/<button[^>]*class="a4-primary"[^>]*>[^<]+<\/button>/)?.[0] ?? "";
+      expect.soft(button).toContain(`>${label}</button>`);
+      expect.soft(button).toContain(action);
+    }
   });
   test("an understanding of the current answers is confirmed, even after a reload", () => {
     expect(move(ctx({ understandingCurrent: true })).act?.press).toBe("confirm");
     expect(move(ctx()).act?.press).toBe("understand");
+  });
+  test("a summary for confirmation includes the saved answers and their source, including after reopening", () => {
+    const answers = [{ questionId: "agent", value: "Clinic <script>answer()</script>", source: "user" },
+      { questionId: "problem", value: "Check ticket 8", source: "carried" }];
+    const render = (over: Ctx) => start.renderStartHere(ctx({ answers, ...over }) as never);
+    const summary = render({ understandingCurrent: true });
+    expect.soft(summary).toContain("data-saved-answers");
+    expect.soft(summary).toContain("Clinic &lt;script&gt;");
+    expect.soft(summary).toContain("Check ticket 8");
+    expect.soft(summary).toContain('title="carried"');
+    expect.soft(summary).not.toContain("<script>");
+    expect.soft(render({ reflection: { headSeq: 3 } })).toContain("data-saved-answers");
+    expect.soft(render({})).not.toContain("data-saved-answers");
+    expect.soft(render({ understandingCurrent: true, project: project({ hold: true }) })).not.toContain("data-saved-answers");
   });
   test("each later step names its own button", () => {
     expect(move(ctx({ project: project({ step: "understood" }) })).act?.press).toBe("explain");

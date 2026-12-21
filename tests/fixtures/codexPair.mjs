@@ -24,6 +24,8 @@ export function codexTrialTransport(workspace) {
       ? "Electricity use fell by 15 kWh.\nEvidenceRef: evh:office_a_energy_use_may_june"
       : input.includes("Fictional empty reference list.") ? '{"content":"Third fictional draft.","evidenceRefs":[]}'
       : input.includes("Fictional nested reference list.") ? '{"content":"Fourth fictional draft.","evidenceRefs":[[],["office_b"]]}'
+      : input.includes("Fictional item with a label.") ? "Fifth fictional draft.\nEvidenceRefs:\n- none\n- id: office_a"
+      : input.includes("Fictional second item after punctuation.") ? "Sixth fictional draft.\nEvidenceRefs: none; id: office_b"
       : input.includes("Draft a notice.") ? "First fictional draft." : "Second fictional checklist.";
     const events = [
       { type: "thread.started", thread_id: "fixture" },

@@ -36,6 +36,14 @@ export function exclusionLine(readiness, row, names) {
  * so the create form and the home card are offered only to OPERATOR or OWNER in a workspace Studio reports writable.
  */
 export const isOwner = (who) => Array.isArray(who?.roles) && who.roles.includes("OWNER");
+// A release remains live through Tune and Reopen. The trial route still permits
+// only an unreleased draft or a specifically approved local example.
+export const activeDraft = project => project?.stage === "aspire" && !project.hold && !project.approvedExample && !project.deployedReleaseId;
+export const activeProject = project => !project?.hold && ["aspire", "assemble", "adapt", "activate"].includes(project?.stage);
+// Moving past Aspire closes the draft editor. A recorded release also closes
+// it after reopening, even when the project has returned to Aspire.
+export const historyOnly = project => activeProject(project) && Boolean(project.deployedReleaseId ||
+  (project.stage !== "aspire" && !project.approvedExample));
 export const canCreate = (who, options) => Array.isArray(who?.roles) && who.roles.some((role) => role === "OPERATOR" || role === "OWNER")
   && options?.workspace?.readOnly === false;
 

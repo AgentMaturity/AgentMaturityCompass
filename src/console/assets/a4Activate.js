@@ -186,15 +186,23 @@ function renderRelease(ctx) {
 }
 
 /**
- * The prepared plan (signed a4-deployment-plan), each command with a copy button; the lease secret is a placeholder. Once
+ * Keep each signed command intact. Earlier Helm upgrades dropped saved values and forced A4 on. Once
  * the release's recorded rollback target was rolled back, the rollback steps (which re-pin it) are marked superseded and
  * lose their copy buttons: the rollback preview says what runs instead (Compose's base file; no Helm command).
  */
 function planSteps(plan, release) {
   if (!isObject(plan)) return "<p class=\"muted\">The signed plan could not be read.</p>";
   const superseded = (step) => step.phase === "rollback" && release.rollbackTargetRolledBack === true;
-  return `${table(["Phase", "Command", "Note"], list(plan.steps).map((step) => [`<code>${esc(step.phase)}</code>`,
+  const steps = list(plan.steps);
+  const outdated = step => plan.target === "helm" && step.phase === "deploy" && typeof step.command === "string" &&
+    ((step.command.includes(" upgrade ") && !step.command.split(/\s+/).includes("--reuse-values")) || step.command.includes("AMC_A4_PREVIEW=1"));
+  const notice = steps.some(outdated) ? `<p class="status-bad"><strong>Earlier Helm instructions.</strong>
+    Keep the original record. Review the marked steps with the operator before using them. An upgrade without <code>--reuse-values</code> can drop saved settings.
+    The old overlay can replace the configured image repository. Check the registry, digest and actual restart with your operator.
+    A4 is on by default. Respect any explicit opt-out. The signed steps below are unchanged.</p>` : "";
+  return `${notice}${table(["Phase", "Command", "Note"], steps.map((step) => [`<code>${esc(step.phase)}</code>`,
     !step.command ? "<span class=\"muted\">by hand</span>" : superseded(step) ? `<code>${esc(step.command)}</code> <span class="status-bad">superseded</span>`
+      : outdated(step) ? `<code>${esc(step.command)}</code> <span class="status-bad">Review before use</span>`
       : `<code>${esc(step.command)}</code> ${copyButton(step.command)}`,
     superseded(step) ? `${esc(step.note)} <span class="muted">Release ${esc(release.rollback?.releaseId)}, the recorded rollback target, was rolled back since:
       preview the rollback for what runs instead.</span>` : esc(step.note)]), "No step.")}

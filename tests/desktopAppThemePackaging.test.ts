@@ -158,6 +158,11 @@ describe("desktop app packaging and visual identity", () => {
     expect(styles).toContain("nav.mobile-nav-open a");
     expect(app).toContain("Desktop app");
     expect(app).toContain("native WebKit");
+    expect(app).toContain("WebView2");
+    expect(app).not.toContain("Windows still launches");
+    expect(app).not.toContain("Ship proof_");
+    expect(app).not.toContain('<span class="pill ok">local demo session</span>');
+    expect(app).toContain("Test, Score, Tune and Deploy");
     expect(app).toMatch(/<!-- amc:count:assurancePacksRegistered -->[\d,]+<!-- \/amc:count --> registered assurance packs/);
     const commandCount = [...read("docs/CLI_COMMAND_INVENTORY.md").matchAll(/^\| `amc /gm)].length;
     expect(commandCount).toBeGreaterThan(0);

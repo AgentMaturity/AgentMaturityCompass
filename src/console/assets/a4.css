@@ -1,5 +1,6 @@
 /* A4 Studio (P1-58). The nav link and the home card stay absent until the preview answers; nav a sets display. */
 @import url("./a4Trial.css");
+@import url("./a4Workspace.css");
 body[data-a4-checking] :is(#a4Notice, #claimStrip), #app[hidden],
 #a4NavLink[hidden], #a4HomeCard[hidden] { display: none !important; }
 .a4-cards { display: grid; gap: 14px; }

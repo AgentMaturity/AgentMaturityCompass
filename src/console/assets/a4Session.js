@@ -1,7 +1,7 @@
 import { apiGet, navigationPending, navigationVersion, waitForPage } from "./api.js";
 import { me, notice, pauseWrites, resumeWrites, retireEditor, root as app, setClaimSink, setShowClaims, showClaims } from "./a4Send.js";
 
-function sameSession(active) {
+export function sameSession(active) {
   return Boolean(me?.userId && active?.userId === me.userId &&
     active.workspaceId === me.workspaceId && me.nativeCsrfToken && active.nativeCsrfToken === me.nativeCsrfToken &&
     Array.isArray(active.roles) && Array.isArray(me.roles) &&

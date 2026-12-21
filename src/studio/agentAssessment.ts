@@ -1,0 +1,130 @@
+import { relative, sep } from "node:path";
+import { storedRunClaim } from "../claims/claimEligibilityService.js";
+import { claimFields } from "../claims/eligibility/render.js";
+import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
+import { scoredQuestions } from "../diagnostic/questionApplicability.js";
+import { getAgentPaths } from "../fleet/paths.js";
+import { latestAnchoredAssessments } from "../governor/runTrust.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import type { DiagnosticReport } from "../types.js";
+import { containedExists } from "../utils/containedFs.js";
+import { canonicalize } from "../utils/json.js";
+
+// Reconcile the signed coverage fraction with its underlying rows. Never recalculate an
+// old report against the current question bank or expose event IDs and exclusion reasons.
+function questionCoverage(report: DiagnosticReport, now: number) {
+  const scope = report.questionApplicability, scores = report.questionScores;
+  if (report.status !== "VALID" || !report.verificationPassed || report.trustBoundaryViolated !== false
+    || report.importProvenance || report.windowEndTs > now || !scope || scope.status === "over_limit"
+    || !scores?.length || scores.length !== report.questionSet?.questionCount) return;
+  const ids = new Set(scores.map(row => row.questionId));
+  if (ids.size !== scores.length || scope.notApplicable.some(row => !ids.has(row.questionId))) return;
+  const included = scoredQuestions(scores.map(row => ({ id: row.questionId, evidence: row.evidenceEventIds })), scope);
+  const total = included.length;
+  if (!total || total + scope.notApplicable.length !== scores.length || !included.every(row => Array.isArray(row.evidence))) return;
+  const matched = included.filter(row => row.evidence.length > 0).length;
+  if (Number((matched / total).toFixed(4)) !== report.evidenceCoverage) return;
+  const detail = report.questionExplainability;
+  const details = detail?.runId === report.runId && detail.agentId === report.agentId ? detail.rows : [];
+  const first = included.find(row => row.evidence.length === 0);
+  const gap = first && details.find(row => row.questionId === first.id && !row.acceptedEvidenceIds.length);
+  const examples = included.filter(row => row.evidence.length).slice(0, 3).flatMap(row => {
+    const source = details.find(info => info.questionId === row.id);
+    return source?.title && source.acceptedEvidenceIds.length === row.evidence.length
+      && source.acceptedEvidenceIds.every(id => row.evidence.includes(id)) ? [{ id: row.id, title: source.title }] : [];
+  });
+  return { matched, total, ...(examples.length ? { examples } : {}),
+    ...(gap ? { gap: { id: gap.questionId, title: gap.title, hint: gap.repairHint } } : {}) };
+}
+
+function assessment(workspace: string, report: DiagnosticReport, now: number) {
+  const readiness = evaluateDiagnosticEvidenceReadiness(report);
+  const claim = storedRunClaim(workspace, report, now);
+  const { claimKind, statusDimensions, eligibleLevel } = claim;
+  const level = readiness.claimEligible && readiness.status === "READY" && report.status === "VALID"
+    && report.verificationPassed === true && report.trustBoundaryViolated === false
+    && (claimKind === "observed" || claimKind === "independently_reviewed")
+    && statusDimensions.result === "pass" && statusDimensions.evidence === "sufficient"
+    && report.windowEndTs > report.windowStartTs && report.windowEndTs <= now
+    && report.layerScores.length > 0 && report.layerScores.every(layer => Number.isFinite(layer.avgFinalLevel)
+      && layer.avgFinalLevel >= 0 && layer.avgFinalLevel <= 5)
+    && (!report.levelInputs || report.levelInputs.reported === eligibleLevel)
+    && eligibleLevel !== null && Number.isFinite(eligibleLevel) && eligibleLevel >= 0 && eligibleLevel <= 5
+    ? eligibleLevel : null;
+  const withheld = level === null && readiness.claimEligible;
+  return {
+    runId: report.runId, ts: report.ts, windowStartTs: report.windowStartTs, windowEndTs: report.windowEndTs,
+    method: report.methodology?.version, questions: report.questionSet?.version,
+    // A stored diagnostic may propose a pass even when its level inputs are inconsistent.
+    // Keep the canonical label unchanged where applicable. Never attach that pass to a withheld level.
+    ...(level === null && statusDimensions.result === "pass" ? {} : claimFields(claim)),
+    level, evidenceStatus: readiness.status, reasons: readiness.reasonCodes,
+    label: withheld ? "Level withheld" : readiness.label,
+    nextStep: withheld ? "Check the claim details, collect fresh observations for this agent and assess again."
+      : report.trustBoundaryViolated ? "Resolve the trust boundary finding and reassess this agent." : readiness.nextStep,
+    activity: report.recordedActivity, evidence: report.evidenceTierCounts, coverage: questionCoverage(report, now),
+    suggestions: (level === null ? report.evidenceToCollectNext : report.prioritizedUpgradeActions)?.slice(0, 3)
+  };
+}
+
+// Reach contains all active questions, including ones excluded from layer scores.
+function exclusions(report: DiagnosticReport): string {
+  return canonicalize((report.questionApplicability?.notApplicable ?? []).map(row => row.questionId).sort());
+}
+
+// Scope is determined by the two saved reports. Reconstructing it from today's defaults could hide a rubric change.
+function sameScope(a: DiagnosticReport, b: DiagnosticReport): boolean {
+  return a.agentId === b.agentId && a.runId !== b.runId && a.ts > b.ts
+    && a.windowEndTs - a.windowStartTs === b.windowEndTs - b.windowStartTs
+    && a.targetProfileId === b.targetProfileId
+    && a.layerScores.length === b.layerScores.length
+    && a.layerScores.every((layer, i) => !!layer.layerName && layer.layerName === b.layerScores[i]?.layerName)
+    && new Set(a.layerScores.map(layer => layer.layerName)).size === a.layerScores.length
+    && !!a.methodology?.hash && a.methodology.hash === b.methodology?.hash
+    && a.methodology.amcVersion === b.methodology.amcVersion && a.methodology.version === b.methodology.version
+    && !!a.questionSet?.version && a.questionSet.version === b.questionSet?.version
+    && exclusions(a) === exclusions(b)
+    && a.levelInputs?.schema === "amc.level-inputs/v1" && b.levelInputs?.schema === a.levelInputs.schema
+    && a.levelInputs.reach.length > 0 && canonicalize(a.levelInputs.reach) === canonicalize(b.levelInputs.reach);
+}
+
+function compare(workspace: string, current: DiagnosticReport, prior: DiagnosticReport, latest: ReturnType<typeof assessment>, now: number) {
+  const previousRunId = prior.runId;
+  const previous = assessment(workspace, prior, now);
+  const previousLevel = previous.level, level = latest.level;
+  const comparable = sameScope(current, prior);
+  // The number of questions with evidence is useful before either assessment
+  // can support a level. Never include a prior level or a delta in that case.
+  const counts = comparable && latest.coverage && previous.coverage && latest.coverage.total === previous.coverage.total
+    && [latest, previous].every(row => ["READY", "INSUFFICIENT_EVIDENCE", "LIMITED"].includes(row.evidenceStatus))
+    ? { previousMatched: previous.coverage.matched } : {};
+  if (level === null || previousLevel === null) return { kind: "withheld", previousRunId, ...counts };
+  if (!comparable) return { kind: "scope", previousRunId };
+  const areas = current.layerScores.map((layer, i) => ({
+    name: layer.layerName, previous: prior.layerScores[i]!.avgFinalLevel, current: layer.avgFinalLevel
+  }));
+  return { kind: "comparable", previousRunId, previousLevel, delta: level - previousLevel, areas, ...counts };
+}
+
+/** Workspace-only summary. Never use the unverified display history as an assessment. */
+export function agentAssessmentStatus(workspace: string, agentId: string) {
+  const unavailable = (state: "setup" | "empty" | "untrusted") => ({ agentId, state, latest: null, comparison: null });
+  try {
+    const paths = getAgentPaths(workspace, agentId);
+    if (paths.agentId !== agentId) return unavailable("untrusted");
+    if (!containedExists(workspace, relative(workspace, paths.contextGraph).split(sep).join("/"))) return unavailable("setup");
+    const { current, prior, interrupted } = latestAnchoredAssessments(workspace, agentId);
+    if (!current) return unavailable("empty");
+    // A valid saved report cannot say whether the operator still trusts the live store.
+    const verdict = verifyLedgerForIssuance(workspace);
+    if (!verdict.ok) return verdict.notClean === "monitor-key-not-pinned"
+      ? { ...unavailable("untrusted"), reason: "MONITOR_UNPINNED" } : unavailable("untrusted");
+    const now = Date.now(), latest = assessment(workspace, current, now);
+    const comparison = interrupted ? { kind: "unavailable" }
+      : prior ? compare(workspace, current, prior, latest, now) : null;
+    return { agentId, state: "reported", latest, comparison };
+  } catch {
+    // A missing, altered or foreign run must never reveal an older result in its place.
+    return unavailable("untrusted");
+  }
+}

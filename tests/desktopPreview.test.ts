@@ -451,7 +451,7 @@ if (app && process.platform === "darwin") test("bundled AMC can start, sign, res
       await click("Try another run");
       await page.locator("#trialProvider").selectOption("ondevice");
       const { checkStationExercise } = await import("./helpers/stationBrowser.js");
-      await checkStationExercise(page, snap);
+      await checkStationExercise(page, snap, false, pin);
     }
     if (process.env.AMC_A4_LLAMA_MODEL) {
       if (!process.env.AMC_PREVIEW_TRY_BUNDLED) await click("Try another run");

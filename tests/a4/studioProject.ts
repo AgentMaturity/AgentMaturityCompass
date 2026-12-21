@@ -6,7 +6,7 @@ import type { Page, expect as matcher } from "@playwright/test";
 import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
 import type { Journey } from "./a4Journey.js";
 
-export async function studioProject(journey: Journey, card: string, inspect: (page: Page, check: typeof matcher) => Promise<void>,
+export async function studioProject(journey: Journey, card: string | null, inspect: (page: Page, check: typeof matcher) => Promise<void>,
   login: "alice" | "bob" | "a4-owner" = "alice") {
   const { chromium, webkit, expect: verify } = await import("@playwright/test");
   const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
@@ -23,8 +23,9 @@ export async function studioProject(journey: Journey, card: string, inspect: (pa
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
-      await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + "&card=" + encodeURIComponent(card) + jump);
-      await verify(page.locator(`[data-card="${card}"]`)).toBeVisible({ timeout: 15_000 });
+      const detail = card ? "&card=" + encodeURIComponent(card) + jump : "";
+      await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + detail);
+      await verify(page.locator(card ? `[data-card="${card}"]` : ".a4-tools")).toBeVisible({ timeout: 15_000 });
       await inspect(page, verify);
       verify(errors).toEqual([]);
     } finally { await browser.close(); }

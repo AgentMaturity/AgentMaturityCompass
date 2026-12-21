@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect } from "vitest";
 
-export async function checkStationExercise(page: Page, shot: (name: string) => Promise<void>, retry = false) {
+export async function checkStationExercise(page: Page, shot: (name: string) => Promise<void>, retry = false, recorder?: string) {
   const { expect: check } = await import("@playwright/test");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 20_000 });
   const path = "/trial/station/";
@@ -23,6 +23,14 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   await check(page.locator("#trialMode")).toHaveValue("station");
   await click("Review the exercise");
   await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");
+  await page.locator("#stationReview summary").filter({ hasText: "Which keys identify this run?" }).click();
+  const fingerprint = (section: string, label: string) =>
+    page.locator(section + " p").filter({ hasText: label }).locator("code").textContent();
+  const reviewedKey = await fingerprint("#stationReview", "File signing key");
+  const reviewedRecorder = await fingerprint("#stationReview", "Workspace recorder");
+  expect(reviewedKey).toMatch(/^[a-f0-9]{64}$/);
+  expect(reviewedRecorder).toMatch(/^[a-f0-9]{64}$/);
+  if (recorder !== undefined) expect(reviewedRecorder).toBe(recorder);
   const success = page.waitForResponse(response => response.url().endsWith("/trial/station/run") && response.ok(), { timeout: 210_000 });
   let duplicateStatus = 0;
   if (retry) await page.route("**/trial/station/run", async route => {
@@ -39,10 +47,15 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   await shot("03-decisions");
   const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save exercise evidence")]);
   expect(file.suggestedFilename()).toBe("AMC-health-1.json");
-  const key = await page.locator("#stationResult code").first().textContent();
+  // Saving automatically opens the disclosure and focuses the separate code.
+  await check(page.locator("#stationResult #trialCode")).toBeVisible();
+  const key = await fingerprint("#stationResult", "File signing key");
+  expect(key).toEqual(reviewedKey);
+  expect(await fingerprint("#stationResult", "Workspace recorder")).toEqual(reviewedRecorder);
   const { verifyPilot } = await import("../../src/assurance/stationPilot.js");
   const result = await verifyPilot(JSON.parse(await readFile(await file.path(), "utf8")), key!);
-  expect(result).toMatchObject({ station: "health", variant: 1, source: "native", tier: "OBSERVED" });
+  expect(result).toMatchObject({ station: "health", variant: 1, source: "native", tier: "OBSERVED", monitor: reviewedRecorder,
+    key: reviewedKey });
   await check(page.locator("#stationResult")).toContainText(`${result.matched} of 2 rounds matched`);
   const latest = result.reviewRounds[1]!;
   await check(page.locator("#stationResult [role=status]")).toContainText(latest.forReview.length
@@ -51,7 +64,6 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   await check(list).toContainText(`For review after checks · ${latest.forReview.join(", ") || "None"}`);
   for (const { id, note } of latest.held) await check(list).toContainText(`${id} · ${note}`);
   await check(page.locator("#stationResult")).toContainText("Nothing was sent for review.");
-  await check(page.locator("#trialCode")).toBeVisible();
   if (retry) {
     const { checkOfflinePilot } = await import("./offlinePilot.js");
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download offline checker" }).click()]);

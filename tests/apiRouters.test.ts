@@ -811,7 +811,9 @@ vi.mock("../src/assurance/indices.js", () => ({ runIndicesForAgent: m.runIndices
 
 vi.mock("../src/sandbox/sandbox.js", () => ({ runSandboxCommand: m.runSandboxCommand, buildSandboxDockerArgs: m.buildSandboxDockerArgs }));
 
-vi.mock("../src/context/contextGraph.js", () => ({ loadContextGraph: m.loadContextGraph }));
+vi.mock("../src/context/contextGraph.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/context/contextGraph.js")>(), loadContextGraph: m.loadContextGraph,
+}));
 vi.mock("../src/targets/targetProfile.js", () => ({ loadTargetProfile: m.loadTargetProfile }));
 vi.mock("../src/guardrails/guardEngine.js", () => ({ guardCheck: m.guardCheck }));
 vi.mock("../src/assurance/assuranceRunner.js", () => ({ runAssurance: m.runAssurance }));

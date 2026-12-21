@@ -204,6 +204,15 @@ nav a.active .icon {
   color: var(--accent);
 }
 
+nav .nav-a4 {
+  margin-inline-start: auto;
+  color: var(--accent);
+  font: 700 12px/1 var(--mono);
+  letter-spacing: .035em;
+}
+:root[data-rail="collapsed"] nav .nav-a4 { display: none; }
+@media (max-width: 960px) { nav .nav-a4 { display: none; } }
+
 /* In the rail a link's one-line description stays in its tooltip; More shows it under the label. */
 nav > a .nav-desc,
 nav .nav-pages a .nav-desc {

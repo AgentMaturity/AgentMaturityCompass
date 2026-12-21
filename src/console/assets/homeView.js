@@ -4,22 +4,72 @@
 import { emptyState, esc, pictureCard, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { primaryActionHref, primaryActionLabel } from "./shell.js";
+import { packStartHref } from "./a4Html.js";
 
-/** The greeting and the three ways in.
- * @param {{agentId?: string, demoMode?: boolean, activation?: {integrity?: {valid: boolean}, progress?: {completed: number}} | null}} [options]
+/** A4's industry picker, plus the existing general builder, task and score shortcuts.
+ * @param {{agentId?: string, demoMode?: boolean, access?: string, activation?: {integrity?: {valid: boolean}, progress?: {completed: number}} | null}} [options]
  */
-export function homeStartHtml({ agentId = "default", demoMode = false, activation = undefined } = {}) {
+export function homeStartHtml({ agentId = "default", demoMode = false, activation = undefined, access = "owner" } = {}) {
   const first = !demoMode && activation?.integrity?.valid === true && activation.progress?.completed === 0;
-  const build = pictureCard({ id: "homeBuildTile", href: demoMode ? "./a4" : "./a4?try=1", pictureName: "build", title: "Build an agent", line: "Choose an example, set limits and try it." });
+  const operator = access === "operator";
+  const examples = access !== "off" && (demoMode || operator || access === "owner");
+  const build = !examples && access !== "viewer" ? "" : pictureCard({ id: "homeBuildTile",
+    href: demoMode || !examples ? "./a4" : operator ? "./a4?new=1" : "./a4?try=1", pictureName: "build",
+    title: demoMode ? "Practice with A4" : examples ? "Build an agent" : "View A4 projects",
+    line: demoMode ? "Edit a fictional reply and check it." : examples ? "Choose an example or write your own job." : "Review the work and its records." });
   const run = pictureCard({ id: "homeRunTile", href: primaryActionHref(agentId), pictureName: "run",
     title: first ? "Try a sample task" : demoMode ? primaryActionLabel(true) : "Run a task",
-    line: first ? "Local stand-in. No API key needed. Review the prompt before you run it." : "Ask your agent to do something." });
-  return `<h2 id="homeGreeting">What would you like to do?</h2>
-    <p>${first ? "Start with a sample task to see what AMC records." : "Build an agent, give it a task, or see how it is doing."}</p>
+    line: first ? "Local stand-in. No API key needed." : "Ask your agent to do something." });
+  const hub = examples ? `<div class="a4-hub">
+      <div class="a4-hub-start">
+        <div class="a4-eyebrow">${icon("build", { size: 18 })} A4 Forge</div>
+        <h2 id="homeGreeting">${demoMode ? "Try an industry task" : operator ? "Start an agent project" : "Build and test an agent"}</h2>
+        <p>${demoMode ? "Edit a fictional reply and see which checks it passes. No sign-in or model needed." :
+          operator ? "Choose an industry pack to set up a project. An owner can run the guided example." :
+          "Choose a task, test your agent and tune its answers. Review evidence and approvals before deployment."}</p>
+        <div id="homeIndustry" aria-busy="true"><a href="./a4">Browse A4 projects</a></div>
+      </div>
+      <div id="homePreview" aria-live="polite"></div>
+    </div>` : '<h2 id="homeGreeting">Your workspace</h2>';
+  return `${hub}
+    <h3 class="section-title">What would you like to do?</h3>
     <div class="picture-grid">
       ${first ? run + build : build + run}
-      ${pictureCard({ id: "homeCheckTile", href: `./agent?agent=${encodeURIComponent(agentId)}`, pictureName: "check", title: "Check my agent", line: "Its score and what to fix." })}
+      ${pictureCard({ id: "homeCheckTile", href: `./agent?agent=${encodeURIComponent(agentId)}`, pictureName: "check", title: "Check my agent", line: "See its maturity score and gaps." })}
     </div>`;
+}
+
+export function homePackPreview(pack, demo, access = "owner") {
+  const href = esc(packStartHref(pack.id, demo, access === "owner"));
+  return `<div class="a4-example">
+    <div class="a4-eyebrow">${icon(pack.stationId, { size: 18 })} Fictional example</div>
+    <p class="a4-scenario">${esc(pack.task)}</p>
+    <div class="a4-quote">${esc(pack.example)}</div>
+    <a class="button" id="homePackStart" href="${href}">${demo ? "Try the example" : access === "operator" ? "Set up this pack" : "Review this task"} ${icon("send", { size: 18 })}</a>
+  </div>`;
+}
+
+// Load public examples independently of account setup. An unavailable bundle
+// leaves the normal A4 entry points usable, even on a slow first load.
+export async function mountHomePacks(home, demo, current) {
+  const holder = home.querySelector("#homeIndustry"), preview = home.querySelector("#homePreview");
+  if (!holder || !preview) return;
+  try {
+    const [{ examples }, { firstExample, packOptions }] = await Promise.all([import("./a4Examples.js"), import("./a4Practice.js")]);
+    if (!holder.isConnected) return;
+    const selected = firstExample(examples, current);
+    holder.innerHTML = `<label for="homePack">Industry pack</label>
+      <select id="homePack" aria-controls="homePreview">${packOptions(examples, selected.id)}</select>
+      ${demo ? '<span>Practice only · No records saved</span>' : '<a href="./a4">Agent projects ' + icon("send", { size: 16 }) + '</a>'}`;
+    const select = holder.querySelector("select");
+    const update = () => { preview.innerHTML = homePackPreview(firstExample(examples, select.value), demo, home.dataset.a4Access); };
+    select.addEventListener("change", update);
+    update();
+  } catch {
+    preview.textContent = "Examples could not load. Open A4 to continue.";
+  } finally {
+    holder.removeAttribute("aria-busy");
+  }
 }
 
 /**

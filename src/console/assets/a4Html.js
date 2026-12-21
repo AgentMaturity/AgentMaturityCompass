@@ -1,5 +1,12 @@
 // Small HTML helpers the A4 console renderers share, moved unchanged from a4View.js (the a4-plain split).
 
+/** Navigation only. Both Home and Find go through the same review path for a given pack. */
+export function packStartHref(packId, demo, owner) {
+  const id = encodeURIComponent(packId);
+  if (demo) return "./a4?pack=" + id;
+  return owner ? "./a4?try=1&pack=" + id + "&brief=1" : "./a4?new=1&pack=" + id;
+}
+
 export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");

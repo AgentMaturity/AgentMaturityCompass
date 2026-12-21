@@ -515,8 +515,9 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
     assertQuery(params, []);
     const { readiness, query } = evaluatedAt(headStage(state.project)); // returns no allowed/nextGate: one build-session read (buildRefusal)
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
+    const aspire = aspireSpecOf(state);
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
-      aspireAnswersDigest: answersDigestOf(aspireSpecOf(state).answers),
+      aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
       industryPack: state.chain.find(link => link.kind === "CREATED")?.body.industryPack ?? null,
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,

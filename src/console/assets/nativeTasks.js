@@ -222,7 +222,14 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     return !error;
   }
   function updateUrl(id) {
-    const url = new URL(window.location.href); url.searchParams.set("agent", selectedAgent);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tool") === "score" && url.searchParams.get("agent") !== selectedAgent) {
+      url.searchParams.delete("project");
+      url.searchParams.delete("tool");
+      document.getElementById("a4BackLink")?.remove();
+      document.documentElement.style.scrollPaddingTop = "";
+    }
+    url.searchParams.set("agent", selectedAgent);
     if (id) url.searchParams.set("task", id); else url.searchParams.delete("task");
     window.history.replaceState(null, "", url);
   }

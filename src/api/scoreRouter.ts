@@ -1,4 +1,5 @@
 import { withheldSurvey } from "../diagnostic/surveyScope.js";
+import { MissingAgentContextError } from "../context/contextGraph.js";
 import type { DiagnosticReport } from "../types.js";
 import { runHashHttpOptions } from "./runHashPublication.js";
 /**
@@ -330,7 +331,11 @@ export async function handleScoreRoute(
       recordDiagnosticScore(workspace, agentId, result, "api.score.run");
       apiSuccess(res, result, 200);
     } catch (err) {
-      scoreRouteError(res, err, 'Diagnostic run failed');
+      if (err instanceof MissingAgentContextError) {
+        apiError(res, 409, "This agent needs a profile. Complete the build step in A4 Aspire or set up the agent with amc setup.", "AGENT_CONTEXT_REQUIRED");
+      } else {
+        scoreRouteError(res, err, 'Diagnostic run failed');
+      }
     }
     return true;
   }

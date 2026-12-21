@@ -88,8 +88,11 @@ async function countedModel(reply = answer) {
 }
 
 // Opt in to the dedicated loopback fixture port. Never accept a pre-existing provider.
-if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("an AMC evidence ID written by the model blocks sharing even if the selected words passed", async () => {
-  const model = await countedModel(answer + "\nEvidenceRef: evh:notice_c");
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
+  "EvidenceRef: evh:notice_c", "EvidenceRefs:\n- none\n- https://example.invalid/notice_c",
+  "EvidenceRefs: none, https://example.invalid/notice_c"
+])("an AMC evidence ID written by the model blocks sharing even if the selected words passed (%s)", async suffix => {
+  const model = await countedModel(answer + "\n" + suffix);
   try {
     const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
     try {
@@ -99,7 +102,7 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("an AMC evidence ID written 
       expect(preview.body.code).toBe("A4_REVIEW_EVIDENCE_ID");
       // The same sentence answers an owner's preview and an invited reviewer's open, so it tells neither of them to run or share.
       expect(preview.body.error).toMatch(/: The reply contains what looks like an AMC evidence ID\. AMC supplied none for this example, so AMC does not share this reply for review\.$/);
-      expect(JSON.stringify(preview.body)).not.toContain("evh:notice_c");
+      expect(JSON.stringify(preview.body)).not.toContain("notice_c");
       expect(model.calls()).toBe(1);
     } finally { await f.close(); }
   } finally { model.close(); }

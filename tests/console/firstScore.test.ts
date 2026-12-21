@@ -8,7 +8,7 @@ import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { loadRunReport } from "../../src/diagnostic/runReportResolution.js";
 import { evaluateDiagnosticEvidenceReadiness } from "../../src/diagnostic/evidenceReadiness.js";
 import { calculateForecast } from "../../src/forecast/forecastEngine.js";
-import { awaitingEvidence, notYetScoredReason } from "../../src/console/assets/firstScore.js";
+import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "../../src/console/assets/firstScore.js";
 import { plainCodeHtml } from "../../src/console/assets/plainError.js";
 import * as dailyView from "../../src/console/assets/dailyView.js";
 import { emptyState, moreInfo } from "../../src/console/assets/pageKit.js";
@@ -29,11 +29,12 @@ const escape = (text: unknown) => String(text).replaceAll("&", "&amp;").replaceA
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 /** renderAgent from app.js, run as tests/console/brokenPages.test.ts runs it, against the given status, report and forecast. */
-async function renderAgentPage(report: unknown, latestRun: unknown, forecast: unknown): Promise<string> {
+async function renderAgentPage(report: unknown, latestRun: unknown, forecast: unknown, assessment?: unknown): Promise<string> {
   const root = { innerHTML: "", querySelector: () => null };
-  const apiGet = async (path: string) => path.endsWith("/status") ? { latestRun } : path.startsWith("/forecast/latest") ? forecast : report;
-  const context = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, htmlEscape: escape, plainCodeHtml, root,
-    currentAgent: () => "default", apiGet, renderBars: () => {}, bindFullScore: () => {}, document: { getElementById: () => null } });
+  const apiGet = async (path: string) => path === "/agents/default/status?view=assessment" ? assessment
+    : path.endsWith("/status") ? { agentId: "default", latestRun } : path.startsWith("/forecast/latest") ? forecast : report;
+  const context = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, confirmedAssessment, htmlEscape: escape, plainCodeHtml, root,
+    currentAgent: () => "default", apiGet, renderBars: () => {}, bindFullScore: () => {}, agentStrip: null, refreshUnifiedBanner: async () => {}, document: { getElementById: () => null } });
   vm.runInContext([bodyOf("function apiPayload(envelope)"), bodyOf("function shortId(value"), bodyOf("function formatTime(value)"), bodyOf("const UNTRUSTED_SEAL_LABEL"),
     bodyOf("function runStateSummary(agentId, latestRun)"), bodyOf("function runStateWarning(latestRun)"),
     bodyOf("async function renderAgent()")].join("\n"), context);
@@ -49,7 +50,46 @@ const verifiedEmpty = served({ status: "VALID", verificationPassed: true, trustB
   trustLabel: "UNRELIABLE — DO NOT USE FOR CLAIMS", evidenceCoverage: 0, evidenceTrustCoverage: { observed: 0, attested: 0, selfReported: 0 },
   invalidReceiptsCount: 0, correlationWarnings: [] });
 
+const scoredReport = served({ ...verifiedEmpty, agentId: "default", runId: "run-2", integrityIndex: 0.9, trustLabel: "HIGH TRUST",
+  evidenceCoverage: 0.9, evidenceTrustCoverage: { observed: 0.9, attested: 0.1, selfReported: 0 },
+  layerScores: [{ layerName: "Skills", avgFinalLevel: 3 }] });
+const latestRun = { runId: "run-2", ts: 42, status: "VALID", trustLabel: "HIGH TRUST", sealVerified: true, claimEligible: true, evidenceStatus: "READY" };
+const assessment = { agentId: "default", state: "reported", latest: { runId: "run-2", ts: 42, level: 3, evidenceStatus: "READY",
+  claimKind: "observed", statusDimensions: { result: "pass", evidence: "sufficient" } } };
+
 describe("first score state", () => {
+  test.each(["LIMITED", "INSUFFICIENT_EVIDENCE"])("keeps a confirmed %s report separate from a missing seal", async status => {
+    const summary = { ...latestRun, evidenceStatus: status, claimEligible: false, trustLabel: "LOW TRUST" };
+    const report = { ...scoredReport, evidenceReadiness: { status, claimEligible: false }, trustLabel: "LOW TRUST" };
+    const row = { ...assessment.latest, evidenceStatus: status, level: null, label: "Test reason",
+      claimLabel: "Claim: Observed · Result: not evaluated", statusDimensions: { result: "not_evaluated", evidence: "incomplete" } };
+    const html = (patch = {}) => renderAgentPage(report, summary, null, { ...assessment, latest: { ...row, ...patch } });
+    const page = await html();
+    expect.soft(page).toContain("Test reason");
+    expect.soft(page).toContain("Code: VALID");
+    expect.soft(page).toContain("Code: " + status);
+    expect.soft(page).not.toMatch(/Code: (ELIGIBLE|UNVERIFIED)|agent-score|3\.000/);
+    for (const patch of [{ runId: "other" }, { ts: 99 }, { level: 1 }, { evidenceStatus: "READY" }, { statusDimensions: { result: "pass" } }]) {
+      expect(await html(patch)).not.toMatch(/Test reason|Code: (ELIGIBLE|VALID)|agent-score/);
+    }
+  });
+
+  test("My Agent withholds the dial and the claim when A4 cannot support that exact result", async () => {
+    for (const response of [null, { ...assessment, state: "untrusted" }, { ...assessment, agentId: "other" },
+      ...[{ runId: "run-3" }, { ts: 13 }, { level: null }, { level: NaN }, { level: 6 }, { evidenceStatus: "LIMITED" },
+        { claimKind: "self_reported" }, { statusDimensions: { result: "not_evaluated", evidence: "insufficient" } }]
+        .map(fields => ({ ...assessment, latest: { ...assessment.latest, ...fields } }))]) {
+      const page = await renderAgentPage(scoredReport, latestRun, null, response);
+      expect(page).not.toMatch(/agent-score|3\.000|ELIGIBLE|Claims.*Allowed|HIGH TRUST|Code: (VALID|READY)|0\.900/);
+      expect(page).toContain("Level withheld");
+      expect(page).toContain("Overall: <strong>N/A</strong>");
+    }
+    for (const fields of [{ runId: "run-1" }, { agentId: "other" }, { layerScores: [{ avgFinalLevel: 5 }] },
+      { evidenceReadiness: { status: "LIMITED", claimEligible: false } }]) {
+      expect(await renderAgentPage({ ...scoredReport, ...fields }, latestRun, null, assessment)).not.toMatch(/agent-score|3\.000|ELIGIBLE/);
+    }
+  });
+
   test("a fresh workspace's first baseline run is not yet scored, with the observed-run counts", async () => {
     const ws = mkdtempSync(join(tmpdir(), "amc-first-score-"));
     roots.push(ws);
@@ -115,9 +155,7 @@ describe("first score state", () => {
     expect(red).toContain("Do not rely on this run: its status is INVALID");
     expect(red).not.toContain("Not yet scored.");
 
-    const scored = served({ ...verifiedEmpty, integrityIndex: 0.9, trustLabel: "HIGH TRUST", evidenceCoverage: 0.9,
-      evidenceTrustCoverage: { observed: 0.9, attested: 0.1, selfReported: 0 }, layerScores: [{ layerName: "Skills", avgFinalLevel: 3 }] });
-    const dial = await renderAgentPage(scored, { runId: "run-2", status: "VALID", trustLabel: "HIGH TRUST", sealVerified: true }, forecast);
+    const dial = await renderAgentPage(scoredReport, latestRun, forecast, assessment);
     expect(dial).toContain("agent-score");
     expect(dial).toContain("Overall: <strong>3.000</strong>");
     expect(dial).not.toContain("Not yet scored.");

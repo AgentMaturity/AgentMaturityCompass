@@ -34,6 +34,8 @@ export const contextGraphSchema = z.object({
 
 export type ContextGraph = z.infer<typeof contextGraphSchema>;
 
+export class MissingAgentContextError extends Error {}
+
 export function loadContextGraph(workspace = process.cwd(), agentId?: string): ContextGraph {
   const paths = getAgentPaths(workspace, agentId);
   const file = paths.contextGraph;
@@ -42,7 +44,7 @@ export function loadContextGraph(workspace = process.cwd(), agentId?: string): C
     return contextGraphSchema.parse(raw);
   } catch (error) {
     if ((error as { code?: string })?.code === "ENOENT") {
-      throw new Error(
+      throw new MissingAgentContextError(
         [
           `Context graph not found for agent '${paths.agentId}'.`,
           `Expected file: ${file}`,

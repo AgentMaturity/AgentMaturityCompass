@@ -1,0 +1,580 @@
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
+import { getAgentPaths } from "../../src/fleet/paths.js";
+import { latestRunId, loadRunReport } from "../../src/diagnostic/runReportResolution.js";
+import { tamperReport, writeAnchoredRun } from "../helpers/sealedRun.js";
+import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
+
+test("uses the built Studio service for project tools", () => {
+  expect(typeof publicTaskHttpFixture).toBe("function");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tests, assessments, tuning and release review to the selected agent", async () => {
+  const { webkit, chromium, expect: check } = await import("@playwright/test");
+  const { AxeBuilder } = await import("@axe-core/playwright");
+  const fixture = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, fileCheck: true });
+  let browser: import("@playwright/test").Browser | undefined;
+  try {
+    const engine = process.env.AMC_PREVIEW_WEBKIT === "1" ? webkit : chromium;
+    browser = await engine.launch({ ...(engine === chromium ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+    const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, serviceWorkers: "block", userAgent: "Mozilla/5.0 AMCStudio/1" });
+    const page = await context.newPage(), problems: string[] = [], scores: unknown[] = [];
+    page.setDefaultTimeout(12_000);
+    const shot = async (name: string) => {
+      const dir = process.env.AMC_A4_WORKSPACE_SHOTS;
+      if (dir) await page.screenshot({ path: join(dir, name + ".png"), animations: "disabled" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    };
+    page.on("pageerror", error => problems.push(error.message));
+    await page.route("**/*", route => {
+      const req = route.request(), { origin, pathname } = new URL(req.url());
+      if (origin !== fixture.base || /\/(?:trial\/run|release|activate\/build)$/.test(pathname)) {
+        problems.push(req.method() + " " + pathname);
+        return route.abort("blockedbyclient");
+      }
+      if (pathname === "/api/v1/score/run") scores.push(req.postDataJSON());
+      return route.continue();
+    });
+    const go = (path: string) => page.goto(fixture.base + "/console/" + path, { waitUntil: "domcontentloaded" });
+    await go("a4?try=1");
+    await page.locator('a[href*="login?next="]').click();
+    await submitFixtureLogin(page, fixture.identities.owner!);
+    await page.waitForURL(url => !url.pathname.endsWith("login"));
+    // Finish the preceding A4 request before intercepting Home's next options read.
+    await page.locator("#trialSearch").waitFor({ state: "attached" });
+    await page.route("**/api/v1/a4/options", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.data.workspace.readOnly = true;
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await go("home");
+    await check(page.locator("#homeBuildTile")).toHaveAttribute("href", "./a4", { timeout: 3500 });
+    await check(page.locator("#homeBuildTile")).toContainText("View A4 projects");
+    await check(page.locator("#homePackStart")).toHaveCount(0);
+    await page.route("**/api/v1/a4/options", route =>
+      route.fulfill({ status: 404, contentType: "application/json", body: "{}" }), { times: 1 });
+    await go("home");
+    await check(page.locator("#a4NavLink")).toBeHidden();
+    await check(page.locator("#homeRunTile")).toBeVisible();
+    await check(page.locator("#homeBuildTile, #homePackStart, #a4FindButton")).toHaveCount(0);
+    await go("home");
+    await page.locator("#homePack").selectOption("digital-health-record");
+    await page.locator("#homePackStart").click();
+    const job = await page.locator("#trialJob").inputValue();
+    await page.getByRole("button", { name: "Save and choose a model", exact: true }).click();
+    await page.locator("#trialProvider").waitFor();
+    const id = new URL(page.url()).searchParams.get("project");
+    expect(id).toMatch(/^a4p_[a-f0-9]{32}$/);
+    const project = (await fixture.request("/api/v1/a4/projects/" + id)).body.data;
+    const agentId: string = project.agentId;
+    expect(agentId).toMatch(/^digital-health-record-/);
+    const panel = page.locator("#a4ToolPanel");
+    const tool = (name: string) => page.getByRole("group", { name: "Agent actions" }).getByRole("button", { name, exact: true });
+    const projectUrl = "a4Project?project=" + id;
+    await go(projectUrl);
+    await check(page.locator(".a4-scope")).toContainText(agentId);
+    await page.locator("#a4FindButton").click();
+    await page.locator("#a4FindInput").fill(agentId);
+    await check(page.locator("#a4FindOptions a").first()).toHaveAttribute("href", "./a4Project?project=" + id);
+    await shot("finder");
+    await page.keyboard.press("Escape");
+    await check(page.locator("#a4Finder")).toHaveCount(0);
+    await check(page.locator("#a4FindButton")).toBeFocused();
+    await shot("project");
+    const writes: string[] = [];
+    const recordWrites = (req: import("@playwright/test").Request) => {
+      if (req.method() === "POST" && !req.url().endsWith("/presence")) writes.push(new URL(req.url()).pathname);
+    };
+    page.on("request", recordWrites);
+    for (const button of ["Test", "Tune", "Deploy", "Score"]) {
+      const target = "./" + projectUrl + "&tool=" + button.toLowerCase();
+      await page.keyboard.press("Control+k");
+      const search = page.locator("#a4FindInput");
+      await search.fill(button + " " + agentId);
+      await check(page.locator("#a4FindOptions a").first()).toHaveAttribute("href", target, { timeout: 5000 });
+      await check(page.locator("#a4FindOptions a")).toHaveCount(1);
+      if (button === "Score") await shot("find-score");
+      await search.press("Enter");
+      await check(tool(button)).toHaveAttribute("aria-expanded", "true");
+      await check(page.locator(".a4-scope")).toContainText(agentId);
+    }
+    await check(panel).toContainText("Build the agent profile first");
+    page.off("request", recordWrites);
+    expect(writes).toEqual([]);
+    await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+    await shot("before-build");
+    // Provision only the assessment profile in this isolated test. This grants no A4 approvals.
+    scaffoldAgent(fixture.workspace, buildAgentConfig({ agentId, agentName: "Test Clinic", role: "assistant", domain: "health",
+      primaryTasks: ["Check paperwork."], stakeholders: ["fixture-owner"], riskTier: "critical", templateId: "openai",
+      baseUrl: "http://127.0.0.1:1", routePrefix: "/test", auth: { type: "none" } }));
+    const history = "**/agents/" + agentId + "/status?view=assessment";
+    await page.route(history, route => route.fulfill({ json: { agentId: "foreign", state: "empty" } }), { times: 1 });
+    await panel.locator("[data-assess=refresh]").click();
+    await check(panel).toContainText("Assessment unavailable");
+    await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+    await page.route("**/api/v1/score/question-sets", route => route.fulfill({ json: { data: { questionSets: [] } } }), { times: 1 });
+    await panel.locator("[data-assess=refresh]").click();
+    await check(panel).toContainText("Questions unavailable");
+    await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+    await panel.locator("[data-assess=refresh]").click();
+    await check(panel).toContainText("No assessment yet");
+    await panel.locator("#a4ScoreWindow").selectOption("7d");
+    const questions = panel.getByLabel("Question set", { exact: true });
+    const more = panel.locator("summary").filter({ hasText: "Assessment settings" });
+    await more.click();
+    await check(questions).toHaveValue("amc-legacy-240-v1");
+    await check(questions.locator("option")).toHaveCount(2);
+    await questions.selectOption("amc-lifecycle-2026-v1");
+    expect(await questions.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    await check(panel).toContainText("Lifecycle Governance");
+    await check(more).toContainText("Lifecycle");
+    await shot("question-sets");
+    await more.click();
+    expect(scores).toEqual([]);
+    let started = false, send!: () => void;
+    const holdAssessment = new Promise<void>(done => { send = done; });
+    await page.route("**/api/v1/score/run", async route => {
+      started = true;
+      await holdAssessment;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await panel.getByRole("button", { name: "Run assessment" }).press("Enter");
+      await check.poll(() => started).toBe(true);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await check(page.locator("body[data-a4-checking]")).toHaveCount(0);
+      await check(panel).toContainText("Assessing recorded evidence");
+      await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+      expect(scores).toEqual([]);
+    } finally { send(); }
+    await check(panel).toContainText("No maturity level", { timeout: 25_000 });
+    await check(panel).toContainText("No accepted evidence");
+    await check(panel).toContainText("0 of 264 questions matched evidence");
+    await panel.getByText("Explore an evidence gap", { exact: true }).click();
+    await check(panel).toContainText("Agent Charter & Scope");
+    await check(panel.locator(".a4-gap-hint")).not.toContainText("Target L1");
+    await check(panel.getByText("Full recorded guidance", { exact: true })).toBeVisible();
+    await shot("gap");
+    await panel.getByText("Explore an evidence gap", { exact: true }).click();
+    await check(panel).not.toContainText("0.00");
+    const request = { agentId, window: "7d", claimMode: "auto", questionSetVersion: "amc-lifecycle-2026-v1" };
+    expect(scores).toEqual([request]);
+    await shot("assessment");
+    await panel.getByText("How AMC assessed this agent", { exact: true }).click();
+    await check(panel).toContainText("amc-lifecycle-2026-v1");
+    await check(panel).toContainText("Run ");
+    await shot("evidence");
+    const { violations } = await new AxeBuilder({ page }).include(".a4-tools").analyze();
+    for (const v of violations) if (["serious", "critical"].includes(v.impact ?? "")) problems.push(v.id + " " + v.nodes.map(n => n.target.join(" ")).join(", "));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot("compact-assessment");
+    await page.setViewportSize({ width: 1360, height: 900 });
+    // A successful POST with an unconfirmed history must never cause a retry or redisplay the previous result.
+    await page.route(history, route => route.fulfill({ json: { agentId, state: "reported", latest: { runId: "different" } } }), { times: 1 });
+    await panel.getByRole("button", { name: "Run assessment" }).press("Enter");
+    await check(panel).toContainText("It may have been saved");
+    await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+    await check(panel).not.toContainText("No accepted evidence");
+    await panel.getByRole("button", { name: "Check history" }).click();
+    await check(panel).toContainText("No accepted evidence");
+    expect(scores).toEqual([request, request]);
+    // Keep a project load in flight. A passing score POST is not a project claim
+    // and must disappear when Studio cannot confirm its run in this agent's history.
+    let resume!: () => void;
+    const waiting = new Promise<void>(resolve => { resume = resolve; });
+    await page.route("**/projects/" + id + "/comments", async route => {
+      await waiting;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await go(projectUrl + "&tool=score");
+      await check(panel).toContainText("No accepted evidence");
+      await check(page.locator(".a4-members")).toHaveCount(0);
+      await page.route("**/api/v1/score/run", route => route.fulfill({ json: {
+        ok: true, data: { agentId, runId: "unconfirmed" },
+        claimKind: "observed", claimLabel: "Claim: Unconfirmed fixture · Result: pass", statusDimensions: { result: "pass" }
+      } }), { times: 1 });
+      await panel.getByRole("button", { name: "Run assessment" }).click();
+      await check(panel).toContainText("It may have been saved");
+    } finally { resume(); }
+    await check(page.locator(".a4-members")).toHaveCount(1);
+    const stray = page.locator('#claimStrip [title*="Unconfirmed fixture"]');
+    expect.soft(await stray.count()).toBe(0);
+    await tool("Test").click();
+    expect.soft(await stray.count()).toBe(0);
+    await tool("Score").click();
+    await check(panel).toContainText("No accepted evidence");
+    await panel.getByRole("link", { name: "Record a task for this agent" }).click();
+    await check(page.locator("#nativeTaskAgent")).toHaveValue(agentId);
+    // A separate agent must not inherit a project return link.
+    await page.locator("#nativeTaskSettingsMore > summary").click();
+    await page.locator("#nativeTaskAgent").fill("default");
+    await page.getByRole("button", { name: "Check setup" }).click();
+    await page.waitForURL(url => url.searchParams.get("agent") === "default");
+    expect(new URL(page.url()).searchParams.has("project")).toBe(false);
+    await check(page.locator("#a4BackLink")).toHaveCount(0);
+    await go(projectUrl + "&tool=score");
+    await panel.getByRole("link", { name: "Record a task for this agent" }).click();
+    await check(page.locator("#nativeTaskAgent")).toHaveValue(agentId);
+    // The built-in stub asks for a real signed workspace tool in this isolated fixture.
+    // This supplies observed events. It is nowhere near a supported maturity claim.
+    const { NativeTasksPage } = await import("../e2e/native-tasks-page.mjs");
+    const taskPage = new NativeTasksPage(page, check, fixture.base, agentId);
+    await taskPage.create(JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/receipt.txt" } }), "workspace");
+    await check(page.locator("#nativeTaskState")).toHaveText("Waiting for approval", { timeout: 35_000 });
+    const [pending] = (await taskPage.task()).approvals;
+    expect(pending).toMatchObject({ required: 2, toolName: "fs.read" });
+    for (const identity of ["ada", "grace"]) {
+      const decision = await fixture.request("/approvals/" + pending.approvalRequestId + "/approve?agentId=" + agentId,
+        { identity, body: { decision: "APPROVE_EXECUTE", reason: "Fixture reviewer for fictional receipt only." } });
+      expect(decision.status, JSON.stringify(decision.body)).toBe(200);
+    }
+    const observed = await taskPage.ready();
+    expect(observed.turnEndReason).toBe("complete");
+    expect(observed.toolNames).toEqual(["fs.read"]);
+    expect((await taskPage.control("verify")).state).toBe("closed");
+    const returnToScore = page.getByRole("link", { name: "Back to A4 score" });
+    await check(returnToScore).toHaveAttribute("href", "./" + projectUrl + "&tool=score");
+    await returnToScore.press("Enter");
+    await check(panel).toContainText("0 of 264 questions matched evidence");
+    await check(panel.locator("#a4ScoreWindow")).toHaveValue("7d");
+    await check(panel.locator("#a4QuestionSet")).toHaveValue("amc-lifecycle-2026-v1");
+    expect(scores).toEqual([request, request]);
+    await panel.getByRole("button", { name: "Run assessment" }).click();
+    await check(panel).toContainText("No maturity level", { timeout: 25_000 });
+    await check(panel).toContainText(/[1-9]\d* of 264 questions matched evidence/);
+    await check(panel).toContainText("Previous coverage was 0 of 264");
+    await check(panel).not.toContainText(" / 5");
+    await panel.getByText("What matched", { exact: true }).click();
+    await check(panel).toContainText("Per-Step Tool Least-Privilege");
+    await shot("observed-coverage");
+    expect(scores).toEqual([request, request, request]);
+    await go(projectUrl);
+    await check(page.locator(".a4-scope")).toContainText(agentId);
+    await tool("Test").click();
+    await check(panel.locator("a")).toHaveAttribute("href", "./a4?try=1&project=" + id);
+    await tool("Tune").click();
+    await shot("tune");
+    await panel.getByRole("link", { name: "Edit the job and retest" }).click();
+    await check(page.locator("#trialJob")).toHaveValue(job);
+    await go(projectUrl);
+    await tool("Deploy").click();
+    await check(panel).toContainText("Compose or Helm");
+    await check(panel).toContainText("Deployment unavailable here");
+    await shot("deploy");
+    await panel.getByRole("link", { name: "Review Activate and its requirements" }).click();
+    await page.waitForURL(url => url.searchParams.get("stage") === "activate" && url.searchParams.get("project") === id);
+    await check(page.locator(".a4-scope")).toContainText(agentId);
+    await check(panel).toContainText("Review deployment");
+    await check(panel).toContainText("This Studio cannot deploy to a different host");
+    await panel.getByText("Deployment checks", { exact: true }).click();
+    await check(panel).toContainText("image tag");
+    await check(panel).toContainText("digest");
+    await check(panel.locator("[data-a4-action], [data-a4-press]")).toHaveCount(0);
+    await check(page.locator("#a4StartTitle")).toContainText(/Viewing|Stopped/);
+    await shot("activate");
+    // Only the runs above were assessed from a task workspace. Controlled, sealed test
+    // fixtures below exercise the grading UI. They never attest a real agent's maturity.
+    const workspace = fixture.workspace, directory = getAgentPaths(workspace, agentId).runsDir;
+    const original = loadRunReport(workspace, latestRunId(workspace, agentId)!, agentId);
+    const stamp = Date.now() - 100;
+    function record(n: number, level: number) {
+      const ts = stamp + n;
+      return writeAnchoredRun(workspace, directory, {
+        ...original, ts, runId: "ui_fixture_" + n, windowStartTs: ts - 604_800_000, windowEndTs: ts,
+        levelInputs: { ...original.levelInputs!, reported: level }, status: "VALID", verificationPassed: true,
+        trustBoundaryViolated: false, trustBoundaryMessage: null, trustLabel: "HIGH TRUST", integrityIndex: 0.92,
+        layerScores: original.layerScores.map(layer => ({ ...layer, avgFinalLevel: level, confidenceWeightedFinalLevel: level })),
+        evidenceCoverage: 0.9, evidenceTrustCoverage: { observed: 1, attested: 0, selfReported: 0 },
+        evidenceTierCounts: { observed: 7, attested: 0, selfReported: 0 }, recordedActivity: { events: 7, sessions: 2 },
+        prioritizedUpgradeActions: ["Fixture improvement"], evidenceToCollectNext: []
+      });
+    }
+    record(1, 3);
+    record(2, 3.5);
+    await tool("Score").click();
+    await check(panel).toContainText("Up 0.50 from 3.00");
+    // Expanding deployment checks must not change the Score controls.
+    await check(questions).toBeHidden();
+    await check(panel).toContainText("Observed");
+    const badge = page.locator('#claimStrip [data-claim-kind="observed"]');
+    await check(badge).toHaveText(/Observed · pass/i);
+    // Treat an inconsistent label from an older or partially upgraded service as withheld.
+    await page.route(history, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.latest.level = null;
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await panel.getByRole("button", { name: "Check history" }).click();
+    await check(panel).toContainText("No maturity level");
+    expect.soft(await badge.count()).toBe(0);
+    expect.soft(await panel.innerText()).not.toContain("Result: pass");
+    await panel.getByRole("button", { name: "Check history" }).click();
+    await check(badge).toHaveText(/Observed · pass/i);
+    await panel.getByText("How AMC assessed this agent", { exact: true }).click();
+    await check(badge).toHaveAttribute("title", await panel.locator("details").filter({ hasText: "How AMC assessed" }).locator("p").first().innerText());
+    await tool("Tune").click();
+    await check(badge).toHaveCount(0);
+    await tool("Score").click();
+    await check(badge).toHaveText(/Observed · pass/i);
+    await check(panel.locator("#a4ScoreWindow")).toHaveValue("7d");
+    await more.click();
+    await check(questions).toHaveValue("amc-lifecycle-2026-v1");
+    await questions.selectOption("amc-legacy-240-v1");
+    await check(panel).toContainText("different question set");
+    await questions.selectOption("amc-lifecycle-2026-v1");
+    await check(panel).not.toContainText("different question set");
+    await more.click();
+    await panel.locator("#a4ScoreWindow").selectOption("30d");
+    await check(panel).toContainText("different window");
+    await panel.locator("#a4ScoreWindow").selectOption("7d");
+    await check(panel).not.toContainText("different window");
+    await panel.getByText("Compare by area", { exact: true }).click();
+    await check(panel.locator("tbody tr").filter({ hasText: "Skills" })).toContainText("3.50");
+    await shot("fixture-rise");
+    await panel.getByRole("link", { name: "Review layers and gaps" }).click();
+    await check(page.locator(".agent-score")).toBeVisible();
+    await check(page.locator(".agent-card")).toContainText("3.500");
+    await check(page.locator("#agentPicker")).toHaveValue(agentId);
+    await shot("fixture-layers");
+    const latest = record(3, 2.5);
+    await returnToScore.click();
+    expect(scores).toEqual([request, request, request]);
+    await check(panel).toContainText("Down 1.00 from 3.50");
+    await check(badge).toHaveText(/Observed · pass/i);
+    await shot("fixture-decline");
+    // A stale read that predates an account check cannot restore a prior pass.
+    // Even when an assessment changes in a second window, the A4 project head stays fixed.
+    let captured = false, releaseHistory!: () => void;
+    const holdSnapshot = new Promise<void>(done => { releaseHistory = done; });
+    await page.route(history, async route => {
+      const response = await route.fetch();
+      captured = true;
+      await holdSnapshot;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await check.poll(() => captured).toBe(true);
+      await check(badge).toHaveCount(0);
+      await check(panel).not.toContainText("2.50");
+      tamperReport(latest, row => { row.integrityIndex = 1; });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await check(panel).toContainText("Assessment unavailable");
+      const late = page.waitForResponse(history);
+      releaseHistory();
+      await (await late).finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await check(panel).toContainText("Assessment unavailable");
+      await check(badge).toHaveCount(0);
+    } finally { releaseHistory(); }
+    await check(page.locator("body[data-a4-checking]")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Check history" }).click();
+    await check(panel).toContainText("Assessment unavailable");
+    expect(scores).toEqual([request, request, request]);
+    await check(panel).not.toContainText("3.50");
+    await check(badge).toHaveCount(0);
+    await check(panel).not.toContainText("2.50");
+    await check(panel.locator("[data-assess=run]")).toHaveCount(0);
+    await shot("fixture-altered");
+    await go("agent?agent=" + agentId);
+    await check(page.locator(".agent-card")).toContainText("does not pass its seal check");
+    await check(page.locator(".agent-score")).toHaveCount(0);
+    await go(projectUrl);
+    await check(page.locator(".a4-scope")).toContainText(agentId);
+    // Switching accounts in a second window can move focus without hiding this page.
+    await page.locator("#a4FindButton").click();
+    await page.locator("#a4FindInput").fill(agentId);
+    await check(page.locator("#a4FindOptions a").first()).toHaveAttribute("href", "./a4Project?project=" + id);
+    await page.route("**/auth/me", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), roles: ["VIEWER"] } });
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await check(page.locator("#a4Finder")).toHaveCount(0);
+    await check(page.getByRole("heading", { name: "Check your account" })).toBeVisible();
+    await check(page.locator(".a4-tools")).toHaveCount(0);
+    await check(page.locator("#a4FindButton")).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await check(page.locator("#a4Finder")).toHaveCount(0);
+    expect(await page.locator("body").innerText()).not.toContain(agentId);
+    await page.unroute("**/auth/me");
+    await go(projectUrl);
+    await check(page.locator(".a4-scope")).toContainText(agentId);
+    // Finish the optional detail reads and their session check before changing roles.
+    await check(page.locator(".a4-members")).toHaveCount(1);
+    await page.route("**/auth/me", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), roles: ["VIEWER"] } });
+    });
+    await tool("Score").click();
+    await check(page.getByRole("heading", { name: "Check your account" })).toBeVisible();
+    await check(page.locator(".a4-tools, #a4FindButton, #claimStrip")).toHaveCount(0);
+    expect(scores).toHaveLength(3);
+    expect(problems).toEqual([]);
+  } finally {
+    await browser?.close();
+    await fixture.close();
+  }
+}, 120_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1" && process.env.AMC_REPEAT_BROWSER === "1") test("edit and retest retains an earlier failed case and compares two signed local results", async () => {
+  const { once } = await import("node:events");
+  const { localTaskModel } = await import("../helpers/localTaskModel.js");
+  const { webkit, chromium, expect: check } = await import("@playwright/test");
+  const fixture = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+  const model = "a4-retest-fixture", prompts: string[] = [], problems: string[] = [];
+  const change = "Read the ID aloud to yourself before drafting.";
+  const first = "Record A has a consent reference.";
+  const second = "Please review Record B for a missing consent reference.";
+  const server = localTaskModel(model, prompt => {
+    prompts.push(prompt);
+    return prompt.includes(change) ? second : first;
+  });
+  let browser: import("@playwright/test").Browser | undefined;
+  try {
+    server.listen(9931, "127.0.0.1");
+    await once(server, "listening");
+    const engine = process.env.AMC_PREVIEW_WEBKIT === "1" ? webkit : chromium;
+    browser = await engine.launch({ ...(engine === chromium ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, serviceWorkers: "block", userAgent: "Mozilla/5.0 AMCStudio/1" });
+    page.setDefaultTimeout(12_000);
+    const shot = async (name: string) => {
+      const dir = process.env.AMC_A4_WORKSPACE_SHOTS;
+      if (dir) await page.screenshot({ path: join(dir, name + ".png"), animations: "disabled" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    };
+    page.on("pageerror", error => problems.push(error.message));
+    await page.route("**/*", route => new URL(route.request().url()).origin === fixture.base ? route.continue() : route.abort("blockedbyclient"));
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    const go = () => page.goto(fixture.base + "/console/a4?try=1&pack=digital-health-record&brief=1");
+    await go();
+    await page.locator('a[href*="login?next="]').click();
+    await submitFixtureLogin(page, fixture.identities.owner!);
+    await page.waitForURL(url => !url.pathname.endsWith("login"));
+    await go();
+    const before = await page.locator("#trialStyle").inputValue();
+    await click("Save and choose a model");
+    const input = await page.locator("#trialExample").inputValue();
+    await page.locator("#trialProvider").selectOption("llamacpp");
+    await click("Find local models");
+    await page.locator("select#trialModel").selectOption(model);
+    await page.locator("#trialSuggested").check();
+    await click("Review this run");
+    expect(prompts).toEqual([]);
+    await click("Send and run once");
+    await check(page.locator("#replyChecks")).toContainText("1 of 3 text rules passed", { timeout: 70_000 });
+    const prior = new URL(page.url()), taskId = prior.searchParams.get("task")!;
+    expect(taskId).toMatch(/^[0-9a-f]{64}$/);
+    await page.reload();
+    await check(page.locator("#trialResult")).toContainText(first, { timeout: 12_000 });
+    await shot("missed");
+    await click("Tune and retest");
+    await check(page.locator("#trialStyle")).toHaveValue(before);
+    await page.locator("#trialStyle").fill(before + "\n" + change);
+    await shot("tuning");
+    await click("Save and choose a model");
+    await check(page.locator("#trialProvider")).toHaveValue("llamacpp");
+    await check(page.locator("#trialModel")).toHaveValue(model);
+    await check(page.locator("#trialExample")).toHaveValue(input);
+    await check(page.locator("#trialOpening")).toHaveValue("Please review Record B");
+    await click("Review this run");
+    await check(page.locator("#trialRun")).toContainText(change);
+    expect(prompts).toHaveLength(1);
+    await shot("review");
+    await click("Send and run once");
+    await check(page.locator("#replyChecks")).toContainText("3 of 3 text rules passed", { timeout: 70_000 });
+    expect(new URL(page.url()).searchParams.get("task")).not.toBe(taskId);
+    expect(new URL(page.url()).searchParams.get("project")).toBe(prior.searchParams.get("project"));
+    const compared = page.locator("#trialRetest");
+    await check(compared).toContainText("1 of 3 → 3 of 3");
+    await check(compared).toContainText("First words");
+    await check(compared).toContainText("Must avoid");
+    await check(compared).toContainText("Instructions changed");
+    await check(compared).toContainText("maturity");
+    await compared.scrollIntoViewIfNeeded();
+    await shot("retested");
+    const after = page.url();
+    await compared.getByRole("link", { name: "Open earlier run" }).click();
+    await check(page.locator("#trialResult")).toContainText(first, { timeout: 12_000 });
+    await check(page.locator("#trialResult")).toContainText("saved draft has changed");
+    await check(page.locator("[data-trial=tune]")).toHaveCount(0);
+    await check(page.getByRole("link", { name: "Check agent maturity" })).toHaveCount(0);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).not.toContain(change);
+    expect(prompts[1]).toContain(change);
+    // The comparison is in-memory. Reopen the most recent signed reply directly.
+    await page.goto(after);
+    await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 12_000 });
+    const assessmentPosts: string[] = [];
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().endsWith("/api/v1/score/run")) assessmentPosts.push(req.url());
+    });
+    const scoreLink = page.getByRole("link", { name: "Check agent maturity" });
+    await check(scoreLink).toBeVisible();
+    await scoreLink.click();
+    expect(new URL(page.url()).searchParams.get("project")).toBe(prior.searchParams.get("project"));
+    const panel = page.locator("#a4ToolPanel");
+    await check(panel).toContainText("Build the agent profile first");
+    const score = page.locator("[data-project-tool=score]");
+    await check(score).toHaveAttribute("aria-expanded", "true");
+    await score.click();
+    await check(panel).toBeHidden();
+    expect(assessmentPosts).toEqual([]);
+    // A restarted Studio forgets verification state. Change only the loaded catalog,
+    // leaving the original stored job, task, ledger, manifest and signature untouched.
+    await fixture.restart();
+    const posts: string[] = [];
+    await page.route("**/api/v1/a4/starters", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const item = json.data.starters.find((p: { id: string }) => p.id === "digital-health-record");
+      item.digest = "f".repeat(64);
+      await route.fulfill({ response, json });
+    });
+    await page.route("**/api/v1/**", route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (req.method() === "POST") {
+        posts.push(path);
+        if (!path.endsWith("/" + taskId + "/verify") && !path.endsWith("/trial/manifest")) return route.abort("blockedbyclient");
+      }
+      return route.fallback();
+    });
+    await page.goto(prior.href);
+    const saved = page.locator("#trialResult");
+    await check(saved).toContainText(first);
+    await check(page.locator("#app")).toContainText("This pack changed");
+    await check(saved.locator("[data-trial=evidence], [data-trial=tune], #replyChecks")).toHaveCount(0);
+    expect(posts).toEqual([]);
+    await saved.locator("[data-trial=verify-past]").click({ timeout: 5000 });
+    await check(saved.locator("#replyChecks")).toContainText("1 of 3 text rules passed");
+    await check(saved.locator("[data-trial=evidence]")).toBeVisible();
+    await check(saved.locator("[data-trial=again], [data-trial=tune], [data-trial=accept]")).toHaveCount(0);
+    expect(posts).toEqual(["/api/v1/native-tasks/" + taskId + "/verify", "/api/v1/a4/projects/" + prior.searchParams.get("project") + "/trial/manifest"]);
+    expect(prompts).toHaveLength(2);
+    await shot("earlier-pack");
+    // Simulate an unreleased head that has moved past Aspire. Do not edit the saved run or the manifest service.
+    await page.route("**/api/v1/a4/projects/" + prior.searchParams.get("project"), async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.data.stage = "adapt";
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await page.goto(prior.href);
+    await check(saved).toContainText(first);
+    await check(page.locator("#app")).toContainText("This pack changed");
+    await check(page.locator("#trialJob, #trialProvider, [data-trial=run], [data-trial=tune]")).toHaveCount(0);
+    expect(posts).toHaveLength(2);
+    expect(prompts).toHaveLength(2);
+    expect(problems).toEqual([]);
+  } finally {
+    server.close();
+    await browser?.close();
+    await fixture.close();
+  }
+}, 180_000);

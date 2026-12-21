@@ -31,6 +31,8 @@ describe("hero card", () => {
     expect(hero).toContain('class="button secondary" id="firstUsePrimary" href="${htmlEscape(primaryActionHref(agentId))}"');
     for (const button of hero.match(/<button[^>]*>/g) ?? []) expect(button).toContain('class="secondary"');
     expect(hero).toContain("See what an AI agent really does");
+    expect(hero).toContain("actions AMC can observe");
+    expect(hero).not.toContain("every action an agent takes");
     expect(hero).toContain('"Try a sample task"');
     expect(hero).toContain("No setup. Runs on this computer with no model or tools.");
     expect(hero).toContain(">Watch an agent I already use</button>");
@@ -60,8 +62,8 @@ describe("hero card", () => {
     expect(at('moreInfo("Other ways in", firstUseCard(agentId, demoMode))')).toBeGreaterThan(at('card("Activation path"'));
     const more = at('<details id="homeMore" class="home-more">');
     expect(more).toBeGreaterThan(at('moreInfo("Other ways in"'));
-    for (const block of ["quick-action-grid", "studio-kpi-grid", "Overall Trend", "renderApiQuickstart("]) expect(at(block), block).toBeGreaterThan(more);
-    expect(home).toContain("${latestRun ? `");
+    for (const block of ["quick-action-grid", "studio-kpi-grid", "homeAssessment", "renderApiQuickstart("]) expect(at(block), block).toBeGreaterThan(more);
+    expect(home).not.toMatch(/overallTrend|integrityTrend/);
     expect(home).toContain('getElementById("homeMore")?.querySelector("summary")?.after(claimStrip)');
     expect(home).not.toContain("welcomeCardHtml");
   });
@@ -104,7 +106,7 @@ describe("status strip and session line", () => {
         return { json: async () => ({ studio: { running: false, currentAgent: "test" } }) };
       }
     });
-    vm.runInContext(fnBody("async function refreshUnifiedBanner()") + "\n}", context);
+    vm.runInContext(fnBody("async function refreshUnifiedBanner(assessment)") + "\n}", context);
     await context.refreshUnifiedBanner();
     expect(requests).toEqual(action === "left" ? [] : ["/console/snapshot"]);
     if (action === "left") expect(bannerEl.innerHTML).toBe("current");
@@ -112,7 +114,7 @@ describe("status strip and session line", () => {
   });
 
   test("one plain line first; the nine fields and their help sit under Details; kill switch and freeze stay outside", () => {
-    const banner = fnBody("async function refreshUnifiedBanner()");
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
     const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `${killLine}${freezeLine}"));
     expect(write.indexOf("plainStatusLine(")).toBeLessThan(write.indexOf('<details class="uc-details">'));
     expect(write.indexOf('<details class="uc-details">')).toBeLessThan(write.indexOf("<strong>Unified Clarity</strong>"));
@@ -137,7 +139,7 @@ describe("status strip and session line", () => {
     expect(broken).not.toContain("Results ready");
     expect(line({ ...healthy, latestSealVerified: true })).toContain("Results ready · Records check out");
     expect(line({ ...healthy, hasResult: false, latestSealVerified: null })).toContain("No results yet · Records check out");
-    const banner = fnBody("async function refreshUnifiedBanner()");
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
     expect(banner).toContain("latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null");
   });
 
@@ -154,7 +156,7 @@ describe("status strip and session line", () => {
     expect(summary).not.toContain("ELIGIBLE");
     expect((context.runStateWarning as (r: unknown) => string)(tampered)).toContain("does not pass its seal check");
     expect((context.runStateWarning as (r: unknown) => string)({ ...tampered, sealVerified: true })).toBe("");
-    const banner = fnBody("async function refreshUnifiedBanner()");
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
     const guard = banner.slice(banner.indexOf("if (runSealFails(agentStatus.latestRun))"));
     expect(guard.slice(0, guard.indexOf("}"))).toMatch(/trustLabel = UNTRUSTED_SEAL_LABEL;\s+integrity = null;\s+claimEligible = false;/);
     expect(banner.indexOf("if (runSealFails(agentStatus.latestRun))")).toBeGreaterThan(banner.indexOf("trustLabel = String(report.trustLabel"));

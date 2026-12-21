@@ -10,10 +10,12 @@ import { HOST_MODE_SCORE_REFUSAL, isHostModeRefusedPath } from "./cliBridge.js";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
 import { listAgents } from "../fleet/registry.js";
-import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
+import { getAgentPaths, normalizeAgentId, resolveAgentId } from "../fleet/paths.js";
+import { a4PreviewEnabled } from "../a4/a4Schema.js";
 import { fullScoreForApi, onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
 import { runDiagnostic, generateReport, loadRunReport } from "../diagnostic/runner.js";
 import { agentLastStatus } from "./agentLastStatus.js";
+import { agentAssessmentStatus } from "./agentAssessment.js";
 import { autoAnswerFromLatestRun, runAutoAnswer } from "../diagnostic/autoAnswer/autoAnswerEngine.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
 import {
@@ -1717,6 +1719,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
+          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
           issuedTs: session.payload.issuedTs,
           expiresTs: session.payload.expiresTs
         });
@@ -5240,11 +5243,28 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       const agentStatusMatch = pathname.match(/^\/agents\/([^/]+)\/status$/);
       if (agentStatusMatch && req.method === "GET") {
-        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentStatusMatch[1] ?? ""));
         const canViewWorkspaceAgent = hasAnyRole(
           [...auth.roles],
           ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"],
         );
+        if (url.searchParams.get("view") === "assessment") {
+          if (!auth.isAdmin && (auth.agentId || !canViewWorkspaceAgent)) {
+            json(res, 403, { error: "workspace reader required" });
+            return;
+          }
+          let requested: string | undefined;
+          try {
+            const id = decodeURIComponent(agentStatusMatch[1] ?? "");
+            if (id.length <= 128 && normalizeAgentId(id) === id) requested = id;
+          } catch { /* malformed percent encoding or empty agent ID */ }
+          if (!requested) {
+            json(res, 400, { error: "use the exact agent ID" });
+            return;
+          }
+          json(res, 200, agentAssessmentStatus(options.workspace, requested));
+          return;
+        }
+        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentStatusMatch[1] ?? ""));
         if (!auth.isAdmin && auth.agentId !== agentId && !canViewWorkspaceAgent) {
           json(res, 403, { error: "scope does not include this agent" });
           return;

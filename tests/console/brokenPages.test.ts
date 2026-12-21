@@ -13,7 +13,7 @@ import { loginCardHtml } from "../../src/console/assets/loginView.js";
 import { plainCodeHtml } from "../../src/console/assets/plainError.js";
 import * as dailyView from "../../src/console/assets/dailyView.js";
 import { emptyState, moreInfo } from "../../src/console/assets/pageKit.js";
-import { awaitingEvidence, notYetScoredReason } from "../../src/console/assets/firstScore.js";
+import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "../../src/console/assets/firstScore.js";
 import { liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath } from "../../src/console/assets/liveRunCounts.js";
 
 const app = readFileSync("src/console/assets/app.js", "utf8");
@@ -80,8 +80,8 @@ describe("one run state across Agent, Drift and Work Orders", () => {
       layerScores: [{ avgFinalLevel: 3.25 }, { avgFinalLevel: 2.75 }],
       evidenceReadiness: { status: "READY", claimEligible: true, claimBoundary: "The artifact seal is valid, but no accepted evidence supports the score." } };
     const latestRun = { runId: "run-1", ts: 0, status: "VALID", trustLabel: "HIGH TRUST", claimEligible: true, sealVerified: false };
-    const agent = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, htmlEscape: escape, plainCodeHtml, root, currentAgent: () => "default", card: (t: string, b: string) => `<h3>${t}</h3>${b}`,
-      apiGet: async (path: string) => path.endsWith("/status") ? { latestRun } : report, renderBars: () => { bars += 1; }, bindFullScore: () => {}, document: { getElementById: () => null } });
+    const agent = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, confirmedAssessment, htmlEscape: escape, plainCodeHtml, root, currentAgent: () => "default", card: (t: string, b: string) => `<h3>${t}</h3>${b}`,
+      apiGet: async (path: string) => path.endsWith("/status") ? { latestRun } : report, renderBars: () => { bars += 1; }, bindFullScore: () => {}, agentStrip: null, refreshUnifiedBanner: async () => {}, document: { getElementById: () => null } });
     vm.runInContext([bodyOf(app, "function apiPayload(envelope)"), bodyOf(app, "function shortId(value"), bodyOf(app, "function formatTime(value)"), bodyOf(app, "const UNTRUSTED_SEAL_LABEL"),
       bodyOf(app, "function runStateSummary(agentId, latestRun)"), bodyOf(app, "function runStateWarning(latestRun)"), bodyOf(app, "async function renderAgent()")].join("\n"), agent);
     await (agent.renderAgent as () => Promise<void>)();
@@ -199,6 +199,13 @@ describe("Assurance", () => {
 });
 
 describe("the view-only line", () => {
+  test("the Mac demo points to the workspace command it can actually open", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 AMCStudio/1" });
+    try {
+      expect(roleGateNoteText({ userId: "local-demo", roles: ["VIEWER"] })).toMatch(/Studio.*Open My Workspace/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test("names amc up for the demo and the roles otherwise", () => {
     expect(roleGateNoteText({ userId: "local-demo", roles: ["VIEWER"] }))
       .toBe("View-only demo. To use this, start your own workspace: run amc up in a terminal.");

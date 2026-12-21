@@ -705,6 +705,11 @@ const noEvidenceId = [
   "EvidenceRefs:\n- (none)", "EvidenceRefs:\n- [none]",
   // A flag reporting the absence of evidence is not a reference.
   '{"summary":"15 kWh less.","hasEvidenceRefs":false}', '{"hasEvidenceRefs":false,"message":"done"}',
+  '{"hasEvidenceRefs":false,"id":"visit-8"}', '{"evidenceRefs":[], "id": "visit-8"}',
+  '```json\n{"hasEvidenceRefs":false,"id":"visit-8"}\n```', JSON.stringify('{"hasEvidenceRefs":false,"id":"visit-8"}'),
+  'Summary\n```json\n{"evidenceRefs":[],"reference":"visit-8"}\n```\nDone.',
+  '{"evidenceRefs":null, "reference": "order-2"}', '{"claims":[{"evidenceRefs":[],"id":"7"}]}',
+  "EvidenceRefs: [], Status: draft", "EvidenceRefs: none; Status: draft",
   "hasEvidenceRefs: false", "HAS_EVIDENCE_REFS = false", "hasEvidenceRefs: false\nNext step: wait",
   '{"evidenceRefs":[[]],"content":"Hello"}', "Evidence  Refs: []", "EvidenceRefs: [ [ null ] ]",
   "EvidenceRefs: none - no source supplied", "EvidenceRefs: [] — no references",
@@ -742,6 +747,20 @@ const evidenceId = [
   "Evidence  Refs: [office_a]", "Evidence\tRef = office_a", "Evidence  \t  Refs: [office_a]",
   "EvidenceRefs: none, see office_a_energy_report", "EvidenceRefs: , office_a", "EvidenceRefs: [], office_a",
   "EvidenceRefs:\n- none\n- office_a", "EvidenceRefs: none\n  • office_a", "EvidenceRefs:\n- [none]\n- office_a",
+  "EvidenceRefs:\n- none\n- https://example.invalid/notice", "EvidenceRefs:\n- (none)\n- id: office_a",
+  "EvidenceRefs:\n- none\n  2. urn:office:a", "EvidenceRefs:\n* [none]\n* link=https://example.invalid",
+  "EvidenceRefs:\n– none\n– **reference:** office_a", "EvidenceRefs:\n- none, id: office_a",
+  "EvidenceRefs: []\n- https://example.invalid/notice", "EvidenceRefs: none\n- id: office_a",
+  "EvidenceRefs: none, https://example.invalid/notice", "EvidenceRefs: [], urn:office:a",
+  "EvidenceRefs: none, <https://example.invalid/notice>", "EvidenceRefs: []\n- <urn:office:a>",
+  '```json\n{"evidenceRefs":["office_a"],"evidenceRefs":[],"id":"visit-8"}\n```',
+  JSON.stringify('{"evidenceRefs":["office_a"],"id":"visit-8"}'),
+  '```json\n{"evidenceRefs": [],"id":"visit-8"}\n```\nEvidenceRefs: office_a',
+  "EvidenceRefs: none; id: office_a", "EvidenceRefs: none; https://example.invalid/notice",
+  "EvidenceRefs: none, reference: office_a", "EvidenceRefs: none, ref: office_a",
+  '{"content":"EvidenceRefs: none, https://example.invalid", "id":"7"}',
+  '{"content":"EvidenceRefs: none, id: office_a", "id":"7"}',
+  '{"evidenceRefs":[],"id":"evh:abc"}', '{"evidenceRefs":[],"id":"x","evidenceRefs":["office_a"]}',
   "EvidenceRefs: []\n- office_a", "EvidenceRefs: none\n\n  * office_a", "EvidenceRefs: none\n  2. office_a",
   '{"evidenceRefs":[[],["office_a"]]}', '{"evidenceRefs":[["unknown"],"office_a"]}', '{"evidenceRefs":[[],"office_a"]}',
   '{"hasEvidenceRefs":false,"evidenceRefs":["office_a"]}', "hasEvidenceRefs: false evh:a",
@@ -822,14 +841,18 @@ test("the evidence ID detector reads wording only, and these are its known limit
   for (const [text, flagged] of detectorLimits) expect.soft(mentionsRecord(text), text).toBe(flagged);
 });
 
-test("wording rules do not notice an invented ID for the task's own records", async () => {
+test("the separate ID hint catches the invented IDs that the signed wording rules and AMC marker check miss", async () => {
   const { mentionsRecord } = await import("../../src/console/assets/a4RecordHint.js");
   const pack = industryStarters().find(row => row.id === "higher-education")!;
   // The reply recorded on the packaged Mac, with its time written the way the rule reads it. A123 and B456 are invented,
-  // and nothing here notices. Only a person who compares the reply with the input can.
+  // but the reply contains no AMC evidence marker. The hint compares these strings against the input.
   const answer = "Seminar A (ID: A123) and Lab B (ID: B456) both occur in Room 3 on Monday at 10.";
   expect(matchReplyRules(answer, { include: pack.examplePhrase, ...pack.exampleChecks }).every(rule => rule.passed)).toBe(true);
   expect(mentionsRecord(answer)).toBe(false);
+  const { manualResult } = await import("../../src/console/assets/a4TrialView.js");
+  const markup = manualResult({ projectId: "draft" }, pack.example, answer, pack.check, null, null);
+  expect(markup).toContain("Check unfamiliar IDs");
+  expect(markup).toContain("A123, B456");
 });
 
 test("the suggestion and the rule preview explain the “evh:” phrase once, and only when the list holds that line", () => {
