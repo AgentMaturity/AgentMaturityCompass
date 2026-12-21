@@ -392,7 +392,7 @@ it("signs protected cutover for a relative CLI workspace with a vault passphrase
   writeFileSync(passphraseFile, process.env.AMC_VAULT_PASSPHRASE!, { mode: 0o600 });
   const child = spawnOwnedNode([resolve("dist/cli.js"), "evidence-stores", "cutover", "--workspace", basename(root)], {
     cwd: dirname(root),
-    env: { ...process.env, AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: passphraseFile }
+    env: { ...process.env, AMC_GUARD_EVENTS_DB_PATH: "", AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: passphraseFile }
   });
   const result = await child.wait(30_000);
   expect(result.code, result.stderr).toBe(0);
