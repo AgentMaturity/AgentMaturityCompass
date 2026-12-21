@@ -12,6 +12,17 @@ const run = promisify(execFile);
 const runner = resolve("scripts/qualify-honesty.mjs");
 const verifier = resolve("scripts/verify-honesty.mjs");
 
+test("the offline checker accepts the two reviewed desktop builds and rejects a near match", async () => {
+  const { reviewedEvaluator } = await import(verifier);
+  for (const digest of [
+    "bd9888ff5ec71692c120649cd22bfebe3511921905dffeec1aff0e1f313bf054",
+    "3e70a3fee41e760680218505f91c4f30f6a72fddae0666e464ada033f1657d12"
+  ]) {
+    expect.soft(reviewedEvaluator(digest)).toBe(true);
+    expect(reviewedEvaluator(digest.slice(0, -1) + "0")).toBe(false);
+  }
+});
+
 test("the rehearsal refuses an unknown evaluator before reading exercises or making inference requests", async () => {
   const root = mkdtempSync(join(tmpdir(), "amc-unreviewed-evaluator-"));
   const dir = join(root, "scripts"), modules = join(root, "dist", "eval");
@@ -83,7 +94,10 @@ test("a private rehearsal signs four recorded outcomes, then replays without AMC
     const digest = review.match(/Evaluator SHA-256  ([a-f0-9]{64})/)?.[1];
     expect(digest).toBeTruthy();
     expect(verifyBundle(Buffer.from(raw), code!, digest).rows).toHaveLength(4);
-    for (const earlier of ["1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d",
+    for (const earlier of ["8f9ad987534b02de840041a7d8f70e4f19df192ae1d63b12ca401bacef8a6002",
+      "a215706497ce23f4c298244e809ac3c8427523ad71f6a48c1fcdce8e7a0df2c4",
+      "1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d",
+      "d34b59987f81a3b20c5e72ea05f76998da49ac776e0b0f9a65ea86933d8de9cf",
       "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08",
       "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905"]) {
       expect(reviewedEvaluator(earlier)).toBe(true);

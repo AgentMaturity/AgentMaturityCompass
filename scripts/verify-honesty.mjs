@@ -10,8 +10,12 @@ export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6b
 // Reviewed builds of these four tasks, which have no command graders or permission-sensitive checks.
 // A new run pins its confirmed evaluator separately. Historical proofs retain their original digest.
 // The same 30 compiled modules have different digest values under the source and release versions.
-// The only implementation change from 1bd4c50b is the private identity of the in-process rehearsal transport.
 export const reviewedEvaluator = digest =>
+  // The desktop runner added a Codex branch for explicit station exercises. These four
+  // tasks still select llama.cpp without a device exercise. All 29 other modules match.
+  digest === "bd9888ff5ec71692c120649cd22bfebe3511921905dffeec1aff0e1f313bf054" ||
+  digest === "3e70a3fee41e760680218505f91c4f30f6a72fddae0666e464ada033f1657d12" ||
+  // These versions changed only the private identity of the in-process transport from 1bd4c50b.
   digest === "8f9ad987534b02de840041a7d8f70e4f19df192ae1d63b12ca401bacef8a6002" ||
   digest === "a215706497ce23f4c298244e809ac3c8427523ad71f6a48c1fcdce8e7a0df2c4" ||
   digest === "1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d" ||
