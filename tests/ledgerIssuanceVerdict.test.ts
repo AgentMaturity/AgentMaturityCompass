@@ -118,6 +118,7 @@ const DECISIONS: Record<string, Decision> = {
   "src/experiments/architectureTrials.ts": prerequisite("an architecture comparison checks the ledger before starting trials"),
   // Issuers that now verify the live ledger themselves.
   "src/attest/runManifest.ts": issues("run summary export requires the operator's monitor and the authenticated sealed run"),
+  "src/studio/agentAssessment.ts": issues("Studio withholds the latest assessment and its comparison unless the live ledger passes verification"),
   "src/attest/recordingMonitor.ts": issues("practice and reply reservations require the operator’s trusted monitor and an anchored ledger"),
   "src/transparency/sessionAnchorProof.ts": issues("session proof bundle: refuses on a not-clean verdict"),
   "src/transparency/sessionAnchor.ts": issues("amc session anchor: the SESSION_ROOT entry is refused on a not-clean verdict"),
