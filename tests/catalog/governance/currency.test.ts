@@ -176,11 +176,14 @@ describe("overdue content compiles as experimental, in memory only (P1-34 step 7
     expect([handBuilt.support, handBuilt.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_PROMOTION_UNVERIFIED/)]);
     const empty = at(CATALOG_AS_OF, { [control.id]: { ...minted, reviewers: [], recordIds: [], recordDigests: [] } });
     expect([empty.support, empty.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_PROMOTION_EMPTY/)]);
-    // Mint after the catalog observation, then compile at the earlier observation.
-    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    // Keep the review one day ahead even when the shipping catalog date moves.
+    const reviewDay = new Date(CATALOG_AS_OF);
+    reviewDay.setUTCDate(reviewDay.getUTCDate() + 1);
+    vi.setSystemTime(reviewDay);
     try {
-      const later = promotionsOf(pair("2026-12-16"));
+      const later = promotionsOf(pair(reviewDay.toISOString().slice(0, 10)));
       expect(later[control.id]).toBeDefined();
+      expect(at(reviewDay.toISOString(), later).support).toBe("reviewed");
       const early = at(CATALOG_AS_OF, later);
       expect([early.support, early.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_IN_FUTURE/)]);
     } finally {
