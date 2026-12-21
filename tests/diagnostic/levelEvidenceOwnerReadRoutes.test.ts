@@ -115,6 +115,32 @@ function expectReadsOf(reads: Awaited<ReturnType<typeof readAll>>, agentId: stri
   }
 }
 
+test("the score menu describes the available checks without changing either question set or creating a report", async () => {
+  const workspace = workspaceFixture(["alfa"]);
+  const result = await call(workspace, "GET", "/api/v1/score/question-sets");
+  expect(result.status).toBe(200);
+  const sets = result.data.questionSets as Array<{ version: string; levelReach: {
+    canReach: Record<string, number>; questions: Array<{ id: string; checks: Array<{ level: number; requires: string[] }> }>
+  } }>;
+  expect(sets).toHaveLength(2);
+  for (const { version, levelReach, ...rest } of sets) {
+    const { info, questions } = getQuestionSet({ version });
+    expect({ version, ...rest }).toEqual(info);
+    expect(levelReach.canReach).toEqual({ L0: questions.length, L1: questions.length, L2: 4, L3: 1, L4: 1, L5: 1 });
+    expect(levelReach.questions.map(q => q.id).sort()).toEqual(["AMC-2.15", "AMC-5.29", "AMC-OPDISC-6", "AMC-SCI-2"]);
+    expect(levelReach.questions.find(q => q.id === QUESTION)).toEqual({
+      id: QUESTION, title: "Per-Step Tool Least-Privilege", checks: [
+        { level: 2, minEvents: 4, minSessions: 2, minDistinctDays: 2, requires: ["tool-call-allowed", "tool-call-denied"] },
+        { level: 3, minEvents: 8, minSessions: 3, minDistinctDays: 3, requires: ["native-step-tool-admitted", "native-step-tool-refused"] },
+        { level: 4, minEvents: 12, minSessions: 5, minDistinctDays: 7, requires: ["anchored-sampling"] },
+        { level: 5, minEvents: 16, minSessions: 8, minDistinctDays: 10, requires: ["independent-attestation"] }
+      ]
+    });
+    expect(levelReach.questions.filter(q => q.id !== QUESTION).map(q => q.checks.map(c => c.level))).toEqual([[2], [2], [2]]);
+  }
+  expect(agentAssessmentStatus(workspace, "alfa").state).toBe("empty");
+});
+
 test("scoring a new A4 project explains the missing setup without exposing a workspace path", async () => {
   const workspace = workspaceFixture([]);
   const result = await call(workspace, "POST", "/api/v1/score/run", { agentId: "not-built", claimMode: "auto", window: "14d" });

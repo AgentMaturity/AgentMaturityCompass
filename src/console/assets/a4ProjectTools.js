@@ -189,14 +189,64 @@ export function assessmentMenu(sets, preferred) {
   return { sets, version: selected.version, title: selected.title, description: dimensions.join(" · ") };
 }
 
-function assessmentSettings(menu) {
+const observationNames = new Map([
+  ["tool-call-allowed", "successful allowed tool calls"], ["tool-call-denied", "denied tool calls"],
+  ["tool-call-outcome", "recorded tool outcomes"], ["delegation-settled", "delegations closed with a restricted scope"],
+  ["native-step-tool-admitted", "tool requests admitted at a native task step"],
+  ["native-step-tool-refused", "requests refused at a native task step"],
+  ["anchored-sampling", "a reviewer-signed sample of those records tied to a verified checkpoint"],
+  ["independent-attestation", "a verified independent attestation from a pinned issuer for the configured scope"]
+]);
+
+// This guide belongs to the next selected bank, never to a saved result. Older
+// servers can omit it without losing the ability to run or compare assessments.
+export function assessmentGuide(menu, period = "14d") {
+  const set = menu.sets.find(row => row.version === menu.version);
+  const { canReach, questions } = set?.levelReach ?? {};
+  const text = value => typeof value === "string" && value.trim();
+  const minimum = n => Number.isSafeInteger(n) && n > 0;
+  const validCheck = (check, i) => check?.level === i + 2
+    && [check.minEvents, check.minSessions, check.minDistinctDays].every(minimum)
+    && Array.isArray(check.requires) && check.requires.length && check.requires.every(text);
+  if (!canReach || canReach.L0 !== set.questionCount || !Number.isSafeInteger(canReach.L1)
+    || canReach.L1 > set.questionCount || !Array.isArray(questions) || questions.length > canReach.L1
+    || !questions.every(q => text(q?.id) && text(q.title) && Array.isArray(q.checks)
+      && q.checks.length && q.checks.length <= 4 && q.checks.every(validCheck))
+    || new Set(questions.map(q => q.id)).size !== questions.length
+    || [2, 3, 4, 5].some(n => canReach["L" + n] !== questions.filter(q => q.checks.length >= n - 1).length)) return "";
+  const count = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
+  const required = check => check.requires.map(id => esc(observationNames.get(id) ?? id)).join(" and ");
+  const thresholds = check => [count(check.minEvents, "event"), count(check.minSessions, "session"),
+    count(check.minDistinctDays, "distinct UTC date")].join(" · ");
+  // A rolling N-day window can touch parts of N+1 UTC dates.
+  const days = parseInt(period, 10);
+  const warnings = new Set(questions.flatMap(q => q.checks.filter(c => c.minDistinctDays > days + 1)
+    .map(c => `Level ${c.level} requires ${c.minDistinctDays} distinct UTC dates. The ${days}-day window is too short.`)));
+  return `<summary id="a4GuideTitle">Level 2 checks · ${canReach.L2} of ${count(set.questionCount, "question")}</summary>
+    <p>These limits describe the full question set before exclusions. Your agent’s result depends on the evidence in the selected window.</p>
+    ${[...warnings].map(message => `<p><strong>${message}</strong></p>`).join("")}
+    ${questions.length ? `<p>Choose a question relevant to your work. Above Level 1, AMC needs records for this agent with verified writer signatures, outside the system session.</p>
+    <ul class="a4-level-checks">${questions.map(q => `<li><strong>${esc(q.title)}</strong>
+      <div>Look for ${required(q.checks[0])}.</div>
+      <div class="muted">${thresholds(q.checks[0])}</div>
+      <div><code>${esc(q.id)}</code> · Full set maximum · Level ${q.checks.length + 1}</div></li>`).join("")}</ul>
+    <p>Counts are minimums. Each level also requires all earlier checks to pass.</p>` : ""}
+    ${questions.filter(q => q.checks.length > 1).map(q => `<div class="a4-higher-checks">
+      <strong>Beyond Level 2 · ${esc(q.title)}</strong>
+      ${q.checks.slice(1).map(check => `<p><b>Level ${check.level}</b> · ${required(check)}<br>
+        <span class="muted">${thresholds(check)}</span></p>`).join("")}</div>`).join("")}`;
+}
+
+function assessmentSettings(menu, period) {
+  const guide = assessmentGuide(menu, period);
   return `<details class="a4-settings" data-a4-open="assessment-settings"><summary>Assessment settings · <span id="a4SetTitle">${esc(menu.title)}</span></summary>
     <label for="a4QuestionSet">Question set</label>
     <select id="a4QuestionSet" aria-describedby="a4Dimensions a4WindowNote">${menu.sets.map(row =>
       `<option value="${esc(row.version)}"${menu.version === row.version ? " selected" : ""}>${esc(row.title)} · ${row.questionCount} questions</option>`).join("")}</select>
     <p class="muted" id="a4Dimensions">${esc(menu.description)}</p>
     <p>Keep the same questions and time window to compare results. The industry pack does not change the scoring weights.</p>
-  </details>`;
+  </details>
+  <details id="a4LevelGuide" data-a4-open="assessment-guide" class="a4-settings"${guide ? "" : " hidden"}>${guide}</details>`;
 }
 function comparable(comparison, level, runId) {
   return comparison?.kind === "comparable" && !!comparison.previousRunId && comparison.previousRunId !== runId
@@ -314,7 +364,7 @@ export function scorePanel(ctx, response, window = "14d", menu) {
   return `<h3>Agent maturity</h3>
     ${response.state === "reported" ? reportHtml(response.latest, response.comparison, project, canRun) : "<p>No assessment yet for this agent.</p>"}
     <p>AMC scores this agent’s recorded evidence across projects. Example wording checks and a pack choice alone cannot establish maturity or compliance.</p>
-    ${canRun ? menu ? `<p class="muted">An assessment saves a diagnostic report in this workspace. It makes no model request.</p>${assessmentSettings(menu)}`
+    ${canRun ? menu ? `<p class="muted">An assessment saves a diagnostic report in this workspace. It makes no model request.</p>${assessmentSettings(menu, window)}`
       : "<p>Questions unavailable. Choose Check history to load the supported question sets before starting.</p>"
       : '<p class="muted">An owner or operator can assess an active agent in a writable workspace.</p>'}
     <div class="a4-actions">${canRun && menu ? `<label>Evidence window <select id="a4ScoreWindow" aria-describedby="a4WindowNote">${assessmentWindows.map(period =>

@@ -229,6 +229,18 @@ body[data-page="a4Project"] #app .a4-tool-row button.secondary[aria-expanded=tru
 #a4ScoreWindow { width: auto; min-height: 44px; }
 .a4-settings { padding-block: 2px; }
 .a4-settings summary { font-size: .94rem; }
+.a4-level-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.a4-level-checks li { background: var(--surface); padding: 14px 16px; border-radius: var(--radius); overflow-wrap: anywhere; }
+.a4-level-checks li div { margin-top: 6px; }
+.a4-level-checks :is(.muted, code), .a4-higher-checks .muted { font-size: .9rem; }
+.a4-higher-checks { padding: 14px 16px; border-inline-start: 3px solid var(--accent); overflow-wrap: anywhere; }
 #a4SetTitle { color: var(--muted); font-weight: 500; }
 #a4QuestionSet { width: min(100%, 32rem); min-height: 44px; text-overflow: ellipsis; }
 #a4Dimensions { font-size: .9rem; }

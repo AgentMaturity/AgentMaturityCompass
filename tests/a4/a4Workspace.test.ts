@@ -422,6 +422,55 @@ test("Score uses the supported question sets, defaults to the previous scope and
   expect(rendered).toContain("Run assessment");
 });
 
+test("Score separates the selected bank’s Level 2 checks from agent results and omits an unreliable guide", async () => {
+  const { assessmentMenu, scorePanel } = await import("../../src/console/assets/a4ProjectTools.js");
+  const ctx = { project: { ...project, stage: "adapt" }, options: { workspace: { readOnly: false } }, me: { roles: ["OPERATOR"] } };
+  const empty = { state: "empty", agentId: "clinic" };
+  const set = { version: "future", title: "Core", questionCount: 12, default: true };
+  const canReach = { L0: 12, L1: 12, L2: 1, L3: 1, L4: 0, L5: 0 };
+  const first = { level: 2, minEvents: 6, minSessions: 3, minDistinctDays: 2, requires: ["tool-call-allowed", "tool-call-denied"] };
+  const next = { level: 3, minEvents: 9, minSessions: 6, minDistinctDays: 8, requires: ["<native>"] };
+  const question = { id: "AMC-<id>", title: "Check <policy>", checks: [first, next] };
+  const guide = { canReach, questions: [question] };
+  const render = (levelReach: unknown, period = "14d") => scorePanel(ctx, empty, period, assessmentMenu([{ ...set, levelReach }]));
+  const html = render(guide);
+  expect(html).toContain("No assessment yet");
+  expect(html).toContain("Level 2 checks · 1 of 12 questions");
+  expect(html).toContain("Check &lt;policy&gt;");
+  expect(html).toContain("AMC-&lt;id&gt;");
+  expect(html).not.toMatch(/<policy>|<id>|\/ 5 · layer average/);
+  expect(html).toContain("Full set maximum · Level 3");
+  expect(html).toContain("6 events");
+  expect(html).toContain("3 sessions");
+  expect(html).toContain("2 distinct UTC dates");
+  expect(html).toContain("successful allowed tool calls");
+  expect(html).toContain("denied tool calls");
+  expect(html).toContain("verified writer signatures");
+  expect(html).toContain("outside the system session");
+  expect(html).toContain("9 events · 6 sessions · 8 distinct UTC dates");
+  expect(html).toContain("&lt;native&gt;");
+  expect(html).not.toContain("<native>");
+  // A seven-day rolling window can include parts of eight UTC dates.
+  expect(render(guide, "7d")).not.toContain("too short");
+  const longer = { ...question, checks: [first, { ...next, minDistinctDays: 9 }] };
+  expect(render({ canReach, questions: [longer] }, "7d")).toContain("Level 3 requires 9 distinct UTC dates. The 7-day window is too short.");
+  expect(render({ canReach, questions: [longer] }, "14d")).not.toContain("too short");
+  const second = { ...question, id: "B", checks: [{ ...first, requires: ["<future>"] }] };
+  const two = { ...canReach, L2: 2 };
+  expect(render({ canReach: two, questions: [question, second] })).toContain("&lt;future&gt;");
+  for (const bad of [null, undefined, {}, { ...guide, canReach: { ...canReach, L0: 9 } },
+    { ...guide, canReach: { ...canReach, L3: 0 } }, { ...guide, questions: [] },
+    { canReach: two, questions: [question, { ...second, id: question.id }] },
+    { canReach, questions: [{ ...question, title: " " }] },
+    ...[null, [], [first], [next, first], [first, first], [first, { ...next, level: 7 }], [first, { ...next, requires: [null] }],
+      ...[{ minEvents: -1 }, { minSessions: 0 }, { minDistinctDays: 1.2 }, { requires: [] }, { requires: [null] }]
+        .map(patch => [{ ...first, ...patch }, next])].map(checks => ({ canReach, questions: [{ ...question, checks }] }))]) {
+    const view = render(bad);
+    expect.soft(view).not.toContain("Level 2 checks");
+    expect.soft(view).toContain("Run assessment");
+  }
+});
+
 test("the A4 finder keeps projects distinct from packs and offers only navigation", async () => {
   const { findDestinations } = await import("../../src/console/assets/a4Finder.js");
   const packs = industryStarters();

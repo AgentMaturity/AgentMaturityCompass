@@ -1,6 +1,6 @@
 import { apiGet, apiPost } from "./api.js";
 import { guarded, requireEditor, showClaims } from "./a4Send.js";
-import { assessmentClaim, assessmentMenu, assessmentWindows, canAssess, evidencePeriod, projectActions, projectChange, scorePanel, toolPanel, windowNote } from "./a4ProjectTools.js";
+import { assessmentClaim, assessmentGuide, assessmentMenu, assessmentWindows, canAssess, evidencePeriod, projectActions, projectChange, scorePanel, toolPanel, windowNote } from "./a4ProjectTools.js";
 
 // A refresh of the stage can rebuild the DOM while an assessment is in flight.
 // Keep one controller per editor, discard the panel when the project head changes
@@ -161,6 +161,12 @@ export function projectToolController(root, session, initialTool) {
     } else if (event.target.id === "a4ScoreWindow" && assessmentWindows.includes(event.target.value)) {
       period = event.target.value;
     } else return;
+    const guide = panel()?.querySelector("#a4LevelGuide");
+    if (guide && menu) {
+      const content = assessmentGuide(menu, period);
+      guide.innerHTML = content;
+      guide.hidden = !content;
+    }
     const hint = panel()?.querySelector("#a4WindowNote");
     if (hint) hint.textContent = windowNote(history?.latest, period ?? "14d", menu?.version);
   });
@@ -193,7 +199,7 @@ export function projectToolController(root, session, initialTool) {
     draw();
     const tool = previouslyFocused?.dataset.projectTool;
     const action = previouslyFocused?.dataset.assess;
-    const controls = root.querySelectorAll("[data-project-tool], [data-assess], #a4ScoreWindow, #a4QuestionSet");
+    const controls = root.querySelectorAll("[data-project-tool], [data-assess], #a4ScoreWindow, #a4QuestionSet, #a4GuideTitle");
     const control = [...controls].find(node => (tool && node.dataset.projectTool === tool) ||
       (action && node.dataset.assess === action) || (node.id && previouslyFocused?.id === node.id));
     control?.focus({ preventScroll: true });

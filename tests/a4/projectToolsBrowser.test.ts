@@ -193,12 +193,46 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await more.click();
     await check(questions).toHaveValue("amc-legacy-240-v1");
     await check(questions.locator("option")).toHaveCount(2);
+    const guide = panel.locator("#a4LevelGuide");
+    const limits = guide.locator("summary");
+    await check(limits).toHaveText("Level 2 checks · 4 of 244 questions");
+    await limits.press("Enter");
+    await check(guide.getByText("Tool Use Efficiency", { exact: true })).toBeVisible();
     await questions.selectOption("amc-lifecycle-2026-v1");
+    await check(limits).toHaveText("Level 2 checks · 4 of 264 questions");
+    await check(guide.locator("li")).toHaveCount(4);
+    await check(guide.locator("li").filter({ hasText: "AMC-5.29" })).toContainText("Full set maximum · Level 5");
+    await check(guide.getByText("Per-Step Tool Least-Privilege", { exact: true })).toBeVisible();
+    await check(guide).toContainText("successful allowed tool calls and denied tool calls");
+    await check(guide).toContainText("delegations closed with a restricted scope");
+    await check(guide).toContainText("4 events · 2 sessions · 2 distinct UTC dates");
+    await check(guide).toContainText("16 events · 8 sessions · 10 distinct UTC dates");
+    await check(guide).toContainText("independent attestation");
+    const warning = guide.getByText("Level 5 requires 10 distinct UTC dates. The 7-day window is too short.");
+    await check(warning).toBeVisible();
+    await panel.locator("#a4ScoreWindow").selectOption("14d");
+    await check(warning).toHaveCount(0);
+    await check(guide.getByText("Tool Use Efficiency", { exact: true })).toBeVisible();
+    await panel.locator("#a4ScoreWindow").selectOption("7d");
+    await check(warning).toBeVisible();
     // The section slides into place. Chromium can round a moving 44px box to 43.99997px.
     await check(questions).toHaveCSS("transform", "none");
     expect(await questions.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await check(panel).toContainText("Lifecycle Governance");
     await check(more).toContainText("Lifecycle");
+    await more.click();
+    await guide.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await shot("level-checks");
+    const guideAudit = await new AxeBuilder({ page }).include("#a4LevelGuide").analyze();
+    expect(guideAudit.violations.map(v => v.id)).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await guide.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await shot("compact-checks");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await limits.press("Enter");
+    await more.click();
     await shot("question-sets");
     await more.click();
     expect(scores).toEqual([]);
@@ -251,6 +285,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(panel).not.toContainText("No accepted evidence");
     await panel.getByRole("button", { name: "Check history" }).click();
     await check(panel).toContainText("No accepted evidence");
+    expect(scores).toEqual([request, request]);
+    // The slower project read must not interrupt a keyboard user reading the guide.
+    let finishComments!: () => void;
+    const reading = new Promise<void>(resolve => { finishComments = resolve; });
+    await page.route("**/projects/" + id + "/comments", async route => {
+      await reading;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await go(projectUrl + "&tool=score");
+      await check(panel).toContainText("No accepted evidence");
+      await limits.press("Enter");
+      await check(guide.getByText("Tool Use Efficiency", { exact: true })).toBeVisible();
+      await check(page.locator(".a4-members")).toHaveCount(0);
+    } finally { finishComments(); }
+    await check(page.locator(".a4-members")).toHaveCount(1);
+    await check(guide.getByText("Tool Use Efficiency", { exact: true })).toBeVisible();
+    await check(limits).toBeFocused();
     expect(scores).toEqual([request, request]);
     // Keep a project load in flight. A passing score POST is not a project claim
     // and must disappear when Studio cannot confirm its run in this agent's history.
