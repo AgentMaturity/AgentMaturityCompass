@@ -248,6 +248,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner starts a tuning 
   try {
     // The Journey uses a simulated host, probe and operator receipts. It never deploys a real service.
     const j = await Journey.start();
+    // We never use the governance fixture's tool session. Leaving it empty past
+    // its startup grace period would make the assessment refuse this workspace.
+    const ledger = (await import("../../src/ledger/ledger.js")).openLedger(j.t.workspace);
+    try { ledger.sealSession(j.t.sessionId); } finally { ledger.close(); }
     await j.toActivate();
     const prod = await j.production();
     const head = async () => (await j.p.get(j.t.alice)).body.data!;

@@ -1,11 +1,44 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 import { latestRunId, loadRunReport } from "../../src/diagnostic/runReportResolution.js";
 import { tamperReport, writeAnchoredRun } from "../helpers/sealedRun.js";
-import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/publicTaskHttpFixture.js";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
+
+// Use the same signed-in HTTP routes as Studio. Test-only owners sign off on a
+// fictional direction. Tool approval and deployment are separate decisions.
+async function approveDirection(fixture: PublicTaskFixture, projectId: string) {
+  const base = "/api/v1/a4/projects/" + projectId;
+  const post = async (path: string, body: Record<string, unknown> = {}) => {
+    const { headSeq } = (await fixture.request(base)).body.data;
+    const reply = await fixture.request(base + path, { body: { expectedHeadSeq: headSeq, clientRequestId: randomUUID(), ...body } });
+    expect([200, 201], path + " " + (reply.body.error ?? "")).toContain(reply.status);
+    return reply.body.data;
+  };
+  const stage = "/stages/aspire/";
+  await post(stage + "understand");
+  await post(stage + "confirm-understanding", { confirmed: true });
+  await post(stage + "explain", { level: "practitioner" });
+  await post(stage + "propose", { spec: {} });
+  // This regulated project needs an explicit approver before the request, even for another workspace owner.
+  const { candidates } = (await fixture.request(base + "/members")).body.data;
+  const reviewer = candidates.find((user: { username: string }) => user.username === fixture.identities.other!.username);
+  expect(reviewer?.principalKey).toMatch(/^LOCAL_USER:/);
+  await post("/members", { principalKey: reviewer.principalKey, projectRoles: ["approver"] });
+  await post("/acknowledge", { itemId: "sod.self_provisioned", stage: "aspire", reason: "Fictional local test reviewers." });
+  const request = await post(stage + "gates/direction/request");
+  const { gates } = (await fixture.request(base + "/gates")).body.data;
+  expect(gates).toMatchObject([{ gate: "direction", stage: "aspire", status: "PENDING" }]);
+  const [{ gateId, bindingDigest }] = gates;
+  const vote = await fixture.request(base + "/gates/" + gateId + "/approve", {
+    identity: "other", body: { reason: "Approve this fictional direction only.", clientRequestId: randomUUID(),
+      expectedRequestDigestSha256: bindingDigest, expectedGateSeq: request.seq }
+  });
+  expect(vote.status, vote.body.error).toBe(201);
+  await post(stage + "complete", { gateId });
+}
 
 test("uses the built Studio service for project tools", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
@@ -106,10 +139,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     expect(writes).toEqual([]);
     await check(panel.locator("[data-assess=run]")).toHaveCount(0);
     await shot("before-build");
-    // Provision only the assessment profile in this isolated test. This grants no A4 approvals.
-    scaffoldAgent(fixture.workspace, buildAgentConfig({ agentId, agentName: "Test Clinic", role: "assistant", domain: "health",
-      primaryTasks: ["Check paperwork."], stakeholders: ["fixture-owner"], riskTier: "critical", templateId: "openai",
-      baseUrl: "http://127.0.0.1:1", routePrefix: "/test", auth: { type: "none" } }));
+    await approveDirection(fixture, id!);
+    await go(projectUrl);
+    const build = page.locator("[data-a4-press]").filter({ hasText: /^Build$/ });
+    await check(build).toBeEnabled();
+    const [response] = await Promise.all([
+      page.waitForResponse(reply => reply.request().method() === "POST" &&
+        new URL(reply.url()).pathname === "/api/v1/a4/projects/" + id + "/stages/aspire/build"),
+      build.click()
+    ]);
+    expect(response.status()).toBe(201);
+    const built = await fixture.request("/api/v1/a4/projects/" + id);
+    expect(built.body.data).toMatchObject({ agentId, step: "built" });
+    await check(page.locator("[data-a4-press]").filter({ hasText: /^Review$/ })).toBeVisible();
+    await tool("Score").click();
+    await check(panel).toContainText("No assessment yet");
     const history = "**/agents/" + agentId + "/status?view=assessment";
     await page.route(history, route => route.fulfill({ json: { agentId: "foreign", state: "empty" } }), { times: 1 });
     await panel.locator("[data-assess=refresh]").click();
@@ -128,6 +172,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(questions).toHaveValue("amc-legacy-240-v1");
     await check(questions.locator("option")).toHaveCount(2);
     await questions.selectOption("amc-lifecycle-2026-v1");
+    // The section slides into place. Chromium can round a moving 44px box to 43.99997px.
+    await check(questions).toHaveCSS("transform", "none");
     expect(await questions.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await check(panel).toContainText("Lifecycle Governance");
     await check(more).toContainText("Lifecycle");
