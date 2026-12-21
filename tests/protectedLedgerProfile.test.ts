@@ -374,6 +374,16 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
   expect(createBackup(backup).backupId).toBeTruthy();
 });
 
+it.each(["parity", "backfill", "cutover"])("refuses guard %s when the legacy store override names a different path", async command => {
+  const root = workspace();
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", join(root, "custom-guard.sqlite"));
+  const cli = new Command().exitOverride();
+  registerEvidenceStoreCommands(cli);
+  await expect(cli.parseAsync(["evidence-stores", command, "--workspace", root], { from: "user" }))
+    .rejects.toThrow(/AMC_GUARD_EVENTS_DB_PATH differs from the owning workspace/);
+  expect(existsSync(guardEventStagePath(root))).toBe(false);
+});
+
 it("signs protected cutover for a relative CLI workspace with a vault passphrase file", async () => {
   const root = workspace();
   policy(root, true);

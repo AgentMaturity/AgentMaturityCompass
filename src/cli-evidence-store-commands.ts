@@ -8,7 +8,7 @@
  */
 import type { Command } from "commander";
 import chalk from "chalk";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { retentionRunCliAsync, retentionStatusCli, retentionVerifyCli } from "./ops/retention/retentionCli.js";
 import { LEDGER_UNANCHORED_MESSAGE, type VerifyResult } from "./ledger/ledgerVerification.js";
 import { describeOpenSessions } from "./ledger/sessionLiveness.js";
@@ -55,6 +55,15 @@ export function registerRetentionCommands(retention: Command): void {
     });
 }
 
+function guardLegacyStorePath(workspace: string): string {
+  const path = resolve(workspace, ".amc", "guard_events.sqlite");
+  const override = process.env.AMC_GUARD_EVENTS_DB_PATH;
+  if (override && resolve(override) !== path) {
+    throw new Error("AMC_GUARD_EVENTS_DB_PATH differs from the owning workspace's legacy guard store; reconcile the copies before continuing");
+  }
+  return path;
+}
+
 export function registerEvidenceStoreCommands(program: Command): void {
   program
     .command("receipts-chain")
@@ -97,7 +106,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
         "./storage/consolidation/guardEventConsolidation.js"
       );
       const { workspace } = opts;
-      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
+      const legacyDbPath = guardLegacyStorePath(workspace);
       const comparison = compareGuardEventStores({ workspace, legacyDbPath });
       if (opts.json) {
         console.log(JSON.stringify({ stage: currentStage(workspace), ...comparison }, null, 2));
@@ -231,7 +240,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
     .action(async ({ workspace }: { workspace: string }) => {
       const { cutOverGuardEvents, guardEventStagePath } = await import("./storage/consolidation/guardEventConsolidation.js");
       const { protectedLedgerEnabled } = await import("./ledger/encryption/protectedProfile.js");
-      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
+      const legacyDbPath = guardLegacyStorePath(workspace);
       const { cutOver, comparison } = cutOverGuardEvents({ workspace, legacyDbPath });
       if (!cutOver) {
         console.log(chalk.red("Cutover refused: the stores differ. Run amc evidence-stores parity, then backfill if rows are missing."));
@@ -252,7 +261,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
       const { backfillGuardEvents, compareGuardEventStores } = await import(
         "./storage/consolidation/guardEventConsolidation.js"
       );
-      const legacyDbPath = join(workspace, ".amc", "guard_events.sqlite");
+      const legacyDbPath = guardLegacyStorePath(workspace);
       // Additive and idempotent: it inserts what is absent, rewrites nothing,
       // and never touches the legacy file.
       const { copied } = backfillGuardEvents({ workspace, legacyDbPath });

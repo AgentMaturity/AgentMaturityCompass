@@ -69,6 +69,8 @@ amc evidence-stores cutover --workspace "$WORKSPACE"   # refused unless parity i
 
 After cutover the workspace reads and writes guard events in `evidence.sqlite` only. An unprotected workspace can revert by deleting `.amc/guard-events-stage.json` or setting `AMC_GUARD_EVENTS_STAGE=DUAL_WRITE`. A protected workspace requires a signed cutover record and does not honor that override. Its guard reasons and metadata are sealed without changing row hashes or embedded signatures. See the [legacy custody procedure](OPERATIONS.md#protected-sqlite-guard-cutover-and-legacy-custody) before enabling protection.
 
+Parity, backfill and cutover refuse a configured `AMC_GUARD_EVENTS_DB_PATH` that differs from the selected workspace's legacy store. Inventory and reconcile legacy copies under the custody procedure before changing that configuration; checking the default file alone would not account for those records.
+
 ## Postgres session store
 
 An optional backend for the session spine (ADR 018, decision 5). It keeps the session-store contract synchronous by running the `pg` driver in a worker thread and blocking on `Atomics.wait` until each call returns.
