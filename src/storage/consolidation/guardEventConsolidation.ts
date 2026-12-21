@@ -163,7 +163,7 @@ export function pruneConsolidatedGuardEvents(workspace: string, beforeIso: strin
 export function openGuardRow(workspace: string, row: GuardEventRow, requireSealed: boolean): GuardEventRow {
   const open = (column: "reason" | "meta_json", value: string) => {
     if (requireSealed && !isEncryptedField(value)) throw new Error("unprotected guard event content");
-    return decryptField(workspace, value, { table: "amc_guard_events", rowId: row.id, column }, true);
+    return decryptField(workspace, value, { table: "amc_guard_events", rowId: row.id, column });
   };
   return { ...row, reason: open("reason", row.reason), meta_json: row.meta_json === null ? null : open("meta_json", row.meta_json) };
 }

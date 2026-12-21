@@ -7,7 +7,7 @@ import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { assertSchemaNotNewer } from "../src/ledger/ledgerSchema.js";
-import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
+import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey, withLocalLedgerKeys } from "../src/ledger/encryption/dataKeys.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { evidenceForSessionVerification, evidenceWithOpenedMetadata, isEncryptedField, LedgerFieldAuthError, MalformedStoredMetadata, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../src/ledger/encryption/protectedProfile.js";
@@ -371,6 +371,18 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
     if (existsSync(sidecar)) renameSync(sidecar, join(root, `fixture-quarantine.sqlite${suffix}`));
   }
   expect(createBackup(backup).backupId).toBeTruthy();
+});
+
+it("reads live guard rows under an external wrapping key without enabling offline unwrap", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  expect(cutOverGuardEvents({ workspace: root, legacyDbPath: join(root, ".amc", "guard_events.sqlite") }).cutOver).toBe(true);
+  const provider: KeyProvider = { id: "aws-kms", describe: vi.fn(), sign: vi.fn(), wrapKey: vi.fn().mockResolvedValue(Buffer.from("wrapped fixture")) };
+  await rotateDataKey(root, { provider, ref: { provider: "aws-kms", id: "arn:aws:kms:eu-west-1:111122223333:key/0b0b0b0b-1111-2222-3333-444455556666" } });
+  expect(emitGuardEvent({ workspace: root, agentId: "a", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
+  expect(verifyGuardEventChain(root)).toMatchObject({ ok: true, chained: 1 });
+  expect(withLocalLedgerKeys(() => verifyGuardEventChain(root)).ok).toBe(false);
 });
 
 it("migrates metadata once and preserves historical hashes and signatures, including a legacy blob locator", async () => {
