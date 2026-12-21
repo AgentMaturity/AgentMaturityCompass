@@ -18,6 +18,8 @@ function serve(pathname: string, agent?: string): { status: number; headers: Rec
 test("console pages, assets and misses carry the security headers", () => {
   for (const [pathname, status] of [["/console/", 200], ["/console/ops", 200], ["/console/assets/app.js", 200],
     ["/console/assets/a4Examples.js", 200], ["/console/assets/a4LocalChecks.js", 200], ["/console/assets/a4RecordHint.js", 200],
+    ["/console/assets/a4SentenceHint.js", 200], ["/console/assets/a4RecordHint.ts", 404],
+    ["/console/assets/a4LocalChecks.ts", 404], ["/console/assets/a4Examples.d.ts", 404],
     ["/console/assets/check-evidence.html", 200], ["/console/missing", 404]] as const) {
     const { status: actual, headers } = serve(pathname);
     expect(actual, pathname).toBe(status);

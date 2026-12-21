@@ -16,7 +16,6 @@ await build({
   outfile: join(root, "dist/diagnostic-verifier.mjs"),
   bundle: true, platform: "node", format: "esm", target: "node20"
 });
-const recordHint = join(root, "src/console/assets/a4RecordHint.ts");
 for (const [source, destination] of [
   ["src/console/pages", "dist/console/pages"],
   ["src/console/assets", "dist/console/assets"],
@@ -25,11 +24,11 @@ for (const [source, destination] of [
 ]) {
   const target = join(root, destination);
   rmSync(target, { recursive: true, force: true });
-  cpSync(join(root, source), target, { recursive: true, filter: file => file !== recordHint });
+  cpSync(join(root, source), target, { recursive: true, filter: file => !file.endsWith(".ts") });
 }
 // Use the same evidence ID detector as draft review and pairing. The web view has no access to server modules.
 await build({
-  entryPoints: [recordHint],
+  entryPoints: [join(root, "src/console/assets/a4RecordHint.ts")],
   outfile: join(root, "dist/console/assets/a4RecordHint.js"),
   bundle: true, platform: "browser", format: "esm", target: "es2021", legalComments: "inline"
 });
@@ -48,11 +47,7 @@ for (const file of pythonSdk.files) {
 // The paste screen loads this matcher before showing a place to enter a reply.
 // It shares the rule schema with the signer and has no signer or transport.
 await build({
-  stdin: { resolveDir: root, contents: `export { replyRules } from "./src/attest/replyCheckSchema.ts";
-    export { exactReplyBytes } from "./src/attest/replyTextFile.ts";
-    export { replyRuleFile } from "./src/attest/replyRuleFile.ts";
-    export { replyEvidenceBytes } from "./src/attest/replyEvidence.ts";
-    export { matchReplyRules } from "./src/attest/replyTerms.ts";` },
+  entryPoints: [join(root, "src/console/assets/a4LocalChecks.ts")],
   outfile: join(root, "dist/console/assets/a4LocalChecks.js"),
   bundle: true, platform: "browser", format: "esm", target: "es2021", minify: true, legalComments: "inline"
 });

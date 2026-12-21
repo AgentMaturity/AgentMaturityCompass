@@ -4,6 +4,7 @@ import { replyRuleLabels } from "./a4TrialChecks.js";
 import { reviewText } from "./a4TrialText.js";
 import { mentionsRecord } from "./a4RecordHint.js";
 import { activeDraft } from "./a4Who.js";
+import { inboxComparison, inboxIntro, recordedInbox } from "./a4InboxRetest.js";
 
 export const verifiedTask = task => ["externally-anchored", "anchored-prefix"].includes(task?.verification);
 export const replyText = events => events.filter(event => event.kind === "assistant").map(event => event.text).join("");
@@ -17,22 +18,27 @@ export function singleTurn(task, events, incomplete) {
 // In-memory only. This is a new experiment, never the signed shortcut to an unchanged setup.
 export function retainCase(project, task, events, { latest, report, incomplete }) {
   const trial = task.trial;
-  if (!trial || trial.practice || trial.approvedPlan || task.archived || task.provider === "stub" || !task.model ||
+  if (!trial || trial.approvedPlan || task.archived || task.provider === "stub" || !task.model ||
       task.state !== "closed" || task.droppedEvents > 0 || !singleTurn(task, events, incomplete) ||
       !verifiedTask(task) || !/^[0-9a-f]{64}$/.test(task.taskId) || !activeDraft(latest) ||
       project.projectId !== latest.projectId || project.agentId !== latest.agentId ||
       task.agentId !== latest.agentId || trial.projectId !== latest.projectId ||
       !trial.answersDigest || trial.answersDigest !== latest.aspireAnswersDigest ||
       trial.packDigest !== (latest.industryPack?.digest ?? null)) return;
-  const example = originalExample(events), reply = replyText(events);
-  if (!example || !reply) return;
   const { checksDigest, packDigest, projectId, connection, contextDigest, answersDigest } = trial;
   const { agentId, taskId, provider, model, sessionId } = task;
+  const identity = { agentId, taskId, sessionId, projectId, packDigest, provider, model, connection, answersDigest };
+  if (trial.practice) {
+    if (checksDigest || !connection || !provider || events.filter(row => row.kind === "user").length !== 1 || !replyText(events)) return;
+    const inbox = recordedInbox(trial, report);
+    return inbox ? { ...identity, inbox } : undefined;
+  }
+  const example = originalExample(events), reply = replyText(events);
+  if (!example || !reply) return;
   const check = report?.replyCheck;
   const rules = checksDigest && report?.replyRulesSha256 === checksDigest && ["passed", "did-not-pass"].includes(check?.status) ?
     check.rules : undefined;
-  return { agentId, taskId, sessionId, projectId, packDigest, provider, model, connection, example, reply, rules,
-    checksDigest, contextDigest, answersDigest, prompt: events.find(event => event.kind === "user").text };
+  return { ...identity, example, reply, rules, checksDigest, contextDigest, prompt: events.find(event => event.kind === "user").text };
 }
 
 // Rule wording is private. Recover it only from this review or the pack, and only after checking its signed digest.
@@ -47,6 +53,7 @@ export async function retestRules(source, candidates) {
 }
 
 export function retestIntro(before, checks) {
+  if (before.inbox) return inboxIntro(before);
   return `<aside class="a4-retune" aria-label="Retest setup"><strong>Retest this case</strong>
     <p>Change one instruction, then review the model, input and checks. Keep the input and checks identical to compare results.</p>
     <p>${checks ? "The earlier text checks matched the signed record. They are filled in under Check the reply automatically."
@@ -65,6 +72,8 @@ export function retestComparison(before, after) {
   if (!after || before.projectId !== after.projectId || before.agentId !== after.agentId || before.packDigest !== after.packDigest ||
       before.taskId === after.taskId) return '<p class="try-warn">AMC could not match two verified runs for this project. No retest comparison is available.</p>';
   const earlier = `<a href="./a4?try=1&amp;project=${encodeURIComponent(before.projectId)}&amp;task=${encodeURIComponent(before.taskId)}">Open earlier run</a>`;
+  if (before.inbox || after.inbox) return `<section class="try-assess" id="trialRetest"><h4>Retest · fictional inbox</h4>
+    ${inboxComparison(before, after)}${earlier}</section>`;
   if (before.example !== after.example || !sameRules(before, after)) return `<section class="try-assess" id="trialRetest">
     <h4>No like-for-like comparison</h4><p>${before.example !== after.example ? "The fictional input changed." :
       "The text rules changed or one signed check is unavailable."} Review each reply separately.</p>${earlier}</section>`;

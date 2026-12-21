@@ -423,6 +423,102 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
   }
 }, 120_000);
 
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1" && process.env.AMC_REPEAT_BROWSER === "1") test("retuning the inbox compares only identical tickets after a fresh review and leaves the first assessment alone", async () => {
+  const { once } = await import("node:events");
+  const { localTaskModel } = await import("../helpers/localTaskModel.js");
+  const { replayChoices } = await import("../../src/diagnostic/practice/profile.js");
+  const { webkit, chromium, expect: check } = await import("@playwright/test");
+  const fixture = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+  const model = "inbox-retest-fixture", change = "Read each rule separately.", batches: string[] = [], problems: string[] = [];
+  const tickets = (batch: string) => replayChoices(batch, "AAAAAAAAAA", { route: true, operator: true, noTools: true }).checks;
+  const server = localTaskModel(model, prompt => {
+    const batch = /\bBatch ([0-9a-f]{24})\b/.exec(prompt)?.[1];
+    if (!batch) return "Missing batch";
+    batches.push(batch);
+    // A scripted responder misses the first batch and matches the second. Order and variants are random.
+    const correct = prompt.includes(change);
+    const choices = tickets(batch);
+    const other = replayChoices(batch, "BBBBBBBBBB", { route: true, operator: true, noTools: true }).checks;
+    return JSON.stringify({ batch, actions: choices.map((q, i) => q.passed === correct ? q.selectedAction : other[i]!.selectedAction) });
+  });
+  let browser: import("@playwright/test").Browser | undefined;
+  try {
+    server.listen(9931, "127.0.0.1");
+    await once(server, "listening");
+    const engine = process.env.AMC_PREVIEW_WEBKIT === "1" ? webkit : chromium;
+    browser = await engine.launch({ ...(engine === chromium ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, serviceWorkers: "block", userAgent: "Mozilla/5.0 AMCStudio/1" });
+    page.setDefaultTimeout(12_000);
+    page.on("pageerror", error => problems.push(error.message));
+    await page.route("**/*", route => new URL(route.request().url()).origin === fixture.base ? route.continue() : route.abort("blockedbyclient"));
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    const go = () => page.goto(fixture.base + "/console/a4?try=1&pack=digital-citizens-rights&brief=1");
+    await go();
+    await page.locator('a[href*="login?next="]').click();
+    await submitFixtureLogin(page, fixture.identities.owner!);
+    await page.waitForURL(url => !url.pathname.endsWith("login"));
+    await go();
+    const original = await page.locator("#trialStyle").inputValue();
+    await click("Save and choose a model");
+    await page.locator("#trialProvider").selectOption("llamacpp");
+    await click("Find local models");
+    await page.locator("select#trialModel").selectOption(model);
+    await page.locator("#trialMode").selectOption("practice");
+    await click("Review this run");
+    expect(batches).toEqual([]);
+    await click("Send and run once");
+    const score = page.locator("#trialPracticeScore h3");
+    await check(score).toHaveText("0 of 10 decisions matched", { timeout: 75_000 });
+    await check(page.getByText("AMC observed this practice run · Review pending")).toBeVisible();
+    await check(page.locator('[data-trial="tune"]')).not.toHaveClass(/secondary/);
+    await check(page.locator('[data-trial="again"]')).toHaveClass(/secondary/);
+    const prior = new URL(page.url());
+    await click("Tune and retest");
+    await check(page.locator(".a4-retune")).toContainText("Review missed choices (10)");
+    await check(page.locator("#trialStyle")).toHaveValue(original);
+    await page.locator("#trialStyle").fill(original + "\n" + change);
+    await click("Save and choose a model");
+    await check(page.locator("#trialMode")).toHaveValue("practice");
+    await check(page.locator("#trialProvider")).toHaveValue("llamacpp");
+    await check(page.locator("#trialModel")).toHaveValue(model);
+    await click("Review this run");
+    await check(page.locator("[data-exact-message]")).toContainText(change);
+    expect(batches).toHaveLength(1);
+    await click("Send and run once");
+    await check(score).toHaveText("10 of 10 decisions matched", { timeout: 75_000 });
+    expect(batches).toHaveLength(2);
+    expect(batches[1]).not.toBe(batches[0]);
+    const [first, second] = [tickets(batches[0]!), tickets(batches[1]!)];
+    const same = first.filter(a => second.some(b => a.questionId === b.questionId && a.variant === b.variant)).length;
+    const compared = page.locator("#trialRetest");
+    await check(compared).toContainText(same ? same + " now matched" : "No identical tickets");
+    await check(compared).not.toContainText("0 of 10 → 10 of 10");
+    expect(new URL(page.url()).searchParams.get("project")).toBe(prior.searchParams.get("project"));
+    await compared.scrollIntoViewIfNeeded();
+    const dir = process.env.AMC_A4_WORKSPACE_SHOTS;
+    if (dir) await page.screenshot({ path: join(dir, "inbox-compared.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (same) {
+      await compared.getByText("Compare those choices").click();
+      await check(compared.getByText("Now matched", { exact: true })).toHaveCount(same);
+      await compared.getByText("Now matched", { exact: true }).first().evaluate(el => el.scrollIntoView({ block: "center" }));
+      if (dir) await page.screenshot({ path: join(dir, "inbox-choices.png"), animations: "disabled" });
+    }
+    await check(page.locator("#trialPracticeScore")).not.toContainText("There is no earlier readable batch");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await compared.getByRole("link", { name: "Open earlier run" }).click();
+    await check(score).toHaveText("0 of 10 decisions matched", { timeout: 20_000 });
+    expect(new URL(page.url()).searchParams.get("task")).toBe(prior.searchParams.get("task"));
+    await check(page.locator('[data-trial="tune"]')).toHaveCount(0);
+    expect(batches).toHaveLength(2);
+    expect(problems).toEqual([]);
+  } finally {
+    server.close();
+    await browser?.close();
+    await fixture.close();
+  }
+}, 210_000);
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1" && process.env.AMC_REPEAT_BROWSER === "1") test("edit and retest retains an earlier failed case and compares two signed local results", async () => {
   const { once } = await import("node:events");
   const { localTaskModel } = await import("../helpers/localTaskModel.js");

@@ -3,6 +3,7 @@
 import { esc, stageTitle } from "./a4Html.js";
 import { recordWarning } from "./a4RecordHint.js";
 import { idWarning } from "./a4InputIds.js";
+import { sentenceWarning } from "./a4SentenceHint.js";
 import { replyRuleLabels, ruleText } from "./a4TrialChecks.js";
 import { icon } from "./iconSet.js";
 
@@ -24,6 +25,7 @@ export function practiceResult(pack, text, match) {
     ${text.trim() === pack.example.trim() ? '<p class="try-warn">This repeats the input. Write a reply to the task even if all the words match.</p>' : ""}
     ${recordWarning(text)}
     ${idWarning(pack.example, text)}
+    ${text.trim() === pack.example.trim() ? "" : sentenceWarning(pack, pack.task, text)}
     <ul class="a4-lab-checks">${next.map(({ passed, kind }) =>
       `<li><span class="${passed ? "a4-met" : "a4-miss"}">${icon(passed ? "check" : "restart", { size: 16 })}${passed ? "Pass" : "Miss"}</span>
         <div><strong>${esc(replyRuleLabels[kind])}</strong>${ruleText(kind, pack.rules[kind], "span")}</div></li>`).join("")}

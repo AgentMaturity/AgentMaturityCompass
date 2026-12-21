@@ -6,12 +6,13 @@ import { assessmentNote, mountDrafts, originalExample, readOwnerAssessment, rece
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules, replySuggestion, textRuleNames } from "./a4TrialChecks.js";
-import { changedExample, startingInput, exampleChoice, inputGuide, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
+import { changedExample, startingInput, exampleChoice, editDraftChecks, readDraftChecks, updateDraftChecks, pairMessage, pairResult, reviewPair, saveFile, savePair, saveReplyText } from "./a4Drafts.js";
 import { evidenceDownload, trialDownloads } from "./a4TrialFiles.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
 import { retainCase, retestRules, retestIntro, verifiedTask } from "./a4Retest.js";
+import { recordedInbox } from "./a4InboxRetest.js";
 import { activeDraft, activeProject, historyOnly } from "./a4Who.js";
 
 const native = "/api/v1/native-tasks";
@@ -27,7 +28,7 @@ const join = value => Array.isArray(value) ? value.join("\n") : String(value ?? 
 const el = id => document.getElementById(id);
 const draftOf = form => Object.fromEntries([...new FormData(form)].map(([key, value]) => [key.toLowerCase(), value.trim()]));
 
-export function answersFor(pack, draft, saved, prior) {
+function answersFor(pack, draft, saved, prior) {
   const values = { agent: draft.name + ": " + draft.job, problem: draft.job, goals: [draft.job], audience: split(draft.audience),
     constraints: split(draft.style), forbiddenActions: split(draft.never), successMetrics: split(draft.check),
     markets: split(draft.market), stations: saved.stations || [pack.id ? pack.stationId : "technology"],
@@ -570,14 +571,17 @@ export async function mountTrial(session) {
     if (!before || before.taskId !== task.taskId || before.sessionId !== task.sessionId) return;
     const original = task.trial.reviewDigest === review?.digest ? review?.request?.checks : undefined;
     const previousPack = exampleChoice(pack, draft, before.example)?.checks;
-    await post(path() + "/trial/manifest", { taskId: before.taskId, sessionId: before.sessionId });
+    const fresh = await post(path() + "/trial/manifest", { taskId: before.taskId, sessionId: before.sessionId });
+    if (before.inbox && recordedInbox(task.trial, fresh)?.record !== before.inbox.record)
+      throw new Error("The original inbox decisions could not be checked again. Reopen the run to review them.");
     const checks = await retestRules(before, [original, previousPack]);
     await loadDraft(before.projectId);
     if (before !== candidate || project.agentId !== before.agentId || !activeDraft(project) ||
         project.aspireAnswersDigest !== before.answersDigest || (project.industryPack?.digest ?? null) !== before.packDigest)
       throw new Error("This draft changed. Reopen the project to review its current instructions.");
     tuning = { before, checks };
-    selection = { provider: before.provider, model: before.model, connection: before.connection, example: before.example, checks };
+    selection = { provider: before.provider, model: before.model, connection: before.connection,
+      ...(before.inbox ? { practice: true } : { example: before.example, checks }) };
     // Never carry consent, a shortcut, a one-time key or a previous review into the edited run.
     suggestedFor = pairInput = exercise = review = candidate = undefined;
     updateAddress();
@@ -642,7 +646,7 @@ export async function mountTrial(session) {
       if (!reply.trim()) return fail(new Error("Paste the reply first."));
       const result = pastedChecks && { rules: pastedChecks.match(reply, pastedChecks.rules), wording: pastedChecks.rules };
       el("trialPaste").value = "";
-      draw(4, view.manualResult(project, selection.example, reply, draft.check, result, inputGuide({ pack, draft }, selection.example)));
+      draw(4, view.manualResult(project, selection.example, reply, draft.check, result, { pack, draft }));
     } else if (form.id === "trialRun" && review) void perform(launch);
     else if (step === 1 || step === 2) void perform(() => step === 1 ? save(form) : preview(form));
   });

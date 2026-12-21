@@ -56,7 +56,7 @@ const toolLabels = {
   terminal_send: "Send terminal input", terminal_signal: "Signal a terminal", terminal_resize: "Resize a terminal",
   terminal_close: "Close a terminal", acp_delegate: "Ask another agent", acp_delegate_permission: "Review another agent’s request"
 };
-export const toolLabel = name => Object.hasOwn(toolLabels, name) ? toolLabels[name] + " (" + name + ")" : name;
+const toolLabel = name => Object.hasOwn(toolLabels, name) ? toolLabels[name] + " (" + name + ")" : name;
 const choiceLabel = (id, name) => id === "tools" ? toolLabel(name) : labelFor(name);
 
 function toolDetails(ctx, name) {

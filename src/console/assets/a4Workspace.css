@@ -336,6 +336,15 @@ body[data-page="a4Project"] #app .a4-tool-row button.secondary[aria-expanded=tru
 .a4-retune p, #trialRetest p { max-width: 86ch; margin: 6px 0; }
 .a4-retune details, #trialRetest details { margin: 8px 0; }
 .a4-retune summary, #trialRetest summary { cursor: pointer; }
+#trialRetest .a4-tickets { list-style: none; padding: 0; }
+.a4-tickets li { border-top: 1px solid var(--line); padding: 14px 0; }
+.a4-tickets dl { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 3px 12px; margin: 10px 0 0; }
+.a4-tickets dt { color: var(--muted); }
+.a4-tickets dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .a4-tickets dl { display: block; }
+  .a4-tickets dd { margin-bottom: 6px; }
+}
 .a4-retest-count { font-size: 1.5rem; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 
 /* The guided test and the longer approval workflow share a project. */

@@ -74,7 +74,7 @@ test("retuning uses the same authenticated case and refuses mismatched, unverifi
   const report = { replyRulesSha256: checksDigest, replyCheck: { status: "passed", rules: [{ kind: "include", passed: true }] } };
   const details = { latest, report, incomplete: false };
   const before = retainCase(project, source, trace, details)!;
-  expect(before.example).toBe("Clinic case");
+  expect(before).toMatchObject({ example: "Clinic case" });
   for (const patch of [{ provider: "stub" }, { archived: true }, { state: "idle" }, { droppedEvents: 1 },
     { verification: "not-verified" }, { history: { status: "unavailable" } }, { agentId: "another" },
     { trial: { ...source.trial, projectId: "other" } }, { trial: { ...source.trial, practice: "batch" } },
@@ -97,6 +97,101 @@ test("retuning uses the same authenticated case and refuses mismatched, unverifi
   }
   const different = retainCase(project, source, trace, { ...details, report: { ...report, replyRulesSha256: "other" } });
   expect(retestComparison(different, after)).not.toContain("1 of 1 →");
+});
+
+test("an inbox retest compares only identical, readable tickets and treats changed actions in both directions equally", async () => {
+  const { retainCase, retestComparison, retestIntro } = await import("../../src/console/assets/a4Retest.js");
+  const { profileDigest, replayChoices } = await import("../../src/diagnostic/practice/profile.js");
+  const latest = { ...project, stage: "aspire", aspireAnswersDigest: "1".repeat(64) };
+  const trial = { ...task.trial, practice: "5".repeat(24), reviewDigest: "4".repeat(64),
+    connection: "local", answersDigest: latest.aspireAnswersDigest };
+  const source = { ...task, provider: "ondevice", model: "fixture", trial };
+  const events = [{ kind: "user", text: "Private instructions" }, { kind: "assistant", text: "Private model message" }];
+  const checks = replayChoices(trial.practice, "AAAAAAAAAA", { route: true, operator: true, noTools: true }).checks;
+  const practice = { source: "studio", profileDigest, batch: trial.practice, review: trial.reviewDigest, record: "a".repeat(64),
+    matched: checks.filter(c => c.passed).length, checks, proof: { begin: {}, result: {} } };
+  const report = { practiceStatus: "available", practice };
+  const details = { latest, report, incomplete: false };
+  const before = retainCase(project, source, events, details);
+  if (!before || !("inbox" in before)) throw new Error("Expected a retained inbox");
+  expect(before.inbox.batch).toBe(practice.batch);
+  expect(JSON.stringify(before)).not.toContain("Private");
+  expect(retestIntro(before, null)).toContain("Retest the inbox");
+  for (const patch of [{ batch: "other" }, { review: "other" }, { proof: null }, { matched: -1 },
+    { checks: checks.slice(1) }, { checks: [...checks.slice(1), checks[1]] },
+    { checks: checks.map(c => ({ ...c, reason: "format", selectedAction: null })) }]) {
+    expect(retainCase(project, source, events, { ...details, report: { ...report, practice: { ...practice, ...patch } } })).toBeUndefined();
+  }
+  expect(retainCase(project, source, events, { ...details, report: { ...report, practiceStatus: "expired" } })).toBeUndefined();
+  expect(retainCase(project, source, [...events, ...events], details)).toBeUndefined();
+  const [first, second] = [checks.find(c => !c.passed)!, checks.find(c => c.passed)!];
+  const flipped = replayChoices(trial.practice, "BBBBBBBBBB", { route: true, operator: true, noTools: true }).checks;
+  const changed = flipped.map(c => c.questionId === first.questionId || c.questionId === second.questionId
+    ? { ...c, title: "<Ticket>" } : { ...c, request: c.request + " changed" }).reverse();
+  const next = { ...source, sessionId: "other", taskId: "c".repeat(64), trial: { ...trial, practice: "6".repeat(24), reviewDigest: "f".repeat(64) } };
+  const other = { ...practice, batch: next.trial.practice, review: next.trial.reviewDigest, record: "e".repeat(64),
+    checks: changed, matched: changed.filter(c => c.passed).length };
+  const read = (patch = {}) => retainCase(project, next, events, { ...details, report: { ...report, practice: { ...other, ...patch } } });
+  const after = read();
+  const html = retestComparison(before, after);
+  expect(html).toContain("2 of 10 tickets were the same");
+  expect(html).toContain("1 now matched");
+  expect(html).toContain("1 now missed");
+  expect.soft(html).toContain("&lt;Ticket&gt;");
+  expect.soft(html).toMatch(/Now missed[\s\S]+Earlier choice[\s\S]+New choice[\s\S]+Expected[\s\S]+Now matched/);
+  const unchanged = read({ checks, matched: practice.matched });
+  expect.soft(retestComparison(before, unchanged)).toMatch(/Still missed[\s\S]*Still matched|Still matched[\s\S]*Still missed/);
+  const { practiceResults } = await import("../../src/console/assets/a4TrialView.js");
+  const view = practiceResults({ ...other, reach: { total: 10 }, attempts: 1, days: 1, incomplete: 0,
+    claimLabel: "Observed" }, "test", true, "", "ondevice", html);
+  expect.soft(view).not.toContain("There is no earlier readable batch");
+  expect.soft(view).toMatch(/Open earlier run[\s\S]+Practice history and limits[\s\S]+these exact settings/);
+  const shown = (kind: string, evidence: string) => practiceResults({ ...other, reach: { total: 10 },
+    attempts: 1, days: 1, incomplete: 0, claimLabel: "Evidence <test>", claimKind: kind,
+    statusDimensions: { review: "pending", result: "fail", evidence, enforcement: { state: "none" }, applicability: { state: "applicable" } }
+  }, "test");
+  expect.soft(shown("observed", "sufficient")).toMatch(/<summary>AMC observed this practice run · Review pending<\/summary>\s*<p>Evidence &lt;test&gt;/);
+  for (const text of [shown("self_reported", "sufficient"), shown("observed", "incomplete")]) {
+    expect(text).toContain("Evidence &lt;test&gt;");
+    expect(text).not.toContain("AMC observed this practice run");
+  }
+  expect(html).not.toContain("<Ticket>");
+  expect(html).toContain("Open earlier run");
+  expect(html).toContain("maturity");
+  expect(html).not.toContain("of 10 →");
+  const none = read({ checks: changed.map(c => ({ ...c, rule: c.rule + " changed" })) });
+  expect(retestComparison(before, none)).toContain("No identical tickets");
+  for (const bad of [before, read({ profileDigest: "b".repeat(64) }), read({ record: practice.record }),
+    { ...after, provider: "codex" }, { ...after, model: "different" }, { ...after, connection: "api" },
+    { ...after, agentId: "other" }, { ...after, sessionId: before.sessionId }]) {
+    expect(retestComparison(before, bad)).not.toContain("now matched");
+  }
+});
+
+test("the result flags an extra sentence separately from the signed text checks for the current job", async () => {
+  const pack = industryStarters().find(row => row.id === "digital-health-record")!;
+  const input = pack.alternative.example, wording = pack.alternativeChecks;
+  const latest = { ...project, stage: "aspire", industryPack: { ...project.industryPack, digest: pack.digest }, aspireAnswersDigest: "123" };
+  const model = { ...task, provider: "ondevice", model: "test",
+    trial: { ...task.trial, packDigest: pack.digest, answersDigest: "123", checksDigest: "signed" } };
+  const reply = "Please review Record A. What is the missing consent reference for Record A?";
+  const events = [{ kind: "user", text: "Job\nFictional input: " + JSON.stringify(input) }, { kind: "assistant", text: reply }];
+  const rules = matchReplyRules(reply, wording);
+  expect(rules.map(row => row.passed)).toEqual([true, true, true]);
+  const details = { latest, pack, draft: trial.draftFor(pack), wording, report: { replyCheck: { status: "passed", rules } } };
+  const html = trial.result(latest, model, events, details);
+  expect(html).toContain("3 of 3 text rules passed");
+  expect(html).toContain("Check the sentence count");
+  expect(html).toContain("asks for one sentence");
+  expect(html).toContain('data-trial="revise"');
+  expect(html).toContain('data-trial="evidence"');
+  expect(html).not.toContain("missed a text rule");
+  for (const patch of [{ incomplete: true }, { latest: null }, { draft: { ...details.draft, job: "Write two sentences." } }]) {
+    expect(trial.result(latest, model, events, { ...details, ...patch })).not.toContain("Check the sentence count");
+  }
+  for (const patch of [{ provider: "stub" }, { verification: "failed" }]) {
+    expect(trial.result(latest, { ...model, ...patch }, events, details)).not.toContain("Check the sentence count");
+  }
 });
 
 test("an invented record suffix gets its own fact check even on a signed wording pass", async () => {
@@ -360,6 +455,15 @@ test("the model screen explains the selected destination, permission and review 
   expect(boundary({ id: "codex" }, "example")).toContain("ChatGPT plan");
 });
 
+test("the standalone browser checker exports only the five local readers and matchers", async () => {
+  const browser = await import(pathToFileURL(resolve("dist/console/assets/a4LocalChecks.js")).href);
+  expect(Object.keys(browser).sort()).toEqual(["exactReplyBytes", "matchReplyRules", "replyEvidenceBytes", "replyRuleFile", "replyRules"]);
+  const job = industryStarters().find(p => p.id === "digital-health-record")!;
+  const rules = browser.replyRules.parse(job.alternativeChecks);
+  const answer = "Please review Record A and provide its missing consent reference.";
+  expect(browser.matchReplyRules(answer, rules)).toEqual(matchReplyRules(answer, rules));
+});
+
 test("the demo ships a fictional exercise with the same checks for every industry, with no runtime settings", async () => {
   const { examples } = await import(pathToFileURL(resolve("dist/console/assets/a4Examples.js")).href);
   const packs = industryStarters();
@@ -370,6 +474,41 @@ test("the demo ships a fictional exercise with the same checks for every industr
       rules: { include: examplePhrase, ...exampleChecks }, reply: sampleReplies[id] });
     expect(matchReplyRules(found.reply, found.rules).every(rule => rule.passed), id).toBe(true);
   }
+});
+
+test("sentence hints follow only whole-reply starter instructions in the demo, pasted reply and draft pair", async () => {
+  const { practiceResult } = await import("../../src/console/assets/a4Practice.js");
+  const { pairResult } = await import("../../src/console/assets/a4Drafts.js");
+  const { sentenceWarning } = await import("../../src/console/assets/a4SentenceHint.js");
+  const packs = industryStarters();
+  const three = "First. Second. Third.";
+  const eligible = packs.filter(pack => sentenceWarning(pack, pack.task, three)).map(pack => pack.id);
+  expect(eligible.sort()).toEqual(["weave-to-wear", "ubiquity-to-utility", "digital-health-record", "patient-lifecycle",
+    "professional-practice", "future-of-work", "higher-education", "freight-3pl-warehouse", "os-sustainable-outcomes",
+    "infotainment", "digital-citizens-rights", "petition-to-law", "citizen-services", "public-private-collaboration"].sort());
+  for (const pack of packs) {
+    expect.soft(sentenceWarning(pack, pack.task, sampleReplies[pack.id]), pack.id).toBe("");
+    expect.soft(sentenceWarning(pack, "Custom job", three), pack.id).toBe("");
+  }
+  const pack = packs.find(row => row.id === "professional-practice")!;
+  const draft = trial.draftFor(pack);
+  const hint = "Check the sentence count";
+  expect(sentenceWarning(pack, draft.job, "Just one.")).toContain("fewer");
+  expect(sentenceWarning(pack, draft.job, "  ")).toBe("");
+  expect(sentenceWarning(pack, draft.job, "One.\nTwo.")).toBe("");
+  const example = { ...pack, rules: { include: pack.examplePhrase, ...pack.exampleChecks } };
+  expect(practiceResult(example, three, matchReplyRules)).toContain(hint);
+  expect(trial.manualResult(project, pack.example, three, pack.check, null, { pack, draft })).toContain(hint);
+  expect(trial.manualResult(project, pack.alternative.example, three, pack.check, null, { pack, draft })).toContain("Second example guide");
+  const drafts = [{ example: pack.example }, { example: pack.alternative.example }];
+  const pair = { state: "separate", parentTaskId: "a".repeat(64),
+    children: [three, sampleReplies[pack.id]].map((text, n) => ({ text, file: n + ".txt", replySha256: "b".repeat(64) })) };
+  expect(pairResult(pair, { drafts, provider: "ondevice" }, null, pack, draft).split(hint)).toHaveLength(2);
+  expect(pairResult(pair, { drafts, provider: "stub" }, null, pack, draft)).not.toContain(hint);
+  try {
+    vi.stubGlobal("Intl", {});
+    expect(sentenceWarning(pack, draft.job, three)).toBe("");
+  } finally { vi.unstubAllGlobals(); }
 });
 
 test("a view-only visitor can check a fictional draft side by side without recording a maturity score", async () => {

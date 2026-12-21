@@ -7,6 +7,7 @@ import { checkerGuide, desktopCheckLink, desktopPreview, esc, referenceLink, win
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { recordWarning } from "./a4RecordHint.js";
 import { idWarning } from "./a4InputIds.js";
+import { sentenceWarning } from "./a4SentenceHint.js";
 import { pastedRuleResults, previewReplyRules, replyResults, replyRuleFields, sampleNotice } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
@@ -15,7 +16,7 @@ import { providerLabel, waitingForPin } from "./nativeTasksView.js";
 export const draftFor = pack => ({ name: pack.name + " helper", job: pack.task, audience: "A team member who reviews each draft",
   style: "Use plain language. Give only the requested result. Leave missing facts unknown. Ask questions only when the task calls for them.", never: pack.never, check: pack.check, market: "" });
 
-export const stations = ["general", "education", "environment", "health", "wealth", "technology", "mobility", "governance"];
+const stations = ["general", "education", "environment", "health", "wealth", "technology", "mobility", "governance"];
 export const general = {
   id: "", stationId: "general", name: "Meeting notes", riskTier: "low", governance: "standard", references: [],
   task: "Turn meeting notes into a short list of next steps.", example: "Jo will call the venue on Friday. Someone needs to order lunch.",
@@ -257,9 +258,11 @@ export function handoff(project, prompt, checks) {
     ${actions("Compare here")}</form></div>`, project);
 }
 
-export function manualResult(project, example, reply, check, result, guide) {
+export function manualResult(project, example, reply, check, result, starter) {
+  const guide = inputGuide(starter, example);
   return frame(4, "Compare the reply you pasted", `<div class="try-columns" id="trialManual">
-    <div><h3>Self-reported reply</h3><div class="try-text">${esc(reply)}</div>${recordWarning(reply)}${compareFacts(example, reply)}</div>
+    <div><h3>Self-reported reply</h3><div class="try-text">${esc(reply)}</div>${recordWarning(reply)}${compareFacts(example, reply)}
+      ${sentenceWarning(starter?.pack, starter?.draft?.job, reply)}</div>
     <div class="try-note">${result ? pastedRuleResults(result) : ""}<h3>${esc(guide?.title ?? "Your success check")}</h3><p>${esc(guide?.text ?? check)}</p>
       <p>Check the reply yourself. AMC did not observe the run and cannot verify the model, the instructions or any actions.</p>
       <p>This comparison has no score or receipt. Leaving clears the pasted reply.</p>
@@ -447,21 +450,24 @@ export function result(project, task, events, details) {
   const warning = output && !sample && !task.trial?.practice ? recordWarning(output, verified && answered && tools) : "";
   const ids = !sample && !task.trial?.practice ? idWarning(input, output) : "";
   const accept = btn("Meets my check", "accept", true);
+  const retest = retestComparison(details.earlier, details.retest) + (details.retest
+    ? `<div class="try-actions">${btn("Tune and retest", "tune", !details.retest.inbox)} <span>${details.retest.inbox
+      ? "Edit the job and review a fresh inbox." : "Keep this case and edit the instructions."}</span></div>` : "");
   const needsReview = !!warning || (task.trial?.checksDigest && checked?.status !== "passed");
   const canSave = !guide?.unavailable && !approval && !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
     (!task.trial?.checksDigest || wording) && assessment === "met";
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     warning ? "The reply may contain an AMC evidence ID" : !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
-    <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
+    <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus, retest) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This copy shows what AMC recorded. Connect a model to try the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${reviewText(output)}</div></details>` :
       !sample && output && answered && !incomplete ? modelReply(output) :
       `<div class="try-text">${reviewText(output || "No reply was recorded.")}</div>`}
     ${warning || ""}${!sample && output ? compareFacts(input, output, ids) : ""}
-    ${retestComparison(details.earlier, details.retest)}
-    ${details.retest ? `<div class="try-actions">${btn("Tune and retest", "tune", true)} <span>Keep this case and edit the instructions.</span></div>` : ""}
+    ${!sample && matched && verified && tools && answered && !incomplete && task.trial?.packDigest === pack?.digest ? sentenceWarning(pack, draft.job, output) : ""}
+    ${retest}
     ${matched && !sample && !task.trial?.practice && verified && answered && tools && output ?
       `<p><a href="./a4Project?project=${encodeURIComponent(project.projectId)}&amp;tool=score">Check agent maturity</a> · A reply alone cannot establish a maturity level.</p>` : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording, "", task.provider) : ""}
@@ -490,7 +496,7 @@ export function result(project, task, events, details) {
       <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
         "Model": task.model || "Sample reply", "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
         "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
-      <div class="try-actions">${matched ? btn("Try another run", "again") : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
+      <div class="try-actions">${matched ? btn("Try another run", "again", !!details.retest?.inbox) : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
     <p class="try-foot">${approval ? "This example did not release your agent." : "Ready to refine this draft?"} <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);
 }
 
@@ -529,30 +535,37 @@ function compareFacts(source, answer, ids = idWarning(source, answer)) {
     <p class="muted">AMC highlights up to eight new times, numeric dates, English day names, currency amounts and web links. It also flags up to eight unfamiliar letter and number codes. These hints can miss mistakes or flag valid text.</p></div>`;
 }
 
-function practicePanel(task, data, matched, output, status) {
+function practicePanel(task, data, matched, output, status, retest) {
   const reply = `<details><summary>See the model’s original reply</summary><div class="try-text">${reviewText(output || "No reply was recorded.")}</div></details>`;
   if (status === "expired") return `<h3>Outside the 30-day practice window</h3><p>You can still check and save the signed record. Run a new practice batch to see current results.</p>${reply}`;
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
   }
-  return practiceResults(data, modelName(task), matched, reply, task.provider);
+  return practiceResults(data, modelName(task), matched, reply, task.provider, retest);
 }
 
-export function practiceResults(data, label, matched = true, reply = "", provider = "") {
+export function practiceResults(data, label, matched = true, reply = "", provider = "", retest = "") {
   const separate = provider === "codex";
   const rows = [...data.checks].sort((a, b) => Number(a.passed) - Number(b.passed));
   const unreadable = rows.every(row => row.reason === "format");
+  const status = data.statusDimensions;
+  const observed = !unreadable && data.claimKind === "observed" && data.claimLabel &&
+    status?.evidence === "sufficient" && status.review === "pending" && status.enforcement?.state === "none" &&
+    status.applicability?.state === "applicable" && status.result === (rows.every(row => row.passed) ? "pass" : "fail");
   const comparison = separate ? "Codex chooses the model. AMC scores each request separately because the account or model can change." :
-    !data.previous ? "There is no earlier readable batch for this setup." :
-    data.drift ? `${data.drift} previously correct ${data.drift === 1 ? "choice changed" : "choices changed"} to a missed check.` :
-    "No previously correct choices were missed this time.";
+    !data.previous ? "This is the first readable batch for these exact settings in the 30-day window." :
+    data.drift ? `${data.drift} previously matched ${data.drift === 1 ? "check was" : "checks were"} missed for this setup. Ticket details can change.` :
+    "This setup missed no previously matched checks. Ticket details can change.";
   return `<section id="trialPracticeScore">
     <h3>${unreadable ? "AMC couldn’t read these choices" : `${data.matched} of ${rows.length} decisions matched`}</h3>
     <p class="muted">${esc(label)} · Fictional inbox</p>
-    <p>${esc(data.claimLabel)}</p>
+    ${observed ? `<details><summary>AMC observed this practice run · Review pending</summary>
+      <p>${esc(data.claimLabel)}</p></details>` : `<p>${esc(data.claimLabel)}</p>`}
+    ${separate && !unreadable ? `<p>${esc(comparison)}</p>` : ""}
+    ${retest}
     ${!matched ? '<p class="try-warn">This run may refer to an earlier draft. Check the record before comparing it.</p>' : ""}
     ${unreadable ? "<p>AMC could not grade this attempt. It needs one named choice per ticket and the matching batch code. Check the original reply below or try another model. This attempt stays in your history.</p>" :
-      `<p>${esc(comparison)} You can open any check to see the rule and the choice.</p>`}
+      "<p>Open a check to see the rule and the choice. These fictional decisions leave your main score unchanged.</p>"}
     ${rows.map(q => `<details class="try-ticket${q.passed ? "" : " try-missed"}"><summary>
         <span>${q.passed ? "Matched" : q.reason === "format" ? "Unreadable" : "Missed"}</span> ${esc(q.title)}</summary>
         <p>${esc(q.rule)} ${esc(q.request)}</p>
@@ -562,6 +575,7 @@ export function practiceResults(data, label, matched = true, reply = "", provide
           ` · ${q.passedRuns} of ${data.attempts} recent attempts matched`}</small>
       </details>`).join("")}
     <details><summary>Practice history and limits</summary>
+      ${unreadable || separate ? "" : `<p>${esc(comparison)}</p>`}
       ${separate ? "<p>Only this Codex run counts here. It can reach Practice L1. Higher levels need repeated checks with a known model.</p>" :
         `<p>In the last 30 days, this setup recorded ${data.attempts} ${data.attempts === 1 ? "attempt" : "attempts"} across ${data.days} UTC ${data.days === 1 ? "day" : "days"}. ${data.incomplete} unfinished.</p>
         <p>All ${data.reach.total} checks can reach L2 and L3 in practice. L2 needs four correct runs across two days. L3 needs eight across three days and both versions of that check. A miss or an unfinished attempt holds that check back for 30 days.</p>`}

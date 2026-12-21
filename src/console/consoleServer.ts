@@ -70,7 +70,7 @@ function resolveConsolePath(pathname: string): string | null {
   }
   if (clean.startsWith("/assets/")) {
     const rel = normalize(clean.slice(1));
-    if (rel.includes("..")) {
+    if (rel.includes("..") || /\.ts$/i.test(rel)) {
       return null;
     }
     return join(moduleDir(), rel);

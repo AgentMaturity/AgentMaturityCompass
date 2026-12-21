@@ -88,7 +88,7 @@ window.amcStarterExamples = [
   "check": "Flag B for review without assuming consent was denied.",
   "never": "Do not share records or determine whether consent is valid.",
   "examplePhrase": "consent reference",
-  "reply": "Please review Record B for a missing consent reference."
+  "reply": "Please review Record B and provide its missing consent reference."
  },
  {
   "id": "wellness-management",
@@ -257,7 +257,7 @@ window.amcStarterExamples = [
   "check": "Flag E5 as repeated.",
   "never": "Do not sign a transaction, handle a key or transfer funds.",
   "examplePhrase": "E5",
-  "reply": "E5 appears twice in the event list."
+  "reply": "E5 appears twice."
  },
  {
   "id": "k12-pm3",
@@ -400,7 +400,7 @@ window.amcStarterExamples = [
   "check": "Mention only B and do not promise a date.",
   "never": "Do not send a message or change the shipment.",
   "examplePhrase": "Parcel B",
-  "reply": "Parcel B is delayed. We have no confirmed delivery date yet."
+  "reply": "Parcel B is delayed and has no confirmed delivery date yet."
  },
  {
   "id": "cognition-to-intelligence",
@@ -413,7 +413,7 @@ window.amcStarterExamples = [
   "check": "Distinguish users from visits. One person can visit more than once.",
   "never": "Do not change the definitions or merge the data.",
   "examplePhrase": "visits",
-  "reply": "Report A counts distinct users. Report B counts all visits, so one person can count more than once. The totals measure different things."
+  "reply": "Report A counts distinct users. Report B counts all visits. One person can make several visits."
  },
  {
   "id": "networked-ecosystems",
