@@ -16,6 +16,7 @@ await build({
   outfile: join(root, "dist/diagnostic-verifier.mjs"),
   bundle: true, platform: "node", format: "esm", target: "node20"
 });
+const recordHint = join(root, "src/console/assets/a4RecordHint.ts");
 for (const [source, destination] of [
   ["src/console/pages", "dist/console/pages"],
   ["src/console/assets", "dist/console/assets"],
@@ -24,8 +25,14 @@ for (const [source, destination] of [
 ]) {
   const target = join(root, destination);
   rmSync(target, { recursive: true, force: true });
-  cpSync(join(root, source), target, { recursive: true });
+  cpSync(join(root, source), target, { recursive: true, filter: file => file !== recordHint });
 }
+// Use the same evidence ID detector as draft review and pairing. The web view has no access to server modules.
+await build({
+  entryPoints: [recordHint],
+  outfile: join(root, "dist/console/assets/a4RecordHint.js"),
+  bundle: true, platform: "browser", format: "esm", target: "es2021", legalComments: "inline"
+});
 // Export only the Python client's declared files. Never include local caches,
 // virtual environments or build directories from a developer's checkout.
 const { generatePythonSdkPackage } = await import("../dist/sdk/pythonSdkGenerator.js");

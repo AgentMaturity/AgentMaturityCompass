@@ -92,6 +92,19 @@ const reads = routes.filter((route) => route.method === "GET");
 const untouched = (root: string) => join(root, "never-created-workspace");
 
 describe("A4 router admission refusals (P2-35 negative fixtures)", () => {
+  test("the 409 descriptions identify the routes which refuse apparent AMC evidence IDs", () => {
+    const refusals = Object.entries(a4Endpoints()).flatMap(([path, methods]) => {
+      const conflict = methods.post?.responses?.["409"];
+      const code = JSON.stringify(conflict ?? {}).match(/A4_(?:REVIEW|DRAFT)_EVIDENCE_ID/)?.[0];
+      return code ? [[path, code]] : [];
+    });
+    const trial = "/api/v1/a4/projects/{projectId}/trial/";
+    expect(refusals.sort()).toEqual([
+      [trial + "drafts/merge", "A4_DRAFT_EVIDENCE_ID"],
+      ...["decide", "open", "preview", "request"].map(action => [trial + "handoff/" + action, "A4_REVIEW_EVIDENCE_ID"])
+    ]);
+  });
+
   test("the project signing contract keeps passwords write-only and outside the replayable decision", () => {
     const fields = { reason: expect.anything(), expectedRequestDigestSha256: expect.anything() };
     const credentials = { meaning: expect.anything(), statementSha256: expect.anything(), password: expect.objectContaining({ writeOnly: true }) };

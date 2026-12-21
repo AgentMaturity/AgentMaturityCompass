@@ -146,7 +146,15 @@ For the Circular Economy example the budget is 100, spending is 70 and the claim
 
 **Review** shows the checks separately. Changing or dropping one requires a new review. If a rule fails, AMC shows which one, withholds the acceptance button and still lets you save the evidence. A valid record can describe a failed check. If the separate checker stops, AMC cannot recreate a pass by downloading the record again.
 
-AMC supplies no evidence IDs with a fictional example. If a model reply contains “evh:” or a field whose name is, or ends in, `evidenceRefs`, Studio marks the reply and says that AMC has not looked the reference up. For a marked reply Studio withholds the acceptance button, **Preview what to share** and **Combine and save both**. You can still read the reply and save its evidence. The field is not marked when it is empty or holds one of null, none, n/a or unknown. Studio does not read what follows an empty value or one of those four words as the field's value, so a reference written there can go unmarked. A value that starts any other way is marked, even one that says in other words that no reference was given, such as “not provided”. Text on the lines after the field name counts as its value. This check reads wording only. It can miss a reference written another way. It can also mark an abbreviation such as “EVH:”, a longer field name such as `hasEvidenceRefs`, or a label that your own input contained. Sample replies are not checked because they repeat your input.
+AMC supplies no evidence IDs with a fictional example. Studio warns you if a model writes `evh:` or puts a value in a field such as `evidenceRefs`. Check the reference against your source. Studio has not looked it up in the ledger. Sample replies repeat your input and skip this check.
+
+While the warning is visible, Studio withholds **Meets my check**, the offer to save a shortcut, **Preview what to share** and **Combine and save both**. You can still read the reply. A completed, verified run without tools lets you save its signed record. Pasted replies and unverified runs have no such download.
+
+The warning is separate from the signed text checks. An empty `evidenceRefs` list alone raises no warning. The rules still check the original reply, including any JSON wrapper. An opening phrase can therefore fail even when it starts the text inside `content`. A reply can also pass every text check and still carry a warning. The downloaded record and offline checker do not show the warning.
+
+If an older invitation now points to a marked reply, the reviewer cannot open it. Withdraw the pending request on the project page or wait for it to expire after 24 hours before requesting another review.
+
+Studio reads wording only. An empty list such as `"evidenceRefs": []` is fine. Studio also skips a field that starts with `null`, `none`, `n/a` or `unknown`. It can miss a reference after an empty value or one of those words, under another name, or after a field name without a colon or equals sign, as in a table cell or under a heading. It still checks the rest of the reply for `evh:` and other fields. It can flag “not provided”, a value on the next line, a checkbox such as `- [ ]`, a longer name such as `hasEvidenceRefs`, an abbreviation such as “EVH:” or a label copied from your input.
 
 The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
 
@@ -820,11 +828,11 @@ the agent's prompt pack.
   observed ref.
 - **Context plugin.** Build writes the members' audience, market, sector, language, accessibility, data-handling and
   regulatory-note answers as one attributed context plugin (`# A4 context: <section>`, source
-  `a4:<projectId>@r<revision>`, order 160, the catalog's notice quoted) to `<agent>/a4/context-plugin.json`. The only
-  path that delivers it is `extraContextPlugins` of an in-process `runComposedTurn` (the CLI's agent-loop run). A Studio
-  native task loads only the instructions file and the time plugin, and nothing loads the plugin into a deployed agent:
-  `context.native_delivery` stays `not_evaluated` (P2-37), and a native task started after Adapt shows no A4 context
-  plugin in its frame.
+  `a4:<projectId>@r<revision>`, order 160, the catalog's notice quoted) to `<agent>/a4/context-plugin.json`. The
+  in-process turn uses `extraContextPlugins` of `runComposedTurn`. Studio native tasks also load the signed plugin into
+  the system prompt after verifying it with the workspace keys. At Review, AMC checks the agent's native sessions
+  for the plugin text in a signed system prompt. A match makes `context.native_delivery` ready. Without a match,
+  delivery stays `not_evaluated`. This check says nothing about delivery to a deployed agent.
 - **Context probe.** `POST /api/v1/a4/projects/:id/stages/adapt/probe` (after Build; owner; owner mode) runs one
   in-process turn on the stub provider, with no network and no credential, with the plugin as an extra context. A4
   composes the turn and writes nothing into its session: no tools and no receipt of its own, and no lease, which no
@@ -864,9 +872,11 @@ the agent's prompt pack.
   `amc domain apply --activate-profile` after review. Not built yet (`KEY:A4_PROFILE_EFFECT`): the effect
   `a4.adapt.activate_profile` (design §6.1), the per-agent `gatePolicy.json` and lease-cap proposal, and building a
   prompt pack.
-- **Prompt pack.** Understand and Review record the agent's latest signed prompt pack and whether it verifies under this
-  workspace's own keys, over exactly the bytes they hashed (`adapt.prompt_pack_signature`, an integrity item: no lane, no claim). A prompt pack is a signed
-  Score resource; the runtime does not load it into a model's prompt, and Adapt does not build one.
+- **Prompt pack.** Aspire attempts to build the agent's prompt pack. Adapt checks its signature during Understand and
+  Review (`adapt.prompt_pack_signature`). Studio native tasks load the verified provider instructions into the system
+  prompt. A guided example stops if a present pack or context plugin fails verification. The pack asks for
+  `evidenceRefs` for strong claims and for `UNKNOWN` when evidence is missing. A model can still invent a reference.
+  The signed run records a prompt fingerprint. That fingerprint alone cannot tell you which instructions were loaded.
 - **Conformance statement** (`amc.a4-conformance-statement/v1`): five dimensions per control and counts, never a
   percentage. `GET /api/v1/a4/projects/:id/conformance?stage=` and the `amc_a4_conformance` MCP tool return it: Adapt's
   from the results its newest Review recorded, with the results file checked again (one that no longer verifies reads

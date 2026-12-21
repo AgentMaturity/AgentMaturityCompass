@@ -213,6 +213,11 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an unanswered 
     await save.click();
     await check(page.locator("#trialConnect")).toBeVisible();
     expect(writes).toEqual([writes[0], writes[0]]);
+    // Rebuild the form from the saved Aspire answers instead of relying on the browser's pending edit.
+    await page.reload();
+    await page.locator('#trialConnect [data-trial="back"]').click();
+    await check(job).toHaveValue("Review this training example only.");
+    expect(writes).toHaveLength(2);
   } finally { await browser.close(); await f.close(); }
 }, 90_000);
 

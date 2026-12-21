@@ -34,7 +34,7 @@ const mutationHeaders = [
 const project = path("projectId", { type: "string", pattern: "^a4p_[0-9a-f]{32}$" });
 const releasePath = path("releaseId", { type: "string", pattern: "^a4r_[0-9a-f]{32}$" });
 
-function operation(summary: string, response: string, options: { write?: boolean; localOwnerResponse?: string; body?: string; status?: string; parameters?: Array<Record<string, unknown>> } = {}): OpenApiOperation {
+function operation(summary: string, response: string, options: { write?: boolean; localOwnerResponse?: string; conflict?: string; body?: string; status?: string; parameters?: Array<Record<string, unknown>> } = {}): OpenApiOperation {
   const status = options.status ?? "200";
   return {
     summary, tags: ["Studio", "A4 Forge"], security: options.write ? [{ sessionCookie: [] }] : [{ adminToken: [] }, { sessionCookie: [] }],
@@ -46,7 +46,8 @@ function operation(summary: string, response: string, options: { write?: boolean
       "401": json("No authenticated Studio session (A4 routes are served only through native Studio admission).", ref("A4Error")),
       "403": json("DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or project membership refused.", ref("A4Error")),
       "404": json("A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.", ref("A4Error")),
-      "409": json("A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items, RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status: BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).", ref("A4Error")),
+      "409": json("A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items, RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status: BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)." +
+        (options.conflict ? " " + options.conflict : ""), ref("A4Error")),
       "423": json("A4_VAULT_LOCKED: unlock the vault to record this.", ref("A4Error")),
       "500": json("The outcome is uncertain; reload the project before retrying.", ref("A4Error"))
     }
@@ -62,8 +63,9 @@ const write = (summary: string, body: string, parameters: Array<Record<string, u
 export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> {
   const p = "/api/v1/a4/projects/{projectId}";
   const stagePath = path("stage", stage);
-  const handoff = (body: string, summary: string, localOwnerResponse: string) =>
-    ({ post: operation(summary, "A4Response", { write: true, parameters: [project], body, localOwnerResponse }) });
+  const reviewConflict = "A4_REVIEW_EVIDENCE_ID if a reply passed the selected text checks but appears to contain an AMC evidence ID. This request does not return the reply.";
+  const handoff = (body: string, summary: string, localOwnerResponse: string, conflict?: string) =>
+    ({ post: operation(summary, "A4Response", { write: true, parameters: [project], body, localOwnerResponse, conflict }) });
   const attach = write("Attach results of the project's executed improvement plan as signed, self-reported evidence (owner)", "A4MechanicAttach");
   attach.responses = { ...attach.responses,
     "200": json("A retry returned the recorded transition for this request ID.", ref("A4MutationResponse")),
@@ -128,17 +130,19 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     [`${p}/trial/drafts/keep`]: { post: operation("Decline the ZIP and finish both trials separately.", "A4Response",
       { write: true, localOwnerResponse: "Parent task ID and both replies. This pair cannot be merged later.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",
-      { write: true, localOwnerResponse: "Either a blocked task or a base64 ZIP with its SHA-256, commit IDs and ledger event ID.", body: "A4DraftMerge", parameters: [project] }) },
+      { write: true, localOwnerResponse: "Either a blocked task or a base64 ZIP with its SHA-256, commit IDs and ledger event ID.",
+        conflict: "A4_DRAFT_EVIDENCE_ID if a model reply appears to contain an AMC evidence ID when combining an unfinished pair. The files stay separate.",
+        body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/handoff/preview`]: handoff("A4HandoffPreview", "Preview one checked draft before sharing it on this computer.",
-      "Creator only. Original prompt and reply, model, check types and time, eligible reviewers and digest. No model call."),
+      "Creator only. Original prompt and reply, model, check types and time, eligible reviewers and digest. No model call.", reviewConflict),
     [`${p}/trial/handoff/request`]: handoff("A4HandoffRequest", "Ask one local project reviewer for feedback on the exact preview.",
-      "Creator only. The request expires in 24 hours or on the next project change."),
+      "Creator only. The request expires in 24 hours or on the next project change.", reviewConflict),
     [`${p}/trial/handoff/inbox`]: handoff("A4HandoffInbox", "Check the current local feedback request without opening its content.",
       "Creator or assigned reviewer. Status only. No prompt or reply."),
     [`${p}/trial/handoff/open`]: handoff("A4HandoffOpen", "Open the checked draft once access has been verified again.",
-      "Assigned reviewer only. Original prompt and reply, model, check types, check time and digest."),
+      "Assigned reviewer only. Original prompt and reply, model, check types, check time and digest.", reviewConflict),
     [`${p}/trial/handoff/decide`]: handoff("A4HandoffDecide", "Record feedback and close access. This never grants approval.",
-      "Assigned reviewer only. The recorded choice and updated project sequence."),
+      "Assigned reviewer only. The recorded choice and updated project sequence.", reviewConflict),
     [`${p}/trial/handoff/withdraw`]: handoff("A4HandoffWithdraw", "Close access to the current draft review.",
       "Creator only. The updated project sequence. Copies already seen cannot be recalled."),
     [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",

@@ -3,7 +3,7 @@ import YAML from "yaml";
 import { CODEX_REQUEST_TIMEOUT_MS } from "../llm/providers/codexApp.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
-import { mentionsRecord } from "../console/assets/a4RecordHint.js";
+import { mentionsRecord } from "./draftEvidenceId.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { replyFileTarget } from "../attest/runManifestSchema.js";
 import { readReplyText } from "../attest/replyTextFile.js";

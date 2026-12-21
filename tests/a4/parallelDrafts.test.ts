@@ -427,17 +427,22 @@ async function useCodexPairFixture() {
   return { installed, signIn, launch };
 }
 
+async function runCodexFixturePair(f: Fixture, secondExample: string) {
+  const { body, send, path, agentId } = await project(f);
+  await useCodexPairFixture();
+  body.drafts[1]!.example = secondExample;
+  const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default" };
+  const preview = await send("review", pair);
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  const approved = { ...pair, reviewDigest: preview.body.data.reviewDigest, confirmed: true };
+  expect((await send("run", approved)).status).toBe(200);
+  return { send, path, agentId, approved };
+}
+
 zipTest("an AMC evidence ID written by the model keeps the two replies separate even without wording checks", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { body, send, path, agentId } = await project(f);
-    await useCodexPairFixture();
-    body.drafts[1]!.example = "Fictional office electricity report.";
-    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default" };
-    const preview = await send("review", pair);
-    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    const approved = { ...pair, reviewDigest: preview.body.data.reviewDigest, confirmed: true };
-    expect((await send("run", approved)).status).toBe(200);
+    const { send, path, agentId, approved } = await runCodexFixturePair(f, "Fictional office electricity report.");
     // Ask to combine before anything reads the pair. The refusal then comes from the reply text, not from a recorded outcome.
     await waitForBothRecords(f, agentId);
     const combine = () => f.request(path + "/trial/drafts/merge", { body: { ...approved, mergeDigest: "2".repeat(64) } });
@@ -478,14 +483,7 @@ zipTest("a sample pair is not read for an AMC evidence ID, because a sample repe
 zipTest("an empty reference list leaves the two replies ready to combine", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { body, send } = await project(f);
-    await useCodexPairFixture();
-    body.drafts[1]!.example = "Fictional empty reference list.";
-    const pair = { ...body, provider: "codex", connection: "codex", model: "codex-default" };
-    const preview = await send("review", pair);
-    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    const approved = { ...pair, reviewDigest: preview.body.data.reviewDigest, confirmed: true };
-    expect((await send("run", approved)).status).toBe(200);
+    const { send, approved } = await runCodexFixturePair(f, "Fictional empty reference list.");
     const seen = await waitForDrafts(send, approved);
     expect(seen.children[1].text).toBe('{"content":"Third fictional draft.","evidenceRefs":[]}');
     expect(seen.state).toBe("review");

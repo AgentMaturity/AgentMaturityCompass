@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
-import { mentionsRecord } from "../console/assets/a4RecordHint.js";
+import { mentionsRecord } from "./draftEvidenceId.js";
 import { loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
 import { listVerifiedUsers } from "../auth/authApi.js";

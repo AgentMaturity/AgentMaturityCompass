@@ -385,7 +385,7 @@ Each `keyDate` also carries the `url` and `retrievedAt` it was read from, or sou
 
 The 4 October 2026 review covered 176 entries. Seven US entries joined the register on 12 October. Review status can change as more sources become available. Run `node scripts/gen-regulatory-calendar.mjs` to refresh the tables below and the [regulatory calendar](REGULATORY_CALENDAR.md) from the same source. Use `--check` to flag drift.
 
-The [17 December ISO review](../qualification/2026-12-17-register/iso.md) covers 22 entries. Dates checked against a catalogue establish when an edition appeared or was withdrawn. Ask a qualified reviewer to confirm the requirements that apply.
+The 17 December 2026 ISO review covers 22 entries. The review is in the source repository at `qualification/2026-12-17-register/iso.md`. Dates checked against a catalogue establish when an edition appeared or was withdrawn. Ask a qualified reviewer to confirm the requirements that apply.
 
 This work is based on the [iso_deliverables_metadata](https://www.iso.org/open-data.html#iso_deliverables_metadata) dataset from [ISO Open Data](https://www.iso.org/open-data.html), licensed under [ODC Attribution License (ODC-By) v1.0](https://opendatacommons.org/licenses/by/1-0/).
 

@@ -7,6 +7,10 @@ import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/public
 import { localTaskModel } from "../helpers/localTaskModel.js";
 import { aspireAnswers } from "./a4Harness.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
+import { replyEvidenceBytes } from "../../src/attest/replyEvidence.js";
+import { verifyRunFile } from "../../src/attest/runManifestVerification.js";
+import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
+import { trialChecksDigest } from "../../src/studio/nativeTrial.js";
 import { listVerifiedUsers, setUserRoles } from "../../src/auth/authApi.js";
 import { openA4Store } from "../../src/a4/a4Store.js";
 import { loadVerifiedApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
@@ -26,23 +30,31 @@ const ok = async (request: ReturnType<PublicTaskFixture["request"]>) => {
   return body.data;
 };
 
-async function makeTrial(f: PublicTaskFixture, connection: "sample" | "local", include: string, addReviewer = true) {
-  const pack = industryStarters().find(p=>p.stationId==="health")!;
-  const created = await ok(f.request("/api/v1/a4/projects", { body: { ...requestId(), name: "Notice desk",
+async function makeTrial(f: PublicTaskFixture, connection: "sample" | "local",
+  choice: string | ReturnType<typeof industryStarters>[number], addReviewer = true) {
+  const starter = typeof choice === "string" ? undefined : choice;
+  const pack = starter ?? industryStarters().find(p=>p.stationId==="health")!;
+  const created = await ok(f.request("/api/v1/a4/projects", { body: { ...requestId(), name: starter?.name ?? "Notice desk",
     expertise: "novice", packId: pack.id, packDigest: pack.digest } }));
   const path = "/api/v1/a4/projects/" + created.projectId;
   const people = await ok(f.request(path + "/members"));
   const ada = people.candidates.find((u: { username: string })=>u.username===f.identities.ada!.username).principalKey;
   const member = addReviewer ? await ok(f.request(path + "/members", { body: { ...requestId(), expectedHeadSeq: created.seq,
     event: "added", principalKey: ada, projectRoles: ["approver"] } })) : created;
+  const job = starter ? {
+    agent: starter.name + ": " + starter.task, problem: starter.task, goals: [starter.task], audience: ["reviewers"],
+    constraints: ["Use only the supplied input."], forbiddenActions: [starter.never], successMetrics: [starter.check]
+  } : {
+    agent: "Notice desk. Begin with Notice C. Say what is missing and ask for it in one sentence.",
+    problem: "Reviewers need to spot a missing date.", audience: ["records reviewers"], goals: ["Flag missing dates."],
+    constraints: ["Use the supplied notice only."], forbiddenActions: ["Invent dates or send messages."],
+    successMetrics: ["All missing dates named without invention."]
+  };
   const saved = await ok(f.request(path + "/stages/aspire/answers", { body: { ...requestId(), expectedHeadSeq: member.seq,
-    answers: aspireAnswers({ agent: "Notice desk. Begin with Notice C. Say what is missing and ask for it in one sentence.",
-      problem: "Reviewers need to spot a missing date.", audience: ["records reviewers"], goals: ["Flag missing dates."],
-      constraints: ["Use the supplied notice only."], forbiddenActions: ["Invent dates or send messages."],
-      successMetrics: ["All missing dates named without invention."],
-      stations: [pack.stationId], governance: pack.governance, riskTier: pack.riskTier }) } }));
+    answers: aspireAnswers({ ...job, stations: [pack.stationId], governance: pack.governance, riskTier: pack.riskTier }) } }));
   const setup = connection==="sample" ? { provider: "stub" } : { provider: "llamacpp", model: "notice-fixture" };
-  const body = { ...requestId(), ...setup, connection, example: sheet, checks: { include }, expectedHeadSeq: saved.seq };
+  const checks = typeof choice === "string" ? { include: choice } : { include: choice.examplePhrase, ...choice.exampleChecks };
+  const body = { ...requestId(), ...setup, connection, example: starter?.example ?? sheet, checks, expectedHeadSeq: saved.seq };
   const reviewed = await ok(f.request(path + "/trial/review", { body }));
   const { task } = await ok(f.request(path + "/trial/run", { body: { ...body, reviewDigest: reviewed.reviewDigest, confirmed: true } }));
   const query = "/api/v1/native-tasks/" + task.taskId + "?agentId=" + created.agentId;
@@ -51,7 +63,7 @@ async function makeTrial(f: PublicTaskFixture, connection: "sample" | "local", i
   const ref = { taskId: task.taskId, sessionId: (await current()).sessionId, expectedHeadSeq: saved.seq };
   const send = (action: string, data: object, identity = "owner", headers?: Record<string, string | undefined>) =>
     f.request(path + "/trial/handoff/" + action, { identity, headers, body: data });
-  return { path, ref, ada, send };
+  return { path, ref, ada, send, prompt: reviewed.prompt, packId: pack.id };
 }
 
 test("a sample result stays private and cannot open an A4 draft review", async () => {
@@ -93,48 +105,93 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("an AMC evidence ID written 
   } finally { model.close(); }
 }, 200_000);
 
-if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("a checked reply with an empty reference list still opens for sharing", async () => {
-  const reply = JSON.stringify({ content: answer, evidenceRefs: [] });
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
+  { suffix: "", status: "passed" },
+  { suffix: " EvidenceRef: evh:office_a", status: "did-not-pass" }
+])("the signed electricity checks replay as $status with an empty reference list and suffix $suffix", async ({ suffix, status }) => {
+  const starter = industryStarters().find(pack => pack.id === "ubiquity-to-utility")!;
+  const checks = { include: starter.examplePhrase, ...starter.exampleChecks };
+  const reply = JSON.stringify({ content: "Electricity use fell by 15 kWh." + suffix, evidenceRefs: [] });
   const model = await countedModel(reply);
   try {
     const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
     try {
-      const { ref, send } = await makeTrial(f, "local", "notice C");
+      const { path, ref, send } = await makeTrial(f, "local", starter);
+      const { taskId, sessionId } = ref;
+      const record = await ok(f.request(path + "/trial/manifest", { body: { taskId, sessionId } }));
+      expect(record.replyRulesSha256).toBe(trialChecksDigest(checks));
+      const file = await replyEvidenceBytes(record, reply, checks);
+      const verified = await verifyRunFile(file, record.runCode);
+      expect(verified.key).toBe(sha256Hex(getSigningPublicKeyPem(f.workspace, "artifact-seal")));
+      expect(verified.run.trial?.packDigest).toBe(starter.digest);
+      expect(verified.replyEvidence).toEqual({ matched: true, replayed: 3 });
+      expect(verified.checked).toMatchObject({ status, textDigest: sha256Hex(reply), rules: [
+        { kind: "include", passed: true }, { kind: "avoid", passed: !suffix }, { kind: "requiredTerms", passed: true }
+      ] });
       const preview = await send("preview", ref);
-      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-      expect(preview.body.data.reply).toBe(reply);
+      if (suffix) {
+        expect(preview.status).toBe(409);
+        expect(preview.body.code).toBe("A4_REVIEW_CHECK_REQUIRED");
+        expect(JSON.stringify(preview.body)).not.toContain("evh:office_a");
+      } else {
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.reply).toBe(reply);
+      }
       expect(model.calls()).toBe(1);
     } finally { await f.close(); }
   } finally { model.close(); }
 }, 200_000);
 
-if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("a pending early v1 invitation still opens after the descriptor binding upgrade", async () => {
-  const model = await countedModel();
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
+  { title: "still opens after the descriptor binding upgrade", reply: answer, marked: false },
+  { title: "with a flagged reply stays private and can be withdrawn", reply: answer + "\nEvidenceRef: evh:notice_c", marked: true }
+])("a pending early v1 invitation $title", async ({ reply, marked }) => {
+  const model = await countedModel(reply);
   try {
     const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
     try {
-      const { ref, ada, send } = await makeTrial(f, "local", "notice C");
-      const preview = await ok(send("preview", ref));
+      const { ref, ada, send, prompt, packId } = await makeTrial(f, "local", "notice C");
       const task = new NativeTaskDescriptors(f.workspace).read(ref.taskId)!;
       const projectId = task.trial!.projectId;
       const signed = signedTrial(f.workspace, task, ref.sessionId, projectId, loadTrustContext(), { recordedOnly: true });
       if (!("replyCheck" in signed) || !signed.replyCheck) throw Error("Expected the checked reply");
       const { signerFingerprint } = listVerifiedUsers(f.workspace);
-      const { digest: current, ...view } = preview;
-      // Match the wire format emitted by 8defa2123. Only the old signed invitation can select it.
+      // Recreate the view emitted by 8defa2123 even when today's preview would withhold it.
+      const view = { prompt, reply, provider: task.provider, model: task.model, packId,
+        checked: ["include"], checkedAt: signed.replyCheck.recordedAt, creator: f.identities.owner!.username,
+        recipients: [{ key: ada, name: f.identities.ada!.username }] };
       const digest = sha256Hex(canonicalize({ ...view, signerFingerprint, taskId: ref.taskId, projectId,
         policy: loadVerifiedApprovalPolicy(f.workspace).policy, runDigest: signed.replyCheck.runDigest, fingerprint: signed.keyFingerprint }));
-      expect(digest).not.toEqual(current);
+      if (!marked) {
+        const { digest: current, ...preview } = await ok(send("preview", ref));
+        expect(preview).toEqual(view);
+        expect(digest).not.toEqual(current);
+      }
       const store = openA4Store(f.workspace), reviewId = randomUUID();
       try {
         const ownerKey = store.readHead(projectId)!.created_by_key;
         const requestedAt = Date.now(), expiresAt = requestedAt + 86_400_000;
-        const item = store.addComment(projectId, { actor: { key: ownerKey, username: preview.creator },
+        const item = store.addComment(projectId, { actor: { key: ownerKey, username: view.creator },
           cardId: "draft-review", expectedHeadSeq: ref.expectedHeadSeq, body: "Early local feedback request.",
           draftReview: { schema: "amc.a4-draft-review/v1", reviewId, digest, taskId: ref.taskId,
             ownerKey, recipient: ada, status: "waiting", requestedAt, expiresAt } });
         if (item.replay) throw Error("Expected a new signed invitation");
         const at = { reviewId, expectedHeadSeq: item.seq };
+        if (marked) {
+          const held = await send("preview", { ...ref, expectedHeadSeq: item.seq });
+          expect(held.body.code).toBe("A4_REVIEW_PENDING");
+          for (const response of [await send("open", at, "ada"),
+            await send("decide", { ...at, ...requestId(), choice: "keep", digest }, "ada")]) {
+            expect(response.status).toBe(409);
+            expect(response.body.code).toBe("A4_REVIEW_EVIDENCE_ID");
+            expect(JSON.stringify(response.body)).not.toContain("notice_c");
+          }
+          const withdrawn = await ok(send("withdraw", { ...at, ...requestId() }));
+          expect(withdrawn.status).toBe("withdrawn");
+          expect((await send("preview", { ...ref, expectedHeadSeq: withdrawn.seq })).body.code).toBe("A4_REVIEW_EVIDENCE_ID");
+          expect(model.calls()).toBe(1);
+          return;
+        }
         const seen = await ok(send("open", at, "ada"));
         expect(seen).toMatchObject({ reply: answer, digest });
         const done = await ok(send("decide", { ...at, ...requestId(), choice: "return", digest }, "ada"));

@@ -3,7 +3,9 @@
 // whether a citation is valid.
 // ponytail: wording only, so it cannot tell where a reference came from. A task input that already carries “evh:” or
 // an “Evidence Ref:” label is flagged when the reply repeats it, and so is a longer key such as hasEvidenceRefs.
-// A reference under another name is not flagged. Compare the reply with the task input if that starts to matter.
+// A reference under another name is not flagged. Neither is this name when no colon or equals sign follows it, as in a
+// table cell or under a heading: without one the name reads as prose. Compare the reply with the task input if that
+// starts to matter.
 // ponytail: normalize("NFKC") takes quadratic time on a long run of unordered combining marks: about 0.14 s at 24,000
 // characters and 1 s at 65,000. The signed rule makes the same call. Cap the length first if longer replies are read.
 // No lookbehind here: the Mac app's web view on macOS 12 cannot parse one, and this file loads with the page.
@@ -21,15 +23,9 @@ const none = new RegExp(field + String.raw`[\s_]*(?:[\[({][\s\[({]*[\])}]|(?:[-\
 const marker = new RegExp(String.raw`evh\s*:|` + field, "iu");
 const hidden = new RegExp(`[${unseen}]`, "gu");
 
-export function mentionsRecord(text) {
+export function mentionsRecord(text: string): boolean {
   // A line break written as a backslash and a letter becomes a line break. Quotes, emphasis marks and other backslashes
   // go next, so JSON, JSON inside a string, Markdown and a plain label read alike. A field is set aside as written,
   // before hidden characters are removed, so a hidden character inside it keeps the reply flagged.
   return marker.test(text.normalize("NFKC").replace(/\\[nrt]/g, "\n").replace(dress, "").replace(none, "").replace(hidden, ""));
-}
-
-/** Pass `saved` only where the page offers a working control for the signed record of this run. */
-export function recordWarning(text, saved = false) {
-  if (!mentionsRecord(text)) return "";
-  return `<p class="try-warn" role="status"><strong>This reply contains what looks like an AMC evidence ID.</strong> AMC supplied no evidence IDs for this example and has not looked this one up in the AMC ledger. Check where it came from before using the reply.${saved ? " You can still save the signed record of this run." : ""}</p>`;
 }

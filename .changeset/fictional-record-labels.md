@@ -2,6 +2,6 @@
 "agent-maturity-compass": patch
 ---
 
-Warn when a model’s fictional draft contains what looks like an AMC evidence ID. The check reads wording only. Studio withholds acceptance and review invitations for that reply and keeps paired drafts separate. Four Industry Pack tasks were reworded. Saved tasks keep their earlier wording.
+Studio warns when a model’s fictional draft appears to contain an AMC evidence ID. It withholds acceptance, shortcuts and review invitations for that reply and keeps paired drafts separate. Both examples in every Industry Pack now suggest adding `evh:` to Must avoid. If you choose that rule, a reply containing `evh:` fails the signed wording check. Seven Industry Pack tasks have clearer instructions. Saved tasks retain the words the owner reviewed.
 
-The reply and its signed record stay available. An `evidenceRefs` field is not flagged when it is empty or holds one of null, none, n/a or unknown, and text after such a word is not read as its value. A value that starts any other way is flagged, even one that says in other words that no reference was given. The review and combine routes answer 409 for a flagged reply.
+The warning checks wording only. The owner can still read the reply and export the signed record of an eligible run. An empty `evidenceRefs` list alone triggers no warning. The detector also sets aside a field value beginning with the word null, none, n/a or unknown. It still checks the rest of the reply for `evh:` and other reference fields. The warning stays separate from the signed text checks and the offline record.

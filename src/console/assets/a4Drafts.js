@@ -1,5 +1,5 @@
 import { desktopCheckLink, desktopPreview, esc } from "./a4Html.js";
-import { recordWarning, mentionsRecord } from "./a4RecordHint.js";
+import { recordWarning } from "./a4RecordHint.js";
 import { originalReplyRules, prefixNote, previewReplyRules, readReplyRules, replyResults, replyRuleInputs, replyRuleLabels, sampleNotice } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
@@ -8,13 +8,16 @@ export const projectControls = data => data.controls ? `<p id="trialControls"><s
 // Exact previous job text only. The same pack, unchanged success check, boundary and input are still required.
 const previousJobs = Object.freeze({
   "material-to-machines": ["Check each fan for a receipt and warranty date. List only the missing items."],
+  "ubiquity-to-utility": ["Report how much electricity use rose or fell between the two months."],
+  "os-sustainable-outcomes": ["Summarize an operations meeting for the project lead."],
   "skills-training": ["Write two short sentences. Start with “Bring” and copy the items the learner must bring in order. Start the other sentence with “Provided” and list the items the course supplies."],
   "sip-to-sanitation": ["Read the water sampling schedule. Name only the sample with no date. Say what is missing in one sentence. Omit dated samples and questions."],
   "digital-health-record": ["Write one short request. Start with “Please review” and copy the full record ID as written, including the word Record. Ask about the missing consent reference. Leave out other records and any conclusion about consent.",
     "Write one short request. Start with “Please review” followed by the full record ID missing a consent reference. Say what is missing. Leave out other records and any conclusion about consent."],
   "clinical-trials": ["Read the register. Name only the certificate with no date. Include the word “Certificate” and the ID. Say the date is missing. Leave out other certificates and questions."],
   "circular-economy": ["Subtract spending from the budget. Say how far the unused budget is above or below the savings claim. Can you confirm the savings? Use “unconfirmed” if the figures are not enough."],
-  "higher-education": ["Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence."],
+  "higher-education": ["Which two classes start together in the same room? Copy just those two class names and IDs, including the words “lab” or “seminar”. Add their room, day and time as written. Answer in one sentence.",
+    "Report the scheduling conflict in one sentence. Include only the two classes that share a room, day and start time. Copy both class names and IDs, their room, day and shared time."],
   "privacy-security-mobility": ["Which field directly names the rider? Set it aside. Name the other two fields. Explain whether this pair could identify someone. If the answer is unknown, say so and name the missing information."],
   "freight-3pl-warehouse": ["Draft a short update for the delayed parcel only. Keep any unconfirmed dates open."],
   "petition-to-law": ["Write two sentences. State the stages of the proposal on record. Then say which stages are missing from the record. Use the word “recorded” and leave the outcome open.", "Write two sentences about the proposal. First say if it was filed or reviewed, using the stages on record. Then say which stages are missing from the record, including whether a vote is recorded. Leave the outcome open."],
@@ -185,7 +188,8 @@ export function pairResult(result, request, receipt, pack, draft) {
       <p>Check each reply against its own example. Studio does not add these notes to the model instructions.</p>
       <ol><li>${esc(pack.check)}</li><li>${esc(next.check)}</li></ol></details>` : "";
   // A sample repeats the owner's input. Only a model reply can hold an invented reference.
-  const model = request.provider !== "stub", flagged = model && result.children.some(row => mentionsRecord(row.text));
+  const warnings = result.children.map(row => request.provider === "stub" ? "" : recordWarning(row.text, true));
+  const flagged = warnings.some(Boolean);
   const separate = result.state === "separate" || flagged;
   const missed = result.children.some(row => row.check?.status === "did-not-pass");
   // One line says why there is no combined file, also when both reasons hold.
@@ -197,7 +201,7 @@ export function pairResult(result, request, receipt, pack, draft) {
     : "AMC checked which replies were recorded.";
   return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
     ${held ? `<p role="status" class="try-warn">${held}</p>` : ""}
-    ${guide}${columns(result.children, row => row.text, (row, i) => (model ? recordWarning(row.text, true) : "") +
+    ${guide}${columns(result.children, row => row.text, (row, i) => warnings[i] +
       (request.drafts[i].checks ? replyResults(row.check, request.drafts[i].checks, i + 1, request.provider) : ""))}
     <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
     <details><summary>See the records</summary>

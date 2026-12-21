@@ -23,7 +23,7 @@ const examples: Record<IndustryPackId, Example> = {
     "List West with an unknown date.", "Do not reveal protected locations or approve development.", "West"
   ],
   "ubiquity-to-utility": [
-    "Report how much electricity use rose or fell between the two months.", "Office A used 120 kWh in May and 105 kWh in June.",
+    "Write one sentence saying how much electricity use rose or fell between the two months. Give the change in kWh. Leave out references.", "Office A used 120 kWh in May and 105 kWh in June.",
     "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment.", "kWh"
   ],
   "sip-to-sanitation": [
@@ -91,7 +91,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
-    "Report the scheduling conflict in one sentence. Include only the two classes that share a room, day and start time. Copy both class names and IDs, their room, day and shared time.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
+    "In one sentence name the two classes that start together in the same room. Copy each class name and its single letter, plus the shared room, day and time as written. Do not add class numbers.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
     "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
@@ -139,7 +139,7 @@ const examples: Record<IndustryPackId, Example> = {
     "List the two missing items.", "Do not connect systems or transmit data.", "contact"
   ],
   "os-sustainable-outcomes": [
-    "Summarize an operations meeting for the project lead.", "A pilot was discussed. No owner or budget was agreed.",
+    "Write two short sentences for the project lead. Say whether the team discussed or agreed to the pilot. Report the status of its owner and budget. Omit references and claims about other decisions.", "A pilot was discussed. No owner or budget was agreed.",
     "Distinguish discussion from approval.", "Do not start work or assign a budget.", "budget"
   ],
   "infotainment": [

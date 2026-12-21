@@ -18793,7 +18793,9 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_DRAFT_EVIDENCE_ID if a model reply appears to contain an AMC evidence ID when combining an
+            unfinished pair. The files stay separate."
           content:
             application/json:
               schema:
@@ -18888,7 +18890,9 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_REVIEW_EVIDENCE_ID if a reply passed the selected text checks but appears to contain an AMC
+            evidence ID. This request does not return the reply."
           content:
             application/json:
               schema:
@@ -18982,7 +18986,9 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_REVIEW_EVIDENCE_ID if a reply passed the selected text checks but appears to contain an AMC
+            evidence ID. This request does not return the reply."
           content:
             application/json:
               schema:
@@ -19170,7 +19176,9 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_REVIEW_EVIDENCE_ID if a reply passed the selected text checks but appears to contain an AMC
+            evidence ID. This request does not return the reply."
           content:
             application/json:
               schema:
@@ -19264,7 +19272,9 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_REVIEW_EVIDENCE_ID if a reply passed the selected text checks but appears to contain an AMC
+            evidence ID. This request does not return the reply."
           content:
             application/json:
               schema:
