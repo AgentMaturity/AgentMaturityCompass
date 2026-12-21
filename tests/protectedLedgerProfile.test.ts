@@ -39,8 +39,8 @@ import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js"
 import { registerEvidenceStoreCommands } from "../src/cli-evidence-store-commands.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 import { KeyProviderError, type KeyProvider } from "../src/keys/provider.js";
-import { closeGuardDb, emitGuardDecisionReceipt, emitGuardEvent, readGuardDecisionReceipts, readGuardEvents, verifyGuardEventChain } from "../src/enforce/evidenceEmitter.js";
-import { backfillGuardEvents, compareGuardEventStores, currentStage, cutOverGuardEvents, guardEventStagePath, readGuardRows } from "../src/storage/consolidation/guardEventConsolidation.js";
+import { closeGuardDb, emitGuardDecisionReceipt, emitGuardEvent, guardEventsDbPath, readGuardDecisionReceipts, readGuardEvents, verifyGuardEventChain, withWorkspaceScope } from "../src/enforce/evidenceEmitter.js";
+import { backfillGuardEvents, compareGuardEventStores, currentStage, cutOverGuardEvents, guardEventStagePath, openGuardRow, pruneConsolidatedGuardEvents, pruneLegacyGuardEvents, pruneProtectedGuardEvents, readGuardRows, writeConsolidatedGuardEvent } from "../src/storage/consolidation/guardEventConsolidation.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
@@ -328,12 +328,21 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
   signOpsPolicy(root);
   await encryptExistingLedger(root);
   expect(currentStage(root)).toBe("PROTECTED_PENDING");
+  expect(() => guardEventsDbPath(root)).toThrow("protected guard cutover is required");
+  expect(() => pruneProtectedGuardEvents(root, new Date().toISOString())).toThrow("protected guard cutover is required");
+  expect(pruneConsolidatedGuardEvents(root, new Date().toISOString())).toBe(0);
+  expect(pruneLegacyGuardEvents(root, new Date().toISOString())).toBe(0);
+  expect(writeConsolidatedGuardEvent(root, original[0]!)).toBe(false);
+  expect(() => openGuardRow(root, original[0]!, true)).toThrow("unprotected guard event content");
+  expect(() => compareGuardEventStores({ workspace: root, legacyDbPath: join(root, "foreign.sqlite") })).toThrow("owning workspace");
   vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "CUTOVER");
   expect(emitGuardEvent({ ...guard, decision: "deny", severity: "high" })).toBe(false);
   expect(cutOverGuardEvents(params)).toMatchObject({ cutOver: false, comparison: { identical: false } });
   expect(backfillGuardEvents(params)).toEqual({ copied: 1 });
   expect(compareGuardEventStores(params).identical).toBe(true);
   expect(cutOverGuardEvents(params).cutOver).toBe(true);
+  expect(() => cutOverGuardEvents(params)).toThrow("already recorded");
+  expect(() => backfillGuardEvents(params)).toThrow("only available before cutover");
   expect(readGuardDecisionReceipts("a", undefined, root)).toEqual([receipt]);
   expect(verifyGuardEventChain(root)).toMatchObject({ ok: true, chained: 2 });
   const readActive = () => {
@@ -372,6 +381,26 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
     if (existsSync(sidecar)) renameSync(sidecar, join(root, `fixture-quarantine.sqlite${suffix}`));
   }
   expect(createBackup(backup).backupId).toBeTruthy();
+});
+
+it("keeps guard paths within the explicit workspace when selecting a legacy override", () => {
+  const root = workspace(), foreign = workspace();
+  const standard = join(root, ".amc", "guard_events.sqlite"), custom = join(root, ".amc", "custom.sqlite");
+  const resolveGuard = () => withWorkspaceScope(root, () => guardEventsDbPath(), { allowLegacyDbOverride: true });
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "DUAL_WRITE");
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", custom);
+  expect(resolveGuard()).toBe(custom);
+  expect(guardEventsDbPath(root)).toBe(standard);
+  mkdirSync(custom);
+  expect(resolveGuard()).toBe(standard);
+  expect(() => compareGuardEventStores({ workspace: root, legacyDbPath: custom })).toThrow("legacy guard store is not a regular file");
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", join(foreign, ".amc", "foreign.sqlite"));
+  expect(resolveGuard()).toBe(standard);
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", "");
+  expect(resolveGuard()).toBe(standard);
+  expect(pruneConsolidatedGuardEvents(root, "invalid")).toBe(0);
+  expect(pruneLegacyGuardEvents(root, "invalid")).toBe(0);
+  expect(pruneLegacyGuardEvents(root, new Date().toISOString())).toBe(0);
 });
 
 it.each(["parity", "backfill", "cutover"])("refuses guard %s when the legacy store override names a different path", async command => {
@@ -555,6 +584,7 @@ it("verifies a signed retention proof for a pruned encrypted inline payload", as
     ledger.pruneEventPayloadColumns([row.id], Date.now());
   } finally { ledger.close(); }
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+  expect(createBackup({ workspace: root, outFile: "retained.amcbackup" }).backupId).toBeTruthy();
 });
 
 it("allows replacing a backup that contains a signed retention segment but no embedded backups", () => {
