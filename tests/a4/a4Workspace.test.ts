@@ -617,6 +617,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
     await check(page.locator("#a4FindOptions a").first()).toBeFocused();
     await page.keyboard.press("Escape");
     await check(page.locator("#a4Finder")).toHaveCount(0);
+    await page.locator("#homePack").focus();
+    await page.keyboard.press("Control+k");
+    const search = page.locator("#a4FindInput");
+    await search.fill("claims");
+    await search.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+    await check(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await check(page.locator("#a4Finder")).toHaveCount(0);
+    await check(page.locator("#homePack")).toBeFocused();
     await check(page.locator("#homePack option")).toHaveCount(industryStarters().length);
     await check(page.locator("#roleGateNote")).toContainText("View-only demo");
     expect.soft((await page.locator("body").innerText()).match(/Open My Workspace/g)).toHaveLength(1);

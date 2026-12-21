@@ -116,6 +116,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await page.keyboard.press("Escape");
     await check(page.locator("#a4Finder")).toHaveCount(0);
     await check(page.locator("#a4FindButton")).toBeFocused();
+    // A slow project list must not trap focus or take it back after dismissal.
+    const projects = "**/api/v1/a4/projects";
+    let releaseProjects!: () => void;
+    const held = new Promise<void>(resolve => { releaseProjects = resolve; });
+    await page.route(projects, async route => { await held; await route.fallback(); }, { times: 1 });
+    try {
+      await Promise.all([page.waitForRequest(projects), page.locator("#a4FindButton").click()]);
+      const input = page.locator("#a4FindInput");
+      await input.fill(agentId);
+      await check(page.locator("#a4FindCount")).toHaveText("Loading…");
+      await input.evaluate(el => el.addEventListener("keydown", event => event.preventDefault(), { capture: true, once: true }));
+      await page.keyboard.press("Escape");
+      await check(input).toBeFocused();
+      await check(input).toHaveValue(agentId);
+      await page.keyboard.press("Escape");
+      await check(page.locator("#a4Finder")).toHaveCount(0);
+      await check(page.locator("#a4FindButton")).toBeFocused();
+      const response = page.waitForResponse(projects);
+      releaseProjects();
+      await (await response).finished();
+      await check(page.locator("#a4FindButton")).toBeFocused();
+    } finally { releaseProjects(); }
     await shot("project");
     const writes: string[] = [];
     const recordWrites = (req: import("@playwright/test").Request) => {

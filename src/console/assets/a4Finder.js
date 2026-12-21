@@ -80,6 +80,12 @@ export function mountFinder({ root, demo, owner, builder, loadProjects }) {
     modal.querySelector("button").onclick = close;
     modal.oncancel = event => { event.preventDefault(); close(); };
     const input = modal.querySelector("input"), list = modal.querySelector("#a4FindOptions");
+    // Chromium clears a nonempty search before Escape reaches the dialog.
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      close();
+    });
     document.body.append(modal);
     modal.showModal();
     connectPackKeys(input, list);
