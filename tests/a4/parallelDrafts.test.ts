@@ -439,10 +439,13 @@ async function runCodexFixturePair(f: Fixture, secondExample: string) {
   return { send, path, agentId, approved };
 }
 
-zipTest("an AMC evidence ID written by the model keeps the two replies separate even without wording checks", async () => {
+zipTest.each([
+  { example: "Fictional office electricity report.", id: "evh:office_a_energy_use_may_june", privatePrefix: "evh:office_a" },
+  { example: "Fictional nested reference list.", id: "office_b", privatePrefix: "office_b" }
+])("an AMC evidence ID keeps the replies separate without wording checks for $example", async ({ example, id, privatePrefix }) => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { send, path, agentId, approved } = await runCodexFixturePair(f, "Fictional office electricity report.");
+    const { send, path, agentId, approved } = await runCodexFixturePair(f, example);
     // Ask to combine before anything reads the pair. The refusal then comes from the reply text, not from a recorded outcome.
     await waitForBothRecords(f, agentId);
     const combine = () => f.request(path + "/trial/drafts/merge", { body: { ...approved, mergeDigest: "2".repeat(64) } });
@@ -452,9 +455,9 @@ zipTest("an AMC evidence ID written by the model keeps the two replies separate 
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);
     expect(refused.body.code).toBe("A4_DRAFT_EVIDENCE_ID");
     expect(refused.body.error).toContain("looks like an AMC evidence ID");
-    expect(JSON.stringify(refused.body)).not.toContain("evh:office_a");
+    expect(JSON.stringify(refused.body)).not.toContain(privatePrefix);
     const seen = await waitForDrafts(send, approved);
-    expect(seen.children[1].text).toContain("evh:office_a_energy_use_may_june");
+    expect(seen.children[1].text).toContain(id);
     expect(seen.state).toBe("separate");
     expect(seen).not.toHaveProperty("mergeDigest");
     expect(seen).not.toHaveProperty("archive");

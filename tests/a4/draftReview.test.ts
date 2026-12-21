@@ -144,6 +144,8 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
 
 if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
   { title: "still opens after the descriptor binding upgrade", reply: answer, marked: false },
+  { title: "opens for a negative flag without references", reply: JSON.stringify({ content: answer, hasEvidenceRefs: false }), marked: false },
+  { title: "stays private when the second list item is an ID", reply: answer + "\nEvidenceRefs:\n- none\n- notice_c", marked: true },
   { title: "with a flagged reply stays private and can be withdrawn", reply: answer + "\nEvidenceRef: evh:notice_c", marked: true }
 ])("a pending early v1 invitation $title", async ({ reply, marked }) => {
   const model = await countedModel(reply);
@@ -193,7 +195,7 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test.each([
           return;
         }
         const seen = await ok(send("open", at, "ada"));
-        expect(seen).toMatchObject({ reply: answer, digest });
+        expect(seen).toMatchObject({ reply, digest });
         const done = await ok(send("decide", { ...at, ...requestId(), choice: "return", digest }, "ada"));
         expect(done.status).toBe("returned");
         expect(model.calls()).toBe(1);

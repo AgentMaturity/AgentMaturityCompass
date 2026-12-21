@@ -154,7 +154,9 @@ The warning is separate from the signed text checks. An empty `evidenceRefs` lis
 
 If an older invitation now points to a marked reply, the reviewer cannot open it. Withdraw the pending request on the project page or wait for it to expire after 24 hours before requesting another review.
 
-Studio reads wording only. An empty list such as `"evidenceRefs": []` is fine. Studio also skips a field that starts with `null`, `none`, `n/a` or `unknown`. It can miss a reference after an empty value or one of those words, under another name, or after a field name without a colon or equals sign, as in a table cell or under a heading. It still checks the rest of the reply for `evh:` and other fields. It can flag “not provided”, a value on the next line, a checkbox such as `- [ ]`, a longer name such as `hasEvidenceRefs`, an abbreviation such as “EVH:” or a label copied from your input.
+Studio reads wording only. An empty list such as `"evidenceRefs": []` and a flag such as `"hasEvidenceRefs": false` are fine. A field can also say `null`, `none`, `n/a` or `unknown`. Studio checks for another item after an empty first item, including a second bullet or a nested list. It still checks the rest of the reply for `evh:` and other fields.
+
+Studio can miss a reference in prose after “none”, under another name, or after a field name without a colon or equals sign, as in a table cell or under a heading. It can flag “not provided”, a value on the next line, a checkbox such as `- [ ]`, a list with several empty entries, a longer name ending in `evidenceRefs`, an abbreviation such as “EVH:” or a label copied from your input.
 
 The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
 

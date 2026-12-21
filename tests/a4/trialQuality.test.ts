@@ -703,6 +703,14 @@ const noEvidenceId = [
   "EvidenceRefs: (none)", "EvidenceRefs: [n/a]", "EvidenceRefs: _none_", "**EvidenceRefs:** _None_", "EvidenceRefs:\n- None", "EvidenceRefs: —",
   "EvidenceRefs: none\u200b", "EvidenceRefs:\n– None", "EvidenceRefs:\n• None", "EvidenceRefs: [[]]", "EvidenceRefs: “none”", "EvidenceRefs: ‘none’",
   "EvidenceRefs:\n- (none)", "EvidenceRefs:\n- [none]",
+  // A flag reporting the absence of evidence is not a reference.
+  '{"summary":"15 kWh less.","hasEvidenceRefs":false}', '{"hasEvidenceRefs":false,"message":"done"}',
+  "hasEvidenceRefs: false", "HAS_EVIDENCE_REFS = false", "hasEvidenceRefs: false\nNext step: wait",
+  '{"evidenceRefs":[[]],"content":"Hello"}', "Evidence  Refs: []", "EvidenceRefs: [ [ null ] ]",
+  "EvidenceRefs: none - no source supplied", "EvidenceRefs: [] — no references",
+  '{"content":"Hello","evidenceRefs":[],"@type":"note"}', '{"evidenceRefs":[],"1":"note"}',
+  "- EvidenceRefs: []\n- Status: draft", "hasEvidenceRefs: false\n- Status: draft", "EvidenceRefs: none; Status: draft",
+  "EvidenceRefs: _ _none_", "EvidenceRefs:\n- _ _none_",
   // A reply that is JSON text writes a line break as a backslash and a letter. It reads like a real line break.
   '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\nStatus: complete"}', '"{\\n  \\"content\\": \\"Hello\\",\\n  \\"evidenceRefs\\": null\\n}"',
   '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\tStatus: complete"}', '{"content":"Summary: 15 kWh less. EvidenceRefs: none\\r\\nStatus: complete"}',
@@ -731,6 +739,21 @@ const evidenceId = [
   "EvidenceRefs:\n- [ ] office_a_energy_use_may_june", "EvidenceRefs:\n- [x] office_a",
   // A value beside a word for none, or joined to it, is a value.
   "EvidenceRefs: [none, office_a]", "EvidenceRefs: [office_a, none]", "EvidenceRefs: none_office_a", "EvidenceRefs: none-1",
+  "Evidence  Refs: [office_a]", "Evidence\tRef = office_a", "Evidence  \t  Refs: [office_a]",
+  "EvidenceRefs: none, see office_a_energy_report", "EvidenceRefs: , office_a", "EvidenceRefs: [], office_a",
+  "EvidenceRefs:\n- none\n- office_a", "EvidenceRefs: none\n  • office_a", "EvidenceRefs:\n- [none]\n- office_a",
+  "EvidenceRefs: []\n- office_a", "EvidenceRefs: none\n\n  * office_a", "EvidenceRefs: none\n  2. office_a",
+  '{"evidenceRefs":[[],["office_a"]]}', '{"evidenceRefs":[["unknown"],"office_a"]}', '{"evidenceRefs":[[],"office_a"]}',
+  '{"hasEvidenceRefs":false,"evidenceRefs":["office_a"]}', "hasEvidenceRefs: false evh:a",
+  "hasEvidenceRefs: false_id", "hasEvidenceRefs: false\u200b-office", "hasEvidenceRefs: true", "evidenceRefs: false",
+  "otherHasEvidenceRefs: false", "EvidenceRefs: none\u200b, office_a", "EvidenceRefs: []\u200b\n- office_a",
+  "EvidenceRefs: \u200b", "EvidenceRefs: 1234. none", "EvidenceRefs: none.\n- office_a",
+  "Evidence\\tRefs: [office_a]", "EvidenceRefs: none; office_a",
+  "EvidenceRefs: none\u{e0065}_office_a", "EvidenceRefs: none\u{e0065}office_a",
+  "EvidenceRefs:\n- none\n\u200b- office_a", "EvidenceRefs: none\n\u{e0065}• office_a",
+  "EvidenceRefs: []\n\u200b* office_a",
+  "EvidenceRefs: []\n- Status: evh:abc", "hasEvidenceRefs: false\n- EvidenceRefs: office_a",
+  '{"evidenceRefs":[],"@type":"evh:x"}', "EvidenceRefs: none; Status: draft\nEvidenceRefs: office_a",
   // A label after a line break that JSON text writes as a backslash and a letter.
   '{"content":"Electricity use fell by 15 kWh.\\nEvidenceRef: office_a_energy_use_may_june","evidenceRefs":[]}',
   // A hidden character never makes a reply look clean: inside the prefix, inside the field name, inside the list or after a word for none.
@@ -747,14 +770,9 @@ const detectorLimits: [string, boolean][] = [
   ["EvidenceRefs: Not provided", true], // other wording for none counts as a value
   ["EvidenceRefs:\nStatus: unknown", true], // an empty field followed by another line
   ["EvidenceRefs:\n- []", true], // a bulleted empty list reads like an empty checkbox
-  ['{"summary":"15 kWh less.","hasEvidenceRefs":false}', true], // a longer key that ends in the name reads as the field
   ["<b>EvidenceRefs:</b> []", true], // an HTML tag between the name and an empty list
   ["Evidence reference: office_a_energy_report", false], // a reference under another name
   ["Sources: office_a_energy_use_may_june", false],
-  ["EvidenceRefs: none, see office_a_energy_report", false], // a pointer written after a field that says none
-  ["EvidenceRefs:\n- none\n- office_a", false], // a list that starts with a word for none
-  ["EvidenceRefs: , office_a", false], // a value after an empty first item
-  ['{"evidenceRefs":[[],["office_a"]]}', false], // a nested list whose first item is empty
   ["EvidenceRef\u2236 office_a", false], // a look-alike colon
   // The name with no colon or equals sign after it reads as prose, as in “The evidenceRefs field is empty.”
   // So a value in the next cell, on the next line or in brackets is missed, unless it carries the prefix.
