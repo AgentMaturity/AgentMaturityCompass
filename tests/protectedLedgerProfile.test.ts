@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { Command } from "commander";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
@@ -373,6 +373,21 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
   }
   expect(createBackup(backup).backupId).toBeTruthy();
 });
+
+it("signs protected cutover for a relative CLI workspace with a vault passphrase file", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const passphraseFile = join(root, "fixture-vault-passphrase");
+  writeFileSync(passphraseFile, process.env.AMC_VAULT_PASSPHRASE!, { mode: 0o600 });
+  const child = spawnOwnedNode([resolve("dist/cli.js"), "evidence-stores", "cutover", "--workspace", basename(root)], {
+    cwd: dirname(root),
+    env: { ...process.env, AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: passphraseFile }
+  });
+  const result = await child.wait(30_000);
+  expect(result.code, result.stderr).toBe(0);
+  expect(currentStage(root)).toBe("CUTOVER");
+}, 45_000);
 
 it("records and scores protected guard evidence through the workspace's CLI", async () => {
   const root = workspace();

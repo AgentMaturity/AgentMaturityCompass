@@ -2120,6 +2120,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   const explicitWorkspace = actionCommand.opts<{ workspace?: string }>().workspace;
   if (scopedStorage && !explicitWorkspace?.trim()) throw new Error("--workspace is required");
   const workspace = scopedStorage ? resolve(explicitWorkspace!) : process.cwd();
+  if (scopedStorage) actionCommand.setOptionValueWithSource("workspace", workspace, "cli");
   if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
   // CLI-16: verify read a missing ledger as "FAILED", user init as "Vault locked", connect threw a raw "Gateway config not found".
