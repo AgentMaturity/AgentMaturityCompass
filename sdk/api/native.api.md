@@ -71,6 +71,7 @@ export interface AMCNativeClientOptions {
     readonly allowUnconfinedShell?: boolean;
     readonly trustWorkspace?: boolean;
     readonly expectedToolsDigest?: string;
+    readonly toolNames?: readonly string[];
     readonly validationConfig?: string;
     readonly validationConfigSha256?: string;
     readonly validationRepair?: string;
@@ -422,6 +423,7 @@ export interface AgentSessionInit {
     readonly policyDigest: string;
     readonly tools?: "none" | "workspace";
     readonly expectedToolsDigest?: string;
+    readonly toolNames?: readonly string[];
     readonly journalAllCalls?: true;
     readonly unconfinedShell?: ExplicitShellOptIn;
     readonly trustWorkspace?: boolean | TrustConsentSource;
