@@ -49,6 +49,7 @@ const NOT_REGISTRY_KINDS: Record<string, string> = {
   verifyPromptPackFile: "prompt packs: verified by the prompt pack CLI that reads them",
   verifyRedTeamReportFile: "signed red-team runs (SH-TRUST-03): verified in place by verifiedRedTeamReports and the `amc ci redteam --sign` gate",
   verifyReleaseBundle: "AMC release bundles: `amc release verify` only",
+  verifyRunFile: "signed run summaries and private replies are checked asynchronously by `amc session verify-export --run-code` against the supplied run code",
   verifySessionAnchorProofFile: "session anchor proofs: `amc session` verify commands only",
   verifyThirdPartyAttestation: "third-party attestations: checked by ingest as rows are admitted",
   verifyTransparencyBundle: "transparency log exports: `amc transparency verify` only",
