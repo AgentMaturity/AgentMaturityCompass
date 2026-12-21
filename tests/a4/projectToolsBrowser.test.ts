@@ -165,6 +165,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await shot("assessment");
     await panel.getByText("How AMC assessed this agent", { exact: true }).click();
     await check(panel).toContainText("amc-lifecycle-2026-v1");
+    await check(panel).toContainText("Agent activity excludes audit entries");
+    await check(panel).toContainText("All records including audit entries");
     await check(panel).toContainText("Run ");
     await shot("evidence");
     const { violations } = await new AxeBuilder({ page }).include(".a4-tools").analyze();
@@ -249,6 +251,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(panel).toContainText(/[1-9]\d* of 264 questions matched evidence/);
     await check(panel).toContainText("Previous coverage was 0 of 264");
     await check(panel).not.toContainText(" / 5");
+    const changed = panel.locator("details").filter({ has: page.getByText(/What changed.*[1-9]\d* gained · 0 lost/) });
+    await changed.locator("summary").click();
+    await check(changed).toContainText("Per-Step Tool Least-Privilege");
+    await check(changed).toContainText("Evidence can age out");
+    await shot("coverage-change");
     await panel.getByText("What matched", { exact: true }).click();
     await check(panel).toContainText("Per-Step Tool Least-Privilege");
     await shot("observed-coverage");

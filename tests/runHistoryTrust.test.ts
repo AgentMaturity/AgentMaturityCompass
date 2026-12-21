@@ -145,6 +145,34 @@ describe("trusted run history", () => {
     expect(history().latest?.coverage).toBeUndefined();
   });
 
+  test("A4 detects evidence moving between questions when the matched total stays flat, even with no level", () => {
+    const { add, history } = assessmentHistory();
+    const scores = getQuestionSet().questions.map(({ id }, i) => ({
+      questionId: id, evidenceEventIds: i < 3 ? ["private-event-" + i] : [],
+      claimedLevel: 0, supportedMaxLevel: 0, finalLevel: 0, confidence: 0, flags: [], narrative: ""
+    }));
+    const settings = {
+      integrityIndex: 0.01, evidenceCoverage: Number((2 / (scores.length - 1)).toFixed(4)),
+      questionApplicability: { status: "answered" as const,
+        notApplicable: [{ questionId: scores[0]!.questionId, title: "Excluded", reason: "Private reason" }] }
+    };
+    add(1, { ...settings, questionScores: scores });
+    const revised = scores.map((q, i) => ({ ...q, evidenceEventIds: i === 2 || i === 3 ? ["private-event-new"] : [] })).reverse();
+    add(2, { ...settings, questionScores: revised });
+    const response = history();
+    expect.soft(response.latest?.level).toBeNull();
+    expect.soft(response.comparison).toMatchObject({ kind: "withheld", previousMatched: 2,
+      coverageChange: { gained: 1, lost: 1, gains: [], losses: [] } });
+    expect(JSON.stringify(response)).not.toMatch(/private-event-|Private reason|previousLevel/);
+    add(3, { ...settings, questionScores: revised });
+    expect.soft(history().comparison).toMatchObject({ coverageChange: { gained: 0, lost: 0 } });
+    add(4, { ...settings, questionScores: revised.map((q, i) => i ? q : { ...q, questionId: "new-question" }) });
+    expect.soft(history().comparison).not.toHaveProperty("coverageChange");
+    expect.soft(history().comparison).not.toHaveProperty("previousMatched");
+    add(5, { ...settings, questionScores: scores, evidenceCoverage: 0 });
+    expect(history().comparison).not.toHaveProperty("coverageChange");
+  });
+
   test("A4 compares only the same counted questions, regardless of exclusion order and stated reasons", () => {
     const { add, history } = assessmentHistory();
     const excluded = (...ids: string[]) => ({ questionApplicability: {

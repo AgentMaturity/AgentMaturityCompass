@@ -327,6 +327,11 @@ test("the assessment distinguishes a withheld level from a comparable change, ne
   expect.soft(scorePanel(ctx, none)).toContain('href="./native-tasks?agent=clinic' + returnHere + '"');
   const one = scorePanel(ctx, { ...none, latest: { ...none.latest, activity: { events: 1, sessions: 1 } } });
   expect.soft(one).toContain("Recorded 1 event in 1 session.");
+  const auditOnly = scorePanel(ctx, { ...none, latest: { ...none.latest, activity: { events: 0, sessions: 0 },
+    evidence: { observed: 7, attested: 0, selfReported: 2 } } });
+  expect.soft(auditOnly).toContain("Agent activity excludes audit entries");
+  expect.soft(auditOnly).toContain("All records including audit entries");
+  expect.soft(auditOnly).toContain("Observed 7 · Attested 0 · Self-reported 2");
   expect(scorePanel(ctx, none)).toContain("tool calls");
   const pin = scorePanel(ctx, { ...none, latest: { ...none.latest, reasons: ["NO_ACCEPTED_EVIDENCE", "ARTIFACT_VERIFICATION_FAILED"],
     nextStep: "Pin the monitor key before trusting this workspace." } });
@@ -354,6 +359,17 @@ test("the assessment distinguishes a withheld level from a comparable change, ne
   expect.soft(measured).toContain("Record a task for this agent");
   expect(scorePanel({ ...ctx, me: { roles: ["VIEWER"] } }, progress)).not.toContain("native-tasks");
   expect.soft(measured).not.toMatch(/Up [0-9]|Down [0-9]|\/ 5|<topic>/);
+  const changes = (patch = {}) => scorePanel(ctx, { ...progress, comparison: { ...progress.comparison, previousMatched: 2,
+    coverageChange: { gained: 1, lost: 1, gains: [{ id: "AMC-1.2", title: "New <match>" }],
+      losses: [{ id: "AMC-1.3", title: "Former & missing" }], ...patch } } });
+  expect.soft(changes()).toContain("1 gained · 1 lost");
+  expect.soft(changes()).toContain("New &lt;match&gt;");
+  expect.soft(changes()).toContain("Former &amp; missing");
+  expect.soft(changes()).toContain("Evidence can age out");
+  expect(changes()).not.toMatch(/<match>|\/ 5|Up 1/);
+  for (const patch of [{ gained: 0 }, { gained: 3, lost: 3 }, { lost: -1 }, { lost: 0.5 }]) {
+    expect(changes(patch)).not.toContain("Former &amp; missing");
+  }
   for (const bad of [{ kind: "scope" }, { previousMatched: 28 }, { previousMatched: -1 },
     { previousRunId: progress.latest.runId }, { previousRunId: "" }]) {
     expect(scorePanel(ctx, { ...progress, comparison: { ...progress.comparison, ...bad } })).not.toContain("Previous coverage");

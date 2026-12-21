@@ -218,6 +218,25 @@ function areaTable(comparison, level, runId) {
     <table aria-label="Level out of five by area"><thead><tr><th scope="col">Area</th><th scope="col">Earlier</th><th scope="col">Latest</th></tr></thead>
     <tbody>${comparison.areas.map(area => `<tr><th scope="row">${esc(area.name)}</th><td>${area.previous.toFixed(2)}</td><td>${area.current.toFixed(2)}</td></tr>`).join("")}</tbody></table></details>`;
 }
+function questionNames(rows, count) {
+  const names = Array.isArray(rows) ? rows.filter(item => item?.title && item.id).slice(0, Math.min(count, 3)) : [];
+  if (!names.length) return "";
+  return (count > names.length ? "<p>Examples from this assessment</p>" : "") +
+    `<ul>${names.map(item => `<li>${esc(item.title)} · <code>${esc(item.id)}</code></li>`).join("")}</ul>`;
+}
+
+function coverageChanges(change, prior, matched, total) {
+  const { gained, lost, gains, losses } = change ?? {};
+  if (!Number.isSafeInteger(gained) || !Number.isSafeInteger(lost) || gained < 0 || lost < 0
+    || gained > Math.min(matched, total - prior) || lost > Math.min(prior, total - matched)
+    || gained - lost !== matched - prior || !(gained || lost)) return "";
+  return `<details><summary>What changed · ${gained} gained · ${lost} lost</summary>
+    ${lost ? `<p>Questions that lost matching evidence · ${lost}</p>${questionNames(losses, lost)}` : ""}
+    ${gained ? `<p>Questions that gained matching evidence · ${gained}</p>${questionNames(gains, gained)}` : ""}
+    <p class="muted">Evidence can age out of the selected window. Review the records before attributing a change to your edits.</p>
+  </details>`;
+}
+
 function coverageHtml(row, comparison) {
   const { matched, total, gap, examples } = row.coverage ?? {};
   if (!["READY", "LIMITED", "INSUFFICIENT_EVIDENCE"].includes(row.evidenceStatus)
@@ -227,12 +246,11 @@ function coverageHtml(row, comparison) {
   const prior = comparison?.previousMatched;
   const baseline = Number.isSafeInteger(prior) && prior >= 0 && prior <= total && comparison.previousRunId
     && comparison.previousRunId !== row.runId && ["withheld", "comparable"].includes(comparison.kind);
-  const matches = Array.isArray(examples) ? examples.filter(item => item?.title && item.id).slice(0, Math.min(matched, 3)) : [];
+  const matches = questionNames(examples, matched);
   return `<p>${matched} of ${total} questions matched evidence.</p>
     ${baseline ? `<p class="muted">Previous coverage was ${prior} of ${total}. Coverage alone cannot establish maturity.</p>` : ""}
-    ${matches.length ? `<details><summary>What matched</summary>
-      ${matched > matches.length ? "<p>Examples from this assessment</p>" : ""}
-      <ul>${matches.map(item => `<li>${esc(item.title)} · <code>${esc(item.id)}</code></li>`).join("")}</ul></details>` : ""}
+    ${baseline ? coverageChanges(comparison.coverageChange, prior, matched, total) : ""}
+    ${matches ? `<details><summary>What matched</summary>${matches}</details>` : ""}
     ${matched < total && gap?.id && gap.title && action ? `<details><summary>Explore an evidence gap</summary>
       <p><strong>${esc(gap.title)}</strong> · <code>${esc(gap.id)}</code></p>
       <p>AMC found no matching evidence for this question. Use the saved guidance to plan a test.</p>
@@ -272,8 +290,8 @@ function reportHtml(row, comparison, project, canRun) {
     <details><summary>How AMC assessed this agent</summary>
       <p>${esc(assessmentClaim(row)?.claimLabel || "No confirmed claim for this assessment.")}</p>
       <p>${date(row.windowStartTs)} to ${date(row.windowEndTs)} · Method ${esc(row.method || "unknown")} · Questions ${esc(row.questions || "unknown")}</p>
-      ${row.activity ? `<p>Recorded ${esc(row.activity.events)} event${row.activity.events === 1 ? "" : "s"} in ${esc(row.activity.sessions)} session${row.activity.sessions === 1 ? "" : "s"}.</p>` : ""}
-      ${row.evidence ? `<p>Observed ${esc(row.evidence.observed)} · Attested ${esc(row.evidence.attested)} · Self-reported ${esc(row.evidence.selfReported)}</p>` : ""}
+      ${row.activity ? `<p><strong>Agent activity excludes audit entries</strong><br>Recorded ${esc(row.activity.events)} event${row.activity.events === 1 ? "" : "s"} in ${esc(row.activity.sessions)} session${row.activity.sessions === 1 ? "" : "s"}.</p>` : ""}
+      ${row.evidence ? `<p><strong>All records including audit entries</strong><br>Observed ${esc(row.evidence.observed)} · Attested ${esc(row.evidence.attested)} · Self-reported ${esc(row.evidence.selfReported)}</p>` : ""}
       <p>Run <code>${esc(row.runId)}</code>${comparison?.previousRunId ? `<br>Earlier run <code>${esc(comparison.previousRunId)}</code>` : ""}</p>
       <p>AMC checked the local seals and ledger entries. A seal confirms record integrity. Correctness and compliance need separate review.</p>
     </details></div>${areaTable(comparison, level, row.runId)}</div>`;

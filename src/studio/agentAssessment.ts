@@ -10,6 +10,27 @@ import type { DiagnosticReport } from "../types.js";
 import { containedExists } from "../utils/containedFs.js";
 import { canonicalize } from "../utils/json.js";
 
+function countedQuestions(report: DiagnosticReport) {
+  if (!report.questionApplicability) return [];
+  const rows = report.questionScores.map(row => ({ id: row.questionId, evidence: row.evidenceEventIds }));
+  return scoredQuestions(rows, report.questionApplicability);
+}
+
+function savedDetails(report: DiagnosticReport) {
+  const detail = report.questionExplainability;
+  return detail?.runId === report.runId && detail.agentId === report.agentId ? detail.rows : [];
+}
+
+// Show titles only from the current signed explanation and only for the same evidence.
+function examplesFor(report: DiagnosticReport, rows: ReturnType<typeof countedQuestions>) {
+  const details = savedDetails(report);
+  return rows.slice(0, 3).flatMap(row => {
+    const source = details.find(info => info.questionId === row.id);
+    return source?.title && source.acceptedEvidenceIds.length === row.evidence.length
+      && source.acceptedEvidenceIds.every(id => row.evidence.includes(id)) ? [{ id: row.id, title: source.title }] : [];
+  });
+}
+
 // Reconcile the signed coverage fraction with its underlying rows. Never recalculate an
 // old report against the current question bank or expose event IDs and exclusion reasons.
 function questionCoverage(report: DiagnosticReport, now: number) {
@@ -19,22 +40,26 @@ function questionCoverage(report: DiagnosticReport, now: number) {
     || !scores?.length || scores.length !== report.questionSet?.questionCount) return;
   const ids = new Set(scores.map(row => row.questionId));
   if (ids.size !== scores.length || scope.notApplicable.some(row => !ids.has(row.questionId))) return;
-  const included = scoredQuestions(scores.map(row => ({ id: row.questionId, evidence: row.evidenceEventIds })), scope);
+  const included = countedQuestions(report);
   const total = included.length;
   if (!total || total + scope.notApplicable.length !== scores.length || !included.every(row => Array.isArray(row.evidence))) return;
   const matched = included.filter(row => row.evidence.length > 0).length;
   if (Number((matched / total).toFixed(4)) !== report.evidenceCoverage) return;
-  const detail = report.questionExplainability;
-  const details = detail?.runId === report.runId && detail.agentId === report.agentId ? detail.rows : [];
   const first = included.find(row => row.evidence.length === 0);
-  const gap = first && details.find(row => row.questionId === first.id && !row.acceptedEvidenceIds.length);
-  const examples = included.filter(row => row.evidence.length).slice(0, 3).flatMap(row => {
-    const source = details.find(info => info.questionId === row.id);
-    return source?.title && source.acceptedEvidenceIds.length === row.evidence.length
-      && source.acceptedEvidenceIds.every(id => row.evidence.includes(id)) ? [{ id: row.id, title: source.title }] : [];
-  });
+  const gap = first && savedDetails(report).find(row => row.questionId === first.id && !row.acceptedEvidenceIds.length);
+  const examples = examplesFor(report, included.filter(row => row.evidence.length));
   return { matched, total, ...(examples.length ? { examples } : {}),
     ...(gap ? { gap: { id: gap.questionId, title: gap.title, hint: gap.repairHint } } : {}) };
+}
+
+// Both coverage totals have already been reconciled with their signed question rows.
+// A flat total can still hide a lost match, so compare by ID, independent of row order.
+function coverageChange(current: DiagnosticReport, prior: DiagnosticReport) {
+  const before = new Set(countedQuestions(prior).filter(row => row.evidence.length).map(row => row.id));
+  const after = countedQuestions(current);
+  const gains = after.filter(row => row.evidence.length && !before.has(row.id));
+  const losses = after.filter(row => !row.evidence.length && before.has(row.id));
+  return { gained: gains.length, lost: losses.length, gains: examplesFor(current, gains), losses: examplesFor(current, losses) };
 }
 
 function assessment(workspace: string, report: DiagnosticReport, now: number) {
@@ -74,8 +99,13 @@ function exclusions(report: DiagnosticReport): string {
 
 // Scope is determined by the two saved reports. Reconstructing it from today's defaults could hide a rubric change.
 function sameScope(a: DiagnosticReport, b: DiagnosticReport): boolean {
+  if (!Array.isArray(a.questionScores) || !Array.isArray(b.questionScores)) return false;
+  const questions = new Set(a.questionScores.map(row => row.questionId));
   return a.agentId === b.agentId && a.runId !== b.runId && a.ts > b.ts
-    && a.windowEndTs - a.windowStartTs === b.windowEndTs - b.windowStartTs
+    && questions.size === a.questionScores.length && questions.size === b.questionScores.length
+    && new Set(b.questionScores.map(row => row.questionId)).size === questions.size
+    && b.questionScores.every(row => questions.has(row.questionId))
+    && a.windowEndTs > a.windowStartTs && a.windowEndTs - a.windowStartTs === b.windowEndTs - b.windowStartTs
     && a.targetProfileId === b.targetProfileId
     && a.layerScores.length === b.layerScores.length
     && a.layerScores.every((layer, i) => !!layer.layerName && layer.layerName === b.layerScores[i]?.layerName)
@@ -97,7 +127,7 @@ function compare(workspace: string, current: DiagnosticReport, prior: Diagnostic
   // can support a level. Never include a prior level or a delta in that case.
   const counts = comparable && latest.coverage && previous.coverage && latest.coverage.total === previous.coverage.total
     && [latest, previous].every(row => ["READY", "INSUFFICIENT_EVIDENCE", "LIMITED"].includes(row.evidenceStatus))
-    ? { previousMatched: previous.coverage.matched } : {};
+    ? { previousMatched: previous.coverage.matched, coverageChange: coverageChange(current, prior) } : {};
   if (level === null || previousLevel === null) return { kind: "withheld", previousRunId, ...counts };
   if (!comparable) return { kind: "scope", previousRunId };
   const areas = current.layerScores.map((layer, i) => ({
