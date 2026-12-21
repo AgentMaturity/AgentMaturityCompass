@@ -18,7 +18,7 @@ describe("PI-035 local SDK request preview", () => {
     const spawn = vi.spyOn(childProcess, "spawn"), spawnSync = vi.spyOn(childProcess, "spawnSync");
     const write = vi.spyOn(fs, "writeFileSync"), append = vi.spyOn(fs, "appendFileSync");
     const fetch = vi.spyOn(globalThis, "fetch");
-    const guard = vi.spyOn(evidence, "emitGuardEvent").mockImplementation(() => undefined);
+    const guard = vi.spyOn(evidence, "emitGuardEvent").mockReturnValue(false);
     const result = previewNativePrompt({ ...input(), clientRequestId: "request-1" });
     expect(publicPreview).toBe(previewNativePrompt);
     expect(result).toEqual({ state: "preview", dispatched: false, spend: "none", admission: "not-evaluated",
