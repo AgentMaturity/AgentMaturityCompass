@@ -337,7 +337,7 @@ Rollback sequence:
 
 ```bash
 amc verify all --json --expect-monitor <monitor sha256>
-amc retention verify
+amc retention verify --workspace "$WORKSPACE"
 amc backup verify <backup-file> --pubkey <recorded-auditor.pub>
 ```
 

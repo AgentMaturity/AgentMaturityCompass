@@ -9,6 +9,7 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { join } from "node:path";
+import { retentionRunCliAsync, retentionStatusCli, retentionVerifyCli } from "./ops/retention/retentionCli.js";
 import { LEDGER_UNANCHORED_MESSAGE, type VerifyResult } from "./ledger/ledgerVerification.js";
 import { describeOpenSessions } from "./ledger/sessionLiveness.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
@@ -16,6 +17,43 @@ import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
+
+export function registerRetentionCommands(retention: Command): void {
+  retention
+    .command("status")
+    .description("Show retention/archive status")
+    .requiredOption("--workspace <dir>", "owning workspace")
+    .action(({ workspace }: { workspace: string }) => {
+      console.log(JSON.stringify(retentionStatusCli(workspace), null, 2));
+    });
+
+  retention
+    .command("run")
+    .description("Run archival + payload prune lifecycle")
+    .requiredOption("--workspace <dir>", "owning workspace")
+    .option("--dry-run", "simulate without modifying data", false)
+    .action(async (opts: { workspace: string; dryRun: boolean }) => {
+      const result = await retentionRunCliAsync(opts.workspace, opts.dryRun);
+      console.log(JSON.stringify(result, null, 2));
+    });
+
+  retention
+    .command("verify")
+    .description("Verify archive manifests/signatures and ledger continuity")
+    .requiredOption("--workspace <dir>", "owning workspace")
+    .action(async ({ workspace }: { workspace: string }) => {
+      const result = await retentionVerifyCli(workspace);
+      if (result.ok) {
+        console.log(chalk.green(`Retention verification PASSED (${result.segmentCount} segments)`));
+        return;
+      }
+      console.log(chalk.red("Retention verification FAILED"));
+      for (const error of result.errors) {
+        console.log(`- ${error}`);
+      }
+      process.exit(1);
+    });
+}
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program

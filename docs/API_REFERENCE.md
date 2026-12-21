@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-12-12
+> Auto-generated from source on 2026-12-21
 
 ## Table of Contents
 
@@ -5970,6 +5970,24 @@ Run full workspace verification suite
 | `--require-seal-check` | - |
 | `--require-head-anchor` | - |
 
+#### `amc evidence-stores backfill`
+
+Copy guard events written before dual-write into evidence.sqlite
+
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <dir>` | - |
+
+#### `amc evidence-stores cutover`
+
+Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09)
+
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <dir>` | - |
+
 #### `amc evidence-stores encrypt`
 
 Encrypt existing inline evidence payloads under the ledger data key (P2-09)
@@ -6000,7 +6018,7 @@ Compare the legacy guard-event store against the consolidated one
 
 | Option | Description |
 |--------|-------------|
-| `--json` | - |
+| `--workspace <dir>, --json` | - |
 
 #### `amc evidence-stores worm-export`
 
@@ -10645,7 +10663,25 @@ Run archival + payload prune lifecycle
 
 | Option | Description |
 |--------|-------------|
-| `--dry-run` | - |
+| `--workspace <dir>, --dry-run` | - |
+
+#### `amc retention status`
+
+Show retention/archive status
+
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <dir>` | - |
+
+#### `amc retention verify`
+
+Verify archive manifests/signatures and ledger continuity
+
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <dir>` | - |
 
 #### `amc rollback-create`
 

@@ -97,10 +97,10 @@ AMC_WORKSPACE_DIR=/tmp/amc-restore amc verify all --json
 ## 7) Retention + Maintenance Baseline
 
 ```bash
-amc retention status
-amc retention run --dry-run
-amc retention run
-amc retention verify
+amc retention status --workspace "$WORKSPACE"
+amc retention run --workspace "$WORKSPACE" --dry-run
+amc retention run --workspace "$WORKSPACE"
+amc retention verify --workspace "$WORKSPACE"
 
 amc maintenance stats
 amc maintenance vacuum

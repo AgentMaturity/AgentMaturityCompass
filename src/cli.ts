@@ -232,7 +232,7 @@ import { registerKeysCommands, registerVaultHistoryCommands, registerVaultRotati
 import { registerReviewedDatasetCasebookCommand } from "./casebooks/reviewedDatasetCasebook.js";
 import { registerPromptStageCommands } from "./prompt/promptStageCommands.js";
 import { registerDecisionPacketCommands } from "./experiments/decisionPacketCli.js";
-import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-evidence-store-commands.js";
+import { registerEvidenceStoreCommands, registerRetentionCommands, renderLedgerVerdict } from "./cli-evidence-store-commands.js";
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
@@ -422,7 +422,6 @@ import {
   benchVerifyPolicyCli
 } from "./bench/benchCli.js";
 import { initOpsPolicyAsync, loadOpsPolicy, signOpsPolicyAsync, verifyOpsPolicySignature } from "./ops/policy.js";
-import { retentionRunCliAsync, retentionStatusCli, retentionVerifyCli } from "./ops/retention/retentionCli.js";
 import { backupCreateCliAsync, backupPrintCli, backupRestoreCli, backupVerifyCli } from "./ops/backup/backupCli.js";
 import {
   maintenancePruneCacheCli,
@@ -9224,40 +9223,7 @@ blobs
     );
   });
 
-retention
-  .command("status")
-  .description("Show retention/archive status")
-  .requiredOption("--workspace <dir>", "owning workspace")
-  .action(({ workspace }: { workspace: string }) => {
-    console.log(JSON.stringify(retentionStatusCli(workspace), null, 2));
-  });
-
-retention
-  .command("run")
-  .description("Run archival + payload prune lifecycle")
-  .requiredOption("--workspace <dir>", "owning workspace")
-  .option("--dry-run", "simulate without modifying data", false)
-  .action(async (opts: { workspace: string; dryRun: boolean }) => {
-    const result = await retentionRunCliAsync(opts.workspace, opts.dryRun);
-    console.log(JSON.stringify(result, null, 2));
-  });
-
-retention
-  .command("verify")
-  .description("Verify archive manifests/signatures and ledger continuity")
-  .requiredOption("--workspace <dir>", "owning workspace")
-  .action(async ({ workspace }: { workspace: string }) => {
-    const result = await retentionVerifyCli(workspace);
-    if (result.ok) {
-      console.log(chalk.green(`Retention verification PASSED (${result.segmentCount} segments)`));
-      return;
-    }
-    console.log(chalk.red("Retention verification FAILED"));
-    for (const error of result.errors) {
-      console.log(`- ${error}`);
-    }
-    process.exit(1);
-  });
+registerRetentionCommands(retention);
 
 backup
   .command("create")

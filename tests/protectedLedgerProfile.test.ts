@@ -623,12 +623,14 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   const params = { workspace: first, operatorWorkspace: workspace(), outFile: "union.amcbackup" };
   const archive = createBackup(params), original = readFileSync(archive.outFile);
   expect(printBackup(archive.outFile).sourceWorkspaces?.map(source => source.path)).toEqual([first, second].map(path => realpathSync(path)));
-  const holds = ([[first, "evidence-payloads"], [second, "blobs"]] as const).map(([root, kind]) =>
-    issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" }));
-  for (const [index, root] of [first, second].entries()) {
-    expect(() => createBackup(params)).toThrow(holds[index]!.holdId);
+  const holds = ([[first, "evidence-payloads"], [second, "blobs"], [second, "guard-events"]] as const).map(([root, kind]) => ({
+    root,
+    hold: issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" })
+  }));
+  for (const { root, hold } of holds) {
+    expect(() => createBackup(params)).toThrow(hold.holdId);
     expect(readFileSync(archive.outFile).equals(original)).toBe(true);
-    expect(releaseScopedLegalHold(root, holds[index]!.holdId)).toBe(true);
+    expect(releaseScopedLegalHold(root, hold.holdId)).toBe(true);
     expect(readFileSync(archive.outFile).equals(original)).toBe(true);
   }
   const replacementAudits = (root: string) => {
@@ -647,7 +649,7 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   expect(createBackup(params).backupId).not.toBe(archive.backupId);
   for (const root of [first, second]) {
     expect(replacementAudits(root).filter(audit => !before.has(audit.id)).map(audit => audit.kind).sort())
-      .toEqual(["blobs", "evidence-payloads"]);
+      .toEqual(["blobs", "evidence-payloads", "guard-events"]);
   }
   const foreign = createBackup({ workspace: workspace(), outFile: archive.outFile + ".foreign" });
   const foreignBytes = readFileSync(foreign.outFile);
