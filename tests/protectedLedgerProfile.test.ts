@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { Command } from "commander";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
@@ -24,6 +24,7 @@ import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { spawnOwnedNode } from "./helpers/ownedNodeGroup.js";
 import { warningType } from "./helpers/warningType.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
@@ -38,7 +39,7 @@ import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js"
 import { registerEvidenceStoreCommands } from "../src/cli-evidence-store-commands.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 import { KeyProviderError, type KeyProvider } from "../src/keys/provider.js";
-import { closeGuardDb, emitGuardDecisionReceipt, emitGuardEvent, readGuardDecisionReceipts, verifyGuardEventChain } from "../src/enforce/evidenceEmitter.js";
+import { closeGuardDb, emitGuardDecisionReceipt, emitGuardEvent, readGuardDecisionReceipts, readGuardEvents, verifyGuardEventChain } from "../src/enforce/evidenceEmitter.js";
 import { backfillGuardEvents, compareGuardEventStores, currentStage, cutOverGuardEvents, guardEventStagePath, readGuardRows } from "../src/storage/consolidation/guardEventConsolidation.js";
 
 const canary = "G19 local canary: sensitive evidence";
@@ -372,6 +373,25 @@ it("seals guard cutover without changing receipts or hashes and retains held leg
   }
   expect(createBackup(backup).backupId).toBeTruthy();
 });
+
+it("records and scores protected guard evidence through the workspace's CLI", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  expect(cutOverGuardEvents({ workspace: root, legacyDbPath: join(root, ".amc", "guard_events.sqlite") }).cutOver).toBe(true);
+  const run = async (...args: string[]) => {
+    const child = spawnOwnedNode([resolve("dist/cli.js"), ...args], { cwd: root, env: process.env });
+    const result = await child.wait(30_000);
+    expect(result.code, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  expect(await run("enforce", "blind-secrets", "fixture text", "--json")).toMatchObject({ secretsFound: 0 });
+  expect(readGuardEvents("system", 24, root)).toContainEqual(expect.objectContaining({ module_code: "E3" }));
+  expect(emitGuardEvent({ workspace: root, agentId: "default", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
+  expect((await run("score", "production-ready", "default", "--json")).gates).toContainEqual(
+    expect.objectContaining({ name: "enforcement-module", passed: true })
+  );
+}, 75_000);
 
 it("reads live guard rows under an external wrapping key without enabling offline unwrap", async () => {
   const root = workspace();

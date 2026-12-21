@@ -20908,7 +20908,7 @@ enforce
   .action(async (text: string, opts: { json?: boolean }) => {
     try {
       const { blindSecrets } = await import("./enforce/index.js");
-      const result = blindSecrets(text);
+      const result = withWorkspaceScope(process.cwd(), () => blindSecrets(text));
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Secret Blinding"));
       console.log(chalk.gray("Secrets found:"), result.secretsFound);
@@ -21802,7 +21802,7 @@ score
     try {
       const { assessProductionReadiness } = await import("./score/productionReadiness.js");
       const resolvedAgentId = resolveAgentId(process.cwd(), agentId ?? activeAgent(program));
-      const result = assessProductionReadiness(resolvedAgentId, { strictMode: !!opts.strict });
+      const result = withWorkspaceScope(process.cwd(), () => assessProductionReadiness(resolvedAgentId, { strictMode: !!opts.strict }));
       if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🛠  Production Readiness"), result, unverifiedClaim("score:productionReadiness", result.gates.filter((gate) => gate.passed).length, { result: result.ready ? "pass" : "fail" }), opts)) return;
       console.log(chalk.gray("Agent:"), resolvedAgentId);
       console.log(chalk.gray("Ready:"), result.ready ? chalk.green("yes") : chalk.red("no"));
