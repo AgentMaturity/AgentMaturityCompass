@@ -68,10 +68,20 @@ describe("protected backup copy checks", () => {
 
   it("refuses each unsupported evidence store file", async () => {
     const { root } = await protectedWorkspace();
-    for (const path of [".amc/unsigned/evidence.sqlite", ".amc/guard_events.sqlite", ".amc/postgres-store.json"]) {
+    for (const path of [".amc/unsigned/evidence.sqlite", ".amc/postgres-store.json"]) {
       mkdirSync(join(root, path, ".."), { recursive: true });
       writeFileSync(join(root, path), "x");
       expect(() => assertProtectedBackupCopy(root, workspaceKeyTrust(root))).toThrow(`protected backup refuses unsupported evidence store: ${path}`);
+      rmSync(join(root, path));
+    }
+  }, 30_000);
+
+  it("refuses a legacy plaintext guard store or any of its SQLite sidecars", async () => {
+    const { root } = await protectedWorkspace();
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+      const path = `.amc/guard_events.sqlite${suffix}`;
+      writeFileSync(join(root, path), "x");
+      expect(() => assertProtectedBackupCopy(root, workspaceKeyTrust(root))).toThrow(`protected backup refuses plaintext guard copy: ${path}`);
       rmSync(join(root, path));
     }
   }, 30_000);

@@ -8,7 +8,8 @@
     "gated means a visible source gate for the stated route; non-data-exempt means the stated path has no external data destination. blocked-pending is an unresolved engineering classification, not a runtime block.",
     "R2a owns remote clients/transports; R2b owns final storage destinations including local mounts, backups, Postgres mirrors and cloud object stores. Storage admission at session entry alone does not attest a backend.",
     "typescript/npm product source; line numbers are navigation hints. The architecture backstop tracks recognized effects, not runtime call graph, third-party behavior, or the separate Python SDK.",
-    "G19a storage admission (assertStorageAdmission) runs at writable ledger setup (src/ledger/ledgerConnection.ts), ledger mutators (src/ledger/ledger.ts), encrypted blob and index publication (src/storage/blobs/blobStore.ts), protected migration and enrollment (src/ledger/encryption/encryptMigration.ts, protectedProfile.ts), ledger data-key metadata publication (src/ledger/encryption/dataKeys.ts) and backup source, restore destination and operator entry (src/ops/backup/backupInputs.ts, backupEngine.ts). Those calls were gated rows before R1. They are not recognized effects, so they are recorded in this note; the storage effects they precede stay blocked-pending R2b."
+    "G19a storage admission (assertStorageAdmission) runs at writable ledger setup (src/ledger/ledgerConnection.ts), ledger mutators (src/ledger/ledger.ts), encrypted blob and index publication (src/storage/blobs/blobStore.ts), protected migration and enrollment (src/ledger/encryption/encryptMigration.ts, protectedProfile.ts), ledger data-key metadata publication (src/ledger/encryption/dataKeys.ts) and backup source, restore destination and operator entry (src/ops/backup/backupInputs.ts, backupEngine.ts). Those calls were gated rows before R1. They are not recognized effects, so they are recorded in this note; the storage effects they precede stay blocked-pending R2b.",
+    "G19b checks assertStorageAdmission for guard emission and compatibility pruning (src/enforce/evidenceEmitter.ts), legacy guard pruning (src/storage/consolidation/guardEventConsolidation.ts), retention publication (src/ops/retention/retentionPublication.ts) and backup deletion (src/ops/backup/backupDeletion.ts, for every authenticated source). Admission calls are not effects themselves. Protected guard writes require caller workspace scope and a signed guard cutover; R4 owns the unprotected compatibility fallback."
   ],
   "sites": [
     {
@@ -243,7 +244,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 859,
+      "line": 858,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -253,7 +254,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 888,
+      "line": 887,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -793,7 +794,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:78583a58bcda1c6c:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 172,
+      "line": 173,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(encryptedPath, encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -803,7 +804,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 174,
+      "line": 175,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -813,7 +814,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1138789a59b63af3:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 216,
+      "line": 217,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -823,7 +824,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 231,
+      "line": 232,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -833,7 +834,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:7dc48af7c9836c6b:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 232,
+      "line": 233,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(keysDir, \"auditor.pub\"), Buffer.from(policySigner.publicKeyPem, \"utf8\"), 0o644);",
       "status": "blocked-pending",
@@ -843,7 +844,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 244,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "blocked-pending",
@@ -853,7 +854,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:f2b65572b1cb2598:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 443,
+      "line": 445,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);",
       "status": "blocked-pending",
@@ -863,7 +864,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 448,
+      "line": 450,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -873,7 +874,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 449,
+      "line": 451,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -883,7 +884,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 460,
+      "line": 462,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.json\"), manifestBytes, 0o644);",
       "status": "blocked-pending",
@@ -893,7 +894,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 465,
+      "line": 467,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -903,7 +904,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:ce8ce8286765a60e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 466,
+      "line": 468,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"keys\", \"auditor.pub\"), policySigner.publicKeyPem, 0o644);",
       "status": "blocked-pending",
@@ -913,7 +914,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 485,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "blocked-pending",
@@ -923,7 +924,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:c8ecda9d6080c2fe:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 703,
+      "line": 705,
       "call": "writeFileAtomic",
       "source": "for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);",
       "status": "blocked-pending",
@@ -933,7 +934,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:0af1b27a785d6407:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 758,
+      "line": 760,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(",
       "status": "blocked-pending",
@@ -963,7 +964,7 @@
     {
       "siteId": "src/ops/backup/protectedBackup.ts:openLedger:d793028d8418743a:1",
       "path": "src/ops/backup/protectedBackup.ts",
-      "line": 20,
+      "line": 30,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace, { readonly: true });",
       "status": "blocked-pending",
@@ -1043,57 +1044,57 @@
     {
       "siteId": "src/ops/retention/retentionPublication.ts:writeFileAtomic:8ea49d977bfddefc:1",
       "path": "src/ops/retention/retentionPublication.ts",
-      "line": 92,
+      "line": 94,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(plan.segmentPath, plan.compressed, 0o644); published.push(plan.segmentPath);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The retention publication lock checks storage admission for the owning workspace before writing archive or prune-proof bytes.",
+      "gate": "checkEgress via assertStorageAdmission"
     },
     {
       "siteId": "src/ops/retention/retentionPublication.ts:writeFileAtomic:e850e8e0e65970ae:1",
       "path": "src/ops/retention/retentionPublication.ts",
-      "line": 94,
+      "line": 96,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(plan.manifestPath, plan.manifestBytes, 0o644); published.push(plan.manifestPath);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The retention publication lock checks storage admission for the owning workspace before writing archive or prune-proof bytes.",
+      "gate": "checkEgress via assertStorageAdmission"
     },
     {
       "siteId": "src/ops/retention/retentionPublication.ts:writeFileAtomic:008b855c631ad69d:1",
       "path": "src/ops/retention/retentionPublication.ts",
-      "line": 96,
+      "line": 98,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(plan.sigPath, signatureBytes, 0o644); published.push(plan.sigPath);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The retention publication lock checks storage admission for the owning workspace before writing archive or prune-proof bytes.",
+      "gate": "checkEgress via assertStorageAdmission"
     },
     {
       "siteId": "src/ops/retention/retentionPublication.ts:writeFileAtomic:55b8c78611955da7:1",
       "path": "src/ops/retention/retentionPublication.ts",
-      "line": 114,
+      "line": 116,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(plan.previous[0]!.path, plan.bytes, 0o644); published.push(plan.previous[0]!.path);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The retention publication lock checks storage admission for the owning workspace before writing archive or prune-proof bytes.",
+      "gate": "checkEgress via assertStorageAdmission"
     },
     {
       "siteId": "src/ops/retention/retentionPublication.ts:writeFileAtomic:fe51b87fa880b854:1",
       "path": "src/ops/retention/retentionPublication.ts",
-      "line": 116,
+      "line": 118,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(plan.previous[1]!.path, sealBytes, 0o644); published.push(plan.previous[1]!.path);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The retention publication lock checks storage admission for the owning workspace before writing archive or prune-proof bytes.",
+      "gate": "checkEgress via assertStorageAdmission"
     },
     {
       "siteId": "src/ops/retention/retentionRun.ts:openLedger:223654853ae8f634:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 43,
+      "line": 45,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace, readonly ? { readonly: true } : undefined); let failed = false, primary: unknown;",
       "status": "blocked-pending",
@@ -2291,54 +2292,82 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:writeFileAtomic:4ee0136ec3b440f6:1",
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:d793028d8418743a:1",
       "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 84,
+      "line": 107,
+      "call": "openLedger",
+      "source": "const ledger = openLedger(workspace, { readonly: true });",
+      "status": "non-data-exempt",
+      "reason": "Guard parity or cutover opens the explicit workspace ledger read-only; it does not publish evidence."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:writeFileAtomic:90cccb3a61b0ca42:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 125,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(guardEventStagePath(params.workspace), JSON.stringify({ v: 1, stage: \"CUTOVER\", ts: Date.now(),",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "source": "writeFileAtomic(guardEventStagePath(workspace), JSON.stringify(marker ?? receipt, null, 2), marker ? 0o600 : 0o644);",
+      "status": "gated",
+      "gate": "checkEgress via assertStorageAdmission",
+      "reason": "Explicit workspace storage admission precedes publication of the independent guard cutover record."
     },
     {
       "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:defdd81fa6a3a746:1",
       "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 112,
+      "line": 153,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
-      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:25129e4342080aad:1",
-      "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 180,
-      "call": "openLedger",
-      "source": "const ledger = openLedger(params.workspace);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
-      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:25129e4342080aad:2",
-      "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 232,
-      "call": "openLedger",
-      "source": "const ledger = openLedger(params.workspace);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The writable ledger opens through assertStorageAdmission for the explicit workspace before any guard-row insert, sealing or pruning.",
+      "gate": "checkEgress via openLedger storage admission"
     },
     {
       "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:defdd81fa6a3a746:2",
       "path": "src/storage/consolidation/guardEventConsolidation.ts",
-      "line": 264,
+      "line": 178,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+      "status": "gated",
+      "reason": "The writable ledger opens through assertStorageAdmission for the explicit workspace before any guard-row insert, sealing or pruning.",
+      "gate": "checkEgress via openLedger storage admission"
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:defdd81fa6a3a746:3",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 232,
+      "call": "openLedger",
+      "source": "const ledger = openLedger(workspace);",
+      "status": "gated",
+      "gate": "checkEgress via openLedger storage admission",
+      "reason": "The writable ledger opens through assertStorageAdmission for the explicit workspace before any guard-row insert, sealing or pruning."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:5f98902f266643ea:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 305,
+      "call": "openLedger",
+      "source": "const ledger = openLedger(params.workspace, { readonly: true });",
+      "status": "non-data-exempt",
+      "reason": "Guard parity or cutover opens the explicit workspace ledger read-only; it does not publish evidence."
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:25129e4342080aad:1",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 354,
+      "call": "openLedger",
+      "source": "const ledger = openLedger(params.workspace);",
+      "status": "gated",
+      "reason": "The writable ledger opens through assertStorageAdmission for the explicit workspace before any guard-row insert, sealing or pruning.",
+      "gate": "checkEgress via openLedger storage admission"
+    },
+    {
+      "siteId": "src/storage/consolidation/guardEventConsolidation.ts:openLedger:defdd81fa6a3a746:4",
+      "path": "src/storage/consolidation/guardEventConsolidation.ts",
+      "line": 387,
+      "call": "openLedger",
+      "source": "const ledger = openLedger(workspace);",
+      "status": "gated",
+      "gate": "checkEgress via openLedger storage admission",
+      "reason": "The writable ledger opens through assertStorageAdmission for the explicit workspace before any guard-row insert, sealing or pruning."
     },
     {
       "siteId": "src/storage/nativeGuard.ts:writeFileSync:2d0f69b40135aac6:1",

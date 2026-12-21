@@ -7,6 +7,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { writeFileAtomic } from "../../utils/fs.js";
 import { containedExists, readContainedOrNull } from "../../utils/containedFs.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
+import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { blobPrunedRowSchema, retentionSegmentManifestSchema } from "./retentionSchema.js";
 
 export interface RetentionFile { readonly path: string; readonly bytes: Buffer | null; readonly identity: string | null }
@@ -47,6 +48,7 @@ export function assertRetentionFilesCurrent(files: readonly RetentionFile[]): vo
   }
 }
 export function withRetentionPublication<T>(workspace: string, operation: () => T): T {
+  assertStorageAdmission(workspace);
   return withControlFileLock({ root: join(workspace, ".amc"), name: "retention-publication", operation });
 }
 export function retentionHead(workspace: string): { name: string | null; files: readonly RetentionFile[]; lastHash: string | null } {

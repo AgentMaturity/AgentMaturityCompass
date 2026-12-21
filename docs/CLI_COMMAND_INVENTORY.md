@@ -524,11 +524,11 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc evidence observability list` | List persisted observability lane records | `--agent <agentId>`<br>`--limit <n>`<br>`--json` | - |
 | `amc evidence verify` | Run full workspace verification suite | `--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
 | `amc evidence-stores` | Inspect the staged consolidation of databases outside evidence.sqlite | - | - |
-| `amc evidence-stores backfill` | Copy guard events written before dual-write into evidence.sqlite | - | - |
-| `amc evidence-stores cutover` | Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09) | - | - |
+| `amc evidence-stores backfill` | Copy guard events written before dual-write into evidence.sqlite | `--workspace <dir>` | - |
+| `amc evidence-stores cutover` | Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09) | `--workspace <dir>` | - |
 | `amc evidence-stores encrypt` | Encrypt existing inline evidence payloads under the ledger data key (P2-09) | `--key-provider <id>`<br>`--key-ref <id>`<br>`--rotate-key`<br>`--rewrap`<br>`--json` | - |
 | `amc evidence-stores migrate` | Copy this SQLite workspace's session history to Postgres, check parity, then pin the Postgres session store (P2-09) | `--to <backend>`<br>`--json` | - |
-| `amc evidence-stores parity` | Compare the legacy guard-event store against the consolidated one | `--json` | - |
+| `amc evidence-stores parity` | Compare the legacy guard-event store against the consolidated one | `--workspace <dir>`, `--json` | - |
 | `amc evidence-stores worm-export` | Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened (P2-09) | `--bucket <name>`<br>`--retain-days <n>`<br>`--prefix <prefix>`<br>`--region <region>`<br>`--json` | - |
 | `amc evidence-stores worm-verify` | Verify a downloaded WORM export offline against a trust list (P2-09) | `--index <file>`<br>`--objects <dir>`<br>`--trust-list <file>` | - |
 | `amc evolve` | Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md) | - | - |
@@ -1151,9 +1151,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc resource status` | Show the signed active, previous, rollback, drift, and integrity state | `--agent <agentId>`<br>`--json` | - |
 | `amc resource validate` | Validate governed resource changes before accepting them | `--agent <agentId>`<br>`--manifest <path>`<br>`--json` | - |
 | `amc retention` | Retention/archive payload lifecycle operations | - | - |
-| `amc retention run` | Run archival + payload prune lifecycle | `--dry-run` | - |
-| `amc retention status` | Show retention/archive status | - | - |
-| `amc retention verify` | Verify archive manifests/signatures and ledger continuity | - | - |
+| `amc retention run` | Run archival + payload prune lifecycle | `--workspace <dir>`, `--dry-run` | - |
+| `amc retention status` | Show retention/archive status | `--workspace <dir>` | - |
+| `amc retention verify` | Verify archive manifests/signatures and ledger continuity | `--workspace <dir>` | - |
 | `amc role-presets` | List available dashboard role presets | - | - |
 | `amc rollback-create` | Create a rollback pack from the current policy file | `--agent <agentId>`<br>`--reason <reason>`<br>`--policy-file <path>` | - |
 | `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs | - | - |

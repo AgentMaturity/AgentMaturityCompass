@@ -36,7 +36,7 @@ function fixture() {
     ledger.appendEvidence({ id: "retention-cli-event", ts: Date.now() - 20 * 86_400_000, sessionId: "retention-cli", runtime: "unknown",
       eventType: "stdout", payload: "owned CLI payload", inline: false, meta: {} }); ledger.sealSession("retention-cli");
   } finally { ledger.close(); }
-  const cli = pathToFileURL(resolve("dist/cli.js")).href, actualCli = pathToFileURL(resolve("dist/ops/retention/retentionCli.js")).href;
+  const cli = pathToFileURL(resolve("dist/cli-evidence-store-commands.js")).href, actualCli = pathToFileURL(resolve("dist/ops/retention/retentionCli.js")).href;
   const purpose = pathToFileURL(resolve("dist/keys/purposeProviders.js")).href, actualFile = pathToFileURL(resolve("dist/keys/providers/file.js")).href;
   const bridge = pathToFileURL(resolve("dist/keys/providerBridge.js")).href, wrapper = join(root, "retention.mjs"), fileWrapper = join(root, "file.mjs");
   const deny = join(root, "bridge.mjs"), loader = join(root, "loader.mjs"), requests = join(root, "requests.jsonl"), bin = join(root, "bin");
@@ -52,7 +52,7 @@ test.skipIf(process.platform === "win32")("actual retention run CLI awaits raw f
   const f = fixture();
   const control = spawnOwnedNode(["--input-type=module", "-e", `import {retentionRunCli} from ${JSON.stringify(pathToFileURL(f.wrapper).href)};retentionRunCli();`], { cwd: f.workspace, env: f.env });
   const denied = await control.wait(30_000); expect(denied.code).not.toBe(0); expect(denied.stderr).toContain("denies legacy sync producer");
-  const child = spawnOwnedNode([resolve("dist/cli.js"), "retention", "run"], { cwd: f.workspace, env: f.env });
+  const child = spawnOwnedNode([resolve("dist/cli.js"), "retention", "run", "--workspace", f.workspace], { cwd: f.root, env: f.env });
   const actual = await child.wait(60_000); expect(actual.signal).toBeNull(); expect(actual.error).toBeUndefined(); expect(actual.code, actual.stderr).toBe(0);
   const result = JSON.parse(actual.stdout); expect(result).toMatchObject({ dryRun: false, archivedEventCount: 1, prunedEventCount: 1, prunedBlobCount: 1 });
   const [segment] = listRetentionSegments(f.workspace); expect(segment).toBeDefined();
@@ -65,7 +65,7 @@ test.skipIf(process.platform === "win32")("actual retention run CLI awaits raw f
 }, 90_000);
 
 test.skipIf(process.platform === "win32")("actual retention dry-run CLI uses the async caller while retaining its real audit and no archive effect", async () => {
-  const f = fixture(), child = spawnOwnedNode([resolve("dist/cli.js"), "retention", "run", "--dry-run"], { cwd: f.workspace, env: f.env });
+  const f = fixture(), child = spawnOwnedNode([resolve("dist/cli.js"), "retention", "run", "--workspace", f.workspace, "--dry-run"], { cwd: f.workspace, env: f.env });
   const actual = await child.wait(60_000); expect(actual.signal).toBeNull(); expect(actual.error).toBeUndefined(); expect(actual.code, actual.stderr).toBe(0);
   expect(JSON.parse(actual.stdout)).toMatchObject({ dryRun: true, archivedEventCount: 1, prunedEventCount: 1, segmentPath: null, manifestPath: null });
   expect(listRetentionSegments(f.workspace)).toEqual([]);

@@ -72,7 +72,7 @@ Run immediately after upgrade:
 
 ```bash
 amc verify all --json --expect-monitor <monitor sha256>
-amc retention verify
+amc retention verify --workspace "$WORKSPACE"
 amc transparency verify
 ```
 

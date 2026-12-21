@@ -1,13 +1,13 @@
 import Database from "better-sqlite3";
 import { Command } from "commander";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterEach, expect, it, vi } from "vitest";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { assertSchemaNotNewer } from "../src/ledger/ledgerSchema.js";
-import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
+import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey, withLocalLedgerKeys } from "../src/ledger/encryption/dataKeys.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { evidenceForSessionVerification, evidenceWithOpenedMetadata, isEncryptedField, LedgerFieldAuthError, MalformedStoredMetadata, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../src/ledger/encryption/protectedProfile.js";
@@ -18,10 +18,13 @@ import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createBackup, createBackupAsync, printBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import { withBackupDeletion } from "../src/ops/backup/backupDeletion.js";
+import { verifyRetention } from "../src/ops/retention/retentionEngine.js";
+import { runRetentionAsync } from "../src/ops/retention/retentionRun.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { spawnOwnedNode } from "./helpers/ownedNodeGroup.js";
 import { warningType } from "./helpers/warningType.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
@@ -36,10 +39,13 @@ import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js"
 import { registerEvidenceStoreCommands } from "../src/cli-evidence-store-commands.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 import { KeyProviderError, type KeyProvider } from "../src/keys/provider.js";
+import { closeGuardDb, emitGuardDecisionReceipt, emitGuardEvent, guardEventsDbPath, readGuardDecisionReceipts, readGuardEvents, verifyGuardEventChain, withWorkspaceScope } from "../src/enforce/evidenceEmitter.js";
+import { backfillGuardEvents, compareGuardEventStores, currentStage, cutOverGuardEvents, guardEventStagePath, openGuardRow, pruneConsolidatedGuardEvents, pruneLegacyGuardEvents, pruneProtectedGuardEvents, readGuardRows, writeConsolidatedGuardEvent } from "../src/storage/consolidation/guardEventConsolidation.js";
 
 const canary = "G19 local canary: sensitive evidence";
 const roots: string[] = [];
 afterEach(() => {
+  closeGuardDb();
   closeLedgerDataKeys();
   for (const workspace of roots.splice(0)) {
     lockVault(workspace);
@@ -256,15 +262,215 @@ it("forks a protected parent from the same authenticated stored history", async 
   } finally { service.disposeWithoutClosing(); }
 });
 
-function record(root: string, sessionId: string, inline: boolean) {
+function record(root: string, sessionId: string, inline: boolean, ts?: number) {
   const ledger = openLedger(root);
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
-    const id = ledger.appendEvidence({ ...event, sessionId, inline });
+    const id = ledger.appendEvidence({ ...event, sessionId, inline, ts });
     ledger.sealSession(sessionId);
     return ledger.getAllEvents().find(row => row.id === id)!;
   } finally { ledger.close(); }
 }
+
+it("verifies the signed archive after pruning native and migrated encrypted inline payloads", async () => {
+  const root = workspace(), ts = Date.now() - 365 * 86_400_000;
+  policy(root, false);
+  const historical = record(root, "historical-retention", true, ts);
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const native = record(root, "native-retention", true, ts + 1);
+  expect((await runRetentionAsync({ workspace: root, dryRun: false })).prunedEventCount).toBe(2);
+  expect(await verifyRetention(root)).toMatchObject({ ok: true, errors: [], segmentCount: 1 });
+  const ledger = openLedger(root);
+  try {
+    for (const original of [historical, native]) {
+      expect(ledger.getAllEvents().find(row => row.id === original.id)).toMatchObject({
+        payload_inline: null, payload_pruned: 1, event_hash: original.event_hash, writer_sig: original.writer_sig
+      });
+    }
+  } finally { ledger.close(); }
+});
+
+it("refuses protected cutover over pruned plaintext archives without rewriting the proofs", async () => {
+  const root = workspace();
+  policy(root, false);
+  record(root, "pre-protection-archive", true, Date.now() - 365 * 86_400_000);
+  const { prunedEventCount, segmentPath } = await runRetentionAsync({ workspace: root, dryRun: false });
+  expect(prunedEventCount).toBe(1);
+  const original = readFileSync(segmentPath!);
+  policy(root, true);
+  await expect(encryptExistingLedger(root)).rejects.toThrow(/plaintext retention archive.*archive migration needs an approved design/i);
+  expect(readFileSync(segmentPath!)).toEqual(original);
+});
+
+it("seals guard cutover without changing receipts or hashes and retains held legacy copies and the chain anchor", async () => {
+  const root = workspace(), legacyDbPath = join(root, ".amc", "guard_events.sqlite");
+  const params = { workspace: root, legacyDbPath }, stagePath = guardEventStagePath(root);
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "DUAL_WRITE");
+  const guard = { workspace: root, agentId: "a", moduleCode: "M1", reason: canary };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() - 30 * 86_400_000);
+  const receipt = emitGuardDecisionReceipt({ ...guard, decision: "block", matchedRule: "r", inputHash: sha256Hex("i"), outputHash: sha256Hex("o") });
+  expect(receipt).not.toBeNull();
+  expect(emitGuardEvent({ ...guard, decision: "deny", severity: "high" })).toBe(true);
+  vi.useRealTimers();
+  closeGuardDb();
+  const legacy = new Database(legacyDbPath, { readonly: true });
+  const original = readGuardRows(legacy);
+  legacy.close();
+  const ledger = openLedger(root);
+  try { ledger.db.prepare("DELETE FROM amc_guard_events WHERE id = ?").run(original[1]!.id); }
+  finally { ledger.close(); }
+  policy(root, true);
+  const config = loadOpsPolicy(root);
+  config.opsPolicy.retention.pruneGuardEventsAfterDays = 5;
+  writeFileSync(opsPolicyPath(root), YAML.stringify(config));
+  signOpsPolicy(root);
+  await encryptExistingLedger(root);
+  expect(currentStage(root)).toBe("PROTECTED_PENDING");
+  expect(() => guardEventsDbPath(root)).toThrow("protected guard cutover is required");
+  expect(() => pruneProtectedGuardEvents(root, new Date().toISOString())).toThrow("protected guard cutover is required");
+  expect(pruneConsolidatedGuardEvents(root, new Date().toISOString())).toBe(0);
+  expect(pruneLegacyGuardEvents(root, new Date().toISOString())).toBe(0);
+  expect(writeConsolidatedGuardEvent(root, original[0]!)).toBe(false);
+  expect(() => openGuardRow(root, original[0]!, true)).toThrow("unprotected guard event content");
+  expect(() => compareGuardEventStores({ workspace: root, legacyDbPath: join(root, "foreign.sqlite") })).toThrow("owning workspace");
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "CUTOVER");
+  expect(emitGuardEvent({ ...guard, decision: "deny", severity: "high" })).toBe(false);
+  expect(cutOverGuardEvents(params)).toMatchObject({ cutOver: false, comparison: { identical: false } });
+  expect(backfillGuardEvents(params)).toEqual({ copied: 1 });
+  expect(compareGuardEventStores(params).identical).toBe(true);
+  expect(cutOverGuardEvents(params).cutOver).toBe(true);
+  expect(() => cutOverGuardEvents(params)).toThrow("already recorded");
+  expect(() => backfillGuardEvents(params)).toThrow("only available before cutover");
+  expect(readGuardDecisionReceipts("a", undefined, root)).toEqual([receipt]);
+  expect(verifyGuardEventChain(root)).toMatchObject({ ok: true, chained: 2 });
+  const readActive = () => {
+    const active = openLedger(root, { readonly: true });
+    try { return readGuardRows(active.db); } finally { active.close(); }
+  };
+  const sealed = readActive();
+  expect(sealed.map(row => row.event_hash)).toEqual(original.map(row => row.event_hash));
+  expect(sealed.every(row => isEncryptedField(row.reason) && (row.meta_json === null || isEncryptedField(row.meta_json)))).toBe(true);
+  expect(readFileSync(join(root, ".amc", "evidence.sqlite")).includes(Buffer.from(canary))).toBe(false);
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "DUAL_WRITE");
+  expect(currentStage(root)).toBe("CUTOVER");
+  const marker = readFileSync(stagePath);
+  rmSync(stagePath);
+  expect(emitGuardEvent({ ...guard, decision: "deny", severity: "high" })).toBe(false);
+  writeFileSync(stagePath, marker);
+  const backup = { workspace: root, outFile: join(root, "guard.amcbackup") };
+  expect(() => createBackup(backup)).toThrow(/plaintext guard copy/);
+
+  registerTenant({ tenantId: "acme", workspaceId: "protected-guard", region: "eu-west-1" }, root);
+  const hold = issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: ["guard-events"] }, reason: "fixture", issuedBy: "legal" });
+  expect((await runRetentionAsync({ workspace: root, dryRun: false })).prunedGuardEventCount).toBe(0);
+  expect(readActive()).toEqual(sealed);
+  expect(releaseScopedLegalHold(root, hold.holdId)).toBe(true);
+  expect((await runRetentionAsync({ workspace: root, dryRun: false })).prunedGuardEventCount).toBe(1);
+  expect(readActive()).toEqual(sealed.slice(1));
+  expect(emitGuardEvent({ ...guard, decision: "deny", severity: "high" })).toBe(true);
+  expect(readActive().at(-1)!.prev_hash).toBe(sealed[1]!.event_hash);
+  expect(verifyGuardEventChain(root)).toMatchObject({ ok: true, chained: 2 });
+  const frozen = new Database(legacyDbPath, { readonly: true });
+  try { expect(readGuardRows(frozen)).toEqual(original); } finally { frozen.close(); }
+  renameSync(legacyDbPath, join(root, "fixture-quarantine.sqlite"));
+  expect(() => createBackup(backup)).toThrow(/plaintext guard copy: .*guard_events\.sqlite-wal/);
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    const sidecar = `${legacyDbPath}${suffix}`;
+    if (existsSync(sidecar)) renameSync(sidecar, join(root, `fixture-quarantine.sqlite${suffix}`));
+  }
+  expect(createBackup(backup).backupId).toBeTruthy();
+});
+
+it("keeps guard paths within the explicit workspace when selecting a legacy override", () => {
+  const root = workspace(), foreign = workspace();
+  const standard = join(root, ".amc", "guard_events.sqlite"), custom = join(root, ".amc", "custom.sqlite");
+  const resolveGuard = () => withWorkspaceScope(root, () => guardEventsDbPath(), { allowLegacyDbOverride: true });
+  vi.stubEnv("AMC_GUARD_EVENTS_STAGE", "DUAL_WRITE");
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", custom);
+  expect(resolveGuard()).toBe(custom);
+  expect(guardEventsDbPath(root)).toBe(standard);
+  mkdirSync(custom);
+  expect(resolveGuard()).toBe(standard);
+  expect(() => compareGuardEventStores({ workspace: root, legacyDbPath: custom })).toThrow("legacy guard store is not a regular file");
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", join(foreign, ".amc", "foreign.sqlite"));
+  expect(resolveGuard()).toBe(standard);
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", "");
+  expect(resolveGuard()).toBe(standard);
+  expect(pruneConsolidatedGuardEvents(root, "invalid")).toBe(0);
+  expect(pruneLegacyGuardEvents(root, "invalid")).toBe(0);
+  expect(pruneLegacyGuardEvents(root, new Date().toISOString())).toBe(0);
+});
+
+it.each(["parity", "backfill", "cutover"])("refuses guard %s when the legacy store override names a different path", async command => {
+  const root = workspace();
+  vi.stubEnv("AMC_GUARD_EVENTS_DB_PATH", join(root, "custom-guard.sqlite"));
+  const cli = new Command().exitOverride();
+  registerEvidenceStoreCommands(cli);
+  await expect(cli.parseAsync(["evidence-stores", command, "--workspace", root], { from: "user" }))
+    .rejects.toThrow(/AMC_GUARD_EVENTS_DB_PATH differs from the owning workspace/);
+  expect(existsSync(guardEventStagePath(root))).toBe(false);
+});
+
+it("signs protected cutover for a relative CLI workspace with a vault passphrase file", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const passphraseFile = join(root, "fixture-vault-passphrase");
+  writeFileSync(passphraseFile, process.env.AMC_VAULT_PASSPHRASE!, { mode: 0o600 });
+  const child = spawnOwnedNode([resolve("dist/cli.js"), "evidence-stores", "cutover", "--workspace", basename(root)], {
+    cwd: dirname(root),
+    env: { ...process.env, AMC_GUARD_EVENTS_DB_PATH: "", AMC_VAULT_PASSPHRASE: "", AMC_VAULT_PASSPHRASE_FILE: passphraseFile }
+  });
+  const result = await child.wait(30_000);
+  expect(result.code, result.stderr).toBe(0);
+  expect(currentStage(root)).toBe("CUTOVER");
+}, 45_000);
+
+it.each([true, false])("records and scores CLI guard evidence with protected=%s and a legacy override", async protectedProfile => {
+  const root = workspace();
+  const legacyDbPath = join(root, ".amc", "guard_events.sqlite");
+  const customPath = join(root, ".amc", "custom-guard.sqlite");
+  if (protectedProfile) {
+    policy(root, true);
+    await encryptExistingLedger(root);
+    expect(cutOverGuardEvents({ workspace: root, legacyDbPath }).cutOver).toBe(true);
+  }
+  const env = { ...process.env, AMC_GUARD_EVENTS_DB_PATH: customPath, AMC_GUARD_EVENTS_STAGE: "DUAL_WRITE" };
+  const run = async (...args: string[]) => {
+    const child = spawnOwnedNode([resolve("dist/cli.js"), ...args], { cwd: root, env });
+    const result = await child.wait(30_000);
+    expect(result.code, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  expect(await run("enforce", "blind-secrets", "fixture text", "--json")).toMatchObject({ secretsFound: 0 });
+  if (protectedProfile) {
+    expect(existsSync(customPath)).toBe(false);
+    expect(readGuardEvents("system", 24, root)).toContainEqual(expect.objectContaining({ module_code: "E3" }));
+    expect(emitGuardEvent({ workspace: root, agentId: "system", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
+  } else {
+    expect(existsSync(legacyDbPath)).toBe(false);
+    const db = new Database(customPath, { readonly: true, fileMustExist: true });
+    try { expect(readGuardRows(db)).toContainEqual(expect.objectContaining({ module_code: "E3" })); }
+    finally { db.close(); }
+  }
+  expect((await run("score", "production-ready", "system", "--json")).gates).toContainEqual(
+    expect.objectContaining({ name: "enforcement-module", passed: true })
+  );
+}, 75_000);
+
+it("reads live guard rows under an external wrapping key without enabling offline unwrap", async () => {
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  expect(cutOverGuardEvents({ workspace: root, legacyDbPath: join(root, ".amc", "guard_events.sqlite") }).cutOver).toBe(true);
+  const provider: KeyProvider = { id: "aws-kms", describe: vi.fn(), sign: vi.fn(), wrapKey: vi.fn().mockResolvedValue(Buffer.from("wrapped fixture")) };
+  await rotateDataKey(root, { provider, ref: { provider: "aws-kms", id: "arn:aws:kms:eu-west-1:111122223333:key/0b0b0b0b-1111-2222-3333-444455556666" } });
+  expect(emitGuardEvent({ workspace: root, agentId: "a", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
+  expect(verifyGuardEventChain(root)).toMatchObject({ ok: true, chained: 1 });
+  expect(withLocalLedgerKeys(() => verifyGuardEventChain(root)).ok).toBe(false);
+});
 
 it("migrates metadata once and preserves historical hashes and signatures, including a legacy blob locator", async () => {
   const root = workspace();
@@ -378,6 +584,7 @@ it("verifies a signed retention proof for a pruned encrypted inline payload", as
     ledger.pruneEventPayloadColumns([row.id], Date.now());
   } finally { ledger.close(); }
   expect(verifyLedgerIntegrity(root, { trust: workspaceSelfTrust(root) }).chain.errors).toEqual([]);
+  expect(createBackup({ workspace: root, outFile: "retained.amcbackup" }).backupId).toBeTruthy();
 });
 
 it("allows replacing a backup that contains a signed retention segment but no embedded backups", () => {
@@ -516,12 +723,14 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   const params = { workspace: first, operatorWorkspace: workspace(), outFile: "union.amcbackup" };
   const archive = createBackup(params), original = readFileSync(archive.outFile);
   expect(printBackup(archive.outFile).sourceWorkspaces?.map(source => source.path)).toEqual([first, second].map(path => realpathSync(path)));
-  const holds = ([[first, "evidence-payloads"], [second, "blobs"]] as const).map(([root, kind]) =>
-    issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" }));
-  for (const [index, root] of [first, second].entries()) {
-    expect(() => createBackup(params)).toThrow(holds[index]!.holdId);
+  const holds = ([[first, "evidence-payloads"], [second, "blobs"], [second, "guard-events"]] as const).map(([root, kind]) => ({
+    root,
+    hold: issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" })
+  }));
+  for (const { root, hold } of holds) {
+    expect(() => createBackup(params)).toThrow(hold.holdId);
     expect(readFileSync(archive.outFile).equals(original)).toBe(true);
-    expect(releaseScopedLegalHold(root, holds[index]!.holdId)).toBe(true);
+    expect(releaseScopedLegalHold(root, hold.holdId)).toBe(true);
     expect(readFileSync(archive.outFile).equals(original)).toBe(true);
   }
   const replacementAudits = (root: string) => {
@@ -540,7 +749,7 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   expect(createBackup(params).backupId).not.toBe(archive.backupId);
   for (const root of [first, second]) {
     expect(replacementAudits(root).filter(audit => !before.has(audit.id)).map(audit => audit.kind).sort())
-      .toEqual(["blobs", "evidence-payloads"]);
+      .toEqual(["blobs", "evidence-payloads", "guard-events"]);
   }
   const foreign = createBackup({ workspace: workspace(), outFile: archive.outFile + ".foreign" });
   const foreignBytes = readFileSync(foreign.outFile);
