@@ -355,6 +355,21 @@ test("the assessment distinguishes a withheld level from a comparable change, ne
   expect.soft(measured).toContain("Previous coverage was 0 of 27");
   expect.soft(measured).toContain("Verified &lt;topic&gt;");
   expect.soft(measured).toContain("What matched");
+  const missingCounts = (observationGap: unknown) => scorePanel(ctx, { ...progress, latest: { ...progress.latest,
+    coverage: { ...coverage, examples: [{ id: "AMC-5.29", title: "Per step", observationGap }] } } });
+  const counts = { events: 5, minEvents: 4, sessions: 3, minSessions: 2, dates: 1, minDates: 2 };
+  const deficit = missingCounts({ ...counts, missing: "denied" });
+  expect(deficit).toContain("5 events (minimum 4) · 3 sessions (minimum 2) · 1 of 2 UTC dates");
+  expect(deficit).toContain("The check also needs a denied tool call.");
+  expect(deficit).not.toMatch(/passed|earned|\/ 5|Level 2 achieved/i);
+  expect(missingCounts({ ...counts, missing: "allowed" })).toContain("a successful allowed tool call");
+  expect(missingCounts(counts)).toContain("In the saved assessment");
+  expect(missingCounts(counts)).toContain("Another session on the same UTC date cannot fill this gap.");
+  expect(missingCounts({ ...counts, events: 3 })).not.toContain("Another session on the same UTC date");
+  expect(deficit).not.toContain("Another session on the same UTC date");
+  for (const invalid of [{ events: -1 }, { dates: 1.2 }, { sessions: 6 }, { dates: 2 }, { minDates: 0 }, { missing: "<reason>" }]) {
+    expect(missingCounts({ ...counts, ...invalid })).not.toMatch(/In the saved assessment|<reason>/);
+  }
   expect.soft(measured).toContain("check which actions AMC could verify");
   expect.soft(measured).toContain("Record a task for this agent");
   expect(scorePanel({ ...ctx, me: { roles: ["VIEWER"] } }, progress)).not.toContain("native-tasks");

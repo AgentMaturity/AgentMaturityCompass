@@ -268,11 +268,30 @@ function areaTable(comparison, level, runId) {
     <table aria-label="Level out of five by area"><thead><tr><th scope="col">Area</th><th scope="col">Earlier</th><th scope="col">Latest</th></tr></thead>
     <tbody>${comparison.areas.map(area => `<tr><th scope="row">${esc(area.name)}</th><td>${area.previous.toFixed(2)}</td><td>${area.current.toFixed(2)}</td></tr>`).join("")}</tbody></table></details>`;
 }
-function questionNames(rows, count) {
+function savedShortfall(gap) {
+  if (!gap) return "";
+  const { events, minEvents, sessions, minSessions, dates, minDates, missing } = gap;
+  if (![events, minEvents, sessions, minSessions, dates, minDates].every(n => Number.isSafeInteger(n) && n > 0)
+    || sessions > events || dates > events || ![undefined, "denied", "allowed"].includes(missing)
+    || (!missing && events >= minEvents && sessions >= minSessions && dates >= minDates)) return "";
+  const progress = (value, minimum, label) => value > minimum
+    ? `${value} ${label} (minimum ${minimum})` : `${value} of ${minimum} ${label}`;
+  const line = [progress(events, minEvents, "events"), progress(sessions, minSessions, "sessions"),
+    progress(dates, minDates, "UTC dates")].join(" · ");
+  const extra = missing === "denied" ? "The check also needs a denied tool call."
+    : missing === "allowed" ? "The check also needs a successful allowed tool call."
+    : events >= minEvents && sessions >= minSessions && dates < minDates
+      ? "Another session on the same UTC date cannot fill this gap." : "";
+  return `<div class="a4-shortfall"><div>${line}</div>${extra}</div>`;
+}
+
+function questionNames(rows, count, showGaps = false) {
   const names = Array.isArray(rows) ? rows.filter(item => item?.title && item.id).slice(0, Math.min(count, 3)) : [];
   if (!names.length) return "";
+  const gaps = names.map(item => showGaps ? savedShortfall(item.observationGap) : "");
   return (count > names.length ? "<p>Examples from this assessment</p>" : "") +
-    `<ul>${names.map(item => `<li>${esc(item.title)} · <code>${esc(item.id)}</code></li>`).join("")}</ul>`;
+    (gaps.some(Boolean) ? "<p>In the saved assessment, some Level 2 checks needed more evidence. The counts include only qualifying activity. Keep access controls in place.</p>" : "") +
+    `<ul>${names.map((item, i) => `<li>${esc(item.title)} · <code>${esc(item.id)}</code>${gaps[i]}</li>`).join("")}</ul>`;
 }
 
 function coverageChanges(change, prior, matched, total) {
@@ -296,11 +315,11 @@ function coverageHtml(row, comparison) {
   const prior = comparison?.previousMatched;
   const baseline = Number.isSafeInteger(prior) && prior >= 0 && prior <= total && comparison.previousRunId
     && comparison.previousRunId !== row.runId && ["withheld", "comparable"].includes(comparison.kind);
-  const matches = questionNames(examples, matched);
+  const matches = questionNames(examples, matched, true);
   return `<p>${matched} of ${total} questions matched evidence.</p>
     ${baseline ? `<p class="muted">Previous coverage was ${prior} of ${total}. Coverage alone cannot establish maturity.</p>` : ""}
     ${baseline ? coverageChanges(comparison.coverageChange, prior, matched, total) : ""}
-    ${matches ? `<details><summary>What matched</summary>${matches}</details>` : ""}
+    ${matches ? `<details data-a4-open="assessment-matches"><summary id="a4MatchesTitle">What matched</summary>${matches}</details>` : ""}
     ${matched < total && gap?.id && gap.title && action ? `<details><summary>Explore an evidence gap</summary>
       <p><strong>${esc(gap.title)}</strong> · <code>${esc(gap.id)}</code></p>
       <p>AMC found no matching evidence for this question. Use the saved guidance to plan a test.</p>

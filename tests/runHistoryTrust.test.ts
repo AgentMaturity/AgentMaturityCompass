@@ -145,6 +145,64 @@ describe("trusted run history", () => {
     expect(history().latest?.coverage).toBeUndefined();
   });
 
+  test("A4 shows observation shortfalls from the latest signed explanation without treating event links as qualifying observations", () => {
+    const { add, history, levelInputs } = assessmentHistory();
+    const id = "AMC-5.29", events = ["private-1", "private-2", "private-3", "private-4"];
+    const scores = getQuestionSet().questions.map(({ id: questionId }) => ({
+      questionId, evidenceEventIds: questionId === id ? events : [], claimedLevel: 0, supportedMaxLevel: questionId === id ? 1 : 0,
+      finalLevel: questionId === id ? 1 : 0, confidence: 0, flags: [], narrative: ""
+    }));
+    const counts = "failed gate 2: events=1/4, sessions=1/2, days=1/2";
+    const reason = counts + ", unmet=auditType:TOOL_CALL_DENIED";
+    const inputs = { ...levelInputs, reach: [{ ...levelInputs.reach[0]!, questionId: id, ceiling: 5 }] };
+    let n = 0;
+    const save = (missingGateReasons: unknown, overrides = {}, settings: Partial<DiagnosticReport> = {}, extraRows: unknown[] = []) => {
+      const row = { questionId: id, title: "Per-step checks", finalLevel: 1, supportedMaxLevel: 1,
+        acceptedEvidenceIds: events, missingGateReasons, ...overrides };
+      const questionExplainability = { runId: "test_" + ++n, agentId: "default", rows: [row, ...extraRows] } as DiagnosticReport["questionExplainability"];
+      add(n, { questionScores: scores, levelInputs: inputs, questionExplainability, integrityIndex: 0.01,
+        questionApplicability: { status: "answered", notApplicable: [] }, evidenceCoverage: Number((1 / scores.length).toFixed(4)), ...settings });
+      const latest = history().latest;
+      expect.soft(latest?.runId).toBe("test_" + n);
+      expect.soft(latest?.level).toBeNull();
+      expect.soft(JSON.stringify(latest ?? null)).not.toMatch(/private-|auditType|failed gate|sensitive/);
+      return latest?.coverage?.examples?.[0];
+    };
+    const gap = { events: 1, minEvents: 4, sessions: 1, minSessions: 2, dates: 1, minDates: 2 };
+    expect(save(["failed gate 3: sensitive", reason])).toEqual({ id, title: "Per-step checks", observationGap: { ...gap, missing: "denied" } });
+    expect(save([counts])).toHaveProperty("observationGap", gap);
+    expect(save(["failed gate 2: events=4/4, sessions=3/2, days=1/2"])).toHaveProperty("observationGap", { ...gap, events: 4, sessions: 3 });
+    expect(save(["failed gate 2: events=4/4, sessions=4/2, days=2/2, unmet=auditType:TOOL_CALL_ALLOWED"]))
+      .toHaveProperty("observationGap.missing", "allowed");
+    // The runner retains at most 64 evidence links but counts all qualifying events.
+    const links = Array.from({ length: 64 }, (_, i) => "private-" + i);
+    const capped = scores.map(q => q.questionId === id ? { ...q, evidenceEventIds: links } : q);
+    expect(save(["failed gate 2: events=67/4, sessions=6/2, days=1/2"], { acceptedEvidenceIds: links },
+      { questionScores: capped })).toHaveProperty("observationGap.events", 67);
+    const others = scores.filter(q => q.questionId !== id).slice(0, 3);
+    const alsoMatched = scores.map(q => others.includes(q) ? { ...q, evidenceEventIds: events } : q)
+      .sort((a, b) => Number(a.questionId === id) - Number(b.questionId === id));
+    const details = others.map(q => ({ questionId: q.questionId, title: q.questionId, acceptedEvidenceIds: events }));
+    expect.soft(save([counts], {}, { questionScores: alsoMatched, evidenceCoverage: Number((4 / scores.length).toFixed(4)) },
+      details)).toEqual({ id, title: "Per-step checks", observationGap: gap });
+    expect.soft(history().latest?.coverage?.examples).toHaveLength(3);
+    expect.soft(history().comparison).not.toHaveProperty("coverageChange.gains.0.observationGap");
+    expect.soft(save([counts], {}, { evidenceTrustCoverage: undefined })).toEqual({ id, title: "Per-step checks" });
+    expect.soft(save([counts], {}, {}, [null])).toHaveProperty("observationGap", gap);
+    for (const invalid of [undefined, [null], [], [counts, counts], [counts + " sensitive"], ["failed gate 2: sensitive"],
+      [counts.replace("1/4", "1/0")], [counts.replace("1/4", "0/4")], [counts.replace("1/4", "9007199254740992/4")],
+      ["failed gate 2: events=6/4, sessions=5/2, days=1/2"], ["failed gate 2: events=3/4, sessions=3/2, days=3/2"],
+      ["failed gate 2: events=4/4, sessions=3/2, days=2/2"], [counts.replace("days=1", "days=2") + ", unmet=unknown"]]) {
+      expect.soft(save(invalid)).toEqual({ id, title: "Per-step checks" });
+    }
+    expect(save([reason], { supportedMaxLevel: 2 })).not.toHaveProperty("observationGap");
+    expect(save([reason], {}, { levelInputs })).not.toHaveProperty("observationGap");
+    expect(save([reason], { acceptedEvidenceIds: ["private-1", "private-1", "private-2", "private-3"] })).toBeUndefined();
+    expect(save([reason], {}, { verificationPassed: false })).toBeUndefined();
+    expect(save([reason], {}, { questionApplicability: { status: "answered",
+      notApplicable: [{ questionId: id, title: "Excluded", reason: "private-reason" }] }, evidenceCoverage: 0 })).toBeUndefined();
+  });
+
   test("A4 detects evidence moving between questions when the matched total stays flat, even with no level", () => {
     const { add, history } = assessmentHistory();
     const scores = getQuestionSet().questions.map(({ id }, i) => ({

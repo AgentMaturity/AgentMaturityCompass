@@ -199,7 +199,7 @@ export function projectToolController(root, session, initialTool) {
     draw();
     const tool = previouslyFocused?.dataset.projectTool;
     const action = previouslyFocused?.dataset.assess;
-    const controls = root.querySelectorAll("[data-project-tool], [data-assess], #a4ScoreWindow, #a4QuestionSet, #a4GuideTitle");
+    const controls = root.querySelectorAll("[data-project-tool], [data-assess], #a4ScoreWindow, #a4QuestionSet, #a4GuideTitle, #a4MatchesTitle");
     const control = [...controls].find(node => (tool && node.dataset.projectTool === tool) ||
       (action && node.dataset.assess === action) || (node.id && previouslyFocused?.id === node.id));
     control?.focus({ preventScroll: true });

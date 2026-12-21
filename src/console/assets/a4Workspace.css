@@ -229,6 +229,9 @@ body[data-page="a4Project"] #app .a4-tool-row button.secondary[aria-expanded=tru
 #a4ScoreWindow { width: auto; min-height: 44px; }
 .a4-settings { padding-block: 2px; }
 .a4-settings summary { font-size: .94rem; }
+.a4-shortfall { color: var(--muted); font-size: .94rem; margin: 4px 0 12px; }
+[data-a4-open="assessment-matches"] ul { padding-inline-start: 1.2rem; }
+[data-a4-open="assessment-matches"] code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .a4-level-checks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));

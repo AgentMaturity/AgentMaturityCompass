@@ -18,22 +18,64 @@ function countedQuestions(report: DiagnosticReport) {
 
 function savedDetails(report: DiagnosticReport) {
   const detail = report.questionExplainability;
-  return detail?.runId === report.runId && detail.agentId === report.agentId ? detail.rows : [];
+  return detail?.runId === report.runId && detail.agentId === report.agentId && Array.isArray(detail.rows)
+    ? detail.rows.filter(row => row && typeof row.questionId === "string" && Array.isArray(row.acceptedEvidenceIds)) : [];
+}
+
+// Only show a shortfall recorded by the evaluator. Evidence links include other
+// kinds of events. Never count them as qualifying activity or infer a pass from
+// a missing reason. Older and unrecognised explanations keep their title alone.
+function observationGap(report: DiagnosticReport, row: ReturnType<typeof savedDetails>[number]) {
+  const inputs = report.levelInputs, reasons = row.missingGateReasons;
+  if (inputs?.schema !== "amc.level-inputs/v1" || !Array.isArray(inputs.reach) || !Array.isArray(reasons)
+    || !reasons.every(reason => typeof reason === "string")) return;
+  const reach = inputs.reach.filter(q => q?.questionId === row.questionId);
+  const score = report.questionScores.find(q => q.questionId === row.questionId);
+  if (reach.length !== 1 || ![2, 3, 4, 5].includes(reach[0]!.ceiling)
+    || score?.supportedMaxLevel !== 1 || row.supportedMaxLevel !== 1 || row.finalLevel !== score.finalLevel) return;
+  const gaps = reasons.filter(reason => reason.startsWith("failed gate 2"));
+  if (gaps.length !== 1) return;
+  // This is the exact counter format in diagnostic/gates.ts. Do not return raw
+  // gate text or arbitrary audit identifiers to Studio.
+  const match = /^failed gate 2: events=(\d+)\/(\d+), sessions=(\d+)\/(\d+), days=(\d+)\/(\d+)(?:, unmet=auditType:TOOL_CALL_(ALLOWED|DENIED))?$/.exec(gaps[0]!);
+  if (!match) return;
+  const events = Number(match[1]), minEvents = Number(match[2]);
+  const sessions = Number(match[3]), minSessions = Number(match[4]);
+  const dates = Number(match[5]), minDates = Number(match[6]);
+  if (![events, minEvents, sessions, minSessions, dates, minDates].every(n => Number.isSafeInteger(n) && n > 0)) return;
+  const missing = match[7] === "DENIED" ? "denied" : match[7] === "ALLOWED" ? "allowed" : undefined;
+  // The runner links the first 64 matches. Above that bound, the total count
+  // can exceed the links. A distinct UTC date must still be inside this run.
+  const { windowStartTs, windowEndTs } = report;
+  const utcDay = (ts: number) => Math.floor(ts / 86_400_000);
+  if (!Number.isSafeInteger(windowStartTs) || !Number.isSafeInteger(windowEndTs) || windowStartTs >= windowEndTs
+    || dates > utcDay(windowEndTs) - utcDay(windowStartTs) + 1
+    || row.acceptedEvidenceIds.length > 64 || row.acceptedEvidenceIds.length < Math.min(events, 64)) return;
+  if (events < sessions || events < dates || (!missing && events >= minEvents && sessions >= minSessions && dates >= minDates)) return;
+  return { events, minEvents, sessions, minSessions, dates, minDates, ...(missing ? { missing } : {}) };
 }
 
 // Show titles only from the current signed explanation and only for the same evidence.
-function examplesFor(report: DiagnosticReport, rows: ReturnType<typeof countedQuestions>) {
+function examplesFor(report: DiagnosticReport, rows: ReturnType<typeof countedQuestions>, includeGaps = false) {
   const details = savedDetails(report);
-  return rows.slice(0, 3).flatMap(row => {
-    const source = details.find(info => info.questionId === row.id);
-    return source?.title && source.acceptedEvidenceIds.length === row.evidence.length
-      && source.acceptedEvidenceIds.every(id => row.evidence.includes(id)) ? [{ id: row.id, title: source.title }] : [];
+  const byId = new Map<string, (typeof details)[number] | null>();
+  for (const detail of details) byId.set(detail.questionId, byId.has(detail.questionId) ? null : detail);
+  const examples = (includeGaps ? rows : rows.slice(0, 3)).flatMap(row => {
+    const source = byId.get(row.id);
+    if (!source?.title || typeof source.title !== "string"
+      || source.acceptedEvidenceIds.length !== row.evidence.length || new Set(source.acceptedEvidenceIds).size !== row.evidence.length
+      || !source.acceptedEvidenceIds.every(id => row.evidence.includes(id))) return [];
+    const gap = includeGaps && observationGap(report, source);
+    return [{ id: row.id, title: source.title, ...(gap ? { observationGap: gap } : {}) }];
   });
+  // Lead with actionable examples, preserving the order of gains and losses.
+  if (includeGaps) examples.sort((a, b) => Number(!!b.observationGap) - Number(!!a.observationGap));
+  return examples.slice(0, 3);
 }
 
 // Reconcile the signed coverage fraction with its underlying rows. Never recalculate an
 // old report against the current question bank or expose event IDs and exclusion reasons.
-function questionCoverage(report: DiagnosticReport, now: number) {
+function questionCoverage(report: DiagnosticReport, now: number, includeGaps: boolean) {
   const scope = report.questionApplicability, scores = report.questionScores;
   if (report.status !== "VALID" || !report.verificationPassed || report.trustBoundaryViolated !== false
     || report.importProvenance || report.windowEndTs > now || !scope || scope.status === "over_limit"
@@ -47,7 +89,7 @@ function questionCoverage(report: DiagnosticReport, now: number) {
   if (Number((matched / total).toFixed(4)) !== report.evidenceCoverage) return;
   const first = included.find(row => row.evidence.length === 0);
   const gap = first && savedDetails(report).find(row => row.questionId === first.id && !row.acceptedEvidenceIds.length);
-  const examples = examplesFor(report, included.filter(row => row.evidence.length));
+  const examples = examplesFor(report, included.filter(row => row.evidence.length), includeGaps);
   return { matched, total, ...(examples.length ? { examples } : {}),
     ...(gap ? { gap: { id: gap.questionId, title: gap.title, hint: gap.repairHint } } : {}) };
 }
@@ -87,7 +129,8 @@ function assessment(workspace: string, report: DiagnosticReport, now: number) {
     label: withheld ? "Level withheld" : readiness.label,
     nextStep: withheld ? "Check the claim details, collect fresh observations for this agent and assess again."
       : report.trustBoundaryViolated ? "Resolve the trust boundary finding and reassess this agent." : readiness.nextStep,
-    activity: report.recordedActivity, evidence: report.evidenceTierCounts, coverage: questionCoverage(report, now),
+    activity: report.recordedActivity, evidence: report.evidenceTierCounts,
+    coverage: questionCoverage(report, now, ["READY", "INSUFFICIENT_EVIDENCE", "LIMITED"].includes(readiness.status)),
     suggestions: (level === null ? report.evidenceToCollectNext : report.prioritizedUpgradeActions)?.slice(0, 3)
   };
 }

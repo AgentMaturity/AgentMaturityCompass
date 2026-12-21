@@ -376,9 +376,42 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(changed).toContainText("Per-Step Tool Least-Privilege");
     await check(changed).toContainText("Evidence can age out");
     await shot("coverage-change");
-    await panel.getByText("What matched", { exact: true }).click();
-    await check(panel).toContainText("Per-Step Tool Least-Privilege");
+    const matched = panel.locator("details").filter({ has: page.getByText("What matched", { exact: true }) });
+    await matched.locator("summary").press("Enter");
+    await check(matched).toContainText("Per-Step Tool Least-Privilege");
+    const counters = matched.getByText("1 of 4 events · 1 of 2 sessions · 1 of 2 UTC dates", { exact: true });
+    await check(counters).toHaveCount(3);
+    await check(counters.first()).toBeVisible();
+    await check(matched).toContainText("The check also needs a denied tool call.");
+    await check(changed).not.toContainText("UTC dates");
+    await panel.locator("#a4ScoreWindow").selectOption("30d");
+    await check(matched).toContainText("In the saved assessment");
+    await check(counters.first()).toBeVisible();
+    await check(panel).toContainText("No maturity level");
+    await check(panel).not.toContainText(" / 5");
+    await matched.evaluate(el => el.scrollIntoView({ block: "center" }));
     await shot("observed-coverage");
+    expect((await new AxeBuilder({ page }).include(".a4-tools").analyze()).violations.map(v => v.id)).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await matched.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await shot("compact-matches");
+    await page.setViewportSize({ width: 1360, height: 900 });
+    let finishMatches!: () => void;
+    const readingMatches = new Promise<void>(resolve => { finishMatches = resolve; });
+    await page.route("**/projects/" + id + "/comments", async route => {
+      await readingMatches;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await go(projectUrl + "&tool=score");
+      await check(matched.locator("summary")).toBeVisible();
+      await matched.locator("summary").press("Enter");
+      await check(counters.first()).toBeVisible();
+      await check(page.locator(".a4-members")).toHaveCount(0);
+    } finally { finishMatches(); }
+    await check(page.locator(".a4-members")).toHaveCount(1);
+    await check(counters.first()).toBeVisible();
+    await check(matched.locator("summary")).toBeFocused();
     expect(scores).toEqual([request, request, request]);
     await go(projectUrl);
     await check(page.locator(".a4-scope")).toContainText(agentId);
