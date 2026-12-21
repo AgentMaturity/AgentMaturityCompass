@@ -272,7 +272,7 @@
     "@types/node": "^25.5.0",
     "@types/sax": "1.2.7",
     "@types/semver": "^7.7.1",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "date-fns": "^4.4.0",
