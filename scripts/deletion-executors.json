@@ -964,7 +964,7 @@
     {
       "siteId": "src/enforce/evidenceEmitter.ts:DELETE FROM:d910a660287a63fc:1",
       "path": "src/enforce/evidenceEmitter.ts",
-      "line": 563,
+      "line": 577,
       "call": "DELETE FROM",
       "source": "target: { kind: 'guard-events', before: new Date(cutoff).toISOString() } }, () => db.prepare(`DELETE FROM amc_guard_events WHERE created_at < ?`).run(cutoff));",
       "status": "gated",

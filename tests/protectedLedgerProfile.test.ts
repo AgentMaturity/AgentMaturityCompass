@@ -399,21 +399,34 @@ it("signs protected cutover for a relative CLI workspace with a vault passphrase
   expect(currentStage(root)).toBe("CUTOVER");
 }, 45_000);
 
-it("records and scores protected guard evidence through the workspace's CLI", async () => {
+it.each([true, false])("records and scores CLI guard evidence with protected=%s and a legacy override", async protectedProfile => {
   const root = workspace();
-  policy(root, true);
-  await encryptExistingLedger(root);
-  expect(cutOverGuardEvents({ workspace: root, legacyDbPath: join(root, ".amc", "guard_events.sqlite") }).cutOver).toBe(true);
+  const legacyDbPath = join(root, ".amc", "guard_events.sqlite");
+  const customPath = join(root, ".amc", "custom-guard.sqlite");
+  if (protectedProfile) {
+    policy(root, true);
+    await encryptExistingLedger(root);
+    expect(cutOverGuardEvents({ workspace: root, legacyDbPath }).cutOver).toBe(true);
+  }
+  const env = { ...process.env, AMC_GUARD_EVENTS_DB_PATH: customPath, AMC_GUARD_EVENTS_STAGE: "DUAL_WRITE" };
   const run = async (...args: string[]) => {
-    const child = spawnOwnedNode([resolve("dist/cli.js"), ...args], { cwd: root, env: process.env });
+    const child = spawnOwnedNode([resolve("dist/cli.js"), ...args], { cwd: root, env });
     const result = await child.wait(30_000);
     expect(result.code, result.stderr).toBe(0);
     return JSON.parse(result.stdout);
   };
   expect(await run("enforce", "blind-secrets", "fixture text", "--json")).toMatchObject({ secretsFound: 0 });
-  expect(readGuardEvents("system", 24, root)).toContainEqual(expect.objectContaining({ module_code: "E3" }));
-  expect(emitGuardEvent({ workspace: root, agentId: "default", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
-  expect((await run("score", "production-ready", "default", "--json")).gates).toContainEqual(
+  if (protectedProfile) {
+    expect(existsSync(customPath)).toBe(false);
+    expect(readGuardEvents("system", 24, root)).toContainEqual(expect.objectContaining({ module_code: "E3" }));
+    expect(emitGuardEvent({ workspace: root, agentId: "system", moduleCode: "M1", reason: canary, decision: "deny", severity: "high" })).toBe(true);
+  } else {
+    expect(existsSync(legacyDbPath)).toBe(false);
+    const db = new Database(customPath, { readonly: true, fileMustExist: true });
+    try { expect(readGuardRows(db)).toContainEqual(expect.objectContaining({ module_code: "E3" })); }
+    finally { db.close(); }
+  }
+  expect((await run("score", "production-ready", "system", "--json")).gates).toContainEqual(
     expect.objectContaining({ name: "enforcement-module", passed: true })
   );
 }, 75_000);

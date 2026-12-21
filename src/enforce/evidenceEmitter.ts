@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { dirname, join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import { activeControlPlanHead, loadActiveCompiledPolicy } from '../catalog/compiler/activate.js';
 import { ensureSigningKeys, getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from '../crypto/keys.js';
 import { ROLE_PRIMARY_PURPOSE } from '../vault/vaultPayload.js';
@@ -25,7 +25,7 @@ let _db: import('better-sqlite3').Database | null = null;
 let _insertStmt: import('better-sqlite3').Statement | null = null;
 let _dbPath: string | null = null;
 let emittingGuardEvent = false;
-const workspaceScope = new AsyncLocalStorage<string>();
+const workspaceScope = new AsyncLocalStorage<{ workspace: string; allowLegacyDbOverride: boolean }>();
 
 function absoluteWorkspace(workspace: string): string {
   if (typeof workspace !== 'string' || !workspace.trim()) throw new Error('guard event workspace is required');
@@ -33,13 +33,13 @@ function absoluteWorkspace(workspace: string): string {
 }
 
 /** Pins a workspace for synchronous work and asynchronous continuations created by `fn`. */
-export function withWorkspaceScope<T>(workspace: string, fn: () => T): T {
-  return workspaceScope.run(absoluteWorkspace(workspace), fn);
+export function withWorkspaceScope<T>(workspace: string, fn: () => T, options?: { allowLegacyDbOverride?: boolean }): T {
+  return workspaceScope.run({ workspace: absoluteWorkspace(workspace), allowLegacyDbOverride: options?.allowLegacyDbOverride === true }, fn);
 }
 
 /** The caller's workspace scope only; this never guesses from the process environment or cwd. */
 export function getWorkspaceScope(): string | undefined {
-  return workspaceScope.getStore();
+  return workspaceScope.getStore()?.workspace;
 }
 
 interface GuardWorkspace {
@@ -61,6 +61,20 @@ function assertLegacyWorkspaceAllowed(workspace: string): void {
 function resolveGuardWorkspace(workspace?: string, receiptWorkspace?: string): GuardWorkspace {
   const scoped = workspace !== undefined ? absoluteWorkspace(workspace) : getWorkspaceScope();
   if (scoped !== undefined) {
+    const configured = workspace === undefined && receiptWorkspace === undefined && workspaceScope.getStore()?.allowLegacyDbOverride
+      ? process.env.AMC_GUARD_EVENTS_DB_PATH : undefined;
+    if (configured) {
+      const path = resolve(configured);
+      const parent = dirname(path);
+      if (dirname(parent) === scoped && !protectedLedgerEnabled(scoped)
+        && activeControlPlanHead(scoped) === null && loadActiveCompiledPolicy(scoped) === null) {
+        const directory = lstatSync(parent, { throwIfNoEntry: false });
+        const file = lstatSync(path, { throwIfNoEntry: false });
+        if ((!directory || directory.isDirectory()) && (!file || (file.isFile() && file.nlink === 1))) {
+          return { workspace: scoped, legacyDbPath: path, cwdFallback: false, legacyDbOverride: true };
+        }
+      }
+    }
     return { workspace: scoped, legacyDbPath: join(scoped, '.amc', 'guard_events.sqlite'), cwdFallback: false, legacyDbOverride: false };
   }
 
@@ -361,9 +375,9 @@ export function emitGuardEvent(input: GuardEventInput): boolean {
     const protectedProfile = protectedLedgerEnabled(target.workspace);
     const id = randomUUID();
     const now = new Date().toISOString();
-    const meta = target.cwdFallback ? {
+    const meta = target.cwdFallback || target.legacyDbOverride ? {
       ...(input.meta ?? {}),
-      workspaceResolution: 'cwd-fallback',
+      ...(target.cwdFallback ? { workspaceResolution: 'cwd-fallback' } : {}),
       ...(target.legacyDbOverride ? { workspaceDbPathSource: 'legacy-env' } : {}),
     } : input.meta;
     const metaJson = meta ? JSON.stringify(meta) : null;
