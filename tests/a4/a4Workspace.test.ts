@@ -361,6 +361,10 @@ test("the assessment distinguishes a withheld level from a comparable change, ne
   const deficit = missingCounts({ ...counts, missing: "denied" });
   expect(deficit).toContain("5 events (minimum 4) · 3 sessions (minimum 2) · 1 of 2 UTC dates");
   expect(deficit).toContain("The check also needs a denied tool call.");
+  expect(deficit).toContain("A reviewer’s decision alone does not count.");
+  expect(deficit).toContain("<code>TOOL_CALL_DENIED</code>");
+  expect(missingCounts({ ...counts, missing: "allowed" })).not.toContain("TOOL_CALL_DENIED");
+  expect(missingCounts(counts)).not.toContain("TOOL_CALL_DENIED");
   expect(deficit).not.toMatch(/passed|earned|\/ 5|Level 2 achieved/i);
   expect(missingCounts({ ...counts, missing: "allowed" })).toContain("a successful allowed tool call");
   expect(missingCounts(counts)).toContain("In the saved assessment");
@@ -460,6 +464,10 @@ test("Score separates the selected bank’s Level 2 checks from agent results an
   expect(html).toContain("2 distinct UTC dates");
   expect(html).toContain("successful allowed tool calls");
   expect(html).toContain("denied tool calls");
+  expect(html).toContain("A reviewer’s decision alone does not count.");
+  expect(html).toContain("<code>TOOL_CALL_DENIED</code>");
+  const withoutDenial = { ...first, requires: ["tool-call-allowed"] };
+  expect(render({ ...guide, questions: [{ ...question, checks: [withoutDenial, next] }] })).not.toContain("TOOL_CALL_DENIED");
   expect(html).toContain("verified writer signatures");
   expect(html).toContain("outside the system session");
   expect(html).toContain("9 events · 6 sessions · 8 distinct UTC dates");

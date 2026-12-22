@@ -198,6 +198,8 @@ const observationNames = new Map([
   ["independent-attestation", "a verified independent attestation from a pinned issuer for the configured scope"]
 ]);
 
+const denialNote = "The tool audit log must show <code>TOOL_CALL_DENIED</code>. A reviewer’s decision alone does not count.";
+
 // This guide belongs to the next selected bank, never to a saved result. Older
 // servers can omit it without losing the ability to run or compare assessments.
 export function assessmentGuide(menu, period = "14d") {
@@ -228,6 +230,7 @@ export function assessmentGuide(menu, period = "14d") {
     ${questions.length ? `<p>Choose a question relevant to your work. Above Level 1, AMC needs records for this agent with verified writer signatures, outside the system session.</p>
     <ul class="a4-level-checks">${questions.map(q => `<li><strong>${esc(q.title)}</strong>
       <div>Look for ${required(q.checks[0])}.</div>
+      ${q.checks[0].requires.includes("tool-call-denied") ? `<div>${denialNote}</div>` : ""}
       <div class="muted">${thresholds(q.checks[0])}</div>
       <div><code>${esc(q.id)}</code> · Full set maximum · Level ${q.checks.length + 1}</div></li>`).join("")}</ul>
     <p>Counts are minimums. Each level also requires all earlier checks to pass.</p>` : ""}
@@ -278,7 +281,7 @@ function savedShortfall(gap) {
     ? `${value} ${label} (minimum ${minimum})` : `${value} of ${minimum} ${label}`;
   const line = [progress(events, minEvents, "events"), progress(sessions, minSessions, "sessions"),
     progress(dates, minDates, "UTC dates")].join(" · ");
-  const extra = missing === "denied" ? "The check also needs a denied tool call."
+  const extra = missing === "denied" ? `The check also needs a denied tool call. ${denialNote}`
     : missing === "allowed" ? "The check also needs a successful allowed tool call."
     : events >= minEvents && sessions >= minSessions && dates < minDates
       ? "Another session on the same UTC date cannot fill this gap." : "";

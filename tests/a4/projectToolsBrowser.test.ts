@@ -204,6 +204,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(guide.locator("li").filter({ hasText: "AMC-5.29" })).toContainText("Full set maximum · Level 5");
     await check(guide.getByText("Per-Step Tool Least-Privilege", { exact: true })).toBeVisible();
     await check(guide).toContainText("successful allowed tool calls and denied tool calls");
+    await check(guide.getByText("TOOL_CALL_DENIED", { exact: true })).toBeVisible();
+    await check(guide.locator("li").filter({ hasText: "AMC-5.29" })).toContainText("A reviewer’s decision alone does not count.");
     await check(guide).toContainText("delegations closed with a restricted scope");
     await check(guide).toContainText("4 events · 2 sessions · 2 distinct UTC dates");
     await check(guide).toContainText("16 events · 8 sessions · 10 distinct UTC dates");
@@ -383,6 +385,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(counters).toHaveCount(3);
     await check(counters.first()).toBeVisible();
     await check(matched).toContainText("The check also needs a denied tool call.");
+    await check(matched.getByText("TOOL_CALL_DENIED", { exact: true })).toBeVisible();
+    await check(matched).toContainText("A reviewer’s decision alone does not count.");
+    await check(changed).not.toContainText("TOOL_CALL_DENIED");
     await check(changed).not.toContainText("UTC dates");
     await panel.locator("#a4ScoreWindow").selectOption("30d");
     await check(matched).toContainText("In the saved assessment");
@@ -394,6 +399,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     expect((await new AxeBuilder({ page }).include(".a4-tools").analyze()).violations.map(v => v.id)).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
     await matched.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await check(matched.getByText("TOOL_CALL_DENIED", { exact: true })).toBeVisible();
     await shot("compact-matches");
     await page.setViewportSize({ width: 1360, height: 900 });
     let finishMatches!: () => void;
