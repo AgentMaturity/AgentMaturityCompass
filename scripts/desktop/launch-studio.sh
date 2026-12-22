@@ -103,9 +103,9 @@ on_signal() {
   if [ -n "$WATCHDOG" ]; then kill_tree "$WATCHDOG"; fi
   if [ -n "$CHILD" ]; then kill_tree "$CHILD"; fi
   CHILD=""
-  if [ -n "$STARTING_DIR" ]; then stop_studio "$STARTING_DIR"; fi
+  if [ -n "$STARTING_DIR" ]; then stop_studio "$STARTING_DIR" || true; fi
   rm -f "$TIMEOUT_MARK"
-  log "Stopped before it finished; what this run started is stopped too."
+  log "Stopped before it finished."
   exit 143
 }
 trap on_signal INT TERM HUP
@@ -232,25 +232,76 @@ ensure_runtime() {
 
 # ---- Studio ---------------------------------------------------------------------------------------------------------
 
-# True when a workspace's state.json names a live Studio daemon (its pid in DAEMON_PID); a stale file's pid may now be another program's.
-live_daemon() {
-  DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null || true)
-  if [ "$PREVIEW" = 1 ]; then
-    [ -n "$DAEMON_PID" ] && lsof -a -p "$DAEMON_PID" -d cwd -Fn 2>/dev/null | grep -Fxq "n$(cd "$1" && pwd -P)" || return 1
-  fi
-  [ -n "$DAEMON_PID" ] && ps -ww -o command= -p "$DAEMON_PID" 2>/dev/null | grep -q '_studio-daemon'
+unreadable_process() {
+  # A daemon can also exit between the checks. Only a live, unreadable process blocks the switch.
+  if kill -0 "$1" 2>/dev/null; then fail "AMC could not check the running process. Check your system permissions and try again."; fi
 }
 
-# Stops the Studio of one workspace and waits for it to release its ports (amc down only signals it, and it can take
-# up to 10 s). AMC_NO_AUTO_REBUILD: an old runtime about to be replaced must not repair its database engine first.
+studio_process() {
+  case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
+  if [ "$PREVIEW" = 1 ]; then
+    if ! DAEMON_LOCATION=$(lsof -a -p "$2" -d cwd -Fn 2>/dev/null) || ! printf '%s\n' "$DAEMON_LOCATION" | grep -q '^n/'; then
+      unreadable_process "$2"
+      return 1
+    fi
+    printf '%s\n' "$DAEMON_LOCATION" | grep -Fxq "n$(cd "$1" && pwd -P)" || return 1
+  fi
+  if ! DAEMON_COMMAND=$(ps -ww -o command= -p "$2" 2>/dev/null) || [ -z "$DAEMON_COMMAND" ]; then
+    unreadable_process "$2"
+    return 1
+  fi
+  printf '%s\n' "$DAEMON_COMMAND" | grep -q '_studio-daemon'
+}
+
+# Only state.json identifies a daemon for down. A stale pid can now be another program's.
+daemon_from_state() {
+  DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null || true)
+  studio_process "$1" "$DAEMON_PID"
+}
+
+# An empty directory bridges the gap after down removes state.json, including a retry
+# from a different launcher. Its pid can only postpone a start, never signal a process.
+STILL_STOPPING="AMC Studio is still stopping. Wait for it to close before starting AMC again."
+check_pending_stop() {
+  for PENDING in "$1"/.amc/studio/.launcher-stopping-*; do
+    [ -d "$PENDING" ] || continue
+    PENDING_PID=${PENDING##*/.launcher-stopping-}
+    case "$PENDING_PID" in ''|0*|*[!0-9]*) continue ;; esac
+    if studio_process "$1" "$PENDING_PID"; then
+      # If down itself was interrupted before it cleared state, Stop may retry the
+      # independently verified live daemon. No other operation can pass this point.
+      if [ "$MODE" != stop ] || ! daemon_from_state "$1" || [ "$DAEMON_PID" != "$PENDING_PID" ]; then fail "$STILL_STOPPING"; fi
+    fi
+    rmdir "$PENDING" 2>/dev/null || true
+  done
+}
+
+live_daemon() {
+  if daemon_from_state "$1"; then return 0; fi
+  # Another launcher may have signalled Studio during package verification.
+  check_pending_stop "$1"
+  return 1
+}
+
+# amc down clears state.json as soon as it signals Studio. Wait for the original process to exit
+# before replacing a runtime, changing the preview marker, or opening another Studio on its ports.
 stop_studio() {
   if live_daemon "$1"; then
+    STOPPING="$1/.amc/studio/.launcher-stopping-$DAEMON_PID"
+    mkdir "$STOPPING" 2>/dev/null || fail "AMC could not track Studio shutdown. Check the workspace and try again."
     run_limited "$STOP_LIMIT" in_dir "$1" env AMC_NO_AUTO_REBUILD=1 "$AMC_BIN" down >>"$LOG_FILE" 2>&1 || true
     WAITED=0
-    while kill -0 "$DAEMON_PID" 2>/dev/null && [ "$WAITED" -lt 15 ]; do
+    while kill -0 "$DAEMON_PID" 2>/dev/null; do
+      if [ "$WAITED" -ge "$STOP_LIMIT" ]; then
+        log "$STILL_STOPPING"
+        say "AMC_ERROR=$STILL_STOPPING"
+        return 1
+      fi
+      if [ "$WAITED" -eq 15 ]; then say "AMC_STATUS=Waiting for the previous Studio to close…"; fi
       sleep 1
       WAITED=$((WAITED + 1))
     done
+    rmdir "$STOPPING" 2>/dev/null || true
   else
     # No Studio daemon runs under that pid, so the state file is stale; the runtime must not trust it.
     rm -f "$1/.amc/studio/state.json"
@@ -535,6 +586,11 @@ run_demo() {
   say "AMC_TITLE=Demo workspace (view only)"
   say "AMC_STUDIO_URL=http://127.0.0.1:$PORT/w/demo/console/"
 }
+
+if [ "$MODE" != info ]; then
+  check_pending_stop "$WORKSPACE_DIR"
+  check_pending_stop "$DEMO_DIR"
+fi
 
 case "$MODE" in
   info)

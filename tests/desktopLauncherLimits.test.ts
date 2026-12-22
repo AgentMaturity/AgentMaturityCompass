@@ -22,7 +22,7 @@ const waitFor = async (check: () => boolean, ms = 10_000) => {
   return check();
 };
 
-function box(studioOs: "mac" | "linux" = "mac") {
+function box(studioOs: "mac" | "macpreview" | "linux" = "mac") {
   const dir = mkdtempSync(join(tmpdir(), "amc-launcher-limits-"));
   dirs.push(dir);
   const stubs = join(dir, "stubs");
@@ -75,12 +75,17 @@ test.skipIf(process.platform === "win32")("S-05/S-14: stopping the launcher duri
   expect(b.log()).toContain("Stopped before it finished");
 }, 30_000);
 
-test.skipIf(process.platform === "win32")("S-14: stopping the launcher while amc up runs leaves no Studio behind", async () => {
-  const b = box();
+function installedRuntime(b: ReturnType<typeof box>) {
   const runtime = join(b.support, "runtime");
-  const daemonPid = join(b.dir, "daemon.pid");
   mkdirSync(join(runtime, "node_modules", ".bin"), { recursive: true });
   writeFileSync(join(runtime, "package.sha256"), `${createHash("sha256").update("packaged amc").digest("hex")}\n`);
+  return runtime;
+}
+
+test.skipIf(process.platform === "win32")("S-14: stopping the launcher while amc up runs leaves no Studio behind", async () => {
+  const b = box();
+  const runtime = installedRuntime(b);
+  const daemonPid = join(b.dir, "daemon.pid");
   writeFileSync(join(b.dir, "daemon.sh"), "while :; do sleep 1; done\n");
   // amc up starts a Studio daemon (its command line names _studio-daemon) and is still busy when the signal comes.
   writeFileSync(join(runtime, "node_modules", ".bin", "amc"), `#!/bin/sh
@@ -100,11 +105,139 @@ exit 0
   expect(await waitFor(() => !alive(daemon), 5_000)).toBe(true);
 }, 30_000);
 
+for (const exits of [true, false]) {
+  test.skipIf(process.platform === "win32")(`switching to demo ${exits ? "waits for a slow exit" : "refuses a still-running Studio"} after down clears state`, async () => {
+    const b = box();
+    const runtime = installedRuntime(b);
+    const workspace = join(b.support, "workspace");
+    const state = join(workspace, ".amc/studio/state.json");
+    mkdirSync(dirname(state), { recursive: true });
+    const daemon = spawn(process.execPath, ["-e", `setInterval(() => {
+      if (require("node:fs").existsSync("released")) process.exit(0);
+    }, 10)`, "_studio-daemon"], { cwd: workspace });
+    children.push(daemon);
+    writeFileSync(state, JSON.stringify({ pid: daemon.pid }));
+    // down removes the state before the process exits. The new Studio must not race that process.
+    writeFileSync(join(runtime, "node_modules", ".bin", "amc"), `#!/bin/sh
+if [ "$1" = down ]; then mv .amc/studio/state.json .amc/studio/stopping; exit $?; fi
+if [ "$1" = up ]; then
+  if kill -0 "$OLD_PID" 2>/dev/null; then echo early; else echo ready; fi > "$TEST_ROOT/attempt"
+fi
+`, { mode: 0o755 });
+    // Advance the launcher's one-second polls quickly without touching its watchdog.
+    writeFileSync(join(b.stubs, "sleep"), `#!/bin/sh
+if [ "$1" != 1 ]; then exec /bin/sleep "$@"; fi
+echo tick >> "$TEST_ROOT/polls"
+if [ "$SLOW_EXIT" = yes ] && [ "$(wc -l < "$TEST_ROOT/polls")" -eq 16 ]; then
+  : > "$TEST_ROOT/support/workspace/released"
+fi
+exec /bin/sleep 0.02
+`, { mode: 0o755 });
+    const env = { OLD_PID: String(daemon.pid), TEST_ROOT: b.dir, SLOW_EXIT: exits ? "yes" : "no" };
+    const run = await b.start("demo", env).done;
+    expect(existsSync(state)).toBe(false);
+    const attempt = join(b.dir, "attempt");
+    if (exits) {
+      expect(run.status).toBe(0);
+      expect(readFileSync(attempt, "utf8").trim()).toBe("ready");
+    } else {
+      expect(run.status).toBe(1);
+      expect(run.lines.at(-1)).toMatch(/^AMC_ERROR=.*still stopping/);
+      for (const mode of ["stop", "demo", "workspace"]) {
+        const again = await b.start(mode, env).done;
+        expect(again.status).toBe(1);
+        expect(again.lines.at(-1)).toMatch(/^AMC_ERROR=.*still stopping/);
+      }
+      expect(existsSync(attempt)).toBe(false);
+      expect(alive(daemon.pid!)).toBe(true);
+      // Reproduce an interrupted down which left the original daemon in state. Only an
+      // explicit Stop may retry it, and only after checking the live state independently.
+      writeFileSync(state, JSON.stringify({ pid: daemon.pid }));
+      expect((await b.start("demo", env).done).status).toBe(1);
+      expect((await b.start("stop", env).done).status).toBe(1);
+      expect(existsSync(state)).toBe(false);
+      writeFileSync(join(workspace, "released"), "");
+      expect(await waitFor(() => !alive(daemon.pid!))).toBe(true);
+      expect((await b.start("demo", env).done).status).toBe(0);
+      expect(readFileSync(attempt, "utf8").trim()).toBe("ready");
+    }
+  }, 30_000);
+}
+
+test.skipIf(process.platform === "win32")("an unavailable process check cannot discard live state or confirm a stop", async () => {
+  const b = box();
+  const runtime = installedRuntime(b);
+  const state = join(b.support, "workspace/.amc/studio/state.json");
+  mkdirSync(dirname(state), { recursive: true });
+  const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
+  children.push(daemon);
+  writeFileSync(state, JSON.stringify({ pid: daemon.pid }));
+  writeFileSync(join(runtime, "node_modules", ".bin", "amc"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(b.stubs, "ps"), "#!/bin/sh\nexit 126\n", { mode: 0o755 });
+  const result = await b.start("stop").done;
+  expect(result.status).toBe(1);
+  expect(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*check.*process/);
+  expect(JSON.parse(readFileSync(state, "utf8")).pid).toBe(daemon.pid);
+  expect(alive(daemon.pid!)).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("a stop during package verification blocks the overlapping switch", async () => {
+  const b = box();
+  const runtime = installedRuntime(b);
+  const studio = join(b.support, "workspace/.amc/studio");
+  mkdirSync(studio, { recursive: true });
+  const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
+  children.push(daemon);
+  writeFileSync(join(studio, "state.json"), JSON.stringify({ pid: daemon.pid }));
+  // Another launcher begins waiting and down clears state after this launcher's first check.
+  writeFileSync(join(b.stubs, "node"), `#!/bin/sh
+if [ "$1" = --version ]; then
+  mkdir "$TEST_STUDIO/.launcher-stopping-$OLD_PID"
+  mv "$TEST_STUDIO/state.json" "$TEST_STUDIO/stopping"
+fi
+exec "$REAL_NODE" "$@"
+`, { mode: 0o755 });
+  writeFileSync(join(runtime, "node_modules", ".bin", "amc"), '#!/bin/sh\ntouch "$TEST_STUDIO/attempt"\n', { mode: 0o755 });
+  const result = await b.start("demo", { REAL_NODE: process.execPath, OLD_PID: String(daemon.pid), TEST_STUDIO: studio }).done;
+  expect(existsSync(join(studio, "stopping"))).toBe(true);
+  expect(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*still stopping/);
+  expect(result.status).toBe(1);
+  expect(existsSync(join(studio, "attempt"))).toBe(false);
+});
+
+test.skipIf(process.platform === "win32")("Preview preserves a live shutdown marker if it cannot inspect the working folder", async () => {
+  const b = box("macpreview");
+  const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
+  children.push(daemon);
+  const marker = join(b.support, "workspace/.amc/studio/.launcher-stopping-" + daemon.pid);
+  mkdirSync(marker, { recursive: true });
+  writeFileSync(join(b.stubs, "lsof"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const result = await b.start("stop").done;
+  expect(result.status).toBe(1);
+  expect(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*check.*process/);
+  expect(existsSync(marker)).toBe(true);
+  expect(alive(daemon.pid!)).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("Linux confirms Stop only when the launcher succeeds", () => {
+  const b = box("linux");
+  const wrapper = join(b.dir, "amc-studio.sh");
+  writeFileSync(wrapper, desktopFile("amc-studio-linux.sh", {}));
+  const stop = () => spawnSync("/bin/sh", [wrapper, "--stop"], { encoding: "utf8", timeout: 5000 });
+  writeFileSync(join(b.dir, "launch-studio.sh"), 'echo "AMC_ERROR=Studio is still stopping"\nexit 1\n');
+  const failure = stop();
+  expect(failure.status).toBe(1);
+  expect(failure.stdout).toContain("Studio is still stopping");
+  expect(failure.stdout).not.toContain("AMC is stopped.");
+  writeFileSync(join(b.dir, "launch-studio.sh"), "exit 0\n");
+  const success = stop();
+  expect(success.status).toBe(0);
+  expect(success.stdout).toContain("AMC is stopped.");
+});
+
 test.skipIf(process.platform === "win32")("S-14: a port held by another AMC Studio is named as AMC, and amc is named only when it is on PATH", async () => {
   const b = box();
-  const runtime = join(b.support, "runtime");
-  mkdirSync(join(runtime, "node_modules", ".bin"), { recursive: true });
-  writeFileSync(join(runtime, "package.sha256"), `${createHash("sha256").update("packaged amc").digest("hex")}\n`);
+  const runtime = installedRuntime(b);
   writeFileSync(join(runtime, "node_modules", ".bin", "amc"), "#!/bin/sh\n[ \"$1\" = up ] && exit 1\nexit 0\n", { mode: 0o755 });
   const holder = spawn(process.execPath, ["-e", "const s = require('node:net').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port))", "_studio-daemon"], { stdio: ["ignore", "pipe", "ignore"] });
   children.push(holder);

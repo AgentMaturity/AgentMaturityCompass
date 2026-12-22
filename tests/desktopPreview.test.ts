@@ -173,7 +173,30 @@ test.skipIf(process.platform !== "darwin")("native Preview refuses changed resou
   const source = `#define main AMCAppMain
 #import "scripts/desktop/StudioApp.m"
 #undef main
+@interface StopCheck : AMCStudioDelegate
+@property BOOL retried;
+@end
+@implementation StopCheck
+- (void)start:(NSString *)mode { exit(3); }
+- (void)showProblem:(NSString *)text action:(NSString *)action {
+  if (self.busy || self.studioURL) exit(2);
+  if ([action isEqualToString:@"Retry Stop"]) {
+    if (!self.startedStudio) exit(4);
+    if (!self.retried) { self.retried = YES; [self retry:nil]; return; }
+  } else if (self.startedStudio) exit(5);
+  puts(action.UTF8String);
+  puts(text.UTF8String);
+  exit(0);
+}
+@end
 int main(int argc, const char *argv[]) { @autoreleasepool {
+  if (strcmp(argv[1], "stop-button") == 0) {
+    StopCheck *window = [StopCheck new];
+    window.startedStudio = YES;
+    window.studioURL = @"http://127.0.0.1:33232/console/";
+    [window stopStudio:nil];
+    dispatch_main();
+  }
   AMCStudioDelegate *app = [[AMCStudioDelegate alloc] init];
   [app runLauncher:[NSString stringWithUTF8String:argv[1]] onLine:^(NSString *key, NSString *value) {
     printf("%s=%s\\\\n", key.UTF8String, value.UTF8String);
@@ -189,6 +212,8 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("AMC_STATUS=called-" + mode);
   }
+  const stopMessage = () => execFileSync(executable, ["stop-button"], { encoding: "utf8", timeout: 10_000 });
+  expect(stopMessage()).toContain("AMC is stopped.");
   writeFileSync(script, 'echo "AMC_STATUS=called-changed"\n');
   for (const mode of ["info", "stop"]) {
     const result = spawnSync(executable, [mode], { encoding: "utf8", timeout: 10_000 });
@@ -196,6 +221,10 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     expect(result.stdout).toContain("AMC_ERROR=AMC Preview has changed");
     expect(result.stdout).not.toContain("called-");
   }
+  const message = stopMessage();
+  expect(message).toContain("Retry Stop");
+  expect(message).toContain("AMC Preview has changed");
+  expect(message).not.toContain("AMC is stopped.");
 }, 60_000);
 
 test.skipIf(process.platform === "win32")("the preview launcher separates its runtime, workspace and user state from an existing Studio install", () => {

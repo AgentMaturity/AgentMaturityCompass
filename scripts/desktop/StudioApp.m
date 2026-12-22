@@ -42,6 +42,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (assign) BOOL createNewWorkspace;
 @property (copy) NSString *recorder;
 @property (assign) BOOL startedStudio;
+@property (assign) BOOL retryStop;
 @property (assign) BOOL terminating;
 @property (assign) BOOL terminateReplied;
 @end
@@ -168,6 +169,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)start:(NSString *)mode {
   if (self.busy) return;
   self.busy = YES;
+  self.retryStop = NO;
   self.mode = mode;
   self.studioURL = nil;
   [self showProgress:[mode isEqualToString:@"demo"] ? @"Starting the demo workspace…" : @"Starting AMC…"];
@@ -217,7 +219,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)retry:(id)sender {
-  if (self.mode == nil && !self.setupDone) [self showFirstRun];
+  if (self.retryStop) [self stopStudio:sender];
+  else if (self.mode == nil && !self.setupDone) [self showFirstRun];
   else [self start:self.mode ?: @"workspace"];
 }
 
@@ -235,13 +238,20 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.busy) return;
   self.busy = YES;
   [self showProgress:@"Stopping AMC…"];
-  [self runLauncher:@"stop" onLine:^(NSString *key, NSString *value) {} done:^(int status) {
+  __block NSString *failure = nil;
+  [self runLauncher:@"stop" onLine:^(NSString *key, NSString *value) {
+    if ([key isEqualToString:@"AMC_ERROR"]) failure = value;
+  } done:^(int status) {
     self.busy = NO;
     self.studioURL = nil;
-    self.startedStudio = NO;
+    self.retryStop = status != 0;
+    if (!self.retryStop) self.startedStudio = NO;
     [self.webView loadHTMLString:@"" baseURL:nil];
     [self forgetSessionCookieThen:^{}];
-    [self showProblem:[NSString stringWithFormat:@"AMC is stopped. Your records stay in %@.", [self workspaceDir]] action:@"Start AMC"];
+    NSString *message = status == 0
+      ? [NSString stringWithFormat:@"AMC is stopped. Your records stay in %@.", [self workspaceDir]]
+      : (failure ?: @"AMC could not confirm that Studio stopped. Check the launcher log before starting again.");
+    [self showProblem:message action:self.retryStop ? @"Retry Stop" : @"Start AMC"];
   }];
 }
 
@@ -486,7 +496,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self replyTerminate]; });
     return NSTerminateLater;
   }
-  if (self.studioURL == nil && !self.startedStudio) return NSTerminateNow;
+  if (self.studioURL == nil && !self.startedStudio && !self.retryStop) return NSTerminateNow;
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   NSInteger choice = [defaults integerForKey:AMCQuitChoiceKey];
   if (choice == 0) {

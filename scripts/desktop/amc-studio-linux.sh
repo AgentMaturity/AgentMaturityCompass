@@ -61,7 +61,10 @@ done
 
 STATUS=$(cat "$WORK/status" 2>/dev/null || echo 1)
 if [ "$INTERRUPTED" = 1 ]; then echo "Stopped."; exit 130; fi
-if [ "$MODE" = stop ]; then echo "AMC is stopped. Your records stay on this computer."; exit "$STATUS"; fi
+if [ "$MODE" = stop ]; then
+  if [ "$STATUS" = 0 ]; then echo "AMC is stopped. Your records stay on this computer."; fi
+  exit "$STATUS"
+fi
 if [ "$STATUS" != 0 ] || [ ! -s "$WORK/url" ]; then
   printf '%s' "Press Enter to close this window. "
   read -r _ || true
