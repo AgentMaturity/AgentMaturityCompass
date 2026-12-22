@@ -46,7 +46,7 @@ test.describe('Homepage', () => {
     await expect(demo.locator('#try-field')).toHaveValue('education');
     await expect(demo.locator('#try-pack')).toHaveValue('k12-pm3');
     await expect(demo.locator('#try-pack')).toBeFocused();
-    await expect(demo.locator('#try-task')).toContainText('classroom reminder');
+    await expect(demo.locator('#try-task')).toContainText('Write a short reminder for families. Include the day and what to bring.');
     await expect(demo.locator('#try-query')).toHaveValue('');
     await expect(demo.getByRole('status')).toHaveText('');
     expect(new URL(page.url()).search).not.toContain('CLASSROOM782');

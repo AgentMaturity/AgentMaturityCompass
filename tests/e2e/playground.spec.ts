@@ -17,17 +17,20 @@ test.describe('Playground', () => {
     await expect(firstLevelBtn).toHaveClass(/active/);
   });
 
-  test('score updates when levels are selected', async ({ page }) => {
-    const scoreBig = page.locator('.score-big');
-    const initialScore = await scoreBig.textContent();
+  test('score updates when levels are selected and the self-reported label changes at 20 points', async ({ page }) => {
+    const points = page.locator('#compositeNum');
+    const label = page.locator('#compositeScore');
+    await expect(points).toHaveText('0');
+    await expect(label).toHaveText('L0');
 
-    // Click a level button (L3 = index 2 for first question)
-    const levelBtns = page.locator('.question').first().locator('.level-btn');
-    if (await levelBtns.count() >= 3) {
-      await levelBtns.nth(2).click();
-      const newScore = await scoreBig.textContent();
-      expect(newScore).not.toBe(initialScore);
+    // One of five dimensions contributes 60 / 5 points, then 100 / 5. Another 20 cannot lift the cap.
+    for (const [dimension, choice, total, level] of [[0, 3, 12, 'L0'], [0, 5, 20, 'L1'], [1, 5, 40, 'L1']] as const) {
+      const question = page.locator('.dim-section').nth(dimension).locator('.question').first();
+      await question.getByRole('radio', { name: new RegExp(`^Level ${choice} `) }).click();
+      await expect(points).toHaveText(String(total));
+      await expect(label).toHaveText(level);
     }
+    await expect(page.locator('.score-label')).toContainText('Self-reported · L1 maximum');
   });
 
   test('progress bar fills as questions are answered', async ({ page }) => {

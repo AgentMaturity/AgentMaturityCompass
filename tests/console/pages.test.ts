@@ -2,8 +2,11 @@
  * Console page basics (LIVE-UX-05). score.html had no viewport meta (it rendered 980 px wide on a phone), no <main> and
  * no way back, and Home's first quick action promised it "runs diagnostics" while the page only lists CLI commands.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import vm from "node:vm";
 import { describe, expect, test } from "vitest";
+import { serveConsolePath } from "../../src/console/consoleServer.js";
 
 const pages = readdirSync("src/console/pages").filter((file) => file.endsWith(".html"));
 
@@ -52,18 +55,27 @@ describe("the scoring commands page", () => {
 // LIVE-UX-12: one wrong precache path makes cache.addAll reject and the service worker never installs.
 describe("service worker precache", () => {
   const worker = readFileSync("src/console/assets/sw.js", "utf8");
-  const entries = [...worker.matchAll(/assetPath\("([^"]*)"\)/g)].map((match) => match[1]!);
+  const entries: string[] = vm.runInNewContext(`${worker}\nstaticAssets()`, {
+    URL, self: { registration: { scope: "http://127.0.0.1/console/" }, addEventListener() {} }
+  });
 
   test("every precached asset exists", () => {
-    const assets = entries.filter((entry) => entry.includes("assets/"));
+    const assets = entries.filter((entry) => entry.startsWith("/console/assets/"));
     expect(assets.length).toBeGreaterThan(10);
-    for (const entry of assets) expect(existsSync(entry === "assets/tokens.css" ? "website/tokens.css" : `src/console/${entry}`), entry).toBe(true);
+    // Studio serves the built directory, including the generated A4 modules and shared tokens.
+    expect(readFileSync("dist/console/assets/sw.js", "utf8")).toBe(worker);
+    for (const entry of assets) expect(statSync(`dist${entry}`, { throwIfNoEntry: false })?.isFile(), entry).toBe(true);
+    for (const entry of entries) {
+      const response = { statusCode: 0, setHeader() {}, end() {} };
+      expect(serveConsolePath(entry, response as unknown as ServerResponse), entry).toBe(true);
+      expect(response.statusCode, entry).toBe(200);
+    }
   });
 
   test("the shell, sign-in and round-2 modules are precached", () => {
     for (const name of ["assets/focusableScroll.js", "assets/industryPackView.js", "assets/ops.js", "assets/components/claimBadge.js",
       "assets/complianceEvidence.js", "assets/complianceEvidence.css", "compliance",
-      "assets/shell.js", "assets/loginView.js"]) expect(entries, name).toContain(name);
+      "assets/shell.js", "assets/loginView.js"]) expect(entries, name).toContain(`/console/${name}`);
   });
 
   test("the cache name moved past v12, so upgraded consoles drop the old entries", () => {
