@@ -209,11 +209,9 @@ ensure_runtime() {
   [ "$CURRENT_DIGEST" != "$PACKAGE_DIGEST" ] || [ ! -x "$AMC_BIN" ] || return 0
   command -v npm >/dev/null 2>&1 || fail "AMC needs npm, which comes with Node.js, and it was not found on $MACHINE. Reinstall Node.js from https://nodejs.org, then $AGAIN."
   if [ -z "$CURRENT_DIGEST" ]; then say "AMC_STATUS=Installing AMC (first launch only). This takes a minute or two."; else say "AMC_STATUS=Updating AMC to the version in this app."; fi
-  if [ -x "$AMC_BIN" ]; then
-    # Stop the Studios the previous runtime started, so the upgraded runtime serves the console.
-    stop_studio "$WORKSPACE_DIR"
-    stop_studio "$DEMO_DIR"
-  fi
+  # Check for a live Studio even when the previous runtime is incomplete.
+  stop_studio "$WORKSPACE_DIR"
+  stop_studio "$DEMO_DIR"
   mkdir -p "$RUNTIME_DIR"
   log "Installing $PACKAGE into $RUNTIME_DIR (time limit $INSTALL_LIMIT s)"
   # npm downloads AMC's dependencies: 30 s per request and two retries, and INSTALL_LIMIT for the whole install.
@@ -255,7 +253,9 @@ studio_process() {
 
 # Only state.json identifies a daemon for down. A stale pid can now be another program's.
 daemon_from_state() {
-  DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null || true)
+  [ -f "$1/.amc/studio/state.json" ] || return 1
+  DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null) \
+    || fail "AMC could not check whether Studio is running. Check that Node.js is available and try again."
   studio_process "$1" "$DAEMON_PID"
 }
 
@@ -271,6 +271,8 @@ check_pending_stop() {
       # If down itself was interrupted before it cleared state, Stop may retry the
       # independently verified live daemon. No other operation can pass this point.
       if [ "$MODE" != stop ] || ! daemon_from_state "$1" || [ "$DAEMON_PID" != "$PENDING_PID" ]; then fail "$STILL_STOPPING"; fi
+      # The first down can still clear state while this Stop is checking it.
+      continue
     fi
     rmdir "$PENDING" 2>/dev/null || true
   done
@@ -287,8 +289,14 @@ live_daemon() {
 # before replacing a runtime, changing the preview marker, or opening another Studio on its ports.
 stop_studio() {
   if live_daemon "$1"; then
+    [ -x "$AMC_BIN" ] || fail "AMC cannot stop Studio because the runtime is incomplete. Open an intact copy and try again."
     STOPPING="$1/.amc/studio/.launcher-stopping-$DAEMON_PID"
-    mkdir "$STOPPING" 2>/dev/null || fail "AMC could not track Studio shutdown. Check the workspace and try again."
+    # Reuse a pending stop only for the daemon independently identified above.
+    if ! mkdir "$STOPPING" 2>/dev/null; then
+      if [ "$MODE" != stop ] || [ ! -d "$STOPPING" ] || [ -L "$STOPPING" ]; then
+        fail "AMC could not track Studio shutdown. Check the workspace and try again."
+      fi
+    fi
     run_limited "$STOP_LIMIT" in_dir "$1" env AMC_NO_AUTO_REBUILD=1 "$AMC_BIN" down >>"$LOG_FILE" 2>&1 || true
     WAITED=0
     while kill -0 "$DAEMON_PID" 2>/dev/null; do
@@ -604,10 +612,8 @@ case "$MODE" in
   workspace) run_workspace ;;
   demo) run_demo ;;
   stop)
-    if [ -x "$AMC_BIN" ]; then
-      stop_studio "$WORKSPACE_DIR"
-      stop_studio "$DEMO_DIR"
-    fi
+    stop_studio "$WORKSPACE_DIR"
+    stop_studio "$DEMO_DIR"
     ;;
   *) fail "Unknown launcher mode: $MODE" ;;
 esac

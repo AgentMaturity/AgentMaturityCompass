@@ -205,6 +205,58 @@ exec "$REAL_NODE" "$@"
   expect(existsSync(join(studio, "attempt"))).toBe(false);
 });
 
+test.skipIf(process.platform === "win32")("a second Stop cannot forget a live daemon when the first Stop clears state", async () => {
+  const b = box();
+  const runtime = installedRuntime(b);
+  const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
+  children.push(daemon);
+  const studio = join(b.support, "workspace/.amc/studio");
+  const marker = join(studio, ".launcher-stopping-" + daemon.pid);
+  mkdirSync(marker, { recursive: true });
+  writeFileSync(join(studio, "state.json"), JSON.stringify({ pid: daemon.pid }));
+  // The second launcher has just read matching state. The first down now removes it.
+  writeFileSync(join(b.stubs, "node"), `#!/bin/sh
+if [ "$3" = "$TEST_STUDIO/state.json" ] && [ -f "$3" ]; then
+  "$REAL_NODE" "$@" && mv "$3" "$TEST_STUDIO/stopping"
+  exit $?
+fi
+exec "$REAL_NODE" "$@"
+`, { mode: 0o755 });
+  writeFileSync(join(runtime, "node_modules", ".bin", "amc"), '#!/bin/sh\ntouch "$TEST_STUDIO/attempt"\n', { mode: 0o755 });
+  const env = { REAL_NODE: process.execPath, TEST_STUDIO: studio };
+  const result = await b.start("stop", env).done;
+  expect(existsSync(join(studio, "stopping"))).toBe(true);
+  expect.soft(result.status).toBe(1);
+  expect.soft(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*still stopping/);
+  expect.soft(existsSync(marker)).toBe(true);
+  expect((await b.start("demo", env).done).status).toBe(1);
+  expect(existsSync(join(studio, "attempt"))).toBe(false);
+  expect(alive(daemon.pid!)).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("Stop cannot confirm shutdown with missing launcher tools and live state", async () => {
+  const b = box();
+  // No install and no Studio is a harmless first-run stop.
+  expect((await b.start("stop").done).status).toBe(0);
+  const state = join(b.support, "workspace/.amc/studio/state.json");
+  const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
+  children.push(daemon);
+  mkdirSync(dirname(state), { recursive: true });
+  writeFileSync(state, JSON.stringify({ pid: daemon.pid }));
+  const missing = await b.start("stop").done;
+  expect.soft(missing.status).toBe(1);
+  expect.soft(missing.lines.at(-1)).toMatch(/^AMC_ERROR=.*cannot stop Studio/);
+  expect(existsSync(state)).toBe(true);
+  const runtime = installedRuntime(b);
+  writeFileSync(join(runtime, "node_modules", ".bin", "amc"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(b.stubs, "node"), "#!/bin/sh\nexit 126\n", { mode: 0o755 });
+  const unreadable = await b.start("stop").done;
+  expect.soft(unreadable.status).toBe(1);
+  expect.soft(unreadable.lines.at(-1)).toMatch(/^AMC_ERROR=.*check.*Studio/);
+  expect(existsSync(state)).toBe(true);
+  expect(alive(daemon.pid!)).toBe(true);
+});
+
 test.skipIf(process.platform === "win32")("Preview preserves a live shutdown marker if it cannot inspect the working folder", async () => {
   const b = box("macpreview");
   const daemon = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "_studio-daemon"]);
