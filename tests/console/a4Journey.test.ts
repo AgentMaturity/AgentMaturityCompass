@@ -146,10 +146,15 @@ describe("the project panel", () => {
 });
 
 describe("folds never hide what a person must see", () => {
-  test("a sample answer filled into a closed fold opens that fold; the Members card stays when the panel sends a person there", () => {
+  test("the Members card stays available for a blocked approval even when the action goes to Missing requirements", () => {
+    // Filling a closed section is exercised on the signed-in form in adaptCatalogTerms.test.ts.
+    const html = start.renderStartHere({ project, stage: project.stage, me: { userId: "u1" },
+      gates: [], members: { candidates: [] }, questions: [], allowed: {},
+      readiness: { status: "BLOCKED", items: [{ id: "sod", mandatory: true, status: "BLOCKED" }], allowed: {}, gates: {} }
+    } as never);
+    expect(html).toContain('data-a4-keep=".a4-members"');
+    expect(html).toContain('data-a4-go="#a4Missing"');
     const source = readFileSync("src/console/assets/a4.js", "utf8");
-    const fill = source.slice(source.indexOf("function fillEmptyAnswers"), source.indexOf("async function startFromPack"));
-    expect(fill).toMatch(/field\.closest\("details"\)[\s\S]*fold\.open = true/);
     expect(source).toContain("dataset.a4Keep");
     expect(source).not.toMatch(/\/Members card\/\.test/);
   });

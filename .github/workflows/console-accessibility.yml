@@ -33,6 +33,7 @@ jobs:
           tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts
           tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts
           tests/nativeQueueWords.test.ts tests/a4/trialBrowser.test.ts
+          tests/a4/adaptCatalogTerms.test.ts
         env:
           AMC_PUBLIC_TASK_BROWSER: "1"
           AMC_REPEAT_BROWSER: "1"

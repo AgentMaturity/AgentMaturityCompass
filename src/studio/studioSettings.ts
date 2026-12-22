@@ -64,7 +64,12 @@ function absent(path: string): boolean {
 
 /** Only a launcher that just initialized an empty folder can request the two missing defaults. */
 async function check(workspace: string, mode: "new" | "setup" | "existing"): Promise<void> {
-  const state = studioSignatures(workspace, resolveAgentId(workspace), true);
+  let state = studioSignatures(workspace, resolveAgentId(workspace), true);
+  // The running Studio can append an audit event while we verify the first approval receipt.
+  // Discard that snapshot and repeat the read-only checks once. Never repeat setup or a write.
+  if (mode === "existing" && state.approval.receiptChanged) {
+    state = studioSignatures(workspace, resolveAgentId(workspace), true);
+  }
   if (!state.required || !state.policyReady || !state.lan.valid || (!state.lan.signatureExists && !absent(state.lan.sigPath)) ||
       !verifyAmcConfigSignature(workspace).valid || !verifyBudgetsConfigSignature(workspace).valid ||
       !verifyAdaptersConfigSignature(workspace).valid || !verifyForecastPolicySignature(workspace).valid ||

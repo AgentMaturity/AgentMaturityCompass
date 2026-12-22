@@ -10,6 +10,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import * as ownerPairing from "../src/auth/ownerLink.js";
 import { authenticatorCode } from "../src/auth/totp.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { approvalPolicyPath, verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
 
 async function fresh(run: (ctx: { workspace: string; base: string; code: string; token: string; expiresAt: number }) => Promise<void>, terminal = true, consumeFirstOwnerPermit?: () => true,
   firstOwnerResult?: (created: boolean) => void) {
@@ -211,7 +212,7 @@ test("an expired setup code cannot create an account", async () => {
 }, 30000);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in without leaving the first account form", async () => {
-  await fresh(async ({ base, code }) => {
+  await fresh(async ({ base, code, workspace }) => {
     const { chromium } = await import("@playwright/test");
     const browser = await chromium.launch({ executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
     try {
@@ -265,8 +266,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       await page.locator("#ownerKept").check();
       await page.locator("#ownerConfirm").click();
       await page.waitForURL(base + "/console/a4?try=1", { timeout: 12000 });
+      // Direct Studio setup leaves the first policy for the new owner to review.
+      const saveRules = page.getByRole("button", { name: "Save these approval rules" });
+      await saveRules.waitFor({ timeout: 12_000 });
+      expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+      expect(await page.locator("#app").innerText()).toContain("Two distinct approver accounts");
+      expect(await page.locator("#trialStation").count()).toBe(0);
+      await shot("setup-approval-rules");
+      await saveRules.click();
       const fields = page.locator("#trialStation");
       await fields.waitFor({ timeout: 12_000 });
+      expect(page.url()).toBe(base + "/console/a4?try=1");
+      expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
       expect(await fields.locator("option").count()).toBe(8);
       await fields.selectOption("health");
       expect(await fields.inputValue()).toBe("health");

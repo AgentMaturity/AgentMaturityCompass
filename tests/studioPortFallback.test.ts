@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { prepareNewDesktopSettings, DESKTOP_SESSION_PROTOCOL } from "../src/studio/studioSettings.js";
+import { assertDesktopSettings, prepareNewDesktopSettings, DESKTOP_SESSION_PROTOCOL } from "../src/studio/studioSettings.js";
+import * as publication from "../src/transparency/workspacePublication.js";
+import { appendTransparencyEntry } from "../src/transparency/logChain.js";
+import * as approval from "../src/approvals/approvalPolicyEngine.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initPluginWorkspace } from "../src/plugins/pluginApi.js";
-import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import * as gateway from "../src/gateway/server.js";
 import * as trust from "../src/trust/trustConfig.js";
 import { writeStudioState } from "../src/studio/studioState.js";
@@ -71,6 +73,59 @@ function listening(port: number): Promise<boolean> {
 const others = { gatewayPort: 0, proxyPort: 0, dashboardPort: 0 };
 
 describe("desktop admission before any service starts", () => {
+  const outcomes = ["settled", "changed again", "altered policy"] as const;
+  test.each(outcomes)("an existing desktop across one concurrent audit append checks a fresh snapshot (%s)", async outcome => {
+    const root = workspace();
+    await prepareNewDesktopSettings(root);
+    initUsersConfig({ workspace: root, username: "desktop-user", password: "desktop-fixture-2026" });
+    const current = publication.assertTransparencyStateCurrent;
+    const path = approval.approvalPolicyPath(root);
+    const before = readFileSync(path, "utf8");
+    const signature = readFileSync(path + ".sig");
+    const verify = vi.spyOn(approval, "verifyApprovalPolicySignature");
+    const check = vi.spyOn(publication, "assertTransparencyStateCurrent");
+    let appended = 0;
+    // Invoke the real checks. A different signed event lands just after the snapshot was taken.
+    const publish = (state: publication.TransparencyState) => {
+      appendTransparencyEntry({ workspace: root, type: "AUDIT_POLICY_APPLIED", agentId: "default",
+        artifact: { kind: "policy", id: "other-" + appended, sha256: "0".repeat(64) } });
+      appended++;
+      if (outcome === "altered policy") writeFileSync(path, "# changed\n" + before);
+      if (outcome === "changed again" && appended === 1) check.mockImplementationOnce(publish);
+      current(state);
+    };
+    check.mockImplementationOnce(publish);
+    try {
+      if (outcome === "settled") {
+        await expect(assertDesktopSettings(root, "existing")).resolves.toBeUndefined();
+      } else {
+        await expect(runStudioForeground({ workspace: root, env: { AMC_STUDIO_DESKTOP: "1" },
+          apiHost: "127.0.0.1", apiPort: 0, metricsPort: 0, ...others })).rejects.toThrow(/desktop.*settings/i);
+        expect(openSessions(root)).toBe(0);
+      }
+      expect(verify.mock.results[0]?.value).toMatchObject({ valid: false, receiptChanged: true });
+      expect(verify).toHaveBeenCalledTimes(2);
+      expect(appended).toBe(outcome === "changed again" ? 2 : 1);
+      expect(readFileSync(path, "utf8")).toBe(outcome === "altered policy" ? "# changed\n" + before : before);
+      expect(readFileSync(path + ".sig")).toEqual(signature);
+    } finally { check.mockRestore(); verify.mockRestore(); }
+  });
+
+  test.each(["setup", "existing"] as const)("no second check on setup or a lookalike error (%s)", async mode => {
+    const root = workspace();
+    await prepareNewDesktopSettings(root);
+    if (mode === "existing") initUsersConfig({ workspace: root, username: "desktop-user", password: "desktop-fixture-2026" });
+    const fault = mode === "setup" ? new publication.TransparencyStateChangedError()
+      : new Error("transparency state changed while signing was prepared; retry the operation");
+    const verify = vi.spyOn(approval, "verifyApprovalPolicySignature");
+    const check = vi.spyOn(publication, "assertTransparencyStateCurrent").mockImplementationOnce(() => { throw fault; });
+    try {
+      await expect(assertDesktopSettings(root, mode)).rejects.toThrow(/desktop.*settings/i);
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(verify.mock.results[0]?.value.receiptChanged).toBe(mode === "setup" ? true : undefined);
+    } finally { check.mockRestore(); verify.mockRestore(); }
+  });
+
   test("only a fresh desktop can publish defaults and claim an owner, then reopen with signed settings", async () => {
     const root = workspace();
     expect(DESKTOP_SESSION_PROTOCOL).toBe((JSON.parse(readFileSync("package.json", "utf8")) as { amcDesktopProtocol: string }).amcDesktopProtocol);
@@ -104,7 +159,7 @@ describe("desktop admission before any service starts", () => {
     const root = workspace();
     initPluginWorkspace({ workspace: root });
     const file = join(root, ".amc", "approval-policy.yaml");
-    if (fault !== "missing approval") initApprovalPolicy(root);
+    if (fault !== "missing approval") approval.initApprovalPolicy(root);
     if (fault === "damaged approval") writeFileSync(file, "damaged signed file");
     if (fault === "incomplete plugins") renameSync(join(root, ".amc", "plugins", "installed.lock.json"), join(root, "saved-lock"));
     const notary = fault === "notary unavailable" ? vi.spyOn(trust, "checkNotaryTrust").mockRejectedValue(new Error("fixture unavailable")) : null;

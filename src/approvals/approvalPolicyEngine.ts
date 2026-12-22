@@ -8,6 +8,7 @@ import type { ActionClass } from "../types.js";
 import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type ApprovalClassPolicy, type ApprovalPolicy } from "./approvalPolicySchema.js";
 import { firstPolicyAvailable, hasPolicyReceipt } from "../config/firstSignedPolicy.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { TransparencyStateChangedError } from "../transparency/workspacePublication.js";
 
 import { captureRawConfigPairForAsync, withConfigSignaturePairLock, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
@@ -240,6 +241,7 @@ export function initApprovalPolicy(workspace: string, policy?: ApprovalPolicy): 
 
 export function verifyApprovalPolicySignature(workspace: string, explicitPath?: string): {
   valid: boolean;
+  receiptChanged?: true;
   signatureExists: boolean;
   reason: string | null;
   path: string;
@@ -274,6 +276,7 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
     return {
       valid: false,
       signatureExists: true,
+      ...(error instanceof TransparencyStateChangedError ? { receiptChanged: true as const } : {}),
       reason: String(error),
       path,
       sigPath

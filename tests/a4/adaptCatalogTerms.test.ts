@@ -79,12 +79,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a person chooses Adapt fa
     await studioProject(j, "conversation", async (page, check) => {
       const form = page.locator("form[data-a4-answers]");
       const sector = form.locator('[data-choice-group="stations"]');
+      const workflow = form.locator('details[data-a4-open="optional"] textarea[name="currentWorkflow"]');
+      await check(workflow).toHaveValue("");
+      await check(workflow).toBeHidden();
       await check(form.locator('[data-choice-group="riskTier"] select')).toHaveValue("");
       await sector.locator("summary").click();
       await check(sector.getByRole("checkbox")).toHaveCount(7);
       await check(sector.getByRole("checkbox", { checked: true })).toHaveCount(0);
       await sector.getByRole("checkbox", { name: "Education" }).check();
       await form.locator('[data-a4-action="use-example"]').click();
+      await check(workflow).toBeVisible();
+      await check(workflow).toHaveValue(/\(sample\)/i);
       await check(form.locator('[data-choice-group="governance"] select')).toHaveValue("standard");
       await check(form.locator('[data-choice-group="riskTier"] select')).toHaveValue("low");
       await check(sector.getByRole("checkbox", { checked: true })).toHaveCount(1);
