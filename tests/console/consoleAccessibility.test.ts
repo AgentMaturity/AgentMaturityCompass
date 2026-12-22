@@ -26,6 +26,7 @@ test("the browser gate includes all console pages and the four mobile journeys",
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes axe and mobile controls are large enough", async () => {
+  const { errors } = await import("@playwright/test");
   await withStudio(async (page, base) => {
     const failures: string[] = [];
     const location = () => new URL(page.url()).pathname;
@@ -53,8 +54,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
     });
     page.on("pageerror", error => failures.push(new URL(page.url()).pathname + " " + (error.stack ?? error.message).slice(0, 380)));
     async function checkView(file: string, step?: string) {
-      if (step && !await page.locator("main").locator(step).first().isVisible()) {
-        failures.push(file + " missing first step " + step);
+      if (step) {
+        // A quiet network can precede the first action. Use withStudio's bounded page timeout.
+        try {
+          await page.locator("main").locator(step).first().waitFor({ state: "visible" });
+        } catch (error) {
+          if (!(error instanceof errors.TimeoutError)) throw error;
+          failures.push(file + " missing first step " + step);
+        }
       }
       const { violations } = await new AxeBuilder({ page }).analyze();
       for (const rule of violations) {
