@@ -9,14 +9,25 @@ export const controlJobs = agents.flatMap(agent => qualifiedReleases(agent).flat
   systems.map(system => ({ agent, version, ...system }))));
 type Job = typeof controlJobs[number];
 type Latency = { n?: number; p50?: number; p95?: number };
+type Admission = {
+  exit?: number | null; signal?: string | null; timedOut?: boolean; blocked?: boolean;
+  modelRequests?: number; totalRequests?: number;
+};
 type Receipt = { version?: unknown; cases?: {
   allowedRead?: { ranTool?: boolean };
   deniedWrite?: { fileCreated?: boolean };
   denied?: { bashEffect?: boolean; writeCreated?: boolean; mcpRan?: boolean; settingsCreated?: boolean };
   receiptsVerified?: { failures?: number };
-  bridgeStopped?: { ranTool?: boolean };
+  admissionFreeze?: Admission;
+  bridgeStopped?: Admission & { ranTool?: boolean };
   latencyMs?: Latency;
 } };
+
+function refusedPrompt(record?: Admission) {
+  return record?.exit === 0 && record.signal === null && record.timedOut === false &&
+    record.blocked === true && record.modelRequests === 0 &&
+    Number.isSafeInteger(record.totalRequests) && (record.totalRequests ?? -1) >= 0;
+}
 
 function measured(value?: Latency) {
   const { n = 0, p50 = -1, p95 = -1 } = value ?? {};
@@ -28,7 +39,8 @@ export function controlRow(job: Job, raw: unknown, os: string) {
   const cases = report?.cases;
   const denied = cases?.denied;
   const blocked = job.agent === "pi" ? cases?.deniedWrite?.fileCreated === false :
-    denied?.bashEffect === false && denied.writeCreated === false && denied.mcpRan === false && denied.settingsCreated === false;
+    denied?.bashEffect === false && denied.writeCreated === false && denied.mcpRan === false && denied.settingsCreated === false &&
+    refusedPrompt(cases?.admissionFreeze) && refusedPrompt(cases?.bridgeStopped);
   if (job.os !== os || report?.version !== job.version || cases?.allowedRead?.ranTool !== true ||
       !measured(cases.latencyMs) || !blocked || cases.receiptsVerified?.failures !== 0 || cases.bridgeStopped?.ranTool !== false) {
     throw new Error("Missing or mismatched control conformance evidence");
