@@ -132,7 +132,7 @@
 .a4-lab textarea { width: 100%; resize: vertical; min-height: 7rem; line-height: 1.5; padding: 12px; }
 .a4-lab-results { padding: clamp(16px, 2vw, 28px); background: var(--surface-2); border-radius: var(--radius); overflow-wrap: anywhere; }
 .a4-lab-results > :last-child { margin-bottom: 0; }
-.a4-lab-results:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#labTask:focus-visible, .a4-lab-results:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .a4-lab-results:focus { scroll-margin-block: 96px; }
 .a4-lab-results h3 { font-size: 1.42rem; }
 .a4-lab-checks { list-style: none; margin: 14px 0 22px; padding: 0; }

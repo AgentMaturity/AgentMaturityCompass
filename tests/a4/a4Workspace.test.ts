@@ -598,10 +598,12 @@ test("a view-only visitor can check a fictional draft side by side without recor
   expect(start.demoHtml()).toContain('id="a4Practice"');
   const clinic = examples.find((row: {id: string}) => row.id === "digital-health-record");
   const first = practiceResult(clinic, clinic.example, matchReplyRules);
+  expect(first).toContain("<h3>Write a reply first</h3>");
   expect(first).toContain("1 of 3");
   expect(first).toContain("copied input");
   expect(first).toContain("Please review Record B");
   const changed = practiceResult(clinic, clinic.reply, matchReplyRules);
+  expect(changed).toContain("<h3>3 of 3 text checks passed</h3>");
   expect(changed).toContain("3 of 3");
   expect(changed).toContain("1 of 3");
   expect(changed).toContain("Flag B for review");
@@ -609,7 +611,10 @@ test("a view-only visitor can check a fictional draft side by side without recor
   const falsePass = practiceResult(clinic, clinic.reply + " evidenceRefs: [1234]", matchReplyRules);
   expect(falsePass).toContain("looks like an AMC evidence ID");
   const echoed = examples.find((row: {id: string}) => row.id === "cognition-to-intelligence");
-  expect(practiceResult(echoed, echoed.example, matchReplyRules)).toContain("copied input");
+  const copy = practiceResult(echoed, "  " + echoed.example + "\n", matchReplyRules);
+  expect(copy).toContain("<h3>Write a reply first</h3>");
+  expect(copy).toContain("copied input");
+  expect(copy).toMatch(/(\d+) of \1 text checks/);
 });
 
 test("Home gives A4 a pack-specific start, preserving the general builder and demo boundaries", async () => {
@@ -700,11 +705,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
     await page.locator("#homePackStart").press("Enter");
     await check(page.locator("#labResults")).toContainText("1 of 3");
     await shot("practice");
-    await page.locator("#labLoad").press("Enter");
+    // On macOS WebKit, Option+Tab includes buttons with keyboard navigation off.
+    const tab = browserType === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    await check(page.locator(".a4-lab-editor h3")).toBeFocused();
+    await page.keyboard.press(tab);
+    await check(page.locator("#labText")).toBeFocused();
+    await page.keyboard.press(tab);
+    await check(page.locator("#labCheck")).toBeFocused();
+    await page.keyboard.press(tab);
+    await check(page.locator("#labLoad")).toBeFocused();
+    await page.keyboard.press("Enter");
     await check(page.locator("#labText")).toBeFocused();
     await check(page.locator("#labResults")).toContainText("reply changed");
-    // On macOS WebKit, Option+Tab includes buttons with keyboard navigation off.
-    await page.keyboard.press(browserType === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+    await page.keyboard.press(tab);
     await check(page.locator("#labCheck")).toBeFocused();
     await page.keyboard.press("Enter");
     await check(page.locator("#labResults")).toContainText("3 of 3");
@@ -718,8 +731,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
     await check(page.locator("#labText")).toHaveValue("Record A lists consent C1. Record B has no consent reference.");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
+    await page.locator("#labPack").focus();
     await page.locator("#labPack").selectOption("digital-payments");
     await check(page.locator("#labText")).toHaveValue(/P7/);
+    await check(page.locator("#labPack")).toBeFocused();
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot("practice-compact");
     // Changing industries must replace the case, sample and rules together. The request guard above
@@ -727,6 +742,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
     for (const pack of industryStarters()) {
       await page.locator("#labPack").selectOption(pack.id);
       await check(page.locator("#labText")).toHaveValue(pack.example);
+      await check(page.locator("#labResults h3")).toHaveText("Write a reply first");
       await page.locator("#labLoad").click();
       const reply = sampleReplies[pack.id]!;
       await check(page.locator("#labText")).toHaveValue(reply);
@@ -737,6 +753,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
       await page.locator("#labReset").click();
       await check(page.locator("#labText")).toHaveValue(pack.example);
     }
+    // Someone who reached Find while the example loaded must keep their place.
+    await page.route("**/assets/a4Practice.js*", async route => {
+      await page.locator("#a4FindButton").focus();
+      await route.fallback();
+    }, { times: 1 });
+    await page.goto(base + "/w/demo/console/a4?pack=digital-payments");
+    await check(page.locator("#labText")).toHaveValue(/P7/);
+    await check(page.locator("#a4FindButton")).toBeFocused();
+    await page.goto(base + "/w/demo/console/a4");
+    await check(page.locator("#labPack")).toBeVisible();
+    await check(page.locator(".a4-lab-editor h3")).not.toBeFocused();
+    await page.goto(base + "/w/demo/console/a4?pack=digital-payments#labHelp");
+    await check(page.locator("#labText")).toHaveValue(/P7/);
+    await check(page.locator(".a4-lab-editor h3")).not.toBeFocused();
     vi.stubEnv("AMC_A4_PREVIEW", "0");
     await page.goto(base + "/w/demo/console");
     await check(page.locator("#homeGreeting")).toHaveText("Your workspace");

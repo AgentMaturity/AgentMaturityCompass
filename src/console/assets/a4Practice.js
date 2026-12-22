@@ -20,12 +20,13 @@ const count = rows => rows.filter(row => row.passed).length + " of " + rows.leng
 
 export function practiceResult(pack, text, match) {
   const start = match(pack.example, pack.rules), next = match(text, pack.rules);
-  return `<h3>${count(next)} text checks passed</h3>
-    <p class="muted">The copied input passed ${count(start)} of the same checks.</p>
-    ${text.trim() === pack.example.trim() ? '<p class="try-warn">This repeats the input. Write a reply to the task even if all the words match.</p>' : ""}
+  const copied = text.trim() === pack.example.trim();
+  return `<h3>${copied ? "Write a reply first" : `${count(next)} text checks passed`}</h3>
+    <p class="muted">The copied input passed ${count(start)} text checks.</p>
+    ${copied ? '<p class="try-warn">Replace the input with your own answer or choose <strong>Load sample reply</strong>.</p>' : ""}
     ${recordWarning(text)}
     ${idWarning(pack.example, text)}
-    ${text.trim() === pack.example.trim() ? "" : sentenceWarning(pack, pack.task, text)}
+    ${copied ? "" : sentenceWarning(pack, pack.task, text)}
     <ul class="a4-lab-checks">${next.map(({ passed, kind }) =>
       `<li><span class="${passed ? "a4-met" : "a4-miss"}">${icon(passed ? "check" : "restart", { size: 16 })}${passed ? "Pass" : "Miss"}</span>
         <div><strong>${esc(replyRuleLabels[kind])}</strong>${ruleText(kind, pack.rules[kind], "span")}</div></li>`).join("")}
@@ -36,7 +37,7 @@ export function practiceResult(pack, text, match) {
 
 function labFields(pack) {
   return `<div class="a4-lab-editor">
-    <h3>${esc(pack.task)}</h3><p class="muted">${esc(pack.never)}</p>
+    <h3 id="labTask" tabindex="-1">${esc(pack.task)}</h3><p class="muted">${esc(pack.never)}</p>
     <h4>Fictional input</h4><p class="a4-quote">${esc(pack.example)}</p>
     <label for="labText">Your reply</label>
     <textarea id="labText" maxlength="8192" rows="3" aria-describedby="labHelp" autocomplete="off" spellcheck="false">${esc(pack.example)}</textarea>
@@ -49,6 +50,7 @@ function labFields(pack) {
 }
 
 export async function mountPractice(root, requested) {
+  let task;
   try {
     const [{ examples }, { matchReplyRules }] = await Promise.all([import("./a4Examples.js"), import("./a4LocalChecks.js")]);
     if (!root.isConnected) return;
@@ -74,9 +76,12 @@ export async function mountPractice(root, requested) {
     };
     select.addEventListener("change", edit);
     edit();
+    if (requested === chosen.id) task = field("labTask");
   } catch {
     root.textContent = "The practice examples could not load. Reopen the demo to try again.";
   } finally {
     root.removeAttribute("aria-busy");
   }
+  // A specific pack link should land on the task. Leave any focus chosen during loading alone.
+  if (task && document.activeElement === document.body && !document.hidden && !location.hash) task.focus();
 }
