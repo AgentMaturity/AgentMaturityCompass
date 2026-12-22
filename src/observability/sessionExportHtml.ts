@@ -164,6 +164,11 @@ ${notice === null ? "" : `<p class="warn">Workspace note at export time (unsigne
 `;
 }
 
+/** Every page AMC has ever written for this document, today's first. A new look is added in front; none is taken out. */
+export function sessionExportRenderings(doc: SessionExportDocument): readonly string[] {
+  return [renderWith(doc, VIEWER_SCRIPT, STYLE), renderWith(doc, LEGACY_VIEWER_SCRIPT, LEGACY_STYLE)];
+}
+
 export function renderSessionExportHtml(doc: SessionExportDocument): string {
   return renderWith(doc, VIEWER_SCRIPT, STYLE);
 }
@@ -184,7 +189,7 @@ export function extractSessionExportJson(html: string): ExtractedSessionExport {
   let doc: unknown;
   try { doc = JSON.parse(html.slice(start + open.length, end)); } catch { return { doc: null, error: "the embedded session export is not valid JSON" }; }
   if (!doc || typeof doc !== "object" || typeof (doc as { sessionId?: unknown }).sessionId !== "string") return { doc: null, error: "the embedded JSON is not a session export document" };
-  if (renderSessionExportHtml(doc as SessionExportDocument) !== html && renderWith(doc as SessionExportDocument, LEGACY_VIEWER_SCRIPT, LEGACY_STYLE) !== html) {
+  if (!sessionExportRenderings(doc as SessionExportDocument).includes(html)) {
     return { doc: null, error: "the file is not the canonical rendering of its embedded document: it was edited or carries extra content" };
   }
   return { doc, error: null };
