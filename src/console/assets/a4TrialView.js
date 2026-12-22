@@ -3,7 +3,7 @@ import { replyText, singleTurn, retestComparison, verifiedTask } from "./a4Retes
 export { replyText };
 import { inputGuide, projectControls, ruleDownload, secondExample } from "./a4Drafts.js";
 import { matchIndustryPacks } from "./industrySearch.js";
-import { checkerGuide, desktopCheckLink, desktopPreview, esc, referenceLink, windowsPreview } from "./a4Html.js";
+import { checkerGuide, desktopCheckLink, desktopPreview, esc, expandedRunIds, referenceLink, runLink, runTag, windowsPreview } from "./a4Html.js";
 import { comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { recordWarning } from "./a4RecordHint.js";
 import { idWarning } from "./a4InputIds.js";
@@ -189,9 +189,9 @@ function reviewedPlan(approval) {
   </dl></details>`;
 }
 
-function previousRuns(project, previous) {
+function previousRuns(project, previous, expanded = expandedRunIds(previous)) {
   return previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
-    `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : "";
+    `<li>${runLink(project, task, expanded, task.provider === "stub" ? "Sample reply" : modelName(task))}</li>`).join("")}</ul></details>` : "";
 }
 
 export function connect(project, config, selection, draft, previous, suggestion, pair) {
@@ -315,8 +315,8 @@ export function review(project, data, checks) {
     ${actions(sample ? "Run sample" : data.provider === "ondevice" ? "Run on this Mac" : "Send and run once")}</div></div></form>`, project);
 }
 
-export function waiting(project, task, message) {
-  return frame(4, "Recording your run", `<div class="try-note"><h3>${esc(project.name)}</h3><p role="status">${esc(message)}</p>
+export function waiting(project, task, message, fullId = false) {
+  return frame(4, "Recording your run", `<div class="try-note"><h3>${esc(project.name)}</h3>${task ? runTag(task, fullId) : ""}<p role="status">${esc(message)}</p>
     <p>${limit}</p>${task && ["running", "starting"].includes(task.state) ? btn("Cancel run", "cancel", true) : ""}
     </div>`, project);
 }
@@ -378,6 +378,7 @@ export function checkablePastRun(project, poll) {
 export function pastPack(project, runs, poll, catalog = "changed", report) {
   const { id, version } = project.industryPack ?? {};
   const previous = runs.filter(item => belongsToPack(project, item));
+  const expanded = expandedRunIds(previous);
   const task = poll?.task;
   const full = task && belongsToPack(project, task);
   const ready = full && task.state === "closed" && task.history?.status === "authenticated" &&
@@ -395,9 +396,9 @@ export function pastPack(project, runs, poll, catalog = "changed", report) {
       ${project.deployedReleaseId ? "This project has a recorded release." : ""}
       ${catalog !== "current" ? `This pack changed. You’re reading earlier runs from ${esc(id)} · ${esc(version)}. Previous approvals stay with the original project.` : ""}
       ${project.deployedReleaseId || catalog === "current" ? "Return to the project to test this agent in a separate task." : "Start a new example to use the current rules."}</p>
-    ${previous.length ? previousRuns(project, previous) : "<p>No earlier runs were listed for this version.</p>"}
+    ${previous.length ? previousRuns(project, previous, expanded) : "<p>No earlier runs were listed for this version.</p>"}
     ${poll && !full ? '<p role="alert">This run does not match the saved project and pack.</p>' : ""}
-    ${full ? `<div id="trialResult"><h3>${sample ? "Sample reply" : "Recorded reply"}</h3>
+    ${full ? `<div id="trialResult">${runTag(task, expanded.has(task.taskId))}<h3>${sample ? "Sample reply" : "Recorded reply"}</h3>
       ${output ? `<div class="try-text">${reviewText(output)}</div>` : "<p>A complete authenticated reply is unavailable. Check the full record.</p>"}
       ${output && !sample && !task.trial.practice ? recordWarning(output, verified) + idWarning(originalExample(poll.events), output) : ""}
       <p><a href="${linked(project, task)}">Open full task record</a></p>
@@ -420,7 +421,7 @@ export function result(project, task, events, details) {
   const approval = task.trial?.approvedPlan;
   if (approval && !task.sessionId && task.state === "failed") {
     const pending = task.pendingExampleStart;
-    return frame(4, pending ? "The start is still pending" : "The example did not start", `<div id="trialResult">
+    return frame(4, pending ? "The start is still pending" : "The example did not start", `<div id="trialResult">${runTag(task, details.fullId)}
       <p>${pending ? "Studio saved the request. No model session was attached at the last check. If the start was interrupted, cancel it before trying again."
         : "No model session was attached. Studio will not retry this request."}</p>
       ${task.error ? `<p>${esc(task.error)}</p>` : ""}
@@ -459,7 +460,7 @@ export function result(project, task, events, details) {
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     warning ? "The reply may contain an AMC evidence ID" : !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
-    <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus, retest) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
+    <div id="trialResult">${runTag(task, details.fullId)}${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus, retest) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This copy shows what AMC recorded. Connect a model to try the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${reviewText(output)}</div></details>` :

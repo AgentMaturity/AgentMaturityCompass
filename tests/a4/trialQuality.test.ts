@@ -93,6 +93,15 @@ test("an approved local example is optional, fixed to the reviewed model and vis
     { example: "Example 4", provider: "ondevice" }, { job: "Check a fictional invoice" }, [], {}, undefined);
   expect(form).toContain("Review this run");
   expect(form).toContain(approval.registrySha256);
+  const sameTime = ["a", "b"].map(hex => ({ taskId: hex.repeat(64), createdAt: 1700000000000, provider: "ondevice",
+    model, trial: { projectId: project.projectId, approvedPlan: approval } }));
+  const otherPlan = { ...sameTime[0], taskId: "c".repeat(64), trial: { projectId: project.projectId,
+    approvedPlan: { ...approval, entrySha256: "4".repeat(64) } } };
+  const history = connect(project, {}, {}, {}, [...sameTime, otherPlan], {}, undefined);
+  expect(history).toContain("Previous runs (2)");
+  expect(history).toContain("Run aaaaaaaa");
+  expect(history).toContain("Run bbbbbbbb");
+  expect(history).not.toContain(otherPlan.taskId);
   const pending = { taskId: "b".repeat(64), state: "failed", sessionId: null, pendingExampleStart: true,
     trial: { projectId: project.projectId, approvedPlan: { ...approval, entrySha256: "4".repeat(64) } } };
   const recovery = connect(project, {}, {}, {}, [pending], {}, undefined);
@@ -491,6 +500,28 @@ test("a saved check can fail on an identical request without proving the model c
   const unmatched = comparisonPanel({ projectId: "review" }, comparison);
   expect(unmatched).toContain("Exact comparison unavailable");
   expect(unmatched).not.toMatch(/same request|previously passing check failed|Both replies passed/);
+});
+
+test("a matched run stays recognizable on the connection and shortcut screens even when short IDs coincide", async () => {
+  const { result } = await import("../../src/console/assets/a4TrialView.js");
+  const project = { name: "Letters", projectId: "desk", agentId: "agent" };
+  const tasks = ["a", "b"].map(last => ({ taskId: "c".repeat(63) + last, provider: "openai", model: "test <img>",
+    agentId: "agent", createdAt: 1700000000000, state: "running", trial: { projectId: "desk", repeatOf: "first" } }));
+  const connectHtml = connect(project, { providers: [{ id: "stub" }] }, { provider: "stub", example: "A note" },
+    draftFor(general), tasks, {}, undefined);
+  expect(connectHtml).toContain("test &lt;img&gt;");
+  expect(connectHtml).not.toContain("<img>");
+  const read = vi.fn();
+  const repeatHtml = await recentRunsHtml(project, "first", tasks, read);
+  expect(read).not.toHaveBeenCalled();
+  for (const row of tasks) {
+    const { taskId } = row;
+    for (const html of [connectHtml, repeatHtml]) {
+      expect(html).toContain(`&amp;task=${taskId}&amp;fullId=1"><span class="try-run-id">Run ${taskId}</span>`);
+    }
+    const reopened = result(project, row, [], { draft: draftFor(general), latest: project, fullId: true });
+    expect(reopened).toContain("Run " + taskId);
+  }
 });
 
 test("a saved task reports the latest five attempts, including missing or unfinished records", async () => {

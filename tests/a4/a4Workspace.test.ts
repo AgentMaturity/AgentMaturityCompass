@@ -28,6 +28,19 @@ test("a changed pack keeps an authenticated earlier reply and its evidence avail
   expect(html).not.toMatch(/<form|<saved>|data-trial="(?:again|repeat|verify|accept|revise|run)"|data-review-draft/);
 });
 
+test("earlier runs with the same timestamp keep distinct names and point back to their own replies", () => {
+  const other = { ...task, taskId: "a".repeat(64) };
+  const html = trial.pastPack(project, [other, task], { task, events });
+  for (const row of [task, other]) {
+    const link = html.split("&amp;task=" + row.taskId + '"')[1]?.split("</a>")[0];
+    expect(link).toContain("Run " + row.taskId.slice(0, 8));
+    expect(link).toContain("Sample reply");
+    expect(link).toContain(new Date(row.createdAt).toLocaleString());
+  }
+  expect(html.split('id="trialResult"')[1]).toContain("Run eeeeeeee");
+  expect(html.split('id="trialResult"')[1]).not.toContain("Run aaaaaaaa");
+});
+
 test("earlier records stay scoped to the exact project, agent and historical pack", () => {
   for (const other of [
     { ...task, agentId: "another" },

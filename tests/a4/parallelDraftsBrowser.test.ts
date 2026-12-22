@@ -165,6 +165,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await click("Review both drafts");
       await click("Make two drafts");
       await check(page.locator("#tryHeading")).toHaveText("Check both drafts", { timeout: 150_000 });
+      const runLabels = page.locator(".try-forge .try-run-id");
+      await check(runLabels).toHaveCount(2);
+      const drafts = await runLabels.allInnerTexts();
+      expect(new Set(drafts).size).toBe(2);
       await page.getByText("What should change?", { exact: true }).click({ timeout: 5_000 });
       await check(page.locator(".try-forge")).toContainText("Flag B for review");
       await check(page.locator(".try-forge")).toContainText("Flag A for review");
@@ -195,6 +199,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       await previous.locator("summary").click({ timeout: 15_000 });
       const links = await previous.locator("a").evaluateAll(rows => rows.map(row => (row as HTMLAnchorElement).href));
       expect(links).toHaveLength(2);
+      const ids = links.map(link => new URL(link).searchParams.get("task")!);
+      const shared = ids[0]!.slice(0, 8) === ids[1]!.slice(0, 8);
+      for (const [index, id] of ids.entries()) {
+        const run = "Run " + (shared ? id : id.slice(0, 8));
+        expect(drafts).toContain(run);
+        await check(previous.locator("a").nth(index)).toHaveAccessibleName(new RegExp(run));
+      }
       const hints: string[] = [];
       let failedNote = false;
       await page.route(url => url.pathname.endsWith("/comments") && url.searchParams.get("card")?.startsWith("trial-") === true,
@@ -203,7 +214,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
           return route.fulfill({ status: 200, contentType: "application/json", body: "{" });
         }, { times: 1 });
       for (const [index, link] of links.entries()) {
-        await page.goto(link);
+        if (!index) {
+          const first = previous.locator("a").first();
+          await first.focus();
+          await check(first).toBeFocused();
+          await first.press("Enter");
+          await check(page).toHaveURL(link);
+        } else await page.goto(link);
         const panel = page.locator("#trialResult .try-assess:not(#replyChecks)");
         await check(panel).toBeVisible({ timeout: 30_000 });
         if (!model) {
@@ -237,6 +254,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
         const hint = (await panel.locator("p").first().textContent()) || "";
         hints.push(hint);
         const isSecond = hint.startsWith("Flag A for review");
+        await check(page.locator("#trialResult .try-run-id")).toHaveText(drafts[isSecond ? 1 : 0]!);
         const result = page.locator("#trialResult #replyChecks");
         if (!checks || (isSecond && checks === "first")) await check(result).toHaveCount(0);
         else await check(result).toContainText("text rules passed", { timeout: 30_000 });
@@ -246,6 +264,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       }
       expect(hints.sort()).toEqual(["Flag A for review. A missing reference does not tell you whether consent was given.",
         "Flag B for review without assuming consent was denied."]);
+      if (!model) {
+        // Exercise the expanded link format without waiting for two random task IDs to share a prefix.
+        const expanded = new URL(links[0]!);
+        expanded.searchParams.set("fullId", "1");
+        await page.goto(expanded.href);
+        await check(page.locator("#trialResult .try-run-id")).toHaveText("Run " + expanded.searchParams.get("task"), { timeout: 30_000 });
+        await shot("05-full-id");
+      }
       expect(sent).toEqual(["review", "review", "run"]);
       expect(errors, JSON.stringify(requests)).toEqual([]);
       return;

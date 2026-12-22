@@ -1,4 +1,4 @@
-// Small HTML helpers the A4 console renderers share, moved unchanged from a4View.js (the a4-plain split).
+// Small HTML helpers shared by the A4 console renderers.
 
 /** Navigation only. Both Home and Find go through the same review path for a given pack. */
 export function packStartHref(packId, demo, owner) {
@@ -10,6 +10,33 @@ export function packStartHref(packId, demo, owner) {
 export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+const runPrefix = id => typeof id === "string" && /^[0-9a-f]{64}$/.test(id) ? id.slice(0, 8) : "";
+
+// Check the visible list once. Archived projects can include many runs.
+export function expandedRunIds(rows) {
+  const first = new Map(), expanded = new Set();
+  for (const { taskId } of rows) {
+    const prefix = runPrefix(taskId);
+    if (!prefix) continue;
+    if (!first.has(prefix)) first.set(prefix, taskId);
+    else if (first.get(prefix) !== taskId) expanded.add(first.get(prefix)).add(taskId);
+  }
+  return expanded;
+}
+
+// A display hint only. Links and verification always use the complete task ID.
+export function runTag({ taskId }, fullId = false) {
+  const short = runPrefix(taskId);
+  return short ? `<span class="try-run-id">Run ${fullId ? taskId : short}</span>` : "";
+}
+
+export function runLink(project, task, expanded, model = "") {
+  const fullId = expanded.has(task.taskId);
+  const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
+  const parts = [runTag(task, fullId), esc(model), esc(new Date(task.createdAt).toLocaleString())];
+  return `<a href="${link}${fullId ? "&amp;fullId=1" : ""}">${parts.filter(Boolean).join(" · ")}</a>`;
 }
 
 export const desktopPreview = () => !!globalThis.navigator?.userAgent?.includes("AMCStudio/1");

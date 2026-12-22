@@ -1,4 +1,4 @@
-import { esc } from "./a4Html.js";
+import { esc, expandedRunIds, runLink } from "./a4Html.js";
 import { activeDraft } from "./a4Who.js";
 import { previewReplyRules, replyRuleLabels, textRuleNames } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
@@ -174,6 +174,7 @@ export async function recentRunsHtml(project, source, tasks, read, readNotes) {
     row.trial?.projectId === project.projectId && row.trial.repeatOf === source)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
   if (!runs.length) return "<p>No repeats found for this shortcut. Archived runs are outside this check.</p>";
+  const expanded = expandedRunIds(runs);
   const rows = [];
   let passed = 0, failed = 0, met = 0, revise = 0, conflicts = 0;
   for (const task of runs) {
@@ -193,8 +194,7 @@ export async function recentRunsHtml(project, source, tasks, read, readNotes) {
         owner = "Owner marked “Needs changes”";
       } else owner = note === "none" ? "No owner assessment" : "Assessment unavailable";
     }
-    const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
-    rows.push(`<li><a href="${link}">${esc(new Date(task.createdAt).toLocaleString())}</a>
+    rows.push(`<li>${runLink(project, task, expanded)}
       <strong${result.passed === false ? ' class="try-warn"' : ""}>${label}</strong>
       ${owner ? `<span>${esc(owner)}</span>` : ""}
       <span>${esc(result.detail)}</span></li>`);

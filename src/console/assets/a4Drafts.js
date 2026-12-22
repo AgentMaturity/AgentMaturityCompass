@@ -1,4 +1,4 @@
-import { desktopCheckLink, desktopPreview, esc } from "./a4Html.js";
+import { desktopCheckLink, desktopPreview, esc, expandedRunIds, runTag } from "./a4Html.js";
 import { recordWarning } from "./a4RecordHint.js";
 import { idWarning } from "./a4InputIds.js";
 import { sentenceWarning } from "./a4SentenceHint.js";
@@ -143,8 +143,11 @@ export function secondExample(pair, draftZip = false) {
 }
 
 const button = (label, action, secondary = false) => `<button type="button" data-trial="${action}"${secondary ? ' class="secondary"' : ""}>${label}</button>`;
-const columns = (rows, content, after = () => "") => `<div class="try-columns">${rows.map((row, i) => `<section><h3>Draft ${i + 1}</h3>
-  <div class="try-text" dir="auto">${esc(content(row, i))}</div>${after(row, i)}</section>`).join("")}</div>`;
+function columns(rows, content, after = () => "") {
+  const expanded = expandedRunIds(rows);
+  return `<div class="try-columns">${rows.map((row, i) => `<section><h3>Draft ${i + 1}</h3>
+    ${runTag(row, expanded.has(row.taskId))}<div class="try-text" dir="auto">${esc(content(row, i))}</div>${after(row, i)}</section>`).join("")}</div>`;
+}
 
 export function reviewPair(data, inputs) {
   const codex = data.provider === "codex";

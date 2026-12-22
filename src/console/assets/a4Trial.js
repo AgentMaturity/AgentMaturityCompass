@@ -511,6 +511,7 @@ export async function mountTrial(session) {
   }
   async function follow(id, verify) {
     const generation = ++pollGeneration;
+    const fullId = params.get("task") === id && params.get("fullId") === "1";
     const current = () => generation === pollGeneration && editorActive();
     draw(4, view.waiting(project, null, "Checking the recorded task…"));
     const deadline = Date.now() + 155_000;
@@ -524,7 +525,7 @@ export async function mountTrial(session) {
           throw new Error("This run belongs to another project.");
         if (!["starting", "running", "cancel-requested", "verifying"].includes(task.state)) break;
         if (Date.now() > deadline) throw new Error("This run is taking longer than expected. Reopen the saved task to check it.");
-        if (!root.querySelector('[data-trial="cancel"]')) draw(4, view.waiting(project, task, "Waiting for a reply…"), false);
+        if (!root.querySelector('[data-trial="cancel"]')) draw(4, view.waiting(project, task, "Waiting for a reply…", fullId), false);
         await new Promise(done => setTimeout(done, 800));
       }
       if (verify && task.sessionId && (task.state === "idle" || (task.state === "closed" && (verify === "again" || task.verification === "not-verified")))) {
@@ -549,7 +550,7 @@ export async function mountTrial(session) {
         if (!current()) return;
         candidate = retainCase(project, task, poll.events, { ...details, report: signed });
         const earlier = tuning?.nextTask === id ? tuning.before : undefined;
-        draw(4, view.result(project, task, poll.events, { ...details, report: signed, retest: candidate, earlier }), focus);
+        draw(4, view.result(project, task, poll.events, { ...details, report: signed, retest: candidate, earlier, fullId }), focus);
         const button = el("trialReplyFile");
         if (button) displayedReplies.set(button, view.replyText(poll.events));
         mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
