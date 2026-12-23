@@ -17,7 +17,7 @@
   - It is wrapped in a DSSE envelope and a key-based Sigstore bundle v0.3, signed with the workspace's `artifact-seal` key. No network is needed.
   - Its subjects are the AIBOM and `run.json` by SHA-256. Its claim kind is the run's own seal-checked claim (`observed` or `self_reported`).
   - Synthetic example evidence is refused (`SYNTHETIC_NOT_ATTESTABLE`). Only a key admitted for `independent-attestation` may state `independently_reviewed`.
-  - A signature proves who issued the statement and that it is unchanged, not that the statement is true. A workspace key is a local audit trail until a verifier pins it in a trust list.
+  - A signature shows who issued the statement and that it is unchanged, not that the statement is true. A workspace key is a local audit trail until a verifier pins it in a trust list.
 - The standalone verifier `amc-verify` reads a new artifact kind, `dsse-intoto`, with six new normative fixtures (`spec/fixtures/v1/dsse-*`):
   - the DSSE signature over the PAE, by a key the trust lists admit for `artifact-seal`;
   - the payload type and the statement shape;

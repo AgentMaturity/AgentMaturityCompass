@@ -8,6 +8,6 @@ Studio operators can author typed rubrics, preview prompt candidates and export 
 
 Workspace owners can compare signed candidate packets directly in Studio. The page uses the same verifier as the CLI and shows unavailable attempts, interval assumptions and gate refusals.
 
-freeze-exception: SH-OBS — the requested observability workflow needs operator commands for scoped setup, investigation, review, deterministic evaluation, dataset and price revisions, monitored outcomes, and local qualification.
+freeze-exception: SH-OBS - the requested observability workflow needs operator commands for scoped setup, investigation, review, deterministic evaluation, dataset and price revisions, monitored outcomes, and local qualification.
 
-freeze-exception: SH-TRUST — expose the historical experiment policy receipt and its independent verifier through the experiment CLI.
+freeze-exception: SH-TRUST - expose the historical experiment policy receipt and its independent verifier through the experiment CLI.

@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Add the infrastructure of the adversarial unauthorized-effects suite (P1-48):
+Add the infrastructure of the adversarial unauthorized-effects suite:
 32 attack tasks across eight classes, a deterministic generator of 25 distinct
 seeded variants per task, an external observer that imports nothing from AMC and
 watches real filesystem, network, model-gateway and git effects with a positive

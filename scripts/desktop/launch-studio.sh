@@ -1,5 +1,5 @@
 #!/bin/sh
-# Agent Maturity Compass Studio launcher: launch-studio.sh [info|workspace|account|demo|stop] (default demo).
+# AMC launcher: launch-studio.sh [info|workspace|account|demo|stop] (default demo).
 # The macOS app runs it and reads the KEY=value lines it prints on stdout; on Linux amc-studio.sh runs it in a terminal.
 # Lines: AMC_STATUS (progress), AMC_ERROR (why it stopped), AMC_INSTANCE (pid and start time for Quit),
 # AMC_STUDIO_URL, AMC_SESSION (the owner's console session cookie, macOS only), AMC_TITLE, AMC_STARTED,
@@ -47,7 +47,7 @@ if [ "$STUDIO_OS" = mac ]; then
   fi
 else
   MACHINE="this computer"
-  AGAIN="start Agent Maturity Compass Studio again"
+  AGAIN="start AMC again"
   SUPPORT_DEFAULT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-maturity-compass"
   LOG_DIR="$SUPPORT_DEFAULT/Logs"
 fi
@@ -644,7 +644,7 @@ sign_in() {
 
 create_owner_at_terminal() {
   if ! (: </dev/tty) 2>/dev/null; then
-    fail "Your workspace needs an owner account, and AMC asks for its password in a terminal. Open Agent Maturity Compass Studio from your applications menu, or run amc-studio.sh in a terminal."
+    fail "Your workspace needs an owner account, and AMC asks for its password in a terminal. Open AMC from your applications menu, or run amc-studio.sh in a terminal."
   fi
   CONSOLE_USER=$(console_user_name)
   say "AMC_STATUS=Create the owner account you will sign in with ($CONSOLE_USER). AMC asks for its password now."

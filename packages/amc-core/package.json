@@ -1,6 +1,6 @@
 {
   "name": "@amc/core",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "AMC composition kernel: boot, declarative composition, signed config.",

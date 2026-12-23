@@ -47,7 +47,9 @@ function addedCommit(root) {
 /** The `## <version>` section the pending changesets give, inserted before the newest release heading. */
 function applyChangesets(root, version, changesets, commitOf) {
   const path = join(root, "CHANGELOG.md");
-  const changelog = readFileSync(path, "utf8");
+  // A marked source summary joins the generated groups. Still refuse an interrupted version run.
+  const prefix = `## ${version}\n\n<!-- pending changesets -->\n\n`;
+  const changelog = readFileSync(path, "utf8").replace(prefix, "");
   if (new RegExp(`^## \\[?${version.replaceAll(".", "\\.")}\\b`, "m").test(changelog)) {
     throw new Error(`CHANGELOG.md already has ## ${version} while changesets are pending; restore it from git and rerun`);
   }
@@ -55,7 +57,7 @@ function applyChangesets(root, version, changesets, commitOf) {
     .filter(([, members]) => members.length > 0)
     .map(([title, members]) => `### ${title}\n\n${members.map((changeset) => changelogEntry(changeset.body, commitOf(changeset.slug))).join("\n")}\n`);
   const section = `## ${version}\n\n${groups.join("\n")}\n`;
-  const at = changelog.search(/^## /m);
+  const at = changelog.search(/^##(?:#)? /m);
   writeFileSync(path, at < 0 ? `${changelog.trimEnd()}\n\n${section}` : `${changelog.slice(0, at)}${section}${changelog.slice(at)}`);
   rewrite(root, "package.json", (text) => text.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`));
   for (const changeset of changesets) unlinkSync(join(root, ".changeset", `${changeset.slug}.md`));
@@ -160,7 +162,7 @@ export function prepareRelease({ root = process.cwd(), version, versionOnly = fa
     log(`CHANGELOG.md: folded never-published ${fold.versions.join(", ")} into ${target}.`);
   }
   const listed = [...readFileSync(join(root, "CHANGELOG.md"), "utf8").matchAll(/^## \[?(\d+\.\d+\.\d+)/gm)].map((match) => match[1]);
-  rewrite(root, "website/changelog.html", (page) => dropUnlistedPageEntries(page, listed));
+  rewrite(root, "website/changelog.html", (page) => dropUnlistedPageEntries(page, changesets.length ? listed.filter((v) => v !== target) : listed));
   // This is a private source build. Keep the published channels, dates and evidence as observed.
   rewrite(root, "website/publication-status.json", (text) => {
     const previous = JSON.parse(text);

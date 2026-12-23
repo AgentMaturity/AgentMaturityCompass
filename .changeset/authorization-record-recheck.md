@@ -2,7 +2,7 @@
 "agent-maturity-compass": major
 ---
 
-Security: a tool call is now bound to an authorization record and rechecked before it runs (P1-02, ADR 009).
+Security: a tool call is now bound to an authorization record and rechecked before it runs (ADR 009).
 
 - Every native tool call in an authorized class (every class except `READ_ONLY` and `WRITE_LOW`) carries an `amc.authorization-record/v1`. The tool pipeline binds it when the call enters, from the signed tools config, the workspace's policy files and AMC's clock, and rechecks it after the guards as the last step before the tool body. The recheck recomputes the argument and deployment digests, re-verifies each approval against the exact intent about to run, checks the signed freeze for the class, the record's expiry, the delegation scope and any lease, then consumes the approvals. Any failure denies at the new `authorization` stage with codes such as `binding_changed:amount`, `approval_consumed`, `policy_revision_changed` or `authority_store_unavailable`, and the tool never runs.
 - With `--approve-tools`, a call in an authorized class is approved under the tool's own signed action class, not the flag's class, and the approval binds its authorization intent (tool, adapter, class, normalized-argument digest, amount, recipient, destination, resource, deployment digest, workspace). The engine keeps that intent with the signed request. A changed amount, recipient, destination, resource, tool or signed policy after approval denies the call.

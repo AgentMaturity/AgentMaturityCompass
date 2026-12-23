@@ -64,7 +64,7 @@ amc agent-loop verify "$session" --json --expect-monitor "$pin"
 
 ### Install options
 
-These steps describe a development build. The command below installs the **public GitHub branch** for macOS or Linux. It may open an earlier project form. If you cannot find **Use this example**, check that you opened Studio directly as a local owner, that you can save changes, and that you entered through **Choose a task**. Then check the installed commit. The version number alone (1.2.0) cannot distinguish these builds. The published 1.1.1 release has no A4 Forge.
+These steps describe a development build. The command below installs the **public GitHub branch** for macOS or Linux. It may open an earlier project form. If you cannot find **Use this example**, check that you opened Studio directly as a local owner, that you can save changes, and that you entered through **Choose a task**. Then check the installed commit. The version number alone (2.0.0) cannot distinguish these builds. The published 1.1.1 release has no A4 Forge.
 
 Review the script and [installation options](INSTALL.md#option-b-from-github-development) first.
 

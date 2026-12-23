@@ -6,7 +6,7 @@ D-03 was decided on 2026-10-11 as option C: Helm, Compose, Railway and Vercel al
 
 | Part | Reference value | Where it is set |
 |---|---|---|
-| Chart | `deploy/helm/amc`, chart version 0.4.2, appVersion 1.2.0 | `deploy/helm/amc/Chart.yaml` |
+| Chart | `deploy/helm/amc`, chart version 0.4.2, appVersion 2.0.0 | `deploy/helm/amc/Chart.yaml` |
 | Image | `ghcr.io/agentmaturity/amc-studio@sha256:<release digest>` with `image.requireDigest=true` | Sid pins the digest at release (P0-35, P2-15). Kind runs use the containerd import digest from `scripts/deploy/kind-image-digest.mjs`. |
 | Kubernetes | kind node `kindest/node` v1.37.0 for kind runs; Sid records the D-03 cluster's version in its receipt | `qualification/<date>-P2-06/cluster/receipt.json` |
 | Replicas and strategy | 1 replica, `Recreate` (one SQLite writer on a `ReadWriteOnce` volume) | `templates/deployment.yaml` |

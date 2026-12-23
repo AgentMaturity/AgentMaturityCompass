@@ -329,7 +329,7 @@ test.skipIf(process.platform === "win32")("S-16: on Linux the launcher keeps its
   expect(added.status, added.stderr).toBe(0);
   const entry = readFileSync(join(data, "applications", "agent-maturity-compass-studio.desktop"), "utf8");
   expect(entry.split("\n")).toEqual(expect.arrayContaining([
-    "[Desktop Entry]", "Type=Application", "Name=Agent Maturity Compass Studio", `Exec="${app}/amc-studio.sh"`,
+    "[Desktop Entry]", "Type=Application", "Name=AMC", `Exec="${app}/amc-studio.sh"`,
     "Icon=agent-maturity-compass-studio", "Terminal=true"
   ]));
   for (const size of [48, 128, 256, 512]) {
@@ -372,10 +372,10 @@ test("S-15: the Windows launcher uses the app's ports, checks Node, starts your 
   expect(ps1).toContain("-RedirectStandardInput $In -RedirectStandardOutput $Out -RedirectStandardError $Err");
   // The Start menu shortcut goes through the .cmd file, whose pause keeps a problem's words on screen.
   const packager = readFileSync(resolve("scripts/package-desktop-installers.mjs"), "utf8");
-  expect(packager).toContain('const studioWindowsCmdName = "Agent Maturity Compass Studio.cmd";');
+  expect(packager).toContain('const studioWindowsCmdName = "Open AMC.cmd";');
   expect(packager).toContain("if errorlevel 1 (pause & exit /b 1)");
   expect(ps1).toContain("$Shortcut.TargetPath = $env:ComSpec");
-  expect(ps1).toContain('$Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Agent Maturity Compass Studio.cmd")`"`""');
+  expect(ps1).toContain('$Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Open AMC.cmd")`"`""');
   expect(ps1).not.toContain("powershell.exe");
   // Every placeholder is filled, and no step tells a launcher user to type amc unless amc is on PATH.
   expect(ps1).not.toMatch(/__AMC_[A-Z0-9_]+__/);

@@ -5,12 +5,12 @@ import { page, repo } from "./frame.mjs";
 import { ico } from "./icons.mjs";
 
 const jobs = [
-  ["Ask your first question","FIRST_FIVE_MINUTES","NATIVE_AGENT_WORKFLOW"],
-  ["Try a ChatGPT plan with Codex","SIGN_IN_WITH_CLAUDE_OR_CHATGPT","SIGN_IN_WITH_CLAUDE_OR_CHATGPT"],
+  ["Ask your first question","START_HERE","NATIVE_AGENT_WORKFLOW"],
+  ["Chat with your ChatGPT plan","SIGN_IN_WITH_CLAUDE_OR_CHATGPT","SIGN_IN_WITH_CLAUDE_OR_CHATGPT"],
   ["Connect an AI","CONNECT","CONNECTORS"],
   ["Bring skills from Claude Code or Codex","NATIVE_SKILLS#importing-from-claude-code-or-codex","NATIVE_SKILLS#importing-from-claude-code-or-codex"],
   ["Write a skill","NATIVE_SKILLS","NATIVE_SKILLS"],
-  ["Give an agent its first job","START_HERE","GETTING_STARTED"],
+  ["Give an agent its first job","A4_FORGE","GETTING_STARTED"],
   ["Decide what needs approval","APPROVALS","DUAL_CONTROL_APPROVALS"],
   ["Read a record","EVIDENCE_TRUST","EVIDENCE_TRUST"],
   ["Check it in your pipeline","CI_TEMPLATES","CLI_COMMAND_INVENTORY"]
@@ -52,7 +52,7 @@ export function guideIndex({ publicDocs, categories }) {
     return `<details class="sidebar-section"${index ? "" : " open"}><summary><h3>${escape(sentenceCase(name))} <span class="sidebar-count">${docs.length}</span></h3></summary>
 ${links.join("\n")}</details>`;
   }).join("\n");
-  const article = `<h1>What do you want to do?</h1><p class="sub">Choose a job. Follow it in the app or work with files and commands.</p>
+  const article = `<h1>What do you want to do?</h1><p class="sub">New to AMC? <a href="${link("START_HERE")}">Start here</a>. Follow a guide in the app or switch to files and commands.</p>
 <button hidden class="btn" id="o-mode">Show the same in files</button>
 <ol class="o-steps">${tasks}</ol>
 <p class="o-next-doc"><a href="../get.html">Get AMC</a> · <a href="../spec/index.html">Specification</a></p>`;

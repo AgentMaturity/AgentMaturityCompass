@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Skills work in every run, also in a browser chat. A skill in AMC's home works in the terminal, in the browser and in an editor once a person accepted exactly that version; until then it waits. AMC also shows the skills in `~/.agents/skills`, reads skill files as other programs write them, and lets the AI read the other files of a skill, but nothing outside its folder and no file that usually holds keys. The report of `amc import <folder> --skills-and-settings` refuses what the copy would refuse, for the same reason.

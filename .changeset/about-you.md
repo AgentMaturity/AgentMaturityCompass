@@ -8,4 +8,7 @@ The shell, `git.*`, `process.spawn` and hooks that AMC runs for an AI now set `A
 
 New routes under `/api/v1/about-you` for the signed-in person's own file. New commands `amc me`, `amc me add`, `amc me off` and `amc me forget`. `docs/ABOUT_YOU.md` says what AMC keeps and what deleting does.
 
-freeze-exception: SH-UI — `amc me`, `amc me add`, `amc me off` and `amc me forget`: a person at the terminal sees, changes and deletes the same lines as on the page
+freeze-exception: SH-UI - `amc me` Show what AMC keeps about you and gives to the AIs in your chats.
+freeze-exception: SH-UI - `amc me add` Keep one sentence about you, for every AI you chat with.
+freeze-exception: SH-UI - `amc me off` Switch one line off. amc me shows the numbers.
+freeze-exception: SH-UI - `amc me forget` Delete one line, or everything.

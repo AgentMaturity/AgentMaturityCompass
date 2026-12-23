@@ -2,7 +2,7 @@
 "agent-maturity-compass": major
 ---
 
-Closes six Layer 0 enforcement gaps that P1-14's executed tests found (P1-78). Existing flows now refuse in the cases below.
+Closes six Layer 0 enforcement gaps that executed tests found. Existing flows now refuse in the cases below.
 
 Calls that now refuse:
 

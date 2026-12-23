@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Answers over HTTP name AMC's files from the workspace folder.

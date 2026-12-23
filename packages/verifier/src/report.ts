@@ -8,7 +8,7 @@ import type { IssuerAdmission } from "./trust.js";
 
 export const VERIFIER_NAME = "amc-verify";
 /** Kept equal to package.json's version by tests/verifier/zeroDependency.test.ts; no file is read at run time. */
-export const VERIFIER_VERSION = "0.1.0";
+export const VERIFIER_VERSION = "2.0.0";
 
 type Reasons = { status: DimensionStatus; reasons: string[] };
 

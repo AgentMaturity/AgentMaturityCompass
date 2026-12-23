@@ -21,7 +21,7 @@ static BOOL AMCVerifiedBundle(void) {
 #ifdef AMC_PREVIEW
 static NSString * const AMCAppName = @"AMC Preview";
 #else
-static NSString * const AMCAppName = @"Agent Maturity Compass Studio";
+static NSString * const AMCAppName = @"AMC";
 #endif
 static NSString * const AMCWebDataDigestKey = @"AMCWebDataPackageDigest";
 static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AMC, 2 keep it running

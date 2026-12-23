@@ -1,7 +1,7 @@
 #!/bin/sh
-# Agent Maturity Compass Studio for Linux: sh amc-studio.sh [--demo | --stop | --add-to-menu]
+# AMC for Linux: sh amc-studio.sh [--demo | --stop | --add-to-menu]
 # Starts AMC Studio in your own workspace (or the view-only demo), then opens AMC in your browser.
-# --add-to-menu adds Agent Maturity Compass Studio, with its icon, to your applications menu.
+# --add-to-menu adds AMC, with its icon, to your applications menu.
 # Built and unit-tested on macOS only; not yet run on a Linux desktop (docs/DESKTOP_PACKAGES.md).
 set -eu
 
@@ -30,7 +30,7 @@ add_to_menu() {
   mkdir -p "$DATA_HOME/applications"
   ENTRY="$DATA_HOME/applications/$ICON_NAME.desktop"
   {
-    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Version=1.0' 'Name=Agent Maturity Compass Studio'
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Version=1.0' 'Name=AMC'
     printf '%s\n' 'Comment=Build, run and check AI agents for regulated work.'
     printf 'Exec="%s/amc-studio.sh"\n' "$HERE"
     printf 'Icon=%s\n' "$ICON_NAME"
@@ -38,7 +38,7 @@ add_to_menu() {
   } >"$ENTRY"
   chmod 644 "$ENTRY"
   if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true; fi
-  echo "Added Agent Maturity Compass Studio to your applications menu ($ENTRY)."
+  echo "Added AMC to your applications menu ($ENTRY)."
   echo "It starts AMC from this folder, so keep the folder where it is."
 }
 

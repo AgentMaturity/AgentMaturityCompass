@@ -426,7 +426,7 @@ function ruleReleaseNotes(root: string): string[] {
   const files = slugs.map(slug => join(root, ".changeset", slug + ".md"));
   const notes = readFileSync(join(root, "docs/releases/2.0.0.md"), "utf8").split(/\r?\n/);
   const summaries = slugs.map(slug => {
-    const tag = " (`" + slug + "`)";
+    const tag = " <!-- (`" + slug + "`) -->";
     const matches = notes.filter(line => line.startsWith("- ") && line.endsWith(tag));
     expect(matches, slug).toHaveLength(1);
     const summary = matches[0]!.slice(2, -tag.length);
@@ -447,7 +447,7 @@ function ruleReleaseNotes(root: string): string[] {
 describe("the wording guard over the documents", () => {
   it.each(["draft", "versioned"])("checks the full %s entries in a CRLF checkout", state => {
     const names = ["hl01-rule-targets", "hl03-rules-propose", "hl04-rule-target-log"];
-    const lines = names.map((name, i) => "- Summary " + i + ". (`" + name + "`)");
+    const lines = names.map((name, i) => "- Summary " + i + ". <!-- (`" + name + "`) -->");
     mkdirSync(join(home, "docs/releases"), { recursive: true });
     writeFileSync(join(home, "docs/releases/2.0.0.md"), lines.join("\r\n") + "\r\n");
     const entries = names.map((_, i) => "Summary " + i + ".\r\n\r\n  Detail " + i + ".");

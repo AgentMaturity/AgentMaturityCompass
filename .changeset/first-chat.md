@@ -2,6 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Start a local chat with `amc`, use `amc chat` in a terminal, and make an account later with `amc account`. A private link opens only the local chat and its limited controls.
+Start a local chat with `amc`, use `amc chat` in a terminal, and make an account later with `amc account`. Press Enter to continue in `amc account`. A private link opens only the local chat and its limited controls.
 
-freeze-exception: LIVE-UX — the first minute, ordered by the owner on 23 December 2026. Chat for everybody adds two commands, chat and account.
+freeze-exception: LIVE-UX - `amc chat` Ask an AI a question and continue the chat here.
+freeze-exception: LIVE-UX - `amc account` Make your account and keep your chats on this computer.

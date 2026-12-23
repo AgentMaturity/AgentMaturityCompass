@@ -17,7 +17,7 @@ describe("desktop app packaging and visual identity", () => {
     const script = desktopSources();
 
     expect(script).toContain("writeMacStudioApp");
-    expect(script).toContain("Agent Maturity Compass Studio.app");
+    expect(script).toContain("AMC.app");
     expect(script).toContain("CFBundleIdentifier");
     expect(script).toContain("co.agentmaturity.studio");
     expect(script).toContain("NSAllowsLocalNetworking");
@@ -57,7 +57,7 @@ describe("desktop app packaging and visual identity", () => {
     expect(script).not.toContain('up --demo --no-open >>"$LOG_FILE" 2>&1 || true');
     expect(script).not.toContain("open \\\"http://127.0.0.1:3212/w/demo/console/\\\"");
     expect(script).toContain("writeWindowsStudioApp");
-    expect(script).toContain("Agent Maturity Compass Studio.cmd");
+    expect(script).toContain("Open AMC.cmd");
     // The launchers open the console on the port Studio bound (state.json apiPort), not an assumed 3212.
     expect(script).not.toContain("http://127.0.0.1:3212/");
     expect(script).toContain('$Url = "http://127.0.0.1:$(Get-StudioPort $DemoDir $env:AMC_HOST_PORT)/w/demo/console/"');
@@ -118,16 +118,16 @@ describe("desktop app packaging and visual identity", () => {
   test("desktop verifier checks app launcher files inside platform archives", () => {
     const verifier = read("scripts/verify-desktop-installers.mjs");
 
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/Info.plist");
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/MacOS/Agent Maturity Compass Studio");
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/Resources/launch-studio.sh");
-    expect(verifier).toContain("Agent Maturity Compass Studio.ps1");
-    expect(verifier).toContain("Agent Maturity Compass Studio.cmd");
+    expect(verifier).toContain("AMC.app/Contents/Info.plist");
+    expect(verifier).toContain("AMC.app/Contents/MacOS/AMC");
+    expect(verifier).toContain("AMC.app/Contents/Resources/launch-studio.sh");
+    expect(verifier).toContain("Open AMC.ps1");
+    expect(verifier).toContain("Open AMC.cmd");
     expect(verifier).toContain("appLaunchers");
     expect(verifier).toContain("nested npm tarball hash mismatch");
     expect(verifier).toContain("installer does not pin the nested npm tarball hash");
     expect(verifier).toContain("${appResources}/agent-maturity-compass-${manifest.packageVersion}.tgz");
-    expect(verifier).toContain("[`${base}/Agent Maturity Compass Studio.ps1`]");
+    expect(verifier).toContain("[`${base}/Open AMC.ps1`]");
     expect(verifier).toContain("does not pin the nested npm tarball hash`);");
     // An upgrade stops the previous Studio only when that pid's command line is the Studio daemon (round 2).
     expect(verifier).toMatch(/if \(!launcher\.includes\("_studio-daemon"\)\)/);
@@ -205,7 +205,8 @@ describe("desktop app packaging and visual identity", () => {
     const website = read("website/index.html");
 
     for (const content of [desktopDocs, installDocs, readme, website]) {
-      expect(content).toContain("Agent Maturity Compass Studio");
+      expect(content).toContain("AMC");
+      expect(content).not.toContain("Agent Maturity Compass Studio");
       expect(content).toContain("macOS");
       expect(content).toContain("Windows");
     }

@@ -11,4 +11,4 @@ Experimental applicability compiler. `amc catalog compile --profile <file> [--pr
 - The plan digest is signed with the new `CONTROL_PLAN` signing kind (added to the trust config's sign kinds). Signing is blocked in agent mode. With `--previous`, the earlier plan must verify against this workspace's auditor keys and belong to the same profile, and every weakening against it is listed; every reviewer exception the plan applies is listed too, with or without `--previous`. Any listed item refuses the signing unless `--allow-weakening` is given after review. Checked against the workspace's own keys, the signature is a local audit trail: it shows who signed the plan, not that the plan is right.
 - Output: `plan.json`, `plan.sig.json`, `plan.diff.md` and `catalog.lock.json`, by default under `amc-control-plans/<profileId>/<first 12 hex of the digest>/`. `--lock` refuses a catalog that differs from the lockfile. Exit codes: 0 ready, 2 blocked, 1 error or refusal.
 
-freeze-exception: P1-10 — amc catalog compile
+freeze-exception: P1-10 - amc catalog compile

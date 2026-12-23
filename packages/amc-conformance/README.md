@@ -11,7 +11,7 @@ The runner reads the case manifests, fixtures and schemas from a checkout of the
 directory). Install the packed tarball anywhere, then point it at the checkout:
 
 ```bash
-npm install ./amc-conformance-1.0.0.tgz
+npm install ./amc-conformance-2.0.0.tgz
 npx amc-conformance run --root ~/AgentMaturityCompass --class verifier \
   --impl "my-verifier {artifact} --trust-list {trustList} --as-of {asOf}" \
   --name my-verifier --impl-version 1.2.3 --language Rust --out results.json

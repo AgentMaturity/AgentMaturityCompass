@@ -22,11 +22,11 @@ const packRoot = join(outRoot, "npm-pack");
 const workRoot = preview ? outRoot : mkdtempSync(join(tmpdir(), "amc-desktop-package-"));
 const packWorkRoot = join(workRoot, "npm-pack");
 const archivesRoot = join(outRoot, "archives");
-const studioAppName = preview ? "AMC Preview" : "Agent Maturity Compass Studio";
-const studioMacAppBundleName = preview ? "AMC Preview.app" : "Agent Maturity Compass Studio.app";
+const studioAppName = preview ? "AMC Preview" : "AMC";
+const studioMacAppBundleName = preview ? "AMC Preview.app" : "AMC.app";
 const studioMacIconName = "amc-studio.icns";
-const studioWindowsCmdName = "Agent Maturity Compass Studio.cmd";
-const studioWindowsPs1Name = "Agent Maturity Compass Studio.ps1";
+const studioWindowsCmdName = "Open AMC.cmd";
+const studioWindowsPs1Name = "Open AMC.ps1";
 // The one Node.js rule (package.json engines.node) every installer and launcher states and checks.
 const nodeMajor = nodeMinMajor(pkg);
 // Windows and Linux open the console of your own workspace on the app's ports, like the macOS app.
@@ -400,7 +400,7 @@ AMC keeps running after you close the browser tab or the launcher window. Stop i
     },
     "linux-x64": {
       command: "sh ./amc-studio.sh",
-      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. On first launch it asks in the terminal for the password of your owner account. Add \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds Agent Maturity Compass Studio, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
+      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. On first launch it asks in the terminal for the password of your owner account. Add \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds AMC, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
 
 AMC keeps running after you close the browser tab or the terminal. Stop it with:`,
       stop: studioLinuxStopCommand

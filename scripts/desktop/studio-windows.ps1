@@ -1,4 +1,4 @@
-# Agent Maturity Compass Studio for Windows: starts AMC Studio in your own workspace (or the view-only demo with -Demo),
+# AMC for Windows: starts AMC Studio in your own workspace (or the view-only demo with -Demo),
 # then opens AMC in your browser. -Stop stops it. The first run adds a Start menu shortcut with the AMC
 # icon (-NoShortcut skips that). Built and unit-tested on macOS only; not yet run on Windows (docs/DESKTOP_PACKAGES.md).
 # The packager fills the __AMC_...__ values (scripts/desktop/files.mjs).
@@ -86,12 +86,12 @@ function Stop-Studio([string]$Dir) {
 # Finds node and holds it to the one rule (package.json engines), saying which one it picked.
 function Assert-Node {
   $Node = Get-Command node -ErrorAction SilentlyContinue
-  if (-not $Node) { Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and none was found on this computer. Install Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again." }
+  if (-not $Node) { Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and none was found on this computer. Install Node.js from https://nodejs.org, then start AMC again." }
   $NodeVersion = (& $Node.Source --version) -replace '[^A-Za-z0-9.+-]', ''
   $NodeMajor = 0
   [void][int]::TryParse(($NodeVersion.TrimStart("v") -split "\.")[0], [ref]$NodeMajor)
   if ($NodeMajor -lt $NodeMinMajor) {
-    Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and the one found on this computer is Node.js $NodeVersion ($($Node.Source)). Install a newer Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again."
+    Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and the one found on this computer is Node.js $NodeVersion ($($Node.Source)). Install a newer Node.js from https://nodejs.org, then start AMC again."
   }
   Write-Log "Using Node.js $NodeVersion at $($Node.Source)"
   Write-Host "Using Node.js $NodeVersion ($($Node.Source))"
@@ -106,7 +106,7 @@ function Install-Runtime {
   $CurrentDigest = if (Test-Path -LiteralPath $DigestFile) { (Get-Content -LiteralPath $DigestFile -Raw).Trim() } else { "" }
   if ($CurrentDigest -eq $PackageDigest -and (Test-Path -LiteralPath $AmcBin)) { return }
   $Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
-  if (-not $Npm) { Stop-Launcher "AMC needs npm, which comes with Node.js, and it was not found. Reinstall Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again." }
+  if (-not $Npm) { Stop-Launcher "AMC needs npm, which comes with Node.js, and it was not found. Reinstall Node.js from https://nodejs.org, then start AMC again." }
   if ($CurrentDigest) { Write-Host "Updating AMC to the version in this folder." } else { Write-Host "Installing AMC (first launch only). This takes a minute or two." }
   # Stop the Studios the previous runtime started, so the upgraded runtime serves the console.
   Stop-Studio $WorkspaceDir
@@ -115,8 +115,8 @@ function Install-Runtime {
   # npm downloads AMC's dependencies: 30 s per request and two retries, and $InstallLimitSeconds for the whole install.
   $Code = Invoke-Limited $InstallLimitSeconds $RuntimeDir $Npm.Source @("install", "--prefix", $RuntimeDir, "--no-audit", "--no-fund", $Package,
     "--fetch-timeout=30000", "--fetch-retries=2", "--fetch-retry-maxtimeout=10000")
-  if ($Code -eq 124) { Stop-Launcher "Installing AMC took longer than $($InstallLimitSeconds / 60) minutes, so it was stopped. On first launch AMC downloads its parts from the internet. Check the network connection, then start Agent Maturity Compass Studio again. Details are in $LogFile." }
-  if ($Code -ne 0) { Stop-Launcher "Installing AMC failed: npm could not finish, often because this computer is offline. Details are in $LogFile. Check the network connection, then start Agent Maturity Compass Studio again." }
+  if ($Code -eq 124) { Stop-Launcher "Installing AMC took longer than $($InstallLimitSeconds / 60) minutes, so it was stopped. On first launch AMC downloads its parts from the internet. Check the network connection, then start AMC again. Details are in $LogFile." }
+  if ($Code -ne 0) { Stop-Launcher "Installing AMC failed: npm could not finish, often because this computer is offline. Details are in $LogFile. Check the network connection, then start AMC again." }
   Set-Content -LiteralPath $DigestFile -Value $PackageDigest -NoNewline
 }
 
@@ -128,10 +128,10 @@ function Get-PortProblem {
     $Owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($Listener.OwningProcess)" -ErrorAction SilentlyContinue
     if ($Owner -and $Owner.CommandLine -and $Owner.CommandLine.Contains("_studio-daemon")) {
       $How = if (Get-Command amc -ErrorAction SilentlyContinue) { "To stop it, type amc down in a terminal in the folder where it was started" } else { "Stop that Studio, or close the window that started it" }
-      return "AMC could not start because another AMC Studio on this computer already uses port $Port, probably one started from a terminal. $How, then start Agent Maturity Compass Studio again."
+      return "AMC could not start because another AMC Studio on this computer already uses port $Port, probably one started from a terminal. $How, then start AMC again."
     }
     $Name = if ($Owner) { " ($($Owner.Name -replace '[^A-Za-z0-9._ -]', ''))" } else { "" }
-    return "AMC could not start because another program on this computer uses port $Port$Name, which AMC needs. Quit that program, then start Agent Maturity Compass Studio again."
+    return "AMC could not start because another program on this computer uses port $Port$Name, which AMC needs. Quit that program, then start AMC again."
   }
   return $null
 }
@@ -158,22 +158,22 @@ function Get-StudioPort([string]$Dir, [string]$Fallback) {
 # A Start menu shortcut with the AMC icon, pointing at this folder's launcher (made once; -NoShortcut skips it).
 function Add-StartMenuShortcut {
   $Icon = Join-Path $PSScriptRoot "amc-studio.ico"
-  $Link = Join-Path ([Environment]::GetFolderPath("Programs")) "Agent Maturity Compass Studio.lnk"
+  $Link = Join-Path ([Environment]::GetFolderPath("Programs")) "AMC.lnk"
   if ($NoShortcut -or (Test-Path -LiteralPath $Link) -or -not (Test-Path -LiteralPath $Icon)) { return }
   $Shell = New-Object -ComObject WScript.Shell
   $Shortcut = $Shell.CreateShortcut($Link)
   # Through the .cmd file, which keeps the window open after a problem so its message can be read.
   $Shortcut.TargetPath = $env:ComSpec
-  $Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Agent Maturity Compass Studio.cmd")`"`""
+  $Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Open AMC.cmd")`"`""
   $Shortcut.WorkingDirectory = $PSScriptRoot
   $Shortcut.IconLocation = "$Icon,0"
   $Shortcut.Description = "Build, run and check AI agents for regulated work."
   $Shortcut.Save()
-  Write-Host "Added Agent Maturity Compass Studio to your Start menu. It starts AMC from this folder, so keep the folder where it is."
+  Write-Host "Added AMC to your Start menu. It starts AMC from this folder, so keep the folder where it is."
 }
 
 Write-Host ""
-Write-Host "Agent Maturity Compass Studio" -ForegroundColor Green
+Write-Host "AMC" -ForegroundColor Green
 Write-Host ""
 try {
   if ($Stop) {
@@ -210,13 +210,13 @@ try {
       & $AmcBin user init --username $UserName
       $InitCode = $LASTEXITCODE
       Pop-Location
-      if ($InitCode -ne 0) { Stop-Launcher "AMC could not create your owner account. Details are above. Start Agent Maturity Compass Studio again to retry." }
+      if ($InitCode -ne 0) { Stop-Launcher "AMC could not create your owner account. Details are above. Start AMC again to retry." }
     }
     $Url = "http://127.0.0.1:$(Get-StudioPort $WorkspaceDir $env:AMC_STUDIO_PORT)/console/"
   }
   Add-StartMenuShortcut
   Write-Host "AMC is at $Url"
-  Write-Host "AMC keeps running after you close this window. To stop it, run Agent Maturity Compass Studio.cmd -Stop from this folder."
+  Write-Host "AMC keeps running after you close this window. To stop it, run & '.\Open AMC.cmd' -Stop from this folder."
   Start-Process $Url
 } catch {
   # A plain message, not a PowerShell error record; the .cmd file keeps the window open so it can be read.

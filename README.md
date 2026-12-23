@@ -17,7 +17,8 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 ```
 
 The installer builds the **public GitHub branch** on your computer and prints the commit it used.
-This checkout reports version 1.2.0 and is not published yet as a package.
+This checkout reports version 2.0.0 and is not published yet as a package.
+[Read the update guide](docs/RELEASE_2.0.md) before opening an existing workspace.
 The older `install.sh` installs release 1.1.1. It lacks the project menu and the chat described here.
 See [installation options](docs/INSTALL.md) for Windows, other releases and building from a checkout.
 
@@ -616,6 +617,7 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 
 ### Desktop apps
 
+The macOS and Windows launcher apps install the included package in a version-pinned per-user runtime.
 The Mac app opens Chat in a window of its own, in your own folder. AMC keeps the passphrase in the macOS Keychain.
 Choose **Keep my work** to make an account. The app is not notarized. If macOS cannot verify it, open System Settings > Privacy & Security and choose Open Anyway.
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-amc-plugin",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "AMC governance gate for DeepSeek Harness (DSH) tool calls: asks AMC before every tool runs and fails closed. Not qualified against a DSH binary yet. Private until Sid publishes it.",
   "keywords": ["dsh-plugin", "agent-maturity-compass"],

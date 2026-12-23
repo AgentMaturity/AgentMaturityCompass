@@ -18,7 +18,7 @@ It fetches AMC from GitHub, builds it on your computer (a few minutes, no admini
 
 To build by hand, [the source installation](INSTALL.md#option-b-from-github-development) lists the commands (git clone, `pnpm install --frozen-lockfile`, `pnpm run build`, `npm link`). AMC uses `better-sqlite3`, which includes prebuilt binaries for most platforms; if none fits your system, you need Python 3 and a C++ compiler (`build-essential` on Linux, Xcode command line tools on macOS).
 
-This guide describes the current **1.2.0 source**, which is not published yet (`amc --version` prints its version). The published npm package and GitHub release are **1.1.1**, which predates the start menu, A4 Forge and the native agent workflow. To install that older release instead:
+This guide describes the current **2.0.0 source**, which is not published yet (`amc --version` prints its version). The published npm package and GitHub release are **1.1.1**, which predates the start menu, A4 Forge and the native agent workflow. To install that older release instead:
 
 macOS or Linux:
 
@@ -378,12 +378,12 @@ Desktop package users can launch Studio without typing the CLI command:
 
 ```bash
 # macOS package
-open "Agent Maturity Compass Studio.app"
+open "AMC.app"
 ```
 
 ```powershell
 # Windows package: double-click the .cmd file, or from PowerShell
-& ".\Agent Maturity Compass Studio.cmd"
+& ".\Open AMC.cmd"
 ```
 
 The macOS app is not notarized (the current source build ad-hoc signs it): if macOS says it cannot verify it, open

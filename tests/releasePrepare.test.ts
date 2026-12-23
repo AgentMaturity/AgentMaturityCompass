@@ -111,6 +111,19 @@ describe("release:prepare (P0-34)", () => {
     expect(dropUnlistedPageEntries(PAGE("1.2.0", "1.1.1"), ["2.0.0", "1.1.1"])).toBe(PAGE("1.1.1"));
   });
 
+  test("keeps a marked source summary when the pending changesets are applied", () => {
+    const root = fixture();
+    writeFileSync(join(root, "CHANGELOG.md"), CHANGELOG.replace("## 1.2.0", "## 2.0.0\n\n<!-- pending changesets -->\n\n### Major Changes\n\n- Copy the workspace first.\n\n## 1.2.0"));
+    writeFileSync(join(root, "website/changelog.html"), PAGE("2.0.0", "1.2.0", "1.1.1"));
+    prepareRelease({ root, version: "2.0.0", run: fakeRunner(root).run, log: () => {}, commitOf });
+    const text = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    expect(text.match(/^## 2\.0\.0$/gm)).toHaveLength(1);
+    expect(text).toContain("Copy the workspace first.");
+    expect(text).toContain("Breaking: drop x.");
+    expect(text).not.toContain("pending changesets");
+    expect(readFileSync(join(root, "website/changelog.html"), "utf8")).toBe(PAGE("1.1.1"));
+  });
+
   test("versions from the published release, regenerates notes, syncs files, then runs the checks and dry runs", () => {
     const root = fixture();
     const fake = fakeRunner(root);
@@ -120,7 +133,7 @@ describe("release:prepare (P0-34)", () => {
     expect(changelog).toBe("# Changelog\n\n## 2.0.0\n\n### Major Changes\n\n- abc1234: Breaking: drop x.\n\n### Minor Changes\n\n- old minor\n\n"
       + "### Patch Changes\n\n- def5678: Fix y.\n- old patch\n\n## 1.1.1\n\n### Patch Changes\n\n- shipped\n");
     expect(readdirSync(join(root, ".changeset")).sort()).toEqual(["README.md", "config.json"]);
-    expect(readFileSync(join(root, "docs", "releases", "2.0.0.md"), "utf8")).toContain("- Drop x. (`drop`)");
+    expect(readFileSync(join(root, "docs", "releases", "2.0.0.md"), "utf8")).toContain("- Drop x. <!-- (`drop`) -->");
     expect(JSON.parse(readFileSync(join(root, "website", "publication-status.json"), "utf8")))
       .toEqual({ sourceVersion: "2.0.0", channels: { npm: { version: "1.1.1" } } });
     expect(readFileSync(join(root, "README.md"), "utf8"))

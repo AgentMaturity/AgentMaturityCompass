@@ -65,7 +65,7 @@ For the unsigned x64 and ARM64 test builds, see [Try AMC Preview on Windows](WIN
 
 ## Portable installers
 
-AMC can produce portable installer archives for macOS, Linux, and Windows from the local repository build. Each archive includes an `Agent Maturity Compass Studio` launcher app so people can start the local Studio console without typing CLI commands.
+AMC can produce portable installer archives for macOS, Linux, and Windows from the local repository build. Each archive includes an `AMC` launcher app so people can start the local Studio console without typing CLI commands.
 
 ```bash
 npm run package:desktop
@@ -83,8 +83,8 @@ Each archive contains the AMC npm tarball built from this repository, a platform
 
 Each archive also contains a Studio launcher:
 
-- macOS: `Agent Maturity Compass Studio.app`
-- Windows: `Agent Maturity Compass Studio.cmd`, `Agent Maturity Compass Studio.ps1` and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
+- macOS: `AMC.app`
+- Windows: `Open AMC.cmd`, `Open AMC.ps1` and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
 - Linux: `amc-studio.sh` (the launcher), `launch-studio.sh` (the steps it runs, shared with the macOS app) and `icons/hicolor/{48x48,128x128,256x256,512x512}/apps/agent-maturity-compass-studio.png`
 
 Each launcher app verifies the included tarball digest, installs that exact AMC package into a version-pinned per-user runtime, and runs its private `amc` executable. It never falls back to an older global `amc` install. Studio binds only to loopback, on the app's own ports (below), and every launcher starts your own workspace by default, with A4 Forge on (it is on by default; only `AMC_A4_PREVIEW=0` turns it off) and the console's home page first.
@@ -126,7 +126,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Menus, quitting and errors
 
-- Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: Agent Maturity Compass Studio Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.
+- Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.
 - Quitting leaves a server that was already running open. Use **Studio > Stop AMC** to stop it. If the app started the server, you can stop it on quit or keep it running. **Do not ask again** saves that choice. AMC asks again before stopping if the latest check found work in progress or could not tell. In either case, keeping it running is the default. Quitting during startup cancels the launch.
 - Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish.
 - If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
@@ -149,7 +149,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ```powershell
 # Windows (Studio keeps running after you close the browser tab)
-& ".\Agent Maturity Compass Studio.cmd" -Stop
+& ".\Open AMC.cmd" -Stop
 ```
 
 ```bash
@@ -167,7 +167,7 @@ The launcher files live in `scripts/desktop/`: `StudioApp.m` (the macOS window),
 
 Both are generated and unit-tested on macOS only; neither has been run on a real Windows or Linux machine yet.
 
-- **Windows.** Double-click `Agent Maturity Compass Studio.cmd` (add `-Demo` for the view-only demo, `-Stop` to stop it). It checks Node.js, installs the runtime under `%LOCALAPPDATA%\Agent Maturity Compass`, starts your own workspace on the app's ports (so a terminal `amc up` on 3210 to 3212 can run beside it), and on first launch asks in its window for the password of your owner account (`amc user init`). The first run adds a Start menu shortcut, `Agent Maturity Compass Studio`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it); the shortcut runs the `.cmd` file from the extracted folder, so keep that folder, and a problem's message stays on screen until you press a key.
+- **Windows.** Double-click `Open AMC.cmd` (add `-Demo` for the view-only demo, `-Stop` to stop it). It checks Node.js, installs the runtime under `%LOCALAPPDATA%\Agent Maturity Compass`, starts your own workspace on the app's ports (so a terminal `amc up` on 3210 to 3212 can run beside it), and on first launch asks in its window for the password of your owner account (`amc user init`). The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it); the shortcut runs the `.cmd` file from the extracted folder, so keep that folder, and a problem's message stays on screen until you press a key.
 - **Linux.** `sh ./amc-studio.sh` in a terminal does the same, with data under `~/.local/share/agent-maturity-compass`, and opens the console with `xdg-open`. `sh ./amc-studio.sh --add-to-menu` writes `~/.local/share/applications/agent-maturity-compass-studio.desktop` (it runs the launcher in a terminal, so AMC can ask for the owner password) and copies the PNG icons into `~/.local/share/icons/hicolor`.
 
 ## Why the app does not carry its dependencies
@@ -197,12 +197,12 @@ export PATH="$HOME/.local/bin:$PATH"
 macOS Studio app launch:
 
 ```bash
-open "Agent Maturity Compass Studio.app"
+open "AMC.app"
 ```
 
 The installer ends with the one next step: type `amc`, which walks you through setup (`amc --version && amc doctor` checks the machine first if you want).
 
-The app is ad-hoc signed, not notarized. If macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway. If you checked the archive against the release's `SHA256SUMS`, you can instead clear the download quarantine in the extracted folder with `xattr -dr com.apple.quarantine "Agent Maturity Compass Studio.app"`.
+The app is ad-hoc signed, not notarized. If macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway. If you checked the archive against the release's `SHA256SUMS`, you can instead clear the download quarantine in the extracted folder with `xattr -dr com.apple.quarantine "AMC.app"`.
 
 Windows PowerShell:
 
@@ -218,10 +218,10 @@ amc doctor
 
 Platform status, from run receipts: macOS arm64 is qualified (`docs/PLATFORM_MATRIX.md`). The Linux archive was installed and run on `node:22-bookworm` (aarch64) on 2026-11-07, and through the hosted installer on `node:22-bookworm` and `node:22-bookworm-slim` (aarch64) on 2026-11-08, with no platform-matrix receipt. The Linux x64, macOS x64 and Windows x64 packages are built and checksum-verified by the release scripts, with no run receipt: no maintainer-run Windows receipt exists, and the CLI natively and Studio under WSL2 are both untested. The Linux archive's Studio launcher (`amc-studio.sh`) and the Windows Studio launcher have not been run on those systems.
 
-Launch the Studio app by double-clicking `Agent Maturity Compass Studio.cmd`, or from PowerShell:
+Launch the Studio app by double-clicking `Open AMC.cmd`, or from PowerShell:
 
 ```powershell
-& ".\Agent Maturity Compass Studio.cmd"
+& ".\Open AMC.cmd"
 ```
 
 ## Requirements

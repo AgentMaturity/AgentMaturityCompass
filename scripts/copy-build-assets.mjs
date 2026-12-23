@@ -91,6 +91,7 @@ const desktopChecker = template
 writeFileSync(join(dirname(checker), "desktop-check.js"), script);
 writeFileSync(join(dirname(checker), "desktop-check.html"), desktopChecker);
 mkdirSync(join(root, "dist/trust"), { recursive: true });
+cpSync(join(root, "website/look/fonts/OFL.txt"), join(root, "dist/console/assets/look/fonts/OFL.txt"));
 cpSync(join(root, "website/tokens.css"), join(root, "dist/console/assets/tokens.css"));
 cpSync(join(root, "src/trust/amc-distrust.json"), join(root, "dist/trust/amc-distrust.json"));
 mkdirSync(join(root, "dist/acp"), { recursive: true });

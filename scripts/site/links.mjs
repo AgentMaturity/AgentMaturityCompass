@@ -7,7 +7,7 @@ const save = (file, text) => {
   if (!process.argv.includes("--check")) writeFileSync(file,text);
   else if (readFileSync(file,"utf8") !== text) throw new Error("Regenerate " + file + " with node scripts/site/links.mjs");
 };
-save("website/404.html", page("404.html","Page not found","Find your way back to AMC.",`<section class="o-band">
+save("website/404.html", page("404.html","Page not found","Find your way back to AMC.",`<section class="o-band o-missing">
 <p class="mono">404</p><h1>This page could not be found.</h1>
 <p>It may have moved, or the link may be wrong.</p>
 <div class="actions"><a class="btn big go" href="/">Back to AMC</a>

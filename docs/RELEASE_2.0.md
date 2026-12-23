@@ -1,0 +1,34 @@
+# AMC 2.0.0
+
+This is a source build. The published release is still 1.1.1.
+
+## Before you update
+
+- **Make a copy first.** Stop work. Set `AMC_BACKUP_PASSPHRASE_FILE` to a private file with your backup passphrase. Run `amc backup create --workspace . --out ../before-amc-2.amcbackup` in the workspace with your current AMC. Keep the copy and the passphrase somewhere safe. Try the update on a copy. An earlier AMC cannot open the updated workspace. Even one new chat makes the whole chat list unreadable to it.
+- **Every owner and every company administrator who signs in with a password must pair an authenticator.** Have the app ready at the next sign-in. Keep the recovery codes apart from the computer. Other people keep signing in with their password. A sole owner can use a saved code at the terminal with `amc user password <name> --spare-code`.
+- **HTTP requests can name files only inside the workspace.** Copy inputs there first. Read returned paths from that folder. A path outside it gets HTTP 400.
+- **Web search works with Claude and OpenAI keys.** Choose **The web** in Chat where the rules allow it. The AI company can charge for searches. A ChatGPT plan is a separate way to chat.
+- The Mac app needs macOS 13.3 or newer. The phone app is planned for the next release.
+
+## Start in Chat
+
+Open Home and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter, an AI on this computer or Codex on a Mac. The practice option uses made-up data.
+
+Open **About you** to tell AMC how to answer and choose which AIs may see your notes. In **Connections**, use **Bring your things** to review notes and skills from Claude Code or Codex. Keys and sign-ins stay behind. An owner can choose **Keep this as a skill** under a finished answer, read the draft and save it.
+
+The new layout puts **Agents**, **Approvals** and **Evidence** beside Home, Chat and Connections. In a new workspace an agent can read ordinary files. A change can need one person and sending work can need two. Read the full request before you agree. The last approval can run the action immediately. Check the outcome. Use **Stop everything** to halt work.
+
+Share a case file and send its check code separately. The recipient can check the file against the code. A signature identifies the signer and shows whether the record changed. Check the work itself separately.
+
+## If you run a team or a script
+
+- Name the agent when there are several. Many commands exit 1 without a name. HTTP requests return 409 with `AGENT_NOT_NAMED`. Score history shows just that agent. `amc mechanic gap` and `amc mechanic plan create` use the chosen agent when you omit the scope.
+- `latest` includes a failed run if it was the most recent. Read `null` as “not measured”. Keep it separate from a measured zero.
+- A second `amc audit request approve` exits 1. The server refuses a browser approval if the person could not see the full call. Only an owner on this computer can send a test message.
+- Press Enter to continue in `amc account`. Other owners see a notice when someone creates an owner in the terminal.
+- Send at most 512 telemetry records per batch and 600 per minute. ToolHub stops at the workspace action limit. Hooks need `grep` on the tool list to search file contents.
+- In an older coding workspace, confirm an unconfirmed run key before running. After restoring an older copy or repairing the record store, all agents wait. Check the change first. If you recognise it, run `amc session accept-head --reason "<why>"` yourself in a terminal.
+
+## Limits
+
+The Mac app is not notarized. The legal texts are experimental. The examples use made-up data and give no legal advice. AMC has no accuracy measurement for its text detectors. See the [upgrade guide](migration/UPGRADE_2_0_0.md) for details.

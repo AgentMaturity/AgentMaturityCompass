@@ -17,6 +17,7 @@
 #app .o-hero h1{font-size:min(8.5vw,14vh)}
 .o-world .o-two{grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr)}
 .o-world .o-hero,.o-band{overflow-wrap:anywhere}
+.o-missing h1+p{margin-top:14px}
 .o-foot{padding:0;text-align:left}
 .o-world .btn{white-space:normal;width:fit-content;max-width:100%}
 .o-world .glass input::placeholder{color:var(--ink-2)}
