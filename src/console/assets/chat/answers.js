@@ -1,5 +1,7 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
+import { recordMenu } from "./record.js";
+import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
@@ -41,8 +43,8 @@ const copyAnswer = (index, button, api) => {
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
-  const from = canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
-  menu(api, button, "With this answer", html`${last && html`${line("globe", "In another language", { act: "language" })}
+  const from = !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
+  menu(api, button, "With this answer", html`${last && !view.task.trial && !view.task.queue && !view.task.archived && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
@@ -131,8 +133,10 @@ const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "n
 
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
-  menu(api, button, nameNow(api), html`${canMove(task) && line("edit", "Give it another name", { act: "name" })}
-    ${line("save", "Save it as a file", { act: "save-chat" })}${!task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
+  menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+    ${line("save", "Save it as a file", { act: "save-chat" })}${
+      task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
+        : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">

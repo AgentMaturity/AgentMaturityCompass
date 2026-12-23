@@ -8,7 +8,7 @@ test("an empty day needs complete evidence and a useful next step", () => {
   const empty = String(view(s));
   expect(empty).toContain("Nothing recorded today");
   expect(empty).toContain("Give it a job");
-  expect(empty).toContain("./native-tasks?agent=agent0");
+  expect(empty).toContain("./chat?agent=agent0");
   expect(empty).not.toContain("Your runs");
   expect(String(view({...s,day:{...day,complete:false}}))).not.toContain("Nothing recorded today");
   const watched = {agentId:"agent0",hooks:[{provider:"codex",controlVerified:false}]};

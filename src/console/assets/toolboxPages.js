@@ -2,7 +2,7 @@
 // [page, name, section, description, search words, previous label]
 export const toolboxPages = [
   ["a4", "Make an agent", "Start", "Describe the job and work through the plan.", "new create forge", "Build an agent"],
-  ["native-tasks", "Run a task with files", "Start", "Type a task and choose an AI. AMC records the steps.", "try test model chat", "Run a task"],
+  ["native-tasks", "Run a task with files", "Start", "Open Chat with a folder. Review steps and checks as the AI works.", "try test model chat", "Run a task"],
   ["industrypacks", "Examples to start from", "Start", "An AI drafted them. No expert has checked them.", "field template questionnaire health bank", "Industry Packs"],
   ["a4Project", "One agent's way to work", "Start", "The job, setup, rules and steps for going live.", "stage steps deploy", "Agent project"],
   ["home", "Home", "Start", "What needs you now, and your next step.", "begin first", "Home"],
@@ -80,7 +80,7 @@ export const toolboxPages = [
   ["compare", "Two teams side by side", "Compare teams", "Where their scores differ.", "", "Compare teams"],
   ["systemic", "Risks that teams share", "Compare teams", "What could go wrong in more than one team.", "danger", "Shared risks"],
   ["commitments-org", "A team's promise", "Compare teams", "What it wants to do better, and for how long.", "improve plan", "Team commitments"],
-  ["chat", "Chat", "Start", "Start a chat or open Run a task.", "run a task ask AI", "Chat"],
+  ["chat", "Chat", "Start", "Ask an AI or continue an earlier chat.", "run a task ask AI", "Chat"],
   ["profile", "Your profile", "Look after AMC", "How you sign in and what you may do.", "password phone account recovery", "Your profile"],
   ["house-rules", "House rules", "Set limits", "Daily limits, tools and who must say yes.", "policy changes", "House rules"],
   ["toolbox", "All tools", "Look after AMC", "Search every page of this console.", "terminal command list", "All tools"]

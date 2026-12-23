@@ -117,10 +117,10 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
   try {
     await ui.open(f.identities.owner); const admitted = await ui.create("JSONL browser original history.");
     let task = await f.settle(admitted.taskId); await page.locator("#nativeTaskRefresh").click();
-    await browserExpect(page.locator("#nativeTaskRelease")).toBeVisible(); await ui.control("release");
+    await ui.more(); await browserExpect(page.locator("#nativeTaskRelease")).toBeVisible(); await ui.control("release");
     await f.restart(); await page.reload();
     await browserExpect(page.locator('[data-native-recovery-state="ready"]')).toBeVisible();
-    await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled(); const prefix = f.jsonlBytes();
+    await ui.more(); await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled(); const prefix = f.jsonlBytes();
     const pattern = `**/api/v1/native-tasks/${task.taskId}/resume?*`;
     await page.route(pattern, async route => {
       const response = await route.fetch({ maxRetries: 0 }); assert.equal(response.status(), 200);
@@ -135,7 +135,7 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
     expect(f.jsonlBytes().subarray(0, prefix.length)).toEqual(prefix);
     await page.locator("#nativeTaskRefresh").click(); task = await ui.ready();
     expect(task.sessionId).toBe(admitted.sessionId); expect(f.history(task.sessionId!).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
-    await page.locator("#nativeTaskPrompt").fill("Browser explicit resumed JSONL turn."); await page.locator("#nativeTaskSubmit").click();
+    await page.locator("#c-in").fill("Browser explicit resumed JSONL turn."); await page.locator("#nativeTaskSubmit").click();
     await browserExpect(page.locator("#nativeTaskTranscript")).toContainText("Browser explicit resumed JSONL turn.");
     await ui.ready(); await page.screenshot({ path: join(f.root, "jsonl-resume-browser.png"), fullPage: true });
     await ui.control("release");

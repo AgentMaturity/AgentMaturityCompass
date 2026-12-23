@@ -21,9 +21,10 @@ function partsOf(text) {
 const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
   && (event.attachment ? true : turn.you === "" && turn.pictures.length > 0);
 
-function step(turn, { toolCallId: id, text, status = "" }) {
-  const known = turn.steps.findIndex((one) => one.id === id);
-  const next = { id, text: text || turn.steps[known]?.text || "", status };
+function step(turn, { toolCallId: id, text, kind, status = "" }) {
+  const known = id ? turn.steps.findIndex((one) => one.id === id) : -1;
+  const title = kind === "tool" ? text : turn.steps[known]?.text || "Tool update";
+  const next = { id, text: title, status, ...(text && text !== title && { output: text }) };
   return known < 0 ? [...turn.steps, next] : turn.steps.map((one, index) => (index === known ? next : one));
 }
 
@@ -48,8 +49,9 @@ export function turnsOf(events, task) {
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
         provider: event.provider ?? task.provider, model: event.model ?? task.model, costUsd: event.costUsd ?? null
       });
-    } else if (turn && event.kind.startsWith("tool")) {
-      change({ steps: step(turn, event) });
+    } else if (event.kind.startsWith("tool")) {
+      if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
+      change({ steps: step(turns.at(-1), event) });
     }
   }
   return turns;
@@ -98,7 +100,7 @@ export function costOf({ costUsd }, task, answers) {
 }
 
 /** A chat that failed before its first question was kept holds nothing. It is no chat for a person. */
-export const alive = ({ state, sessionId }) => sessionId !== null || state === "starting" || state === "running";
+export const alive = ({ state, sessionId, trial, queue, pendingLeaseRetirement }) => Boolean(trial || queue || pendingLeaseRetirement) || sessionId !== null || state === "starting" || state === "running";
 
 /** AMC copies words from one AI to another, and nothing else: no picture, and no work with tools. */
 export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);

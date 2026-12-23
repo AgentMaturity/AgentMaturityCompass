@@ -523,11 +523,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
             continue;
           }
           if (route === "native-tasks") {
+            await page.locator("#nativeTaskSettingsMore summary").click();
             await page.locator("#nativeTaskProvider").selectOption("stub");
-            await page.locator("#nativeTaskPrompt").fill("A local draft");
+            await page.locator("#c-in").fill("A local draft");
           }
           for (const [id, otherRole] of Object.entries(controls)) {
             const button = page.locator("#" + id);
+            if (route === "native-tasks" && id !== "nativeTaskSubmit") {
+              expect(await button.count(), role + " " + id).toBe(0);
+              continue;
+            }
             await button.waitFor({ state: "attached" });
             const allowed = role === "OWNER" || role === otherRole;
             if (id === "nativeTaskSubmit" || route !== "native-tasks" || !allowed) {
@@ -542,10 +547,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
               button.disabled = false;
               button.click();
             });
-            await page.locator("#nativeTaskError").waitFor();
-            expect(await page.locator("#nativeTaskError").innerText()).toMatch(/operator/i);
-            expect(await page.locator("#nativeTaskNotice").innerText()).not.toMatch(/outcome unknown/i);
-            expect(await page.locator("#nativeTaskPrompt").inputValue()).toBe("A local draft");
+            await page.locator("#nativeTaskErrorText").waitFor();
+            expect(await page.locator("#nativeTaskErrorText").innerText()).toMatch(/operator/i);
+            expect(await page.locator("main").innerText()).not.toMatch(/outcome unknown/i);
+            expect(await page.locator("#c-in").inputValue()).toBe("A local draft");
           }
         }
         if (role === "VIEWER") {

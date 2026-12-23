@@ -1,0 +1,58 @@
+/* Work stays within the answer column, including long paths, fingerprints and inspected output. */
+.c-work {
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 6px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.c-work summary, .c-work label, .c-work button, .c-work a {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.c-work label, .c-work a { display: block; }
+.c-work input:not([type=checkbox]), .c-work select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--ground);
+}
+.c-work fieldset { min-width: 0; border: 0; padding: 0; }
+.c-work legend, .c-request > strong { font-size: 18px; font-weight: 650; }
+.c-work pre, .c-work code, .c-work .d-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+.c-work pre {
+  max-height: 30vh;
+  overflow: auto;
+  padding: 12px 0;
+}
+.c-work .paper, .c-example .paper { margin-block: 12px; padding: 20px; }
+.c-request { margin-block: 12px; border-block: 1px solid var(--line-2); }
+.c-request .d-to { display: grid; gap: 8px; }
+.c-request .actions { display: flex; gap: 12px; }
+.c-work p { margin-block: 6px; }
+.c-work li { list-style: none; }
+ol.c-work { padding-inline-start: 0; }
+.c-plan, #c-review { max-height: 22vh; overflow: auto; }
+.c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
+.c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
+.c-example { min-height: 60vh; }
+.c-example .c-scroll { container-type: normal; }
+.c-example .c-you { margin-block: 20px; }
+.c-example .c-turns { width: 100%; }
+#nativeTaskRecord, #nativeTaskNotice { overflow-wrap: anywhere; }
+#nativeTaskRecord a { display: inline-block; margin-inline-end: 12px; }
+#nativeTaskRecord > strong { margin-inline-end: 12px; }
+.c-start > .c-work { text-align: start; }

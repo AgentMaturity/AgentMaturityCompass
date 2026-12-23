@@ -45,9 +45,9 @@ describe("hero card", () => {
   // studio-ui redesign: Home's "Run a task" tile carries the first action (the top bar keeps it only in the demo).
   test("the primary label and link follow the workspace", async () => {
     const demo = topbarHtml({ demoMode: true, agent: "a b" } as never);
-    expect(demo).toContain('href="./native-tasks?agent=a%20b&amp;sample=1">Try a demo task</a>');
+    expect(demo).toContain('href="./chat?agent=a%20b&amp;sample=1">Try a demo task</a>');
     const { homeStartHtml } = await import("../../src/console/assets/homeView.js");
-    expect(homeStartHtml({ agentId: "a b", demoMode: false })).toMatch(/id="homeRunTile" href="\.\/native-tasks\?agent=a%20b&amp;sample=1">[\s\S]*Run a task/);
+    expect(homeStartHtml({ agentId: "a b", demoMode: false })).toMatch(/id="homeRunTile" href="\.\/chat\?agent=a%20b&amp;sample=1">[\s\S]*Run a task/);
     expect(homeStartHtml({ agentId: "a", demoMode: true })).toContain("Try a demo task");
   });
 

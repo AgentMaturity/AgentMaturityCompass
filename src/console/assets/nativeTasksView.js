@@ -347,26 +347,9 @@ export function renderTaskUsage(task) {
   if (!task) return unavailable;
   if (task.history?.status !== "authenticated") return '<p class="muted">Usage withheld until the original session history is authenticated.</p>';
   if (task.provider === "stub") return '<p class="muted">Local demonstration only. Stub counts are synthetic, not measured provider usage or cost.</p>';
-  const usage = task.usage, count = value => Number.isSafeInteger(value) && value >= 0;
-  const issueCount = usage?.issueCount === undefined ? (Array.isArray(usage?.issues) ? usage.issues.length : null) : usage.issueCount;
-  const fields = [["inputTokens", "Input"], ["outputTokens", "Output"], ["cacheReadTokens", "Cache read"], ["cacheWriteTokens", "Cache write"], ["reasoningTokens", "Reasoning"]];
-  if (!usage || usage.scope !== "recorded-session" || !["recorded", "partial"].includes(usage.status)
-    || !count(issueCount) || issueCount !== 0
-    || (usage.issues !== undefined && (!Array.isArray(usage.issues) || usage.issues.length !== issueCount))
-    || ![usage.requests, usage.syntheticRequests, usage.reportedRequests, usage.completeRequests, usage.unreportedRequests, usage.pendingRequests].every(count)
-    || usage.syntheticRequests > usage.requests || usage.reportedRequests > usage.requests - usage.syntheticRequests
-    || usage.completeRequests > usage.reportedRequests || usage.pendingRequests > usage.requests
-    || usage.reportedRequests < 1 || usage.reportedRequests + usage.pendingRequests > usage.requests
-    || (usage.status === "recorded" ? usage.completeRequests !== usage.requests - usage.syntheticRequests
-      : usage.completeRequests >= usage.requests - usage.syntheticRequests)
-    || usage.unreportedRequests !== usage.requests - usage.syntheticRequests - usage.reportedRequests
-    || !usage.totals || !fields.every(([field]) => {
-      const metric = usage.totals[field];
-      return metric && count(metric.reportedRequests) && metric.reportedRequests <= usage.reportedRequests
-        && (metric.reportedRequests === 0 ? metric.observedTokens === null : count(metric.observedTokens));
-    }) || usage.totals.inputTokens.reportedRequests !== usage.reportedRequests
-    || usage.totals.outputTokens.reportedRequests !== usage.reportedRequests
-    || usage.totals.reasoningTokens.observedTokens !== null && usage.totals.reasoningTokens.observedTokens > usage.totals.outputTokens.observedTokens) return unavailable;
+  const facts = usageFacts(task);
+  if (!facts) return unavailable;
+  const { usage, fields } = facts;
   return `<p><strong>${esc(usage.status)} · recorded session subtotals</strong></p><p>${usage.reportedRequests} of ${usage.requests - usage.syntheticRequests} non-synthetic requests reported usage; ${usage.completeRequests} complete reports, ${usage.pendingRequests} pending requests.</p><dl class="native-task-identity">${fields.map(([field, label]) => `<dt>${label} tokens</dt><dd>${usage.totals[field].observedTokens === null ? "Unreported" : esc(usage.totals[field].observedTokens)} <small>(${usage.totals[field].reportedRequests} reports)</small></dd>`).join("")}</dl><p class="muted">${usage.syntheticRequests} synthetic requests excluded. These are cumulative reported subtotals, not a whole-session estimate or evidence-verification verdict. Cache read and reasoning may overlap other token counts; do not add them into a billed total. Cost is unavailable; configured token limits are not measured usage.</p>`;
 }
 
@@ -391,4 +374,29 @@ export function renderTaskPlans(task) {
   if (task?.history?.status !== "authenticated") return '<p class="muted">Standing lists withheld until the original session history is authenticated.</p>';
   if (!task.plans?.length) return '<p class="muted">No current todo or plan was committed in this turn.</p>';
   return `<p class="muted">Agent intent only. These lists do not grant approval or prove that an action ran.</p>${task.plans.map(plan => `<article><strong>${esc(plan.kind)} · revision ${esc(plan.revision)}</strong><pre tabindex="0">${esc(plan.text)}</pre><details><summary>Current record identity</summary><code>${esc(plan.recordSha256)}</code></details></article>`).join("")}`;
+}
+
+export function usageFacts(task) {
+  if (task.history?.status !== "authenticated" || task.provider === "stub") return null;
+  const usage = task.usage, count = value => Number.isSafeInteger(value) && value >= 0;
+  const issueCount = usage?.issueCount === undefined ? (Array.isArray(usage?.issues) ? usage.issues.length : null) : usage.issueCount;
+  const fields = [["inputTokens", "Input"], ["outputTokens", "Output"], ["cacheReadTokens", "Cache read"], ["cacheWriteTokens", "Cache write"], ["reasoningTokens", "Reasoning"]];
+  if (!usage || usage.scope !== "recorded-session" || !["recorded", "partial"].includes(usage.status)
+    || !count(issueCount) || issueCount !== 0
+    || (usage.issues !== undefined && (!Array.isArray(usage.issues) || usage.issues.length !== issueCount))
+    || ![usage.requests, usage.syntheticRequests, usage.reportedRequests, usage.completeRequests, usage.unreportedRequests, usage.pendingRequests].every(count)
+    || usage.syntheticRequests > usage.requests || usage.reportedRequests > usage.requests - usage.syntheticRequests
+    || usage.completeRequests > usage.reportedRequests || usage.pendingRequests > usage.requests
+    || usage.reportedRequests < 1 || usage.reportedRequests + usage.pendingRequests > usage.requests
+    || (usage.status === "recorded" ? usage.completeRequests !== usage.requests - usage.syntheticRequests
+      : usage.completeRequests >= usage.requests - usage.syntheticRequests)
+    || usage.unreportedRequests !== usage.requests - usage.syntheticRequests - usage.reportedRequests
+    || !usage.totals || !fields.every(([field]) => {
+      const metric = usage.totals[field];
+      return metric && count(metric.reportedRequests) && metric.reportedRequests <= usage.reportedRequests
+        && (metric.reportedRequests === 0 ? metric.observedTokens === null : count(metric.observedTokens));
+    }) || usage.totals.inputTokens.reportedRequests !== usage.reportedRequests
+    || usage.totals.outputTokens.reportedRequests !== usage.reportedRequests
+    || usage.totals.reasoningTokens.observedTokens !== null && usage.totals.reasoningTokens.observedTokens > usage.totals.outputTokens.observedTokens) return null;
+  return { usage, fields };
 }

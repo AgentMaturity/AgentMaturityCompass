@@ -6,10 +6,9 @@ import { withStudio } from "./withStudio.js";
 
 // A new owner's next step must be in the page itself. A global help or menu link is insufficient.
 const firstSteps = new Map([
-  ["home", "a#homeRunTile[href^='./native-tasks']"],
+  ["home", "a#homeRunTile[href^='./chat']"],
   ["chat", "textarea#c-in:enabled"],
   ["a4", "button[data-a4-q-next]:enabled"],
-  ["native-tasks", "textarea#nativeTaskPrompt:enabled:not([readonly])"],
   ["agent", "button#agentRunScore:enabled"],
   ["approvals", "button#approvalShowAll:enabled"],
   ["evidence", "a.btn.go[href='./a4?try=1']"],
@@ -88,9 +87,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
       await page.waitForLoadState("networkidle");
       const actual = new URL(page.url()).pathname.replace(/\.html$/, "");
       // Dashboard is the documented permanent redirect to Home. Extensionless score redirects to My agent.
-      const expected = "/console/" + (file === "dashboard.html" ? "home" : file.slice(0, -5));
+      const expected = "/console/" + (file === "dashboard.html" ? "home" : file === "native-tasks.html" ? "chat" : file.slice(0, -5));
       if (actual !== expected) failures.push(file + " unexpected destination " + actual);
-      const step = file === "a4.html" ? "button#saveFirstRules:enabled" : firstSteps.get(file.slice(0, -5));
+      const step = file === "a4.html" ? "button#saveFirstRules:enabled" : firstSteps.get(file === "native-tasks.html" ? "chat" : file.slice(0, -5));
       await checkView(file, step);
     }
     await page.setViewportSize({ width: 375, height: 812 });

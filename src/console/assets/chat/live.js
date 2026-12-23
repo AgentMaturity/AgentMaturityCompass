@@ -4,7 +4,7 @@ import { liveAddress, read } from "./server.js";
 
 const LOOK_AGAIN = 4000, HIDDEN = 30000, SOON = 250; // milliseconds between two readings of the chat
 const WRITING = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
-export const writing = (task) => WRITING.has(task?.state);
+export const writing = (task) => task?.queue ? task.queue.teardown === null : WRITING.has(task?.state);
 
 /**
  * Follows one chat until its answer is complete. The stream carries the words. The chat itself is read at the end, and

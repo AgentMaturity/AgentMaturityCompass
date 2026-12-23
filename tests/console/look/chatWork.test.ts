@@ -1,0 +1,212 @@
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { Browser } from "@playwright/test";
+import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
+import { decide, permission, requests } from "../../../src/console/assets/chat/requests.js";
+import { checks, plans, steps } from "../../../src/console/assets/chat/workView.js";
+import { controls } from "../../../src/console/assets/chat/record.js";
+import { folderOptions, setupProblem } from "../../../src/console/assets/chat/setup.js";
+import { steer } from "../../../src/console/assets/chat/steer.js";
+import { afterEach, vi } from "vitest";
+
+pageIsThere("chat");
+afterEach(() => vi.unstubAllGlobals());
+
+const digest = "f".repeat(64);
+const history = { status: "authenticated" };
+function request(required = 1) {
+  const now = Date.now(), expiresTs = now + 600000;
+  const p = { approvalRequestId: "apprreq_one", toolName: "fs.write", actionClass: "WRITE_LOW", riskTier: "high",
+    status: "PENDING", required, received: 0, expiresTs, rolesAllowed: ["OWNER"], requestDigestSha256: "b".repeat(64) };
+  const q = { ...p, id: p.approvalRequestId, kind: "call", agentId: "default", agentName: "Clinic", createdTs: now,
+    you: "decide", askedBy: { username: "Sam", you: false }, stopped: false, afterYes: "runs" };
+  const me = { ...OWNER, nativeCsrfToken: "visit" };
+  const waiting = { person: me, items: [q], evaluatedAt: new Date(now).toISOString() };
+  const valid = { valid: true };
+  const record = { status: "PENDING", request: { ...q, intentId: "apr_1", requiredApprovals: required, initiator: "sam" },
+    requestIntegrity: valid, chainIntegrity: valid, contextIntegrity: valid, requestDigestSha256: p.requestDigestSha256,
+    requestBindingDigestSha256: "a".repeat(64), quorum: { required, received: 0 }, decisions: [], afterYes: "runs",
+    call: { title: "Write report.md", folder: ".", lines: ["File report.md", "<b>summary</b>"], complete: true,
+      approveHere: true, digest: "e".repeat(64) } };
+  const screen = { me, waiting, record, q, screen: "call", id: q.id, now, offset: 0, kill: { active: false, kills: [] } };
+  return { p, screen };
+}
+
+test("only a complete single decision matching this task, role, person and request has inline buttons", () => {
+  const { p, screen } = request();
+  const task = { agentId: "default", taskId: "t", revision: 1, approvals: [p] };
+  const show = (s: object) => String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: s } } }));
+  expect(show(screen)).toContain("Yes, once");
+  expect(show(screen)).toContain("&lt;b&gt;summary");
+  for (const altered of [{ q: { ...screen.q, needsSignature: true } }, { q: { ...screen.q, you: "only_no" } },
+    { q: { ...screen.q, askedBy: { you: true } } }, { record: { ...screen.record, requestDigestSha256: digest } },
+    { record: { ...screen.record, chainIntegrity: { valid: false } } }, { kill: null }, { now: p.expiresTs },
+    { record: { ...screen.record, call: { ...screen.record.call, complete: false } } }]) {
+    expect(show({ ...screen, ...altered })).not.toContain('data-act="decide"');
+  }
+  const two = request(2);
+  expect(permission(two.screen, two.p, "default").reason).toContain("2 people");
+  expect(permission(screen, p, "different").reason).toContain("changed");
+});
+
+test.each(["yes", "no"])("a slow %s takes one vote and displays the server receipt", async step => {
+  const { p, screen } = request();
+  const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
+  const task = { agentId: "default", taskId: slot.taskId, revision: 1, approvals: [p] };
+  const state = { open: slot.taskId, chat: { task }, decisions: { [screen.id]: slot } };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { me: screen.me, state, set, draw: set };
+  const button = { isConnected: true, dataset: { request: screen.id, binding: screen.record.requestBindingDigestSha256 } };
+  const sent: unknown[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/auth/me")) return Response.json(screen.me);
+    if (url.endsWith("/decide")) {
+      sent.push(JSON.parse(String(init.body)));
+      await pending;
+      return Response.json({ approval: { approvalRequestId: screen.id, status: step === "yes" ? "APPROVED" : "DENIED" },
+        sentence: "Server receipt" });
+    }
+    if (url.endsWith(screen.id)) return Response.json(screen.record);
+    return Response.json({ ok: true, data: screen.waiting });
+  });
+  const { whoami } = await import("../../../src/console/assets/api.js");
+  await whoami();
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  const first = decide(step, button, api);
+  await decide(step, button, api);
+  expect(String(requests({ task, decisions: state.decisions, stale: false }))).toContain("Recording your answer");
+  finish();
+  await first;
+  await decide(step, button, api);
+  expect(sent).toEqual([{ decision: step === "yes" ? "APPROVE_EXECUTE" : "DENY",
+    expectedRequestDigestSha256: screen.record.requestBindingDigestSha256 }]);
+  const outcome = String(requests({ task, decisions: state.decisions, stale: false }));
+  expect(outcome).toContain("Server receipt");
+  expect(outcome).not.toContain('data-act="decide"');
+});
+
+test("steps, plans and outputs are escaped, unavailable results and interrupted checks never pass", () => {
+  const name = "<b>" + "x".repeat(1000);
+  const lines = Array.from({ length: 100 }, () => ({ text: name, output: name, status: "unknown" }));
+  expect(String(steps(lines, true))).toContain("100 steps");
+  expect(String(steps(lines))).not.toContain("<b>");
+  expect(String(plans({ history, plans: [{ text: "[pending] " + name }] }))).toContain("Step 1 of 1");
+  const validation = { status: "failed", checks: [{ id: "x", outputEventId: "a", title: name, status: "failed", exitCode: 1 }] };
+  const validationOutputs = [{ checkId: "x", outputEventId: "a", text: name, status: "available", redacted: true }];
+  const output = String(checks({ validation, validationOutputs, history }));
+  expect(output).toContain("Failed · Exit 1");
+  expect(output).toContain("Private values hidden");
+  expect(output).not.toMatch(/<b>|undefined|NaN|Passed/);
+  expect(String(checks({ validation, validationOutputs }))).not.toContain("summary");
+  expect(String(checks({ history, validation: { status: "passed", checks: [] } }))).not.toContain("Passed");
+});
+
+test("settings stay pinned, read-only tests and stale views have no controls", () => {
+  const can = { providers: [], limits: {}, scope: { ready: true, digest, tools: [{ name: "fs.read" }] },
+    validation: { ready: true, configSha256: digest, checks: [{ id: "x", title: "File", requiredTool: "fs.read" }] } };
+  const task = { tools: "workspace", history, sessionId: "s", state: "idle", toolsDigest: digest };
+  expect(String(folderOptions({ can, ai: null, task: null, files: [] }))).toContain("Check the work with");
+  expect(setupProblem({ can, ai: null, changing: false, chat: null, files: [], pending: null, readOnly: false, stale: false, folder: digest, settings: { validation: { configSha256: "old" } } })).toContain("checks changed");
+  const menu = (toolsDigest: string) => controls({ task: { ...task, toolsDigest }, folder: true, can }).map((row: string[]) => row[0]);
+  expect(menu(digest)).toEqual(["verify", "release", "fork"]);
+  expect(menu("changed")).toEqual(["verify", "release"]);
+  for (const view of [{ task: { ...task, trial: {} } }, { task, stale: true }, { task, readOnly: true }])
+    expect(controls(view)).toEqual([]);
+});
+
+test.each(["consumed", "pending", "not-consumed", "refused"])("steer %s sends once and only clears accepted words", async status => {
+  const input = { value: "Use this", focus() {} };
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("CSS", { supports: () => true });
+  const send = vi.fn(async () => Response.json({ ok: true, data: { status } }));
+  vi.stubGlobal("fetch", send);
+  const { whoami } = await import("../../../src/console/assets/api.js");
+  send.mockResolvedValueOnce(Response.json({ ...OWNER, nativeCsrfToken: "visit" }));
+  await whoami();
+  vi.stubGlobal("document", { getElementById: () => input });
+  const { options } = await import("../../../src/console/assets/chat/server.js");
+  send.mockResolvedValueOnce(Response.json({ ok: true, data: { nativeCsrfToken: "visit" } }));
+  await options();
+  send.mockClear();
+  const state = { open: "abcdefgh", chat: { task: { state: "running", taskId: "abcdefgh", revision: 2 } }, files: [] };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { state, set, draw: set };
+  await Promise.all([steer(api), steer(api)]);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(input.value).toBe(["consumed", "pending"].includes(status) ? "" : "Use this");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat", { timeout: BUSY_MAC }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(async () => { await browser?.close(); });
+
+  for (const step of ["yes", "no", "two"]) test("one running task · " + step, () => withLook(browser, async ({ page, answers, console: base }) => {
+    const { p, screen } = request(step === "two" ? 2 : 1);
+    answers.chat.folder = true;
+    const chat = answers.chat.add(["Compare"], { tools: "workspace", provider: "stub", toolsDigest: digest, state: "running",
+      approvals: [p], plans: [{ kind: "plan", revision: 1, text: "[completed] Read\n[in_progress] Compare", recordSha256: digest,
+        evidence: "committed", scope: "current-record" }] });
+    chat.events.push({ kind: "tool", cursor: 2, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" });
+    chat.view = { ...chat.view, nextCursor: 2 };
+    answers.instead = path => path.endsWith("/waiting") ? { status: 200, body: { ok: true, data: screen.waiting } }
+      : path.endsWith(screen.id) ? { status: 200, body: screen.record } : false;
+    let votes = 0;
+    await page.route("**/decide", async route => {
+      votes++;
+      expect(route.request().postDataJSON()).toEqual({ decision: step === "yes" ? "APPROVE_EXECUTE" : "DENY",
+        expectedRequestDigestSha256: screen.record.requestBindingDigestSha256 });
+      await route.fulfill({ json: { approval: { approvalRequestId: screen.id, status: step === "yes" ? "APPROVED" : "DENIED" },
+        sentence: step === "yes" ? "It can run." : "The action was refused." } });
+    });
+    await page.goto(base + "/native-tasks?agent=default&task=" + chat.view.taskId);
+    await page.waitForURL("**/chat?agent=default&chat=" + chat.view.taskId);
+    await page.getByText("Read a file", { exact: true }).waitFor();
+    await page.getByText("Step 2 of 2 · Compare").click();
+    await page.locator(".approval-call-lines").waitFor();
+    for (const width of [1440, 1366, 1024, 1920, 720]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.route("**/steer?*", route => route.fulfill({ json: { ok: true, data: { status: "consumed", turn: 1 } } }));
+    await page.locator("#c-in").fill("Use December");
+    await page.locator("#c-in").press("Enter");
+    await page.getByText("The AI took your words into this answer.").waitFor();
+    if (step === "two") {
+      expect(await page.locator('[data-act="decide"]').count()).toBe(0);
+      expect(await page.locator(".c-request a").last().getAttribute("href")).toContain(screen.id);
+    } else {
+      await page.locator(`[data-act="decide"][data-val="${step}"]`).evaluate(b => { if (b instanceof HTMLButtonElement) { b.click(); b.click(); } });
+      await page.getByText(step === "yes" ? "You said yes." : "You said no.").waitFor();
+      expect(votes).toBe(1);
+    }
+  }, { colorScheme: step === "yes" ? "dark" : "light" }));
+
+  test("a failed check, then an ordinary chat", () => withLook(browser, async ({ page, answers, console: base }) => {
+    const chat = answers.chat.add(["Check", "Answer"], { provider: "stub", state: "idle", tools: "workspace", toolsDigest: digest,
+      validation: { status: "failed", turn: 1, configSha256: digest, checks: [{ id: "f", status: "failed", title: "Check file",
+        callId: null, timedOut: false, exitCode: 1, reason: null, outputEventId: "a" }] },
+      validationOutputs: [{ checkId: "f", outputEventId: "a", status: "available", payloadSha256: digest, text: "Missing total",
+        redacted: false, truncated: false, bytes: 13 }] });
+    await page.goto(base + "/chat?chat=" + chat.view.taskId);
+    await page.getByText(/Failed · Exit 1/).waitFor();
+    await page.getByText("Check output").click();
+    await page.getByText("Missing total").waitFor();
+    const plain = answers.chat.add(["Hello", "Hello there"]);
+    await page.goto(base + "/chat?chat=" + plain.view.taskId);
+    await page.getByText("Hello there").waitFor();
+    expect(await page.locator(".c-work,.c-plan,.c-request,#nativeTaskRecord").count()).toBe(0);
+  }));
+
+  test("the old example needs one explicit yes, no model and no real decision", () => withLook(browser, async ({ page, console: base }) => {
+    const writes: string[] = [];
+    page.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
+    await page.goto(base + "/native-tasks?agent=clinic&sample=1");
+    await page.getByText(/Made-up data. No AI ran/).waitFor();
+    await page.getByRole("button", { name: "Yes, once" }).click();
+    await page.getByText("Example record").waitFor();
+    expect(writes).toEqual([]);
+  }));
+});

@@ -18,7 +18,7 @@ const SUBJECTS = {
   approvals: ({ id, agentId }) => [`./approvals?agent=${encodeURIComponent(agentId ?? "default")}&approval=${encodeURIComponent(id)}`, "Open the request"],
   a4Project: ({ id }) => [`./a4Project?project=${encodeURIComponent(id)}`, "Open the project"],
   memory: ({ agentId }) => [`./memory?agent=${encodeURIComponent(agentId ?? "default")}`, "Open the memory of this agent"],
-  "native-tasks": ({ id, agentId }) => [`./native-tasks?agent=${encodeURIComponent(agentId ?? "default")}&task=${encodeURIComponent(id)}`, "Open the chat or the task"],
+  "native-tasks": ({ id, agentId }) => [`./chat?agent=${encodeURIComponent(agentId ?? "default")}&chat=${encodeURIComponent(id)}`, "Open the chat or the task"],
   agent: ({ agentId }) => [`./agent?agent=${encodeURIComponent(agentId ?? "default")}`, "Open the agent"]
 };
 export function subjectLink(subject) {

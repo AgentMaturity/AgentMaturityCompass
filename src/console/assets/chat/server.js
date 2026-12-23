@@ -4,7 +4,11 @@ import { askRecord } from "../evidence/ask.js";
 import { PLAN } from "./ais.js";
 import { programProblem } from "./programView.js";
 
-const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you", AGENT = "agentId=default";
+import { agent } from "./taskAddress.js";
+import { validateNativeTaskPoll } from "./poll.js";
+
+const AGENT = "agentId=" + encodeURIComponent(agent());
+const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you";
 const TRIES = 4, FIRST_WAIT = 300; // milliseconds
 let proof = "";
 
@@ -12,6 +16,7 @@ let proof = "";
 export async function options() {
   const data = await apiNativeRequest(`${CHATS}/options?${AGENT}`);
   checkSession(data);
+  if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
   return data;
 }
@@ -50,6 +55,7 @@ const programPath = id => {
 const eligible = me => !me?.thisComputer && me?.roles?.some(role => role === "OWNER" || role === "OPERATOR");
 
 export async function discover(me) {
+  if (agent() !== "default") return { notice: "Helpers use personal chats. Open Chat without an agent to use one." };
   if (me?.thisComputer && !me.account) return {
     notice: "A helper needs an account on this computer. Type amc account in the terminal. In the Mac app, choose Keep my work."
   };
@@ -61,8 +67,8 @@ export async function discover(me) {
   }
 }
 
-export async function allChats(me) {
-  const [native, programs] = await Promise.all([chats(), eligible(me)
+export async function allChats(me, archived = false) {
+  const [native, programs] = await Promise.all([chats(archived), agent() === "default" && eligible(me)
     ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
   return { tasks: [...native, ...(programs.tasks ?? []).map(local)], error: programs.error };
 }
@@ -79,7 +85,10 @@ export async function programAction(task, action, more = {}) {
 
 /* ---- chats ---- */
 
-export const chats = async () => (await apiNativeRequest(`${CHATS}?${AGENT}`)).tasks;
+const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.test(task.taskId)
+  && (!task.userId || task.userId === getCurrentUser()?.userId);
+export const chats = async (archived = false) =>
+  (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
 
 /** One chat with its words. While an answer is written the record moves, and AMC then says: read again. */
 export async function read(id, tries = 0) {
@@ -94,6 +103,11 @@ export async function read(id, tries = 0) {
       throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again."),
         { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     }
+    if (chat.task.taskId !== id || (chat.task.agentId ?? "default") !== agent() || chat.task.userId && chat.task.userId !== getCurrentUser()?.userId) throw new Error("This chat does not match.");
+    if (chat.task.tools === "workspace" || chat.task.trial || chat.task.queue || chat.task.history?.backend) {
+      if (!belongs(chat.task)) throw new Error("This chat does not match.");
+      return validateNativeTaskPoll(chat, { taskId: id, agentId: agent(), revision: 0 }, 0);
+    }
     return chat;
   } catch (error) {
     if (error?.code !== "NATIVE_EVIDENCE_UNAVAILABLE" || tries >= TRIES) throw error;
@@ -102,10 +116,10 @@ export async function read(id, tries = 0) {
   }
 }
 
-export const begin = (body) => change(CHATS, { agentId: "default", ...body });
+export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
 /** turn, cancel, release, resume, verify, archive, fork, forget: all of them name the state that the page has seen. */
-export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}`, { expectedRevision: task.revision, ...more });
-export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title`, { title });
+export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
+export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
 export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
 export const liveAddress = (id) => withBase(id.startsWith("program:") ? programPath(id) + "/live" : `${CHATS}/${id}/live?${AGENT}`);
 

@@ -56,7 +56,7 @@ function empty(s) {
   return html`<header class="w-top lede"><h1>No agent yet</h1>
     <p class="sub">Your agents will appear here. See what each one does and when it needs you.</p>
     ${!canBuild && html`<div class="actions">${demo(s.me)
-      ? btn("See an agent at work", { go: true, to: "./native-tasks?agent=default&sample=1" })
+      ? btn("See an agent at work", { go: true, to: "./chat?agent=default&sample=1" })
       : btn("See the records", { go: true, to: "./evidence" })}</div>`}</header>
     ${canBuild && html`<nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
       ${jobDoor(true)}

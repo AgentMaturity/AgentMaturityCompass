@@ -43,7 +43,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
         expect(await page.locator("#homeIndustry,#a4FindButton").count()).toBe(0);
         await layout(page, "home-quiet-" + colorScheme);
         await page.locator(".h-chat").click();
-        await page.waitForURL("**/native-tasks?agent=default&task=*");
+        await page.waitForURL("**/chat?agent=default&chat=*");
         f.kill.active = true;
         f.kill.kills.push(f.stop);
         await page.goto(base + "/home");
@@ -62,6 +62,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
   test("the sample opens in Studio", () => withStudio(async (page, base) => {
     await page.goto(base + "/console/home");
     await page.locator("#homeRunTile").click();
-    await page.waitForURL("**/native-tasks?agent=default&sample=1");
+    await page.waitForURL("**/chat?agent=default&sample=1");
   }));
 });

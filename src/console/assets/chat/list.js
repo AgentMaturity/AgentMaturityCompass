@@ -1,4 +1,6 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
+import { taskStateLabel } from "../nativeTasksView.js";
+import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
@@ -22,16 +24,17 @@ export const nameOfChat = ({ title, taskId, ...ai }, names) => (title !== UNNAME
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
-const entry = (task, names, open) => html`<li><button type="button" class="c-open" data-act="open" data-val="${task.taskId}"${
+const entry = (task, names, open) => html`<li><button type="button" class="c-open" data-native-task-id="${task.taskId}" data-act="open" data-val="${task.taskId}"${
   task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
-  writing(task) ? "is writing" : when(task.updatedAt)}</small></button></li>`;
+  withWork(task) || task.archived ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt)}</small></button></li>`;
 
 const days = (chats, names, open) => [...new Set(chats.map(({ updatedAt }) => dayOf(updatedAt)))].map((label) =>
   html`<section><h2>${label}</h2><ul>${chats.filter(({ updatedAt }) => dayOf(updatedAt) === label)
     .map((task) => entry(task, names, open))}</ul></section>`);
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
-export const list = ({ chats, names, open, listNotice = "" }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+export const list = ({ chats, names, open, work, archived, listNotice = "" }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+  (work || archived) && html`<button class="c-act" data-act="history-list">${archived ? "Show current chats" : "Show archived chats"}</button>`}${
   listNotice && html`<p class="c-off" role="status">${listNotice}</p>`}${chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
     <div class="c-days">${days(chats, names, open)}<p class="c-none" hidden>No chat has these words in its name.</p></div>`

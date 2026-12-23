@@ -10,7 +10,7 @@ import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.
 const ask = main => html`<a class="pane h-ask" href="./chat">Ask any AI a question
   <span class="btn ${main ? "go" : "quiet"}">Open Chat ${ico("chat")}</span></a>`;
 const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${ico("plus")}Give an agent a job</a>`;
-const sample = s => `./native-tasks?agent=${encodeURIComponent(s.id)}&sample=1`;
+const sample = s => `./chat?agent=${encodeURIComponent(s.id)}&sample=1`;
 
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
@@ -57,7 +57,7 @@ function chats(s) {
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
     <ul class="h-chats" aria-label="Your last chats">${list.map((t, i) =>
       html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat"
-      href="./native-tasks?agent=${encodeURIComponent(s.id)}&amp;task=${encodeURIComponent(t.taskId)}">
+      href="./chat?agent=${encodeURIComponent(s.id)}&amp;chat=${encodeURIComponent(t.taskId)}">
       <strong>${t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider)}</strong>
       ${t.title && html`<span>${t.model || t.provider}</span>`}<small>${stamp(t.updatedAt)}</small>${t.provider === "stub" && html`<span>No AI ran.</span>`}</a></li>`)}</ul>${ask(true)}</div>`;
 }
@@ -189,6 +189,7 @@ function more(s, d) {
     <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a>
     <a href="../trace-reviews">My review assignments</a>
     ${owner(s.me) && html`<a href="../trace-investigation?agent=${encodeURIComponent(s.id)}">Investigate project traces</a>`}
+    <a href="./chat?agent=${encodeURIComponent(s.id)}&amp;chat=new&amp;folder=1">Start a chat with a folder</a>
     ${connections(s)}
     <details id="homeMore"><summary>Workspace setup and score</summary>
       <div id="homeAssessment">${summary(s, 2)}<a href="${agentUrl(s.id)}">Open the agent</a></div>

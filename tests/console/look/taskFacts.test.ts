@@ -1,0 +1,31 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { taskAddress, sample } from "../../../src/console/assets/chat/taskAddress.js";
+import { toolWords, stepLine, summary, planLine } from "../../../src/console/assets/chat/workFacts.js";
+import { turnsOf } from "../../../src/console/assets/chat/turns.js";
+
+test("bookmarks keep agent and project, and only a bare address starts with folder access", () => {
+  expect(taskAddress("")).toBe("./chat?chat=new&folder=1");
+  expect(taskAddress("?agent=clinic&task=12345678&project=p&tool=score")).toBe("./chat?agent=clinic&project=p&tool=score&chat=12345678");
+  expect(taskAddress("?agent=a&sample=1")).toBe("./chat?agent=a&sample=1");
+  expect(String(sample("a", false))).toContain("Yes, once");
+  expect(String(sample("a", true))).not.toContain("Yes, once");
+});
+
+test("every native tool including delegation has words", () => {
+  const source = readFileSync("src/agent/nativeToolCapabilities.ts", "utf8");
+  const names = [...source.matchAll(/\bname:\s*"([^"]+)"\s*,\s*actionClass:/g)].map(m => m[1]);
+  expect(names.length).toBeGreaterThan(30);
+  for (const name of names) expect(Object.hasOwn(toolWords, name!), name).toBe(true);
+});
+
+test("keep the call name when the result holds output and never infer success from it", () => {
+  const [turn] = turnsOf([{ kind: "user", text: "Go" }, { kind: "tool", text: "fs.read", toolCallId: "a" },
+    { kind: "tool-update", text: "file content", toolCallId: "a", status: "completed" }], {});
+  expect(turn.steps[0]).toMatchObject({ text: "fs.read" });
+  expect(summary(turn.steps)).toContain("1 step");
+  expect(stepLine({ text: "external.tool", status: "failed" })).toContain("external.tool");
+  expect(stepLine({ text: "fs.edit", status: "pending" })).toContain("Wants to change");
+  expect(stepLine({ text: "bash", status: "unknown" })).toContain("unknown");
+  expect(planLine("[completed] Read\n[in_progress] Compare\n[pending] Write")).toBe("Step 2 of 3 · Compare");
+});

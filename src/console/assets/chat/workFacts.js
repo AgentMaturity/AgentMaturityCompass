@@ -1,0 +1,64 @@
+// Native calls carry a name. A result is output, never a replacement name or an argument list.
+export const toolWords = {
+  "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
+  "fs.edit": ["change", "Changed", "a file"], apply_patch: ["apply changes", "Applied changes"],
+  ls: ["list files", "Listed files"], glob: ["find files", "Looked for files"], grep: ["search files", "Searched files"],
+  tool_search: ["find a tool", "Looked for a tool"], memory_search: ["search notes", "Searched notes"],
+  "session.spill_read": ["read saved output", "Read saved output"],
+  "session.spill_inspect": ["inspect saved output", "Inspected saved output"],
+  "session.spill_query": ["search saved output", "Searched saved output"],
+  bash: ["run", "Ran", "a command"], web_fetch: ["open", "Opened", "a web page"], web_search: ["search the web", "Searched the web"],
+  ask_user: ["ask a question", "Asked a question"], todo: ["update the list", "Updated the list"],
+  plan: ["update the plan", "Updated the plan"], plan_exit: ["finish planning", "Finished planning"],
+  "skill.load": ["read a skill", "Read a skill"], get_goal: ["check the goal", "Checked the goal"],
+  job_start: ["start a job", "Started a job"], job_list: ["list jobs", "Listed jobs"],
+  job_output: ["read a job’s output", "Read a job’s output"], job_kill: ["stop a job", "Stopped a job"],
+  terminal_open: ["open a terminal", "Opened a terminal"], terminal_list: ["list terminals", "Listed terminals"],
+  terminal_read: ["read a terminal", "Read a terminal"], terminal_send: ["type in a terminal", "Typed in a terminal"],
+  terminal_signal: ["signal a terminal", "Sent a signal to a terminal"],
+  terminal_resize: ["resize a terminal", "Resized a terminal"], terminal_close: ["close a terminal", "Closed a terminal"],
+  acp_delegate: ["ask another program", "Asked another program"],
+  acp_delegate_permission: ["ask for permission", "Asked for permission"],
+  delegate: ["ask another agent", "Asked another agent"], workflow: ["start a workflow", "Started a workflow"],
+  delegate_continue: ["continue with another agent", "Continued with another agent"]
+};
+
+const simulated = step => /^SIMULATE\b/.test(step.output || "");
+export function stepLine(step) {
+  const { text, status } = step;
+  const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];
+  const words = Object.hasOwn(toolWords, name) ? toolWords[name] : null;
+  const [verb, done, fallback] = words ?? ["use", "Used", text || "a tool"];
+  const object = fallback ? " " + (words && target || fallback) : "";
+  if (simulated(step)) return "Preview only · " + text;
+  if (status === "completed") return done + object + (name === "bash" ? ". It ended without an error." : "");
+  if (status === "pending") return "Wants to " + verb + object;
+  const end = { failed: "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
+  return `${text || "Tool update"} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
+}
+
+export function summary(steps) {
+  const counts = new Map();
+  for (const step of steps) {
+    const name = step.text.split(" ")[0];
+    const group = simulated(step) ? "preview" : step.status !== "completed" ? "unfinished or failed"
+      : name === "fs.read" ? "read" : ["fs.edit", "fs.write"].includes(name) ? "change" : "";
+    if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  const number = (n, word) => `${n} ${word}${n === 1 || word === "unfinished or failed" ? "" : "s"}`;
+  return [number(steps.length, "step"), [...counts].map(([k, n]) => number(n, k)).join(", ")].filter(Boolean).join(" · ");
+}
+
+export function planLine(text) {
+  const lines = [...text.matchAll(/^\[([^\]\n]+)\]\s*(.+)$/gm)];
+  let i = lines.findIndex(([, state]) => /^(in.progress|active|doing)$/i.test(state));
+  if (i < 0) i = lines.findIndex(([, state]) => /^(pending|open|todo)$/i.test(state));
+  return i < 0 ? "The AI’s plan" : `Step ${i + 1} of ${lines.length} · ${lines[i][2]}`;
+}
+
+export function checkWords(check) {
+  if (check.timedOut) return "Ran out of time";
+  if (check.status === "failed" || (Number.isInteger(check.exitCode) && check.exitCode !== 0)) return "Failed";
+  return ({ passed: "Passed", pending: "Waiting", "not-requested": "Not requested", unavailable: "Unavailable" })[check.status]
+    || "No result recorded";
+}

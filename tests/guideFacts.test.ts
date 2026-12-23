@@ -38,7 +38,7 @@ const views: [string, string, ...string[]][] = [
   ["home", "Home", "See an agent at work", "Check my agent", "Workspace setup and score"],
   ["chat", "Chat", "What do you need?", "Plan my week"],
   ["a4", "Build an agent", "Choose who approves actions", "Save these approval rules"],
-  ["native-tasks", "Run a task", "What should your agent do?", "Run task", "Close and verify", "Your tasks"],
+  ["native-tasks", "Run a task", "What do you need?", "Task settings", "Check setup", "Say hello"],
   ["agent", "My agent", "Run the full score", "All agents"],
   ["integrations", "Connections", "Programs AMC can watch", "Messages to people"],
   ["connect", "Connect something", "What do you want to connect?", "An AI"],
@@ -82,9 +82,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
       if (route === "login") await page.context().clearCookies();
       const response = await page.goto(base + "/console/" + route);
       expect(response?.ok(), route).toBe(true);
+      if (route === "native-tasks") await page.waitForURL(/\/chat\?chat=new&folder=1$/);
       const main = page.locator("main").first();
       // A page of the new look says its name in the window. Its headline is a question or a result.
-      if (await page.locator("body[data-look=new]").count()) expect(await page.title(), route).toBe(name + " · AMC");
+      if (await page.locator("body[data-look=new]").count()) expect(await page.title(), route).toBe((route === "native-tasks" ? "Chat" : name) + " · AMC");
       else await main.getByRole("heading", { name, exact: true }).first().waitFor({ state: "attached" });
       const labels = main.locator("h1,h2,h3,summary,legend,button,a");
       // Include controls inside closed sections. Some cards append a count or a description to the label.

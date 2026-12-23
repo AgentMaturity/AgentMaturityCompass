@@ -186,7 +186,7 @@ describe("canonical navigation", () => {
     const html = api.canonicalNavHtml?.([]) ?? "";
     expect(hrefs(html)[0]).toBe("./home");
     const primary = (api.CANONICAL_NAV ?? []).filter((link) => !link.group).map((link) => link.label);
-    expect(primary).toEqual(["Home", "Chat", "Build an agent", "Run a task", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
+    expect(primary).toEqual(["Home", "Chat", "Build an agent", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
     expect(html).toMatch(/<a href="\.\/a4" id="a4NavLink" class="nav-tab" title="Build an agent"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="nav-label">Build an agent<\/span>/);
     expect(html.match(/class="nav-tab"/g) ?? []).toHaveLength(5);
     expect(html).toContain('<details class="nav-features nav-more"><summary>');
@@ -198,7 +198,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(55);
+    expect(hrefs(html)).toHaveLength(54);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -231,7 +231,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(57);
+    expect(first).toBe(56);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -243,14 +243,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(57);
+    expect(nav.querySelectorAll("a")).toHaveLength(56);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(55);
+    expect(api.CANONICAL_NAV?.length).toBe(54);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
@@ -270,7 +270,7 @@ describe("canonical navigation", () => {
     valueAgent: "pages/value.html", valueKpis: "pages/value.html"
   };
   // dashboard.html redirects to Home (data-page="home") kept so old bookmarks still open; nothing links to it on purpose.
-  const OLD_ALIASES = ["dashboard"];
+  const OLD_ALIASES = ["dashboard", "native-tasks"];
 
   test("every console page is in the menu, reached from its parent page, or an old alias", () => {
     const menu = new Set((api.CANONICAL_NAV ?? []).map((link) => link.href.replace(/^\.\//, "").replace(/\.html$/, "")));
@@ -340,7 +340,7 @@ describe("topbarHtml", () => {
     expect(html).toMatch(/id="guideOpenLink" href="\.\/home\?guide=1" title="How AMC works"><svg [\s\S]*?<\/svg><span class="visually-hidden">How AMC works<\/span><\/a>/);
     const demo = topbar({ demoMode: true, agent: "a b" });
     expect(demo).toContain("local demo session");
-    expect(demo).toContain('id="topbarPrimaryAction" href="./native-tasks?agent=a%20b&amp;sample=1">Try a demo task</a>');
+    expect(demo).toContain('id="topbarPrimaryAction" href="./chat?agent=a%20b&amp;sample=1">Try a demo task</a>');
     for (const variant of [html, topbar({ me: null }), demo]) expect(variant).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
   });
 

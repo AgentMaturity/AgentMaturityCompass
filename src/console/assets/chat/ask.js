@@ -1,6 +1,8 @@
 // How a question goes out. Nothing that a person typed is ever lost: a question that did not arrive stays in the chat with
 // the words that help, and it is kept for a reload and for a sign-in.
 import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
+import { admit, capture, reconcile } from "./admission.js";
+import { setupProblem, withWork } from "./setup.js";
 import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
@@ -67,19 +69,20 @@ let last = null; // the question of this window that went out last: AMC gives it
  */
 export async function ask(api, words, files = [], upTo) {
   const { state } = api, text = clean(words), { ai, open } = state;
-  const why = hindrance(state, text, now(state));
+  if (state.pending || state.steering || state.readOnly) return false;
+  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state));
   if (why) return refuse(api, why);
   if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, folder: state.folder,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, folder: state.folder, settings: state.settings,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
   if (sending) write("");
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
-  api.draw({ sent, typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
+  api.draw({ sent, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
     fresh: false, used: [], ask: null, next: "", two: null });
   api.say(`${nameOf(ai)} is writing.`);
   await go(api, sent);
@@ -100,8 +103,13 @@ async function go(api, sent) {
       api.say("Stopped before sending.");
       return;
     }
-    const task = await deliver({ ...sent, words: sent.body, ai }, api.state.chat?.task ?? null);
-    if (!api.state.signedOut) await arrived(api, { ...sent, ai }, task);
+    const before = api.state.chat?.task;
+    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
+    const chosen = { ...sent, ai };
+    if (exact) api.set({ sent: { ...api.state.sent, ai } });
+    const task = exact ? await admit(api, chosen, capture(chosen, ai, before))
+      : await deliver({ ...sent, words: sent.body, ai }, before ?? null);
+    if (task && !api.state.signedOut) await arrived(api, chosen, task);
   } catch (error) {
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
@@ -122,7 +130,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    pending: null, checking: false, settings: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -139,8 +147,10 @@ async function failed(api, sent, kind, more, next = sent) {
   const typed = field()?.value;
   keepDraft(sent.open, [sent.text, typed].filter(Boolean).join("\n\n"));
   if (kind === "window") {
+    const files = [...sent.files, ...api.state.files];
     api.set({ sent: null });
     await openChat(api, sent.open, "replaceState");
+    if (api.state.open === sent.open) api.draw({ files });
     return api.toast("Another window is using this chat. You see now what was said there. Your words wait in the field.", { stay: true });
   }
   const pictures = sent.files.some(({ type }) => type);
@@ -152,6 +162,7 @@ const sentence = ({ message }) => message.replace(/^[A-Z0-9_]+: /, "");
 
 /** Stops the answer. What arrived stays. A question that is still on its way is stopped as soon as it arrives. */
 export async function halt(api) {
+  if (api.state.readOnly || api.state.pending || api.state.stale || api.state.chat?.task.trial) return;
   if (api.state.chat?.task.helperId) return stopProgram(api);
   const { sent, chat } = api.state;
   if (now(api.state).waits && !sent.there) return api.draw({ sent: { ...sent, stop: true } });
@@ -214,9 +225,28 @@ async function onceMore(api, sent, ai) {
 async function afresh(api, ai, { you }, files) {
   const { state } = api, { task } = state.chat;
   leave();
-  api.set({ ...stateFor(state, null), ai, folder: state.folder, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, folder: state.folder, settings: state.settings, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);
   return went;
 }
+
+export const admissionActs = {
+  async reconcile(_, __, api) {
+    const sent = api.state.sent;
+    const task = await reconcile(api);
+    if (task && stillHere(api, sent)) await arrived(api, sent, task);
+  },
+  async "retry-original"(_, __, api) {
+    const { pending, sent, retryReady, checking } = api.state;
+    if (!pending || !sent || checking || !retryReady) return;
+    api.draw({ checking: true, retryReady: false });
+    try {
+      const task = await admit(api, sent, pending, true);
+      if (task && stillHere(api, sent)) await arrived(api, sent, task);
+    } finally {
+      if (api.state.pending === pending) api.draw({ checking: false });
+    }
+  }
+};

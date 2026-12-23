@@ -1,3 +1,5 @@
+import { requests } from "./requests.js";
+import { checks, steps } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
@@ -13,17 +15,13 @@ export const WISHES = {
 };
 const WISH_LABELS = { shorter: "Shorter", simpler: "Simpler", steps: "As steps" };
 export const GO_ON = "Go on where you stopped.";
-const DONE = {
-  completed: ["check", "done"], failed: ["alert", "did not work"], cancelled: ["stopped", "stopped"],
-  unknown: ["alert", "AMC does not know how it ended"]
-};
 /** What AMC knew about the person, in the order of its kinds. */
 const KINDS = {
   name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what"
 };
 
 /** The page Evidence, at the record of this answer. */
-const recordOf = ({ record }) => `./evidence?agent=default${record ? `&record=${encodeURIComponent(record)}` : ""}`;
+const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
 
 /** Reading 100 long answers takes a fifth of a second. Each is read once, and the page is drawn often. */
 const drawn = new Map();
@@ -35,27 +33,23 @@ export function asWords(text) {
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-const question = ({ you, files, pictures, helperId }) => html`<div class="c-you"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
+const question = ({ you, files, pictures, helperId }) => html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
-    pictures.map(({ byteLength }) => html`<li>${ico("picture", 18)}A picture, ${size(byteLength)}</li>`)}</ul>`}</div>`;
-
-/** What the AI did beside writing: one line for each use of a tool. */
-const steps = (list) => list.length > 0 && html`<ul class="c-steps" aria-label="What it did">${list.map(({ text, status }) => {
-  const [icon, how] = DONE[status] ?? ["more", "not finished"];
-  return html`<li>${ico(icon, 18)}<span>${text}</span><small>${how}</small></li>`;
-})}</ul>`;
+    pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico("picture", 18)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
+      ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
+        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`;
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 function foot(turn, index, { task, turns, programs }, last) {
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
-  return html`<div class="c-foot"><div class="c-do">${last && Object.entries(WISH_LABELS).map(([wish, label]) =>
+  return html`<div class="c-foot"><div class="c-do">${last && !task.trial && !task.queue && !task.archived && Object.entries(WISH_LABELS).map(([wish, label]) =>
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
     ico("copy", 18)}<span>Copy</span></button>
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
-      (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
+      (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
     ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;
 }
@@ -83,7 +77,8 @@ const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory"
 const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up data. No AI ran.</span>`;
 
 /** The answer that is being written. Its words come into #c-live piece by piece (live.js), without drawing the page. */
-function writingNow(turn, { writer: ai, task, stopping }) {
+function writingNow(turn, view) {
+  const { writer: ai, task, stopping } = view;
   const state = stopping ? "is stopping" : task ? "is writing" : "is getting ready";
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
@@ -91,15 +86,15 @@ function writingNow(turn, { writer: ai, task, stopping }) {
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
-    ${task?.approvals?.length > 0 && note("approvals", html`It waits for a yes. <a href="./approvals">Open Approvals</a>`)}</div>`;
+    ${requests(view)}</div>`;
 }
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
-  const end = last && !fail && cut(task, turn.say, halted);
+  const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${steps(turn.steps)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${asWords(turn.say)}</div>`)}
+    madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${asWords(turn.say)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -146,13 +141,13 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && now.fail && failCard(now.fail)}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}</li>`;
 }
 
 /**
  * The whole conversation.
  * @param {object} now what flow.js makes of the state: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
-export const talk = (now) => html`<ol class="c-turns">${
+export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
   now.task?.droppedEvents > 0 && mark("The beginning of this chat is too long for this page. It stands in the record.")}${
   now.turns.map((turn, index) => turnOf(turn, index, now))}${now.next && mark(now.next)}</ol>`;

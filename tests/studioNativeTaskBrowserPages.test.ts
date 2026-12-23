@@ -48,6 +48,26 @@ test("a transient evidence conflict while a turn is written is retried with boun
   expect(nativeTaskPollRetryDelay(new Error("Unsupported task event response."), 0)).toBeNull();
 });
 
+test("Chat keeps the composer first, setup folded and the exact text file preview available", async () => {
+  const { taskSetup, fileReview, folderOptions } = await import("../src/console/assets/chat/setup.js");
+  const { bar } = await import("../src/console/assets/chat/bar.js");
+  const can = { providers: [{ id: "stub", model: "fixed" }], scope: { tools: [] }, boundary: "Signed rules",
+    limits: { maxPromptBytes: 16384, maxSteps: 4, maxTokens: 2048 } };
+  const ai = { provider: "stub", model: null };
+  const view = { can, ai, agent: "clinic", typed: "Hello", files: [], work: true };
+  const form = String(bar(view, true));
+  expect(form).toContain('id="c-in"');
+  expect(form.indexOf('id="nativeTaskSubmit"')).toBeGreaterThan(form.indexOf('id="c-in"'));
+  const setup = String(taskSetup(view));
+  expect(setup).toContain('value="clinic"');
+  expect(setup).toContain('id="nativeTaskProvider"');
+  const rules = String(folderOptions({ ...view, task: null }));
+  for (const text of ["Signed rules", "Check the work with", "Maximum steps", "Maximum output tokens"]) expect(rules).toContain(text);
+  const preview = String(fileReview({ ...view, files: [{ name: "memo.txt", text: "Notes", bytes: 5 }] }));
+  for (const text of ["Up to four text files.", "nativeTaskDraftBytes", "nativeTaskSubmittedText", "Notes", "Hello"]) expect(preview).toContain(text);
+  expect(setup + rules + preview).not.toMatch(/<details[^>]*\\sopen/);
+});
+
 test("the first-run layout puts the prompt and Run task directly under the provider and keeps every caveat in closed disclosures", async () => {
   const { nativeTasksShell } = await import("../src/console/assets/nativeTasksView.js");
   const html = nativeTasksShell("default");

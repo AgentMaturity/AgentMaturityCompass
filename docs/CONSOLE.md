@@ -35,7 +35,7 @@ An action already running may finish. Close programs AMC only watches where they
 
 Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line. On **Run a task**, **Enter** starts a line and **Command+Enter** or **Ctrl+Enter** sends.
+In Chat, **Enter** sends and **Shift+Enter** starts a line.
 
 ## Reference
 
@@ -148,11 +148,13 @@ These names and controls are for a local workspace. What you can change depends 
   - On a Mac, sign in to AMC with a local account and choose **Codex** under **Helpers that work by themselves** if available. Read what Codex can do with your computer rights before pressing **Ask Codex**, then sign in through Codex if needed. Codex gets your questions and finished answers from this chat and uses its own plan or key, while AMC records the exchange and shows the finished answer without a price.
   - Under an answer stand the AI, the time and cost when AMC knows them, and **Recorded**, which opens the record. **Shorter**, **Simpler** and **As steps** ask for the answer in another form. For AIs that AMC asks directly, **More** asks a second AI and shows two answers side by side, opens the answer as a page to print or save, or starts a new chat from it.
   - Another AI can go on in the middle of a chat without a helper. AMC asks first when a chat that stayed on this computer would go to a company.
-  - **Only this chat** gives the AI this chat and no folder. **A folder** lets it work in the folder `workspace` under your action policy.
+  - **Only this chat** gives the AI just this conversation. **A folder** lets it work in `workspace` under your action policy. To choose checks, open **A folder** again, select them under **Check the work with** and press **Use these settings**. Read each result below the answer. Open **Check output** for the details.
+  - Watch the steps above the answer. Expand the plan above the message box to see what comes next. For a request you can decide here, choose **Yes, once** or **No**. If the request needs more information or another person, open **Approvals** in the new tab. Close it to come back.
+  - **Send now** offers new words while the AI works. If it cannot take them, they stay in the box for your next message. Check the answer before sending again if delivery is uncertain. **Stop** asks the AI to stop.
   - **Delete this chat** says what AMC keeps. An older Studio can only take a chat out of the list, and its words stay in the record.
 - **Sign in** opens the **Welcome back.** page. Use your workspace account here. For LAN access, see [Pair another device](PAIRING.md#lan-mode).
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
-- **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.
+- **Run a task** opens a new **Chat** with a folder when available. Under **What do you need?**, choose **Say hello** or write your own request. **Task settings** lets you choose the agent and **Check setup**. Return from the chat list. In More, **Close and verify** checks the record. Review the answer separately for mistakes. **Try a demo task** uses made-up data. Choose **Yes, once** to see the example record without an AI or key.
 - **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **What it did** shows the last 24 hours. AMC’s own notes stay in Evidence and do not change the last contact time. **All agents** opens the list. Choose **Pro** for downloads and shared work.
 - **Connections** shows your AIs, tools and **Messages to people**. Under **Programs AMC can watch**, compare the installed mode with what the program supports. A past record cannot show that the program is still running. [Check which tools AMC can observe or control](adapters/CONTROL_MATRIX.md).
 - **Connect something** asks **What do you want to connect?** Choose **An AI** to sign in with ChatGPT, paste a key, use a local model or try Chat with made-up answers.

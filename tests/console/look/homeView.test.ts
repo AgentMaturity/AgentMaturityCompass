@@ -15,7 +15,7 @@ test("day one opens the sample and permits a new job only in writable projects",
   expect(page.match(/class="w-stand"/g)).toHaveLength(3);
   expect(page).toContain('href="./chat"');
   expect(page).not.toMatch(/No calls counted|No work recorded today/);
-  expect(page).toContain('id="homeRunTile" href="./native-tasks?agent=default&amp;sample=1"');
+  expect(page).toContain('id="homeRunTile" href="./chat?agent=default&amp;sample=1"');
   expect(page).toContain('id="homeBuildTile" href="./a4?new=1"');
   for (const roles of [["VIEWER"], ["AUDITOR"], ["APPROVER"]]) expect(String(view({ ...base, me: { ...me, roles } }))).not.toContain("homeBuildTile");
   expect(String(view({ ...base, options: null }))).not.toContain("homeBuildTile");
@@ -48,6 +48,8 @@ test("busy, quiet and stopped days explain their records and costs", () => {
     tasks: { tasks: [{ taskId: "id", updatedAt: 2, provider: "stub", agentId: "default" }] } };
   const page = String(view(s));
   expect(page).toContain("Nothing needs you.");
+  expect(page).toContain('href="./chat?agent=default&amp;chat=id"');
+  expect(page).toContain('href="./chat?agent=default&amp;chat=new&amp;folder=1"');
   expect(page).toContain("No AI ran.");
   expect(page).toContain("$1.00 and 1 call without a price");
   expect(page).toContain(usage.note);

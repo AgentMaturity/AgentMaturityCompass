@@ -11,6 +11,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
+import { audio, folderOptions } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -178,13 +179,13 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 
 function may(_, button, api) {
   const { can, chat, ai } = api.state, folder = Boolean(now(api.state).folder), other = chat && " This needs a new chat.";
-  const ready = can.scope.ready && !(ai && noFolder(api.state, ai));
+  const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", {
     act: "use", val: "chat", on: !folder, text: `The AI gets this chat. AMC opens no folder for it.${folder && other || ""}`
   })}${line("folder", "A folder", {
     act: "use", val: "folder", on: folder, off: !ready, text: ready ? `${FOLDER}${!folder && other || ""}` : notReady(api.state)
-  })}`);
+  })}${(folder || api.state.work) && folderOptions(now(api.state))}`);
 }
 
 /** A chat keeps what it started with. Another choice begins a new one, and the words in the field go along. */
@@ -201,38 +202,45 @@ async function use(what, _, api) {
       keepDraft("new", value);
     }
   }
-  api.draw({ folder });
+  api.draw({ folder, settings: {}, work: Boolean(folder) || api.state.work });
+  const url = new URL(location.href);
+  if (folder) url.searchParams.set("folder", "1");
+  else url.searchParams.delete("folder");
+  history.replaceState(history.state, "", url);
   field().focus();
 }
 
 /* ---- what goes along with the words ---- */
 
-const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.ts,.py,.sh,.sql,.toml,.ini";
+const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rs,.go,.java,.sh,.sql,.toml,.ini";
 const pictures = ({ can, ai }) => sees(can, ai);
 
 async function add(_, button, api) {
+  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${list.length > 0 && html`<h2 class="menu-head">A skill</h2>${list.map(({ name, about }) =>
     line("memory", name, { act: "skill", val: name, text: about }))}`}`);
 }
 
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
-  input.accept = kind === "picture" ? pictures(api.state).join() : TEXTS;
+  input.accept = kind === "picture" ? pictures(api.state).join() : kind === "audio" ? "audio/wav" : TEXTS;
   api.shut();
   input.click();
 }
 
 /** Reads the chosen files once. What stands beside the words is what goes out. */
 export async function takeFiles(api, files) {
+  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 ? offerOf(can, ai).input : null;
-  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/")
+  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
     ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (open !== api.state.open || api.state.ai?.helperId) return;
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");

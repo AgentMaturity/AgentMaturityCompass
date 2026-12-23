@@ -99,7 +99,7 @@ export const ACTIVATION_HELP = {
   connected_agent: ["AMC knows your agent and can see what it does.",
     (agent) => `On Home, press "Connect an agent" under First steps, or run <code>amc connect --agent ${esc(agent)}</code> in your terminal.`],
   observed_action: ["AMC has recorded at least one action by your agent.",
-    (agent) => `Run one task: open <a href="./native-tasks?agent=${encodeURIComponent(agent)}">Run a task</a>, or use your connected agent once. A console task counts once its turn completes and is sealed, on the stand-in model too; an action of your connected agent counts once AMC records it with a signed receipt.`],
+    (agent) => `Run one task: open <a href="./chat?agent=${encodeURIComponent(agent)}&amp;chat=new&amp;folder=1">Run a task</a>, or use your connected agent once. A console task counts once its turn completes and is sealed, on the stand-in model too; an action of your connected agent counts once AMC records it with a signed receipt.`],
   control_decision: ["An AMC guardrail checked an action and allowed or stopped it. Text detectors use pattern checks. Accuracy not measured.",
     (agent) => `Turn on control mode: run <code>amc connect hooks install --provider claude-code --agent ${esc(agent)} --mode control</code> in your terminal (use <code>gemini-cli</code> or <code>pi</code> as the provider if that is your agent), then run one action.`],
   signed_proof: ["AMC has sealed that decision in a signed record you can show to others.",

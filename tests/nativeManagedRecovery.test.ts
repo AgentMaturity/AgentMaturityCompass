@@ -144,7 +144,7 @@ if (process.env.AMC_RECOVERY_CONTROL_BROWSER === "1") test("Chromium restores a 
     await ui.open(f.identities.owner); const admitted = await ui.create("Same Studio original browser recording."); await ui.ready();
     const id = admitted.sessionId!, prior = f.history(id).events;
     await interrupt(f, id); await resumable(f, admitted.taskId);
-    await page.locator("#nativeTaskRefresh").click(); await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled();
+    await page.locator("#nativeTaskRefresh").click(); await ui.more(); await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled();
     await browserExpect(page.locator("#nativeTaskSubmit")).toBeDisabled(); expect(f.history(id).events).toEqual(prior);
     const pattern = `**/api/v1/native-tasks/${admitted.taskId}/resume?*`;
     await page.route(pattern, async route => { const response = await route.fetch({ maxRetries: 0 }); assert.equal(response.status(), 200); await route.abort("connectionreset"); });
@@ -153,7 +153,7 @@ if (process.env.AMC_RECOVERY_CONTROL_BROWSER === "1") test("Chromium restores a 
     await page.unroute(pattern); await page.locator("#nativeTaskRefresh").click(); const restored = await ui.ready();
     expect(restored.sessionId).toBe(id); expect(headers(f, id)).toHaveLength(1);
     expect(f.history(id).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
-    await page.locator("#nativeTaskPrompt").fill("Explicit browser continuation after reattachment."); await page.locator("#nativeTaskSubmit").click();
+    await page.locator("#c-in").fill("Explicit browser continuation after reattachment."); await page.locator("#nativeTaskSubmit").click();
     await browserExpect(page.locator("#nativeTaskTranscript")).toContainText("Explicit browser continuation after reattachment."); await ui.ready();
     await page.screenshot({ path: join(f.root, "same-studio-recovery.png"), fullPage: true }); await ui.control("release");
     Object.assign(receipt, { ok: true, sessionId: id, browser: browser.version(), studioRestarted: false, ownershipTransfers: 1, modelHeaders: headers(f, id).length });

@@ -1,5 +1,7 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
 import { getCurrentUser } from "../api.js";
+import { fileReview, setupProblem } from "./setup.js";
+import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
@@ -14,7 +16,7 @@ function key(open) {
   const me = getCurrentUser();
   if (!me?.userId) return null;
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;
-  return JSON.stringify(["amc-chat-draft", location.pathname, me.userId, owner, open]);
+  return JSON.stringify(["amc-chat-draft", location.pathname, me.userId, owner, agent(), open]);
 }
 export function draft(open) {
   try {
@@ -52,9 +54,9 @@ const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="b
   aria-label="${label}">${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
 
-const round = (busy, stopping) => (busy
-  ? html`<button type="button" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
-  : html`<button class="c-send" aria-label="Send">${ico("send", 24)}</button>`);
+const round = (busy, stopping, blocked) => (busy
+  ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
+  : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
 const line = (ai, folder) => (!ai ? "No AI is connected yet. Write first, and choose one then."
@@ -67,19 +69,29 @@ const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)
  * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
  * @param {boolean} big the main thing on the page: a new chat
  */
-export const bar = ({ typed, ai, task, busy, stopping, folder, files, skilled, programs, submitting }, big) => html`<form class="c-bar pane" data-act="send"${
+export const bar = (view, big) => {
+  const { typed, ai, task, busy, stopping, folder, files, skilled, programs, submitting, settings } = view;
+  const problem = !ai?.helperId && setupProblem(view);
+  const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
+    ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
+  return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
-  ${files.length > 0 && html`<ul class="c-files" aria-label="Goes along">${files.map(chip)}</ul>`}
+  ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
+  ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}<i></i>`}
+    ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
+      ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
-    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping)}</div>
-  ${!ai?.helperId && html`<input type="file" id="c-file" multiple hidden>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder)}</p></form>`;
+    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem || badFiles)}</div>
+  ${!ai?.helperId && html`<input type="file" id="c-file" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span></p>`}
+    ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
+};
 
 /* ---- typing ---- */
 

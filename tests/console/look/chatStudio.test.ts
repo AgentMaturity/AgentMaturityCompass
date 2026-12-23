@@ -108,6 +108,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     expect(other(trouble)).toEqual([]);
   }));
 
+  test("a task bookmark opens Chat and runs only after an explicit send", () => open(async ({ page }) => {
+    await page.goto(studio.base + "/console/native-tasks?agent=default");
+    await page.locator("#nativeTaskSettingsMore summary").click();
+    await page.locator("#nativeTaskProvider").selectOption("stub");
+    await field(page).fill("A fictional review");
+    const request = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/native-tasks"));
+    await field(page).press("Enter");
+    expect((await request).postDataJSON()).toMatchObject({ agentId: "default", provider: "stub", prompt: "A fictional review" });
+    await complete(page);
+    expect(new URL(page.url()).searchParams.get("chat")).toMatch(/^[a-f0-9]{64}$/);
+    await page.getByText("Recorded", { exact: true }).first().waitFor();
+  }, "?chat=new"));
+
   test("made-up answers come from AMC itself, and say so", () => open(async ({ page, trouble }) => {
     await field(page).fill("Plan my week");
     await field(page).press("Enter");

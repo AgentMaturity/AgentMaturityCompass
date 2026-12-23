@@ -3,7 +3,10 @@ import { screen } from "./selfBrowser.js";
 import { catalog } from "../../../src/console/assets/toolbox/facts.js";
 
 test("every address in the book is a relative console link", () => {
-  for (const item of catalog) expect(item.to).toMatch(/^\.\/[\w-]+(?:\.html)?$/);
+  for (const item of catalog) {
+    if (item.page === "native-tasks") expect(item.to).toBe("./chat?chat=new&folder=1");
+    else expect(item.to).toMatch(/^\.\/[\w-]+(?:\.html)?$/);
+  }
 });
 screen("toolbox", "#yFind", () => ({}), async ({ page }) => {
   await page.getByRole("button", { name: /Set limits/ }).click();

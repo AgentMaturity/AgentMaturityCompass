@@ -1,5 +1,6 @@
 // One question on its way to an AI. It carries a number, and AMC knows the number again. So the same question can be sent
 // a second time when the line broke, and the AI is still asked once.
+import { assertNativeTaskRequestSize } from "../nativeTaskSubmission.js";
 import { same } from "./ais.js";
 import { writing } from "./live.js";
 import { act, begin, chats, read } from "./server.js";
@@ -49,19 +50,21 @@ const copied = (task, { copy, ai, upTo, beside }) => withRoom(() => act(task, "f
 
 /**
  * Sends a question into a chat, or starts a chat with it. `words` is { prompt } or { input }.
- * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, words: object, folder?: string | null,
+ * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, settings?: object, words: object, folder?: string | null,
  *   ai: { provider: string, model: string | null } }} question
  *   copy: the number for the copy of the chat, when another AI goes on. upTo: how many questions go along then.
  *   beside: the old chat goes on too, for two answers to one question
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings }, task) {
   if (!task) {
-    return withRoom(() => begin({
+    const body = { ...settings,
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...words
-    }));
+    };
+    assertNativeTaskRequestSize(body);
+    return withRoom(() => begin(body));
   }
   let now = (await read(task.taskId)).task;
   // The first try had made the copy already. Then the question goes into that one.

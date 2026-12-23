@@ -60,7 +60,7 @@ const COMPANIES = ["openai", "openai-responses", "anthropic", "deepseek", "gemin
 const PICTURES = ["openai", "openai-responses", "anthropic", "gemini", "ollama"];
 const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
-  start: ["clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens"],
+  start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
   fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces"]
@@ -123,7 +123,7 @@ export class ChatStandIn {
       validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],
       validationOutputs: [], plans: [], verification: "not-verified", verificationScope: null, approvals: [], approvalError: null,
       nextCursor: 0, firstCursor: 1, droppedEvents: 0, canResume: patch.state === "released",
-      history: { status: "authenticated" } as unknown as ChatView["history"], resumeBlockedReason: null, runtimeStopsAt: null, recovery: null,
+      history: { status: "authenticated", backend: "sqlite", message: "Recorded", headEventHash: id(), eventCount: 1 }, resumeBlockedReason: null, runtimeStopsAt: null, recovery: null,
       execution: null, delegation: null, ...patch
     };
   }
@@ -282,7 +282,8 @@ export class ChatStandIn {
       schemaVersion: "2026-09-08", agentId: "default", demo: false, providers: [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
-      validation: null, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
+      validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
+        checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
     };
   }
 
@@ -312,7 +313,7 @@ export class ChatStandIn {
     if (body.provider !== "stub" && !body.model) return refuse(400, "NATIVE_MODEL_REQUIRED");
     if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
     if (body.tools === "workspace" && !this.folder) return refuse(409, "NATIVE_TOOLS_NOT_READY");
-    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as "none", state: "starting",
+    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as "none", toolsDigest: body.toolsDigest as string ?? null, state: "starting",
       clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId! });
     const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
     this.chats.set(view.taskId, chat);

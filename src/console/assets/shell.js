@@ -15,7 +15,7 @@ const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 /**
- * The console's menu, in plain words, drawn as the rail: Home, Chat, Build an agent, Run a task, My agent, Approvals,
+ * The console's menu, in plain words, drawn as the rail: Home, Chat, Build an agent, My agent, Approvals,
  * Records, then Industry Packs and Live runs, then "More" (every other page, grouped under short headings), and the
  * person at the bottom. On a phone the five with `tab` are the tab bar. Every href names a page in src/console/pages
  * (tests/console/shell.test.ts); after a change here run npm run gen:console-menu. The A4 link ("Build an agent") is
@@ -24,9 +24,8 @@ const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("
  */
 export const CANONICAL_NAV = [
   { href: "./home", label: "Home", icon: "home", tab: true },
-  { href: "./chat", label: "Chat", icon: "chat" },
+  { href: "./chat", label: "Chat", icon: "chat", tab: true },
   { href: "./a4", label: "Build an agent", id: "a4NavLink", icon: "build", tab: true, short: "Build" },
-  { href: "./native-tasks", label: "Run a task", icon: "run", tab: true, short: "Run" },
   { href: "./agent", label: "My agent", icon: "agent", tab: true, short: "Agent" },
   { href: "./approvals", label: "Approvals", icon: "approvals", tab: true, short: "Review", name: "Review approvals" },
   { href: "./evidence", label: "Records", icon: "records" },
@@ -242,7 +241,7 @@ export function setNavBadge(doc, href, count) {
 export const primaryActionLabel = (demoMode) => demoMode ? "Try a demo task" : "Run a task";
 
 /** Where that action goes: Native Tasks for the agent, with a sample prompt filled in (?sample=1). */
-export const primaryActionHref = (agent = "default") => `./native-tasks?agent=${encodeURIComponent(agent)}&sample=1`;
+export const primaryActionHref = (agent = "default") => `./chat?agent=${encodeURIComponent(agent)}&sample=1`;
 
 /**
  * The page top bar, one slim row: the page's name, the workspace status as a dot and two words (it opens the full status

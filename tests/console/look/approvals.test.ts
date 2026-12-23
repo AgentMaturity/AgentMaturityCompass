@@ -17,7 +17,7 @@ test("the demo opens the Home sample from Approvals", async () => {
       await page.getByText("May I save this note?").waitFor();
       expect(await page.locator("#roleGateNote").count()).toBe(1);
       await page.getByRole("link", { name: "See an agent ask" }).click();
-      await page.waitForURL("**/native-tasks?agent=default&sample=1");
+      await page.waitForURL("**/chat?agent=default&sample=1");
     }, {}, { me: { userId: "local-demo", username: "demo", roles: ["VIEWER"] } });
   } finally { await browser.close(); }
 }, BUSY_MAC);

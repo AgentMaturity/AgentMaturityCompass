@@ -8,6 +8,8 @@ import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { withWork } from "./setup.js";
+import { chatLocation } from "./taskAddress.js";
 import { alive, timesOf, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
@@ -23,7 +25,7 @@ export function now(state) {
   const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null }));
   // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
   const told = mine && !sent.there ? all.slice(0, sent.before) : all;
-  const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail) || writing(task);
+  const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail && !state.pending) || writing(task);
   const writer = waits ? sent.ai : task ? known(task) : state.ai;
   // A question that was asked again, because it got no answer, stands there once.
   const turns = [...told, ...(waits ? [asked(sent)] : [])]
@@ -76,14 +78,17 @@ function badEnd(state, { task, events }, ai) {
 export function stateFor(state, chat) {
   const ai = chat ? known(chat.task) : aiFor(state.can), open = chat?.task.taskId ?? "new";
   return {
-    open, chat, ai, notice: "", submitting: false, review: null, stopping: false, typed: draft(open), sent: null, fail: chat && !writing(chat.task) ? badEnd(state, chat, ai) : null,
+    open, chat, ai, steering: false, changing: false, stale: false, pending: null, reviews: null,
+    observed: Date.now(), settings: {}, work: withWork(chat?.task), decisions: {}, notice: "",
+    submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
+    fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
     times: [], used: [], ask: null, files: [], fresh: false, next: "", folder: null, two: null, halted: null
   };
 }
 
 /* ---- opening a chat ---- */
 
-export const address = (id, how) => history[how]({ chat: id }, "", `?chat=${rawId(id)}`);
+export const address = (id, how) => history[how]({ chat: id }, "", chatLocation(rawId(id)));
 
 let opening = 0;
 let following = null; // { id, stop, look, broke }: the answer that this page follows. broke: its stream ended too early
@@ -122,15 +127,20 @@ export async function learnMore(api) {
     turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
-  if (api.state.chat?.task.revision === chat.task.revision && api.state.open === id) api.draw({ times, used: lines, fresh: false });
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times, used: lines, fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */
 export async function openChat(api, id, how = "pushState") {
-  const request = ++opening;
+  if (Object.values(api.state.decisions ?? {}).some(item => item.sending)) return api.toast("Wait for AMC to confirm your answer.");
+  if (api.state.pending || api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
+    return api.toast("Wait for AMC to confirm the message or refresh status.");
+  const request = ++opening, original = api.state.sent;
   const chat = id === "new" ? null : await read(id);
-  if (api.state.signedOut || request !== opening) return;
+  if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
+  if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
+  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId) next.work = true;
   leave();
   write(""); // else the frame would carry the words into the next chat
   api.draw(next);
@@ -140,7 +150,10 @@ export async function openChat(api, id, how = "pushState") {
 
 /** The list again, and the open chat when another window went on with it. */
 export async function refresh(api) {
-  const { tasks, error } = await allChats(api.me);
+  if (api.state.stale || api.state.pending || api.state.changing || api.state.sent) return;
+  const before = api.state.chat, request = opening;
+  const { tasks, error } = await allChats(api.me, api.state.archived);
+  if (api.state.chat !== before || request !== opening) return;
   const all = [...tasks, ...(error ? api.state.chats?.filter(task => task.helperId) ?? [] : [])].filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   if (api.state.signedOut) return;
   if (!error && api.state.listNotice) api.set({ listNotice: "" });
@@ -161,7 +174,7 @@ export function followOpen(api) {
     poured.again();
     if (following?.waiting) showNote("c-complete", true);
   }
-  if (!chat || !writing(chat.task) || following?.id === open) return;
+  if (api.state.pending || api.state.stale || !chat || !writing(chat.task) || following?.id === open) return;
   leave();
   following = { id: open, ...follow(open, {
     words: (text) => poured.to(text),
@@ -171,6 +184,11 @@ export function followOpen(api) {
     broke: () => { following.broke = true; },
     mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
     lost: (error) => {
+      if (api.state.work && (error.status === 404 || error.code === "NATIVE_EVIDENCE_UNAVAILABLE")) {
+        leave();
+        api.draw({ stale: true, notice: "AMC could not confirm the chat. Refresh status." });
+        return;
+      }
       if (chat.task.helperId && error?.code) {
         if (error.status === 404 || error.code === "HISTORY_UNAVAILABLE") {
           leave();
@@ -188,18 +206,23 @@ export function followOpen(api) {
 
 async function seen(api, chat) {
   const { state } = api, before = state.chat;
-  if (state.open !== chat.task.taskId || !before || chat.task.revision < before.task.revision) return;
+  if (state.open !== chat.task.taskId || !before || chat.task.revision < before.task.revision
+    || (chat.task.revision === before.task.revision && (chat.task.helperId
+      // A helper's admission carries a local time. Only the server event order is comparable here.
+      ? chat.events.length < before.events.length
+      : chat.task.updatedAt < before.task.updatedAt || chat.task.nextCursor < before.task.nextCursor))) return;
   const told = turnsOf(chat.events, chat.task).length;
   const times = state.times.slice();
   if (chat.task.helperId && chat.task.state === "ready" && chat.events.at(-1)?.kind === "answer") times[told - 1] = chat.task.updatedAt;
-  const patch = { chat, times, chats: put(state.chats, chat.task), sent: state.sent && told > state.sent.before ? null : state.sent };
+  const patch = { chat, times, observed: Date.now(), chats: put(state.chats, chat.task), sent: state.sent && told > state.sent.before ? null : state.sent };
   if (!writing(chat.task)) return settled(api, patch);
   if (chat.task.revision > before.task.revision) {
     leave();
-    return api.draw({ ...patch, stopping: false, sent: null });
+    return api.draw({ ...patch, stopping: false, sent: null, notice: "Another window changed this chat." });
   }
   const changed = before.events.length !== chat.events.length || before.task.state !== chat.task.state
-    || before.task.approvals?.length !== chat.task.approvals?.length;
+    || JSON.stringify([before.task.approvals, before.task.plans, before.task.queue, before.task.approvalError])
+      !== JSON.stringify([chat.task.approvals, chat.task.plans, chat.task.queue, chat.task.approvalError]);
   if (changed) api.draw(patch); else api.set(patch);
 }
 
@@ -211,7 +234,7 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   const { task } = chat, ai = known(task), times = [...api.state.times.slice(0, turnsOf(chat.events, task).length - 1), task.updatedAt];
   // A question that never got into the record has no answer either, and nobody says why.
   const nobodySays = !task.helperId && sent && task.turnEndReason !== "cancelled";
-  const fail = badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
+  const fail = task.trial || task.queue ? null : badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
   leave();
   api.draw({ chat, chats: all, sent, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
   await learnMore(api);
