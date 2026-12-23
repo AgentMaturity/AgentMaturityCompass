@@ -213,6 +213,7 @@ test("an older key stays when the new one cannot be kept", async () => {
   const f = fixture(), older = `sk-or-v1-${randomBytes(32).toString("hex")}`;
   companies.answer = () => ({ body: {} });
   await ask(f, { action: "save", provider: "openrouter", key: older });
+  expect(refusal(await ask(f, { action: "begin", provider: "openrouter" }))).toEqual([409, "A4_KEY_REPLACE"]);
   const lost = "OpenRouter answered, but AMC could not keep the key. Delete the key for AMC at https://openrouter.ai/keys, then start the sign-in again.";
   for (const [answer, reason] of [
     [() => "offline", "AMC could not reach OpenRouter to finish the sign-in. Nothing was saved. Check your internet connection and start the sign-in again."],
@@ -222,7 +223,7 @@ test("an older key stays when the new one cannot be kept", async () => {
     [(question: Asked) => question.origin + question.path === KEYS ? openRouter(question) : { status: 401 }, lost]
   ] as [CompanyStandIn["answer"], string][]) {
     companies.answer = answer;
-    await visit(approve((await begin(f)).open));
+    await visit(approve((await begin(f, { confirmed: true })).open));
     expect((await row(f)).signIn).toEqual({ state: "failed", reason });
     expect(await stored()).toBe(older);
   }
@@ -267,7 +268,7 @@ test("the code, the verifier and the key appear in no answer and in no file", as
   const secrets = [key];
   for (const answer of [openRouter, (question: Asked) => ({ status: 403, body: question })]) {
     companies.answer = answer;
-    const started = await ask(f, { action: "begin", provider: "openrouter" }), back = approve(new URL(started.body.data!.open as string));
+    const started = await ask(f, { action: "begin", provider: "openrouter", confirmed: true }), back = approve(new URL(started.body.data!.open as string));
     said.push(JSON.stringify([started, await visit(back), await ask(f, { action: "status" }), await ask(f, { action: "status" })]));
     secrets.push(back.searchParams.get("code")!, (JSON.parse(companies.asked.filter(({ method }) => method === "POST").at(-1)!.body) as { code_verifier: string }).code_verifier);
   }
