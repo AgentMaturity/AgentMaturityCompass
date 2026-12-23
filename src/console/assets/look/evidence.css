@@ -792,3 +792,6 @@
   flex-wrap: wrap;
   gap: 4px 26px;
 }
+
+.e-front .e-reader { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.e-front:has(.e-reader) strong { -webkit-line-clamp: 2; }

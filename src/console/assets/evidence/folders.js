@@ -2,7 +2,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { address, btn } from "../look/kit.js";
-import { clock, count, day, midnight } from "./words.js";
+import { clock, count, day, exactClock, midnight } from "./words.js";
 
 const SHAPE = "M1.5 21C1.5 10 10 1.5 21 1.5H92C112 1.5 116 29.5 138 29.5H239C250 29.5 258.5 38 258.5 49V241C258.5 252 250 260.5 239 260.5H21C10 260.5 1.5 252 1.5 241Z";
 /** Where each folder stands: across, towards you, turned. Empty glass goes on to both sides. */
@@ -29,9 +29,19 @@ export function sealedAt(at, now = Date.now()) {
 }
 export const fileLink = (file) => `./auditBinder?binderId=${encodeURIComponent(file.binderId)}`;
 
+function folderFacts(file, at) {
+  const index = file.caseFile ?? file;
+  const reader = index.reader?.name;
+  const number = index.paperCount ?? index.papers?.length;
+  const atTime = midnight(file.generatedTs) === midnight(Date.now()) ? "Sealed today" : `Sealed on ${day(file.generatedTs)}`;
+  return html`<span>${atTime} at ${exactClock(file.generatedTs)} · File ${at + 1}</span>
+    ${reader && html`<span class="e-reader">For ${reader}</span>`}
+    ${Number.isInteger(number) && html`<span>${count(number, "paper")}</span>`}`;
+}
+
 const folder = (names) => (file, at) => html`<a class="e-folder${at === 0 ? " on" : ""}" href="${address(fileLink(file))}" style="${place(SPOTS[at])}">
   <span class="e-sheets" aria-hidden="true"><i></i><i></i><i></i></span><span class="e-front">${shape(at === 0 ? "e-green" : "e-glass")}<strong>${
-  fileTitle(file, names)}</strong><span>${sealedAt(file.generatedTs)}</span></span></a>`;
+  fileTitle(file, names)}</strong>${folderFacts(file, at)}</span></a>`;
 
 const noFiles = (owner) => html`<p class="e-tag glass"><strong>No case file yet.</strong><span>${
   owner ? "The first one lies here when you make it." : "An owner can make the first one."}</span></p>`;
@@ -52,6 +62,6 @@ export function drawer({ files, damaged = [], names, owner }) {
     ${front.map(folder(names))}${leaves("r", 494, 11, later)}</div>
     ${files === "failed" ? failed : Array.isArray(files) && later && !damaged.length ? noFiles(owner) : null}</div>
     ${damaged.length > 0 && lost(damaged)}
-    ${list.length > front.length && html`<details class="group e-all"><summary>All ${count(list.length, "case file")}</summary><ul data-group>${list.map((file) =>
-    html`<li><a href="${address(fileLink(file))}"><strong>${fileTitle(file, names)}</strong><span>${sealedAt(file.generatedTs)}</span></a></li>`)}</ul></details>`}`;
+    ${list.length > front.length && html`<details class="group e-all"><summary>All ${count(list.length, "case file")}</summary><ul data-group>${list.map((file, at) =>
+    html`<li><a href="${address(fileLink(file))}"><strong>${fileTitle(file, names)}</strong>${folderFacts(file, at)}</a></li>`)}</ul></details>`}`;
 }

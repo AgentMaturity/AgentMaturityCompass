@@ -38,7 +38,7 @@ export interface Fake {
   /** Milliseconds before every answer. */
   slow: number;
 }
-export const CHAIN = { checkedAt: Date.now(), ok: true, records: 1204, texts: "verified", keyPinned: true, problem: null };
+export const CHAIN = { checkedAt: Date.now(), ok: true, end: "fits", records: 1204, texts: "verified", keyPinned: true, problem: null };
 export const fake = (over: Partial<Fake> = {}): Fake => ({ records: DAY, total: 1204, firstAt: todayAt(0, 0) - 86_400_000, elsewhere: false, files: FILES, chain: CHAIN,
   asked: [], posts: [], slow: 0, ...over });
 

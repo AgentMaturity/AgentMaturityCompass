@@ -8,7 +8,7 @@ import {
 /** Every sentence of the pages Evidence and One record that depends on what the server answered. */
 const NOW = new Date(2026, 11, 22, 14, 5).getTime();
 const at = (hour: number, minute = 0, date = 22, year = 2026) => new Date(year, 11, date, hour, minute).getTime();
-const CHAIN = { checkedAt: at(14), ok: true, records: 100, texts: "verified", keyPinned: true, problem: null };
+const CHAIN = { checkedAt: at(14), ok: true, end: "fits", records: 100, texts: "verified", keyPinned: true, problem: null };
 
 describe("days and numbers", () => {
   test("a day is called today, or by its date, and a year only when it is another one", () => {
@@ -134,4 +134,23 @@ describe("the check of one record", () => {
     expect(sealOf({ signed: true, text: "changed" })).toBe("broken");
     expect(sealOf({ signed: true, text: "removed" })).toBe("whole");
   });
+});
+
+test("a chain with no checked end cannot claim that every record is here", () => {
+  for (const end of ["not-checked", undefined]) {
+    expect(chainWords({ ...CHAIN, end }, 100, NOW).title).not.toContain("No record is missing");
+  }
+});
+
+test("folders distinguish same-minute files and only name readers and count papers when supplied", async () => {
+  const { drawer } = await import("../../../src/console/assets/evidence/folders.js");
+  const file = { scopeType: "AGENT", scopeId: "one", generatedTs: at(14) };
+  const files = [{ ...file, binderId: "x", caseFile: { reader: { name: "<b>Lena" }, papers: [{}] } }, { ...file, binderId: "y" }];
+  const view = String(drawer({ files, names: {}, owner: true }));
+  expect(view).toContain("&lt;b&gt;Lena");
+  expect(view).toContain("1 paper");
+  expect(view).not.toContain("0 papers");
+  expect(view).toContain("File 1");
+  expect(view).toContain("File 2");
+  expect(view).toContain("./auditBinder?binderId=y");
 });

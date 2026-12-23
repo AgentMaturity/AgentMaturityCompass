@@ -18,14 +18,14 @@ const recordLink = (id) => `./evidence?record=${encodeURIComponent(id)}`;
 
 /* ---- what stands on the page ---- */
 
-const top = ({ firstAt, records, owner, operator }) => {
-  const words = firstAt !== null ? lede("AMC wrote down what it saw.", "What do you want to show?", "A case file holds the results about one agent, in one sealed file.")
+const top = ({ firstAt, records, owner, operator, agent }) => {
+  const words = firstAt !== null ? lede("AMC wrote down what it saw.", "What do you want to show?", "A case file puts the results for one reader in one sealed file.")
     : lede(records.length ? "AMC wrote down what you did." : "Nothing is recorded yet.", "The example makes your first record of an agent.",
       "It takes about three minutes. The data is made up, and no AI runs.");
   const example = firstAt === null && operator;
   return html`<div class="e-top">${words}<div class="actions">
     ${example && btn("Go on with the example", { to: "./a4?try=1", go: true })}
-    ${owner ? btn("Make a case file", { to: "./auditBinder", go: !example, icon: "plus" }) : html`<p class="soft">An owner can make a case file.</p>`}
+    ${owner ? btn("Make a case file", { to: agent ? `./auditBinder?agent=${encodeURIComponent(agent)}` : "./auditBinder", go: !example, icon: "plus" }) : html`<p class="soft">An owner can make a case file.</p>`}
     <a class="btn" href="./assets/desktop-check.html">Check a file</a></div></div>`;
 };
 
