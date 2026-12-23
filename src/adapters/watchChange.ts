@@ -49,7 +49,7 @@ export async function liveWorkspace(workspace: string): Promise<string> {
   directoryId(workspace);
   if (!existsSync(join(workspace, ".amc"))) throw new Error("Start AMC in its workspace first.");
   const bridge = requireStudioBridgeBase(workspace, undefined);
-  if (await verifiedStudio(workspace) !== bridge) throw new Error("Open AMC directly on this computer and try again.");
+  if ((await verifiedStudio(workspace))?.base !== bridge) throw new Error("Open AMC directly on this computer and try again.");
   const state = readStudioState(workspace);
   if (!state || typeof process.getuid !== "function" || !Number.isSafeInteger(state.pid) || state.pid <= 0 ||
       execFileSync("/bin/ps", ["-o", "uid=", "-p", String(state.pid)], { encoding:"utf8", timeout:2000 }).trim() !== String(process.getuid()))
