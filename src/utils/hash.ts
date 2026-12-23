@@ -19,3 +19,7 @@ export function sha256FileHex(fileBuffer: Buffer): string {
 export function normalizeSha256(value: string): string {
   return /^[0-9a-f]{64}$/i.test(value) ? value.toLowerCase() : sha256Hex(value);
 }
+
+export function hashId(input: string, truncBytes = 8): string {
+  return sha256Hex(input).slice(0, Math.max(4, Math.min(32, truncBytes)) * 2);
+}

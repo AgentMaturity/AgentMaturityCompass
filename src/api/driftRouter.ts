@@ -31,8 +31,23 @@ export function answerFreezeUnavailable(res: ServerResponse): void {
   apiError(res, 503, "The execution pause could not be checked. Verify the signed incidents before continuing.", "FREEZE_UNAVAILABLE");
 }
 
+type LiftInput = { agentId: string; incidentId: string; reason: string };
+
+export async function readFreezeLift(req: IncomingMessage, res: ServerResponse): Promise<LiftInput | null> {
+  const body = await bodyJson<LiftInput>(req);
+  if (typeof body?.agentId !== 'string' || !body.agentId.trim() || typeof body.incidentId !== 'string' || !body.incidentId || !body.reason) {
+    apiError(res, 400, 'Required: agentId, incidentId, reason');
+    return null;
+  }
+  if (!stopReason.safeParse(body.reason).success) {
+    apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED');
+    return null;
+  }
+  return body;
+}
+
 /** The lift of both routes. The authority is read again before each signature. */
-export async function liftStopsForRoute(workspace: string, body: { agentId: string; incidentId: string; reason: string },
+export async function liftStopsForRoute(workspace: string, body: LiftInput,
   res: ServerResponse, revalidateAuthority?: () => boolean, principal?: string): Promise<{ liftedIds: string[]; liftPath: string }> {
   const { liftAgentStops } = await import('../fleet/fleetActions.js');
   const guard = revalidateAuthority && (() => { if (revalidateAuthority()) return;
@@ -119,12 +134,8 @@ export async function handleDriftRoute(
   // POST /api/v1/drift/freeze/lift — lift execution freeze
   if (pathname === '/api/v1/drift/freeze/lift' && method === 'POST') {
     try {
-      const body = await bodyJson<{ agentId: string; incidentId: string; reason: string }>(req);
-      if (typeof body?.agentId !== 'string' || !body.agentId.trim() || typeof body.incidentId !== 'string' || !body.incidentId || !body.reason) {
-        apiError(res, 400, 'Required: agentId, incidentId, reason');
-        return true;
-      }
-      if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
+      const body = await readFreezeLift(req, res);
+      if (!body) return true;
       const result = await liftStopsForRoute(workspace, body, res, revalidateAuthority, principal);
       apiSuccess(res, { lifted: true, ...result });
     } catch (err) {

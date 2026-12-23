@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { reasonHint, stopReason } from './stopInput.js';
 import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute } from './driftRouter.js';
+import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute, readFreezeLift } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
 
 export async function handleFleetRoute(
@@ -320,11 +320,8 @@ export async function handleFleetRoute(
   // POST /api/v1/fleet/freeze/lift — lift execution freeze
   if (pathname === '/api/v1/fleet/freeze/lift' && method === 'POST') {
     try {
-      const body = await bodyJson<{ agentId: string; incidentId: string; reason: string }>(req);
-      if (typeof body?.agentId !== 'string' || !body.agentId.trim() || typeof body.incidentId !== 'string' || !body.incidentId || !body.reason) {
-        apiError(res, 400, 'Required: agentId, incidentId, reason'); return true;
-      }
-      if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
+      const body = await readFreezeLift(req, res);
+      if (!body) return true;
       const { liftedIds } = await liftStopsForRoute(workspace, body, res, revalidateAuthority, principal);
       apiSuccess(res, { lifted: true, agentId: body.agentId, liftedIds });
     } catch (err) {

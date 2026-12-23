@@ -236,3 +236,18 @@ export function evidenceMix(events: readonly Pick<ParsedEvidenceEvent, "trustTie
     observed: share(counts.observed), attested: share(counts.attested), selfReported: share(counts.selfReported)
   } };
 }
+
+export function runTrustTier(run: DiagnosticReport | null | undefined): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
+  if (!run) return "SELF_REPORTED";
+  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
+  if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
+    return "OBSERVED_HARDENED";
+  }
+  if (observed >= 0.5) {
+    return "OBSERVED";
+  }
+  if (attested >= 0.5) {
+    return "ATTESTED";
+  }
+  return "SELF_REPORTED";
+}

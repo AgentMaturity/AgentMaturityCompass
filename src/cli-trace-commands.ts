@@ -26,6 +26,13 @@ function sessionAgents(ledger: Ledger, sinceTs: number, untilTs: number): Map<st
   return rows.reduce((map, row) => map.set(row.session, [...(map.get(row.session) ?? []), row.agent]), new Map<string, string[]>());
 }
 
+async function recentEvents(hours: string) {
+  const { openLedger } = await import("./ledger/ledger.js");
+  const ledger = openLedger(process.cwd());
+  const sinceTs = Date.now() - parseInt(hours, 10) * 3600_000;
+  return { ledger, events: ledger.getEventsBetween(sinceTs, Date.now()) };
+}
+
 export function registerTraceCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const trace = program
     .command("trace")
@@ -127,10 +134,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { since: string; type?: string; limit: string; json?: boolean }) => {
       try {
-        const { openLedger } = await import("./ledger/ledger.js");
-        const ledger = openLedger(process.cwd());
-        const sinceTs = Date.now() - parseInt(opts.since, 10) * 3600_000;
-        let events = ledger.getEventsBetween(sinceTs, Date.now());
+        let { ledger, events } = await recentEvents(opts.since);
         if (opts.type) {
           events = events.filter((e) => e.event_type === opts.type);
         }
@@ -175,10 +179,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { since: string; json?: boolean }) => {
       try {
-        const { openLedger } = await import("./ledger/ledger.js");
-        const ledger = openLedger(process.cwd());
-        const sinceTs = Date.now() - parseInt(opts.since, 10) * 3600_000;
-        const events = ledger.getEventsBetween(sinceTs, Date.now());
+        const { ledger, events } = await recentEvents(opts.since);
         
         const byType: Record<string, number> = {};
         const byTrust: Record<string, number> = {};

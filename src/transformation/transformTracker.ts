@@ -21,7 +21,7 @@ import { computeOrgScorecard } from "../org/orgEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
-import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
+import { runTrustTier } from "../diagnostic/evidenceReadiness.js";
 
 interface CheckResult {
   ok: boolean;
@@ -37,23 +37,6 @@ function compareTrustTier(current: "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "
     OBSERVED_HARDENED: 3
   };
   return (rank[current] ?? 0) >= (rank[required] ?? 0);
-}
-
-function inferTrustTierFromRun(run: ReturnType<typeof latestRunForAgent>): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
-  if (!run) {
-    return "SELF_REPORTED";
-  }
-  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
-  if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
-    return "OBSERVED_HARDENED";
-  }
-  if (observed >= 0.5) {
-    return "OBSERVED";
-  }
-  if (attested >= 0.5) {
-    return "ATTESTED";
-  }
-  return "SELF_REPORTED";
 }
 
 function evaluateCheckpoint(params: {
@@ -177,7 +160,7 @@ function evaluateCheckpoint(params: {
 
   if (kind === "trust_tier_at_least") {
     const required = String(params.checkpoint.trustTier ?? "SELF_REPORTED");
-    const current = inferTrustTierFromRun(params.run);
+    const current = runTrustTier(params.run);
     const ok = compareTrustTier(current, required);
     return {
       ok,

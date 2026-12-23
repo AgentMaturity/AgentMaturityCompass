@@ -32,7 +32,10 @@ export function renderPdfFromLines(lines: string[], escapeText: (text: string) =
   }
   content.push("ET");
 
-  const stream = content.join("\n");
+  return renderTextPdfStream(content.join("\n"));
+}
+
+export function renderTextPdfStream(stream: string): Buffer {
   const objects: string[] = [
     "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
     "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",

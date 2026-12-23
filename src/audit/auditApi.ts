@@ -209,6 +209,21 @@ export function auditReadinessGate(workspace: string): {
   };
 }
 
+function preparationFailure(cause: unknown): never {
+  if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError ||
+      cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
+  throw new AuditBinderPublicationError("api-prepare", [], [], cause);
+}
+
+function prepareBinder(params: Parameters<typeof auditBinderExportForApi>[0], options: AuditPublicationOptions) {
+  const input = { ...params };
+  const publication = { ...options };
+  requireSeparateFulfillment(input.requestId);
+  const scope = parseScope(input);
+  const beforePublish = captureAuditApiAuthority(input.workspace, publication);
+  return { workspace: input.workspace, scope, publication: { ...publication, beforePublish }, outFile: input.outFile };
+}
+
 export async function auditBinderCreateForApi(params: {
   workspace: string;
   scopeType?: string | null;
@@ -216,21 +231,18 @@ export async function auditBinderCreateForApi(params: {
   requestId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  requireSeparateFulfillment(params.requestId);
-  const scope = parseScope(params);
-  const beforePublish = captureAuditApiAuthority(params.workspace, options);
-  const out = await auditSchedulerRunNow({ workspace: params.workspace, ...scope }, { ...options, beforePublish });
+    const { workspace, scope, publication } = prepareBinder(params, options);
+    const out = await auditSchedulerRunNow({ workspace, ...scope }, publication);
 
-  return {
-    binder: out.binder,
-    cache: out.cache,
-    scheduler: out.scheduler,
-    transparencyHash: out.transparencyHash
-  };
-  } catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    return {
+      binder: out.binder,
+      cache: out.cache,
+      scheduler: out.scheduler,
+      transparencyHash: out.transparencyHash
+    };
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export async function auditBinderExportForApi(params: {
@@ -241,17 +253,12 @@ export async function auditBinderExportForApi(params: {
   requestId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  requireSeparateFulfillment(params.requestId);
-  const scope = parseScope(params);
-  const beforePublish = captureAuditApiAuthority(params.workspace, options);
-  const outFile = params.outFile?.trim() || defaultAuditPublicationPath({ workspace: params.workspace, ...scope });
-  return await createAuditBinderArtifact({ workspace: params.workspace, ...scope, outFile: resolve(params.workspace, outFile) },
-    { ...options, beforePublish });
-
-  } catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    const { workspace, scope, publication, outFile: requested } = prepareBinder(params, options);
+    const outFile = requested?.trim() || defaultAuditPublicationPath({ workspace, ...scope });
+    return await createAuditBinderArtifact({ workspace, ...scope, outFile: resolve(workspace, outFile) }, publication);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export function auditBinderExportRequestForApi(params: {
@@ -380,8 +387,10 @@ export async function auditBinderExportExecuteForApi(params: {
     return created;
   } catch (cause) { if (created === null && (cause instanceof KeyProviderError || cause instanceof KeyRevokedError)) throw cause;
     throw new AuditBinderExecutionError("approved-export", created === null ? null : { outFile: created.outFile, sha256: created.sha256 }, consumed, removed, cause); }
-  } catch (cause) { if (cause instanceof ShareRefusal || cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
+  } catch (cause) {
+    if (cause instanceof ShareRefusal) throw cause;
+    return preparationFailure(cause);
+  }
 
 }
 
@@ -498,8 +507,7 @@ export async function auditRequestFulfillForApi(params: {
   outFile?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try { return await fulfillAuditEvidenceRequestAsync({ ...params }, { ...options }); }
-  catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
+  catch (cause) { return preparationFailure(cause); }
 }
 
 export function auditSchedulerStatusForApi(workspace: string) {
@@ -512,16 +520,16 @@ export async function auditSchedulerRunNowForApi(params: {
   scopeId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  const scope = parseScope(params);
-  return await auditSchedulerRunNow({
-    workspace: params.workspace,
-    scopeType: scope.scopeType,
-    scopeId: scope.scopeId
-  }, options);
-  } catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    params = { ...params }; options = { ...options };
+    const scope = parseScope(params);
+    return await auditSchedulerRunNow({
+      workspace: params.workspace,
+      scopeType: scope.scopeType,
+      scopeId: scope.scopeId
+    }, options);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export function auditSchedulerEnableForApi(params: {
@@ -533,10 +541,10 @@ export function auditSchedulerEnableForApi(params: {
 
 export async function auditSchedulerEnableForApiAsync(params: Parameters<typeof auditSchedulerEnableForApi>[0], options: AuditPublicationOptions = {}) {
   try {
-  return await auditSchedulerSetEnabledAsync(params, options);
-  } catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    return await auditSchedulerSetEnabledAsync(params, options);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 /** Explicit initialization prepares all three real recipes before replacing any member. */

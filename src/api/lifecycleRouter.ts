@@ -14,16 +14,10 @@ import {
 } from "../lifecycle/governanceLifecycle.js";
 import { applyOwnerTransition, listReassessments } from "../lifecycle/reassessment.js";
 import { retireAgent } from "../lifecycle/retirement.js";
-import { apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
+import { apiSuccess, bodyJsonSchema, isRequestBodyError, noStoreError as send } from "./apiHelpers.js";
 import type { ApiRouteContext } from "./index.js";
 
 const AGENT_PATH = /^\/api\/v1\/lifecycle\/agents\/([A-Za-z0-9._-]{1,128})(\/transition)?$/;
-
-function send(res: ServerResponse, status: number, code: string, message: string): true {
-  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: message, code }));
-  return true;
-}
 
 /** The signed-in OWNER as an active users.yaml record; anything else refuses. */
 function actorOf(context: ApiRouteContext): LifecycleActor {

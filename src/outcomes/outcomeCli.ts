@@ -94,6 +94,10 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
     window: params.window,
     outFile: params.outFile
   });
+  return reportSummary(out);
+}
+
+function reportSummary(out: ReturnType<typeof runOutcomeReport>) {
   return {
     jsonPath: out.jsonPath,
     mdPath: out.mdPath,
@@ -106,8 +110,7 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
 
 export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: Parameters<typeof runOutcomeReportAsync>[1] = {}): Promise<ReturnType<typeof outcomesReportCli>> {
   const out = await runOutcomeReportAsync(params, options);
-  return { jsonPath: out.jsonPath, mdPath: out.mdPath, valueScore: out.report.valueScore,
-    economicSignificanceIndex: out.report.economicSignificanceIndex, trustLabel: out.report.trustLabel, reportId: out.report.reportId, workLabels: workLabels(out.report) };
+  return reportSummary(out);
 }
 
 export function outcomesFleetReportCli(params: { workspace: string; window: string; outFile?: string }): {

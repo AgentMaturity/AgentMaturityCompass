@@ -175,6 +175,12 @@ export function admitRequestBody(req: IncomingMessage, res: ServerResponse): boo
   return false;
 }
 
+export function noStoreError(res: ServerResponse, status: number, code: string, message: string): true {
+  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify({ ok: false, error: message, code }));
+  return true;
+}
+
 export function apiSuccess(res: ServerResponse, data: unknown, status = 200): void {
   const labelled = resultLabellers.get(res)?.(data) ?? { data };
   const requestId = requestContextOf(res)?.requestId;

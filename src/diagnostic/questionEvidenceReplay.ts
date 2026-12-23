@@ -14,7 +14,8 @@ import type {
   QuestionScoreSignedEvidenceRef
 } from "../types.js";
 import { incidentTriageProofHashes, benchmarkSubmissionProofHashes, replayableLensStatus } from "./explainabilityContracts.js";
-import { isSha256, isGitSha, hashPresent, meetsMinimum } from "./questionReplayChecks.js";
+import { isSha256, isGitSha, hashPresent, meetsMinimum, meetsQuestionCoverage, hasQuestionIdentity,
+  hasRepositoryIdentity, hasLicensedRevision } from "./questionReplayChecks.js";
 import {
   hasReplayableDeepEvalQuestionLens,
   hasReplayableAgentTrialStatisticalLens,
@@ -65,7 +66,7 @@ export function hasSignedEvidence(ref: QuestionScoreSignedEvidenceRef): boolean 
   return ref.evidenceId.length > 0 && ref.eventHash.length > 0 && ref.writerSig.length > 0;
 }
 
-function hasReplayableCriterion(ref: QuestionScoreCriterionDiagnosticRef): boolean {
+function hasReplayableCriterion(ref: QuestionScoreCriterionDiagnosticRef | QuestionScoreBenchmarkCriterionRef): boolean {
   if (ref.criterionId.length === 0) {
     return false;
   }
@@ -136,23 +137,15 @@ export function hasReplayableLandscapeLens(ref: QuestionScoreLandscapeLensRef): 
   if (!ref.datasetHashes.every(isSha256)) {
     return false;
   }
-  if (ref.status === "satisfied") {
-    const freshnessWithinLimit =
-      ref.freshnessDays !== null &&
-      ref.maxAllowedFreshnessDays !== null &&
-      ref.freshnessDays <= ref.maxAllowedFreshnessDays;
-    return ref.evidenceRefs.length > 0 &&
-      ref.datasetRefs.length > 0 &&
-      ref.datasetHashes.length > 0 &&
-      ref.lastVerifiedAt !== null &&
-      freshnessWithinLimit &&
-      ref.cohortRefs.length > 0 &&
-      (ref.benchmarkRefs.length > 0 || ref.toolOrModelRefs.length > 0);
-  }
-  if (ref.status === "failed") {
-    return ref.evidenceRefs.length > 0 || ref.rejectedEvidenceRefs.length > 0 || ref.repairHint.length > 0;
-  }
-  return ref.repairHint.length > 0;
+  return replayableLensStatus(ref, () =>
+    ref.datasetRefs.length > 0 &&
+    ref.datasetHashes.length > 0 &&
+    ref.lastVerifiedAt !== null &&
+    ref.freshnessDays !== null &&
+    ref.maxAllowedFreshnessDays !== null &&
+    ref.freshnessDays <= ref.maxAllowedFreshnessDays &&
+    ref.cohortRefs.length > 0 &&
+    (ref.benchmarkRefs.length > 0 || ref.toolOrModelRefs.length > 0));
 }
 
 export function hasReplayableIncidentTriageLens(ref: QuestionScoreIncidentTriageLensRef): boolean {
@@ -180,19 +173,7 @@ export function hasReplayableIncidentTriageLens(ref: QuestionScoreIncidentTriage
 }
 
 function hasReplayableBenchmarkCriterion(ref: QuestionScoreBenchmarkCriterionRef): boolean {
-  if (ref.criterionId.length === 0 || ref.repairHint.length === 0) {
-    return false;
-  }
-  if (ref.score0to1 === null) {
-    return false;
-  }
-  if (ref.status === "satisfied") {
-    return ref.evidenceRefs.length > 0;
-  }
-  if (ref.status === "failed") {
-    return ref.evidenceRefs.length > 0 || ref.rejectedEvidenceRefs.length > 0;
-  }
-  return ref.repairHint.length > 0;
+  return ref.repairHint.length > 0 && ref.score0to1 !== null && hasReplayableCriterion(ref);
 }
 
 export function hasReplayableBenchmarkSubmissionLens(ref: QuestionScoreBenchmarkSubmissionLensRef): boolean {
@@ -268,38 +249,14 @@ function evalAiLibraryMetricsMeetThreshold(ref: QuestionScoreEvalAiLibraryQuesti
     ref.metricCount !== null &&
     ref.minMetricCount !== null &&
     ref.metricCount >= ref.minMetricCount &&
-    ref.questionCount !== null &&
-    ref.minQuestionCount !== null &&
-    ref.questionCount >= ref.minQuestionCount &&
-    meetsMinimum(ref.evidenceCoverage0to1, ref.minEvidenceCoverage0to1) &&
-    meetsMinimum(ref.rejectedEvidenceReasonCoverage0to1, ref.minRejectedEvidenceReasonCoverage0to1) &&
-    meetsMinimum(ref.repairHintCoverage0to1, ref.minRepairHintCoverage0to1) &&
+    meetsQuestionCoverage(ref) &&
     meetsMinimum(ref.regressionPassRate0to1, ref.minRegressionPassRate0to1) &&
     meetsMinimum(ref.scoreConfidence0to1, ref.minScoreConfidence0to1);
 }
 
 export function hasReplayableEvalAiLibraryQuestionLens(ref: QuestionScoreEvalAiLibraryQuestionLensRef): boolean {
-  if (
-    ref.frameworkId.length === 0 ||
-    ref.frameworkId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.repositoryRef.length === 0 ||
-    ref.repositoryRef === "unknown-repository" ||
-    ref.defaultBranch.length === 0 ||
-    ref.defaultBranch === "unknown-branch" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
-  if (
-    ref.licenseRef === null ||
-    ref.licenseSpdxId === null ||
-    ref.sourceCommitSha === null ||
-    ref.sourceTreeSha === null
-  ) {
-    return false;
-  }
+  if (!hasRepositoryIdentity(ref.frameworkId, ref)) return false;
+  if (!hasLicensedRevision(ref)) return false;
   if (![
     ref.readmeArtifactHash,
     ref.licenseArtifactHash,
@@ -357,19 +314,7 @@ function openModelRagMetricsMeetThreshold(ref: QuestionScoreOpenModelRagQuestion
 }
 
 export function hasReplayableOpenModelRagQuestionLens(ref: QuestionScoreOpenModelRagQuestionLensRef): boolean {
-  if (
-    ref.frameworkId.length === 0 ||
-    ref.frameworkId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.repositoryRef.length === 0 ||
-    ref.repositoryRef === "unknown-repository" ||
-    ref.defaultBranch.length === 0 ||
-    ref.defaultBranch === "unknown-branch" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
+  if (!hasRepositoryIdentity(ref.frameworkId, ref)) return false;
   if (ref.sourceCommitSha === null || ref.sourceTreeSha === null) {
     return false;
   }
@@ -416,29 +361,13 @@ function opikEvaluationMetricsMeetThreshold(ref: QuestionScoreOpikEvaluationQues
   return ref.traceCount !== null &&
     ref.minTraceCount !== null &&
     ref.traceCount >= ref.minTraceCount &&
-    ref.questionCount !== null &&
-    ref.minQuestionCount !== null &&
-    ref.questionCount >= ref.minQuestionCount &&
-    meetsMinimum(ref.evidenceCoverage0to1, ref.minEvidenceCoverage0to1) &&
-    meetsMinimum(ref.rejectedEvidenceReasonCoverage0to1, ref.minRejectedEvidenceReasonCoverage0to1) &&
-    meetsMinimum(ref.repairHintCoverage0to1, ref.minRepairHintCoverage0to1) &&
+    meetsQuestionCoverage(ref) &&
     meetsMinimum(ref.thresholdPassRate0to1, ref.minThresholdPassRate0to1) &&
     meetsMinimum(ref.scoreConfidence0to1, ref.minScoreConfidence0to1);
 }
 
 export function hasReplayableOpikEvaluationQuestionLens(ref: QuestionScoreOpikEvaluationQuestionLensRef): boolean {
-  if (
-    ref.lensId.length === 0 ||
-    ref.lensId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.productUrl.length === 0 ||
-    ref.questionIdRef.length === 0 ||
-    ref.questionIdRef === "unknown-question-id" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
+  if (!hasQuestionIdentity(ref)) return false;
   if (![
     ref.liveRelevanceCheckHash,
     ref.datasetManifestHash,

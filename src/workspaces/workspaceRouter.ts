@@ -373,6 +373,19 @@ function resolveWorkspaceRolesForHostAccess(hostDir: string, workspaceId: string
   return hostRoleToUserRoles(legacy?.roles ?? []);
 }
 
+function activeWorkspaceRoles(hostDir: string, id: string, access: ResolvedHostAccess, res: ServerResponse): SessionPayload["roles"] | null {
+  const roles = resolveWorkspaceRolesForHostAccess(hostDir, id, access);
+  if (roles.length === 0) {
+    writeControlError(res, 403, "membership required");
+    return null;
+  }
+  if (getWorkspaceRecord(hostDir, id)?.status !== "ACTIVE") {
+    writeControlError(res, 404, "workspace not found");
+    return null;
+  }
+  return roles;
+}
+
 /** Re-read the host authority that a router session represents, including after remote signing. */
 function workspaceSessionAuthorityCurrent(hostDir: string, workspaceId: string, payload: SessionPayload): boolean {
   const currentUser = findHostUserById(hostDir, payload.userId);
@@ -1252,15 +1265,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
           proof = login.proof;
         }
         const { userId, username } = principal;
-        const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, { ...principal, ok: true, status: 200 });
-        if (roles.length === 0) {
-          writeControlError(res, 403, "membership required");
-          return;
-        }
-        if (getWorkspaceRecord(options.hostDir, urlWorkspaceId)?.status !== "ACTIVE") {
-          writeControlError(res, 404, "workspace not found");
-          return;
-        }
+        const roles = activeWorkspaceRoles(options.hostDir, urlWorkspaceId, { ...principal, ok: true, status: 200 }, res);
+        if (!roles) return;
         await ensureWorkspaceApi(urlWorkspaceId);
         if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId, username }, roles, trustedHttps, proof)) return;
         appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", username, { route: `/w/${urlWorkspaceId}/login`, method: proof.authentication });
@@ -1334,15 +1340,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         const hostAccess = resolveHostAccess(req, options.hostDir);
         const allowLocalDemoAccess = options.allowLocalDemoWorkspace === true && urlWorkspaceId === defaultWorkspaceId;
         if (hostAccess.ok) {
-          const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, hostAccess);
-          if (roles.length === 0) {
-            writeControlError(res, 403, "membership required");
-            return;
-          }
-          if (getWorkspaceRecord(options.hostDir, urlWorkspaceId)?.status !== "ACTIVE") {
-            writeControlError(res, 404, "workspace not found");
-            return;
-          }
+          const roles = activeWorkspaceRoles(options.hostDir, urlWorkspaceId, hostAccess, res);
+          if (!roles) return;
           const canMintWorkspaceSession = hostAccess.username && hostAccess.userId;
           if (!workspaceSessionValid && canMintWorkspaceSession && (workspacePath === "/" || workspacePath.startsWith("/console"))) {
             if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId: hostAccess.userId!, username: hostAccess.username! }, roles, trustedHttps, hostAccess.proof)) return;

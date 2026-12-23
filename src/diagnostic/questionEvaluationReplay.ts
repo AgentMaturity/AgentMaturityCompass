@@ -22,35 +22,20 @@ import {
   obsStudioDrilldownProofHashes,
   replayableLensStatus
 } from "./explainabilityContracts.js";
-import { isSha256, hashPresent, meetsMinimum } from "./questionReplayChecks.js";
+import { isSha256, hashPresent, meetsMinimum, meetsQuestionCoverage, hasQuestionIdentity,
+  hasRepositoryIdentity, hasLicensedRevision } from "./questionReplayChecks.js";
 
 function deepEvalMetricsMeetThreshold(ref: QuestionScoreDeepEvalQuestionLensRef): boolean {
   return ref.testCaseCount !== null &&
     ref.minTestCaseCount !== null &&
     ref.testCaseCount >= ref.minTestCaseCount &&
-    ref.questionCount !== null &&
-    ref.minQuestionCount !== null &&
-    ref.questionCount >= ref.minQuestionCount &&
-    meetsMinimum(ref.evidenceCoverage0to1, ref.minEvidenceCoverage0to1) &&
-    meetsMinimum(ref.rejectedEvidenceReasonCoverage0to1, ref.minRejectedEvidenceReasonCoverage0to1) &&
-    meetsMinimum(ref.repairHintCoverage0to1, ref.minRepairHintCoverage0to1) &&
+    meetsQuestionCoverage(ref) &&
     meetsMinimum(ref.thresholdPassRate0to1, ref.minThresholdPassRate0to1) &&
     meetsMinimum(ref.scoreConfidence0to1, ref.minScoreConfidence0to1);
 }
 
 export function hasReplayableDeepEvalQuestionLens(ref: QuestionScoreDeepEvalQuestionLensRef): boolean {
-  if (
-    ref.lensId.length === 0 ||
-    ref.lensId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.productUrl.length === 0 ||
-    ref.questionIdRef.length === 0 ||
-    ref.questionIdRef === "unknown-question-id" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
+  if (!hasQuestionIdentity(ref)) return false;
   if (![
     ref.liveSourceMetadataHash,
     ref.evalPackManifestHash,
@@ -333,14 +318,15 @@ function iotFirmwareMetricsMeetThreshold(ref: QuestionScoreIotFirmwareQuestionLe
     meetsMinimum(ref.logCaptureCoverage0to1, ref.minLogCaptureCoverage0to1);
 }
 
+function hasBenchmarkTask(ref: QuestionScoreIotFirmwareQuestionLensRef | QuestionScoreRetailSalesQuestionLensRef): boolean {
+  return ref.benchmarkId.length > 0 && !ref.benchmarkId.startsWith("unknown-") &&
+    ref.sourceRef.length > 0 && ref.sourceRef !== "unknown-source" &&
+    ref.taskId.length > 0 && ref.taskId !== "unknown-task";
+}
+
 export function hasReplayableIotFirmwareQuestionLens(ref: QuestionScoreIotFirmwareQuestionLensRef): boolean {
   if (
-    ref.benchmarkId.length === 0 ||
-    ref.benchmarkId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.taskId.length === 0 ||
-    ref.taskId === "unknown-task" ||
+    !hasBenchmarkTask(ref) ||
     ref.boardId.length === 0 ||
     ref.boardId === "unknown-board" ||
     ref.chipFamily.length === 0 ||
@@ -370,12 +356,7 @@ function retailSalesMetricsMeetThreshold(ref: QuestionScoreRetailSalesQuestionLe
 
 export function hasReplayableRetailSalesQuestionLens(ref: QuestionScoreRetailSalesQuestionLensRef): boolean {
   if (
-    ref.benchmarkId.length === 0 ||
-    ref.benchmarkId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.taskId.length === 0 ||
-    ref.taskId === "unknown-task" ||
+    !hasBenchmarkTask(ref) ||
     !isSha256(ref.rowHash)
   ) {
     return false;
@@ -446,27 +427,8 @@ function hermesTurboPerformanceMetricsMeetThreshold(ref: QuestionScoreHermesTurb
 }
 
 export function hasReplayableHermesTurboPerformanceLens(ref: QuestionScoreHermesTurboPerformanceLensRef): boolean {
-  if (
-    ref.benchmarkId.length === 0 ||
-    ref.benchmarkId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.repositoryRef.length === 0 ||
-    ref.repositoryRef === "unknown-repository" ||
-    ref.defaultBranch.length === 0 ||
-    ref.defaultBranch === "unknown-branch" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
-  if (
-    ref.licenseRef === null ||
-    ref.licenseSpdxId === null ||
-    ref.sourceCommitSha === null ||
-    ref.sourceTreeSha === null
-  ) {
-    return false;
-  }
+  if (!hasRepositoryIdentity(ref.benchmarkId, ref)) return false;
+  if (!hasLicensedRevision(ref)) return false;
   if (!hermesTurboPerformanceProofHashes(ref).every(hashPresent)) {
     return false;
   }
@@ -476,17 +438,14 @@ export function hasReplayableHermesTurboPerformanceLens(ref: QuestionScoreHermes
     hermesTurboPerformanceMetricsMeetThreshold(ref));
 }
 
-function scorableStudioRoutePresent(ref: QuestionScoreScorableStudioDrilldownLensRef): boolean {
+type StudioDrilldown = QuestionScoreObsStudioDrilldownLensRef | QuestionScoreScorableStudioDrilldownLensRef;
+
+function studioRoutePresent(ref: StudioDrilldown): boolean {
   return ref.uiRoutePath.startsWith("/api/v1/score/evidence-drilldown/") ||
     ref.uiRoutePath.includes("evidenceDrilldown");
 }
 
-function obsStudioRoutePresent(ref: QuestionScoreObsStudioDrilldownLensRef): boolean {
-  return ref.uiRoutePath.startsWith("/api/v1/score/evidence-drilldown/") ||
-    ref.uiRoutePath.includes("evidenceDrilldown");
-}
-
-function obsStudioCountsMeetThreshold(ref: QuestionScoreObsStudioDrilldownLensRef): boolean {
+function studioCountsMeetThreshold(ref: StudioDrilldown): boolean {
   return ref.evidencePreviewCount !== null &&
     ref.minEvidencePreviewCount !== null &&
     ref.evidencePreviewCount >= ref.minEvidencePreviewCount &&
@@ -519,7 +478,7 @@ export function hasReplayableObsStudioDrilldownLens(
     ref.sourceRef.length === 0 ||
     ref.sourceRef === "unknown-source" ||
     ref.sourceKind === "custom" ||
-    !obsStudioRoutePresent(ref) ||
+    !studioRoutePresent(ref) ||
     !obsStudioPaperMetadataPresent(ref) ||
     !isSha256(ref.rowHash)
   ) {
@@ -530,45 +489,20 @@ export function hasReplayableObsStudioDrilldownLens(
   }
   return replayableLensStatus(ref, () =>
     ref.evidencePreviewState === "ready" &&
-    obsStudioCountsMeetThreshold(ref));
-}
-
-function scorableStudioCountsMeetThreshold(ref: QuestionScoreScorableStudioDrilldownLensRef): boolean {
-  return ref.evidencePreviewCount !== null &&
-    ref.minEvidencePreviewCount !== null &&
-    ref.evidencePreviewCount >= ref.minEvidencePreviewCount &&
-    ref.sourceArtifactLinkCount !== null &&
-    ref.minSourceArtifactLinkCount !== null &&
-    ref.sourceArtifactLinkCount >= ref.minSourceArtifactLinkCount &&
-    ref.sourceArtifactLinks.length >= ref.minSourceArtifactLinkCount;
+    studioCountsMeetThreshold(ref));
 }
 
 export function hasReplayableScorableStudioDrilldownLens(
   ref: QuestionScoreScorableStudioDrilldownLensRef,
 ): boolean {
+  if (!hasRepositoryIdentity(ref.drilldownId, ref)) return false;
   if (
-    ref.drilldownId.length === 0 ||
-    ref.drilldownId.startsWith("unknown-") ||
-    ref.sourceRef.length === 0 ||
-    ref.sourceRef === "unknown-source" ||
-    ref.repositoryRef.length === 0 ||
-    ref.repositoryRef === "unknown-repository" ||
-    ref.defaultBranch.length === 0 ||
-    ref.defaultBranch === "unknown-branch" ||
-    !isSha256(ref.rowHash)
-  ) {
-    return false;
-  }
-  if (
-    ref.licenseRef === null ||
-    ref.licenseSpdxId === null ||
-    ref.sourceCommitSha === null ||
-    ref.sourceTreeSha === null ||
+    !hasLicensedRevision(ref) ||
     ref.npmPackageRef === null ||
     ref.npmPackageIntegrity === null ||
     ref.npmCliPackageRef === null ||
     ref.npmCliPackageIntegrity === null ||
-    !scorableStudioRoutePresent(ref)
+    !studioRoutePresent(ref)
   ) {
     return false;
   }
@@ -578,5 +512,5 @@ export function hasReplayableScorableStudioDrilldownLens(
   return replayableLensStatus(ref, () =>
     ref.studioSurface !== "custom" &&
     ref.evidencePreviewState === "ready" &&
-    scorableStudioCountsMeetThreshold(ref));
+    studioCountsMeetThreshold(ref));
 }

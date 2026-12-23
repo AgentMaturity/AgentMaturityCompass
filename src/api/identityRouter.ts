@@ -47,22 +47,7 @@ export async function handleIdentityRoute(
   if (pathname === '/api/v1/identity/provider/add-oidc' && method === 'POST') {
     const { identityProviderAddOidcCli, OidcSettingError } = await import('../identity/identityCli.js');
     try {
-      const body = await bodyJson<{
-        hostDir: string;
-        providerId: string;
-        displayName?: string;
-        issuer: string;
-        clientId: string;
-        clientSecretFile: string;
-        redirectUri: string;
-        scopes?: string[];
-        useWellKnown?: boolean;
-        authorizationEndpoint?: string;
-        tokenEndpoint?: string;
-        jwksUri?: string;
-        requiredAcr?: string | null;
-        requiredAmr?: string[] | null;
-      }>(req);
+      const body = await bodyJson<Parameters<typeof identityProviderAddOidcCli>[0]>(req);
       if (!body.hostDir || !body.providerId || !body.issuer || !body.clientId || !body.clientSecretFile || !body.redirectUri) {
         apiError(res, 400, 'Required: hostDir, providerId, issuer, clientId, clientSecretFile, redirectUri');
         return true;

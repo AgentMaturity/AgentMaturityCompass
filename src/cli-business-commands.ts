@@ -635,6 +635,20 @@ export function registerExecutiveCommands(program: Command, activeAgent: (p: Com
     });
 }
 
+function forEachLeaderboardScore(agents: string[], reports: typeof import("./diagnostic/runReportResolution.js"),
+  visit: (agentId: string, latest: import("./types.js").DiagnosticReport, avgLevel: number) => void): void {
+  for (const agentId of agents) {
+    const file = reports.latestRunFile(process.cwd(), agentId);
+    if (!file) continue;
+    try {
+      const latest = JSON.parse(reports.readRunReportBytes(process.cwd(), file).toString("utf8")) as import("./types.js").DiagnosticReport;
+      const layers = latest.layerScores;
+      const average = layers?.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / (layers?.length || 1) || 0;
+      visit(agentId, latest, average);
+    } catch { /* Skip unreadable reports on both leaderboard surfaces. */ }
+  }
+}
+
 export function registerLeaderboardCommands(program: Command): void {
   const leaderboard = program
     .command("leaderboard")
@@ -649,7 +663,7 @@ export function registerLeaderboardCommands(program: Command): void {
       try {
         const { readdirSync, existsSync } = await import("node:fs");
         const { join } = await import("node:path");
-        const { latestRunFile, readRunReportBytes } = await import("./diagnostic/runReportResolution.js");
+        const reports = await import("./diagnostic/runReportResolution.js");
         
         const agentsDir = join(process.cwd(), ".amc", "agents");
         if (!existsSync(agentsDir)) {
@@ -665,23 +679,11 @@ export function registerLeaderboardCommands(program: Command): void {
         const scores: Array<{ agentId: string; integrityIndex: number | null; avgLevel: number; level: string; ts: number }> = [];
         const claims = new Map<string, ReturnType<typeof runClaimEnvelope>>();
         
-        for (const agentId of agents) {
-          const file = latestRunFile(process.cwd(), agentId);
-          if (!file) continue;
-          
-          try {
-            const latest = JSON.parse(readRunReportBytes(process.cwd(), file).toString("utf8"));
-            const avgLevel = latest.layerScores?.reduce((s: number, l: any) => s + l.avgFinalLevel, 0) / (latest.layerScores?.length || 1) || 0;
-            scores.push({
-              agentId,
-              integrityIndex: measuredEvidence(latest).integrityIndex,
-              avgLevel,
-              level: `L${Math.round(avgLevel)}`,
-              ts: latest.ts,
-            });
-            claims.set(agentId, runClaimEnvelope(latest));
-          } catch {}
-        }
+        forEachLeaderboardScore(agents, reports, (agentId, latest, avgLevel) => {
+          scores.push({ agentId, integrityIndex: measuredEvidence(latest).integrityIndex, avgLevel,
+            level: `L${Math.round(avgLevel)}`, ts: latest.ts });
+          claims.set(agentId, runClaimEnvelope(latest));
+        });
         
         // Sort by integrity index descending
         scores.sort((a, b) => (b.integrityIndex ?? -1) - (a.integrityIndex ?? -1)); // not measured goes last
@@ -720,24 +722,18 @@ export function registerLeaderboardCommands(program: Command): void {
       try {
         const { readdirSync, writeFileSync, existsSync } = await import("node:fs");
         const { join } = await import("node:path");
-        const { latestRunFile, readRunReportBytes } = await import("./diagnostic/runReportResolution.js");
+        const reports = await import("./diagnostic/runReportResolution.js");
         
         const agentsDir = join(process.cwd(), ".amc", "agents");
         const agents = existsSync(agentsDir) ? readdirSync(agentsDir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
         
         const scores: any[] = [];
         const claims: ReturnType<typeof runClaimEnvelope>[] = [];
-        for (const agentId of agents) {
-          const file = latestRunFile(process.cwd(), agentId);
-          if (!file) continue;
-          try {
-            const latest = JSON.parse(readRunReportBytes(process.cwd(), file).toString("utf8"));
-            const avgLevel = latest.layerScores?.reduce((s: number, l: any) => s + l.avgFinalLevel, 0) / (latest.layerScores?.length || 1) || 0;
-            const claim = runClaimEnvelope(latest);
-            claims.push(claim);
-            scores.push(withClaimFields({ rank: 0, agentId, integrityIndex: measuredEvidence(latest).integrityIndex, avgLevel, level: `L${Math.round(avgLevel)}`, ts: latest.ts, status: latest.status }, claim));
-          } catch {}
-        }
+        forEachLeaderboardScore(agents, reports, (agentId, latest, avgLevel) => {
+          const claim = runClaimEnvelope(latest);
+          claims.push(claim);
+          scores.push(withClaimFields({ rank: 0, agentId, integrityIndex: measuredEvidence(latest).integrityIndex, avgLevel, level: `L${Math.round(avgLevel)}`, ts: latest.ts, status: latest.status }, claim));
+        });
         scores.sort((a, b) => (b.integrityIndex ?? -1) - (a.integrityIndex ?? -1)); // not measured goes last
         scores.forEach((s, i) => s.rank = i + 1);
         

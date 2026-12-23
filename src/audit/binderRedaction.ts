@@ -1,12 +1,7 @@
-import { createHash } from "node:crypto";
 import { scanBinderForPii } from "./binderScan.js";
 export { scanBinderForPii };
 
-export function hashAuditId(input: string, truncBytes = 8): string {
-  const digest = createHash("sha256").update(input).digest("hex");
-  const take = Math.max(4, Math.min(32, truncBytes)) * 2;
-  return digest.slice(0, take);
-}
+export { hashId as hashAuditId } from "../utils/hash.js";
 
 export class BinderPrivateText extends Error {
   readonly code = "BINDER_PRIVATE_TEXT";

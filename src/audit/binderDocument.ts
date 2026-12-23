@@ -1,6 +1,14 @@
+import { piiFindingSchema } from "../utils/piiScan.js";
 import { caseIndex } from "./caseSchema.js";
 import { z } from "zod";
 import { auditControlResultSchema, auditFamilyResultSchema } from "./auditMapSchema.js";
+
+const hourlyCadence = z.object({
+  configuredHours: z.number().nullable(),
+  lastRunTs: z.number().nullable(),
+  nextRunTs: z.number().nullable(),
+  status: z.string()
+});
 
 // Bind the same document schemas to the small set of validators available in each runtime.
 export function documentSchemas(
@@ -106,24 +114,9 @@ export function documentSchemas(
         })
       }),
       recurrence: z.object({
-        diagnosticCadence: z.object({
-          configuredHours: z.number().nullable(),
-          lastRunTs: z.number().nullable(),
-          nextRunTs: z.number().nullable(),
-          status: z.string()
-        }),
-        forecastCadence: z.object({
-          configuredHours: z.number().nullable(),
-          lastRunTs: z.number().nullable(),
-          nextRunTs: z.number().nullable(),
-          status: z.string()
-        }),
-        assuranceCadence: z.object({
-          configuredHours: z.number().nullable(),
-          lastRunTs: z.number().nullable(),
-          nextRunTs: z.number().nullable(),
-          status: z.string()
-        }),
+        diagnosticCadence: hourlyCadence,
+        forecastCadence: hourlyCadence,
+        assuranceCadence: hourlyCadence,
         benchCadence: z.object({
           configuredDays: z.number().nullable(),
           lastRunTs: z.number().nullable(),
@@ -205,15 +198,8 @@ export function documentSchemas(
   };
 }
 
-export const binderPiiFindingSchema = z.object({
-  severity: z.enum(["HIGH", "MEDIUM", "LOW"]),
-  type: z.enum(["EMAIL", "URL", "FILE_PATH", "TOKEN", "PRIVATE_KEY", "FREE_TEXT"]),
-  path: z.string().min(1),
-  snippetRedacted: z.string().min(1)
-});
-
 export const binderPiiScanSchema = z.object({
   v: z.literal(1),
   status: z.enum(["PASS", "FAIL"]),
-  findings: z.array(binderPiiFindingSchema)
+  findings: z.array(piiFindingSchema)
 });

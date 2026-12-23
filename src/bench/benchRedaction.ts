@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { visitStrings } from "../utils/piiScan.js";
 import { benchPiiScanSchema, type BenchArtifact, type BenchPiiScanReport } from "./benchSchema.js";
 
 interface Rule {
@@ -77,25 +77,9 @@ function scanValue(path: string, value: string, findings: BenchPiiScanReport["fi
   }
 }
 
-function walk(path: string, value: unknown, findings: BenchPiiScanReport["findings"]): void {
-  if (typeof value === "string") {
-    scanValue(path, value, findings);
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => walk(`${path}[${index}]`, item, findings));
-    return;
-  }
-  if (value && typeof value === "object") {
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      walk(path.length > 0 ? `${path}.${key}` : key, item, findings);
-    }
-  }
-}
-
 export function scanBenchForPii(bench: BenchArtifact): BenchPiiScanReport {
   const findings: BenchPiiScanReport["findings"] = [];
-  walk("", bench, findings);
+  visitStrings(bench, (path, value) => scanValue(path, value, findings));
   const hasHigh = findings.some((row) => row.severity === "HIGH");
   return benchPiiScanSchema.parse({
     v: 1,
@@ -104,9 +88,5 @@ export function scanBenchForPii(bench: BenchArtifact): BenchPiiScanReport {
   });
 }
 
-export function hashId(input: string, truncBytes = 8): string {
-  const digest = createHash("sha256").update(input).digest("hex");
-  const n = Math.max(4, Math.min(32, truncBytes)) * 2;
-  return digest.slice(0, n);
-}
+export { hashId } from "../utils/hash.js";
 

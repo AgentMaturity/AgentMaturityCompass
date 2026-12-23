@@ -7,7 +7,7 @@ import { loadVerifiedOrgScorecardFile } from "../org/orgScorecard.js";
 import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { listTrustedRuns } from "../governor/runTrust.js";
-import { evaluateDiagnosticEvidenceReadiness, measuredEvidence } from "../diagnostic/evidenceReadiness.js";
+import { evaluateDiagnosticEvidenceReadiness, measuredEvidence, runTrustTier } from "../diagnostic/evidenceReadiness.js";
 import { listAgents } from "../fleet/registry.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { computeFailureRiskIndices } from "../assurance/indices.js";
@@ -87,20 +87,6 @@ function listJsonFiles(dir: string): string[] {
     .filter((name) => name.endsWith(".json"))
     .sort((a, b) => a.localeCompare(b))
     .map((name) => join(dir, name));
-}
-
-function runTrustTier(run: DiagnosticReport): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
-  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
-  if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
-    return "OBSERVED_HARDENED";
-  }
-  if (observed >= 0.5) {
-    return "OBSERVED";
-  }
-  if (attested >= 0.5) {
-    return "ATTESTED";
-  }
-  return "SELF_REPORTED";
 }
 
 function zeroSeriesInput(): ForecastSeriesInput {
