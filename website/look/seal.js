@@ -3,6 +3,7 @@ const bytes = text => new TextEncoder().encode(text);
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(text))),
   byte => byte.toString(16).padStart(2, "0")).join("");
 
+const damaged = "This file was changed or damaged.";
 function canonical(value) {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   if (!value || typeof value !== "object") return JSON.stringify(value);
@@ -26,7 +27,7 @@ async function signedPayload(envelope, publicKeyPem, type) {
   const message = new Uint8Array(prefix.length + payload.length);
   message.set(prefix);
   message.set(payload, prefix.length);
-  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) throw new Error();
+  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) throw new Error(damaged);
   const body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
   const run = JSON.parse(body);
   if (canonical(run) !== body) throw new Error();
