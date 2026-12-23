@@ -15,7 +15,7 @@ const verdictOf = (run) => (run.verdict ? VERDICTS[run.verdict] ?? [words(run.ve
 const approvalPill = (status) => pill(...(APPROVAL[status] ?? [words(status ?? "unknown"), "none"]));
 
 function proposalsCard(proposals) {
-  if (proposals.length === 0) return card("Waiting for version approval", note("No improved persona has been proposed for landing. An owner proposes one with amc evolve propose."));
+  if (proposals.length === 0) return card("Waiting for version approval", commandLine("No new version has been proposed yet. An owner can propose one in a terminal.", "amc evolve propose"));
   return card("Waiting for version approval", table(proposals.map((proposal) => [
     el("a", { href: `./evolve?loop=${encodeURIComponent(proposal.loopId)}`, text: proposal.loopId }),
     proposal.agentId, proposal.derivedPreset?.id ?? "none",
@@ -28,7 +28,7 @@ async function renderList(app) {
   const data = await readApi("/api/v1/console/evolve/runs");
   const runs = Array.isArray(data.runs) ? data.runs : [];
   if (runs.length === 0) {
-    fill(app, card("Runs", empty("No evolution runs in this workspace yet.", START)), proposalsCard(data.proposals ?? []));
+    fill(app, card("Runs", empty("Run a comparison to see proposed improvements and test results here.", START)), proposalsCard(data.proposals ?? []));
     return;
   }
   const counts = new Map();

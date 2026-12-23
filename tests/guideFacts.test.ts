@@ -6,7 +6,7 @@ const source = read("src/console/assets/app.js");
 const guide = read("docs/CONSOLE.md");
 
 test.each([
-  ["Leases", "revocation list signature", "revocationSignatureValid", "expiry, revoke"],
+  ["Passes", "revocation list signature", "revocationSignatureValid", "expiry, revoke"],
   ["Drift", "run a drift check", "driftCheck", "freeze lift flow"],
   ["Tools (ToolHub)", "pending intents", "/toolhub/pending-intents", "receipt verify actions"],
   ["Budgets", "JSON configuration", "budgetsDraft", "usage vs limits"]
@@ -44,7 +44,7 @@ const views: [string, string, ...string[]][] = [
   ["connect", "Connect something", "What do you want to connect?", "An AI"],
   ["equalizer", "Target levels", "What the sliders change", "Save target levels"],
   ["governor", "Governor", "What the agent may do here", "Show the reasons"],
-  ["toolhub", "Tools (ToolHub)", "Allowed Tools", "Pending Intents"],
+  ["toolhub", "Tools (ToolHub)", "Tools this agent can use", "Actions waiting for a decision"],
   ["approvals", "Approvals", "For you", "You asked", "Decided", "Search and filter", "See what you decided"],
   ["evidence", "Evidence", "Make a case file", "How strong is a record?", "Look closer at one agent", "Agent sessions"],
   ["industrypacks", "Industry Packs", "Pick your field", "Open"],
@@ -54,11 +54,11 @@ const views: [string, string, ...string[]][] = [
   ["toolbox", "All tools", "First match", "All parts"],
   ["users", "People and roles", "Invite someone", "Add", "Change role", "Take out"],
   ["settings", "Preferences", "Check this AMC", "People and roles", "Trust", "Connections", "Maintenance", "Budgets", "Leases"],
-  ["leases", "Leases", "Review access", "Revoke lease"],
+  ["leases", "Passes", "Review access", "End this pass"],
   ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
   ["drift", "Drift", "Check for drift now", "Review local rules", "Sign and save local rules"],
   ["benchmarks", "Benchmarks", "Results saved here", "Results from elsewhere", "Ask to publish"],
-  ["transparency", "Transparency log", "Merkle Root", "Last 100 Entries"],
+  ["transparency", "Transparency log", "Fingerprint of the whole log (Merkle root)", "Latest 100 entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
   ["login", "Sign in", "Welcome back.", "Pair another device"]
 ];

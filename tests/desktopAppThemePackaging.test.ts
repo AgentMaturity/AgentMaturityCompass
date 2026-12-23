@@ -136,16 +136,16 @@ describe("desktop app packaging and visual identity", () => {
     expect(packager).toContain('$CommandLine.Contains("_studio-daemon")');
   });
 
-  test("Studio dashboard uses the shared website-aligned console shell", () => {
+  test("Studio dashboard leads to Home in the console", () => {
     const dashboard = read("src/console/pages/dashboard.html");
     const home = read("src/console/pages/home.html");
     const styles = read("src/console/assets/styles.css");
     const app = read("src/console/assets/app.js");
 
     expect(dashboard).toContain('<link rel="manifest" href="./assets/manifest.json" />');
-    expect(dashboard).toContain('<link rel="stylesheet" href="./assets/styles.css?v=20261126a" />');
+    expect(dashboard).toContain('<meta http-equiv="refresh" content="0;url=./home" />');
     expect(dashboard).toContain('data-page="home"');
-    expect(dashboard).toContain('<script type="module" src="./assets/app.js?v=20261126a"></script>');
+    expect(dashboard).toContain('<a href="./home">Open Home</a>');
     expect(dashboard).not.toContain("<style>body{font-family:system-ui");
     expect(home).toContain("<title>Home · AMC</title>");
     // studio-ui redesign: two themes; the dark theme keeps the brand green, the older names are aliases of the new tokens.

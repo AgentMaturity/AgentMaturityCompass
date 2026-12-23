@@ -1,6 +1,7 @@
 // Agent sessions (UX-04, UX-05): every chat or run of the native agent, from the terminal or this console, with each
 // action it took and who approved it, and an "Export for auditor" button any signed-in reader may press. The export is
 // the signed record (no message text); an auditor checks it with amc-verify or amc session verify-export.
+import { stamp } from "./home/facts.js";
 import { apiDownload, apiGet, applyRoleGates, getCurrentUser, withBase } from "./api.js";
 import { esc, moreInfo } from "./pageKit.js";
 import { el, visible, words } from "./hpKit.js";
@@ -28,7 +29,7 @@ function hooksNode(session) {
 
 function when(ts) {
   const date = new Date(ts);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : stamp(date.getTime());
 }
 
 function actionLine(action) {

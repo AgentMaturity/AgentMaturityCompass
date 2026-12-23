@@ -2,8 +2,8 @@
 // raw record, escaped, under "Show the record" (C-09).
 function rows(params, value) {
   const words = (key) => key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().replace(/^./, (c) => c.toUpperCase());
-  const shown = (item) => item === null || item === undefined || item === "" ? "none" : Array.isArray(item)
-    ? (item.length ? item.map((part) => typeof part === "object" ? JSON.stringify(part) : String(part)).join(", ") : "none") : typeof item === "object" ? JSON.stringify(item) : String(item);
+  const shown = (item) => item === null || item === undefined || item === "" ? "None recorded" : Array.isArray(item)
+    ? (item.length ? item.map((part) => typeof part === "object" ? JSON.stringify(part) : String(part)).join(", ") : "None recorded") : typeof item === "object" ? JSON.stringify(item) : String(item);
   return `<div class="scroll"><table class="record-rows"><tbody>${Object.entries(value).map(([key, item]) =>
     `<tr><th scope="row">${params.htmlEscape(words(key))}</th><td>${params.htmlEscape(shown(item))}</td></tr>`).join("")}</tbody></table></div>
     <details class="record"><summary>Show the record</summary><pre class="scroll">${params.htmlEscape(JSON.stringify(value, null, 2))}</pre></details>`;

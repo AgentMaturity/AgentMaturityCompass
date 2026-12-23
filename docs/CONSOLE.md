@@ -136,7 +136,7 @@ Five things to know:
 - On upgrade, Studio replaces tokens issued before expiry checks were available. Use `amc studio rotate-admin-token` in the workspace to invalidate the old token immediately, even while Studio runs. The command prints the expiry and keeps the secret in `.amc/studio/admin.token`. Use `amc doctor` to check its status.
 - Use a personal account to approve a request. An admin token can deny a request but cannot approve it.
 - RBAC enforced per endpoint (`OWNER`, `AUDITOR`, `APPROVER`, `OPERATOR`, `VIEWER`, `AGENT`).
-- Console never displays provider keys, vault passphrases, or full lease tokens after initial issue.
+- Console never displays provider keys, vault passphrases, or full pass tokens after initial issue.
 - Studio records sign-in outcomes and recovery starts in the audit log. Check the actual record before reporting that an action was observed. A missing event leaves an evidence gap.
 
 ## Main Views
@@ -157,21 +157,21 @@ These names and controls are for a local workspace. What you can change depends 
 - **Connect something** asks **What do you want to connect?** Choose **An AI** to sign in with ChatGPT, paste a key, use a local model or try Chat with made-up answers.
 - **Target levels** explains **What the sliders change**. **Save target levels** sets the goal. Your score still depends on evidence.
 - **Governor** lists **What the agent may do here** under the current action policy. Use **Show the reasons** to understand which actions can run, need approval, allow a dry run or are blocked.
-- **Tools (ToolHub)** lists allowed tools and pending intents. A pending intent is a proposed action.
+- **Tools (ToolHub)** shows **Tools this agent can use** and **Actions waiting for a decision**. The API calls proposed actions pending intents.
 - **Approvals** opens **For you**. **You asked** shows your requests. Choose **See what you decided** to open **Decided**. Use **Search and filter** to find requests for one agent. Inspect the whole call before approving. If Studio cannot show it safely, follow the request’s terminal instructions. Project approvals follow that project’s rules.
 - **Evidence** shows your case files and the records of a day. An owner can choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
 - **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. The legal content is experimental. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
 - **Your profile** shows your roles and **How you sign in**. Choose **End it** beside a sign-in or **End all the others** to keep this window. You can set your name for signatures once. **Connect an AI** opens Connections.
 - **House rules** shows the saved daily limits. **See rule sets** compares a set before an owner replaces rules. **See who decides what** opens People and roles. AMC shows limits from a signed file. Under **Who must say yes**, an owner can preview a rule and confirm each warning before saving it.
-- **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. Maintenance, Trust, Signatures, Budgets, Leases, Industry Packs, Benchmarks, Assurance, Audit and Open Standard each have an **All tools** link above the title.
+- **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. The expert pages have an **All tools** link above the title.
 - **People and roles** (Users) lets an owner **Invite someone** to approve work, **Add** an account, **Change role**, set a **New password** for somebody else or **Take out** a person. A password change needs the owner’s next six numbers. AMC tells the person and the other owners.
 - **Preferences** (Workspace settings) lets you choose the look in this browser and **Check this AMC**. It links to **People and roles**, **Trust**, **Connections**, **Maintenance**, **Budgets** and **Leases**.
-- **Leases** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **Revoke lease**. Clearing the token from the page leaves the lease active.
+- **Passes** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **End this pass**. Clearing the token from the page leaves the pass active.
 - **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. A daily dollar limit blocks AI questions in AMC until a signed price covers the exact request. See [price limits](BUDGETS.md). Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
 - **Drift** lets an owner or operator run a drift check with **Check for drift now**. An owner can choose **Review local rules** and then **Sign and save local rules** in a new workspace. These [starter rules](DRIFT_ALERTS.md) record incidents locally without sending alerts or freezing actions. AMC needs at least two full scores for the same agent. In a local workspace, use **Open My agent** and choose **Run the full score**. In host mode, run the score from a terminal in the workspace folder. Collect new evidence before scoring again. Check an alert against the drift record before acting on it. A result with no alert covers only the configured rules.
 - **Benchmarks** shows **Results saved here** and **Results from elsewhere**. Check what the file contains before using **Ask to publish**. Publication requires an owner.
-- **Transparency log** shows the **Merkle Root**, a fingerprint of the recorded entries, and **Last 100 Entries**. Compare the fingerprint with a trusted copy.
+- **Transparency log** shows the **Fingerprint of the whole log (Merkle root)**, a fingerprint of the recorded entries, and **Latest 100 entries**. Compare the fingerprint with a trusted copy.
 - **Policy packs** lets you **Describe** a pack, inspect proposed changes with **Diff** and **Apply** them when authorized.
 
 ## Role restrictions

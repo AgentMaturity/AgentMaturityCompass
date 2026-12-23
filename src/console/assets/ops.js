@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 // The Maintenance (Ops) page. It uses the console's shared shell and request helper (api.js), so it has the menu, the
 // signed-out and AMC-stopped notices, and plain error words like every other page (C-07). Records read as rows; the raw
 // record is under "Show the record"; host paths read as .amc/...
@@ -40,7 +41,7 @@ function action(id, path, body, done, confirmWhat = null) {
     if (confirmWhat && !confirmPress(event.currentTarget, confirmWhat)) return;
     try {
       const out = await apiPost(path, body);
-      fill("out", `<p class="status-ok">${esc(done)} (${esc(new Date().toLocaleTimeString())})</p>${recordRows(out)}`);
+      fill("out", `<p class="status-ok">${esc(done)} (${esc(stamp(Date.now()))})</p>${recordRows(out)}`);
       await refresh();
     } catch (error) {
       fill("out", problem(error));

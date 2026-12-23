@@ -23,7 +23,8 @@ function filesOf(folder: string): string[] {
 /** What a new page has for itself: its address, its script, and the parts in the folder with the name of the script. */
 function ownFiles(name: string): string[] {
   const script = scriptOf(read(name))!;
-  return [name.slice(0, -5), `${script}.js`, ...(existsSync(`src/console/${script}`) ? filesOf(script) : [])];
+  // The short score address redirects to the agent. The command list lives at score.html.
+  return [name === "score.html" ? name : name.slice(0, -5), `${script}.js`, ...(existsSync(`src/console/${script}`) ? filesOf(script) : [])];
 }
 
 describe("a page is new or old, never both", () => {

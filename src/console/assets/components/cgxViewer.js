@@ -26,7 +26,7 @@ export function renderCgxViewer(container, graph) {
     return;
   }
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
-    container.innerHTML = `<div class="card status-bad">No context graph available.</div>`;
+    container.innerHTML = `<div class="empty-state">Build a graph to see the connections between this agent’s tools and records.</div>`;
     return;
   }
   const width = 860;
@@ -57,8 +57,8 @@ export function renderCgxViewer(container, graph) {
     .join("");
   container.innerHTML = `
     <div class="card">
-      <h3>Context Graph</h3>
-      <p class="muted">Nodes: ${graph.nodes.length} | Edges: ${graph.edges.length}</p>
+      <h3>Connections</h3>
+      <p class="muted">Parts ${graph.nodes.length} · Connections ${graph.edges.length}</p>
       <svg viewBox="0 0 ${width} ${height}" width="100%" height="440" aria-label="Context graph">
         <rect x="0" y="0" width="${width}" height="${height}" style="fill:var(--surface-2)"></rect>
         ${edgeSvg}

@@ -1,5 +1,6 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
-// parts that differ between two records of the agent (each a session or a harness digest; never a file). Read-only.
+// parts that differ between two records of the agent (each a session or a setup fingerprint; never a file). Read-only.
+import { stamp } from "./home/facts.js";
 import { fill, agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
 const LABELS = {
@@ -43,7 +44,7 @@ function grid(names, toneFor, title) {
 }
 
 async function diffCard(agentId, sessions) {
-  const options = sessions.filter((session) => !session.unreadable).map((session) => el("option", { value: session.sessionId, text: `${new Date(session.startedAt).toLocaleString()} (${session.sessionId.slice(0, 12)}…)` }));
+  const options = sessions.filter((session) => !session.unreadable).map((session) => el("option", { value: session.sessionId, text: `${stamp(new Date(session.startedAt).getTime())} (${session.sessionId.slice(0, 12)}…)` }));
   const out = el("div", { "aria-live": "polite" });
   const pick = (name, at) => el("label", {}, el("span", { class: "muted", text: name === "a" ? "First record (A)" : "Second record (B)" }),
     el("input", { name, list: "harnessSessions", required: true, maxlength: "128", value: options[at]?.value ?? "", placeholder: "session id or harness digest" }));
@@ -68,7 +69,7 @@ async function diffCard(agentId, sessions) {
       fill(out, problem(error));
     }
   });
-  return card("Compare two records", options.length < 2 ? note("Pick two sessions of this agent, or paste a harness digest a session recorded.") : null, form, out);
+  return card("Compare two records", options.length < 2 ? note("Pick two sessions of this agent, or paste a setup fingerprint a session recorded.") : null, form, out);
 }
 
 void bootPage(async (app) => {
@@ -77,12 +78,12 @@ void bootPage(async (app) => {
     readApi(`/api/v1/evidence/sessions?agentId=${encodeURIComponent(agentId)}&limit=50`).then((data) => data.sessions ?? []).catch(() => [])]);
   const parts = Object.entries(shown.record?.workspace ?? {});
   fill(app, agentPicker(agentId),
-    card(`Harness of agent ${agentId} now`,
-      parts.length ? grid(parts.map(([name]) => name), (name) => toneOf(shown.record.workspace[name]), "Harness parts: set (green), empty (grey), cannot be read or not trusted (red)")
-        : empty("This agent has no harness parts to show.", `amc harness show --agent ${agentId}`),
+    card(`Setup of agent ${agentId} now`,
+      parts.length ? grid(parts.map(([name]) => name), (name) => toneOf(shown.record.workspace[name]), "Parts of the setup, cannot be read or not trusted (red)")
+        : empty("Record a session to see the tools, rules and settings this agent used.", `amc harness show --agent ${agentId}`),
       parts.length ? note("Green: set. Grey: empty. Red: cannot be read, or not trusted. The table says the same in words.") : null,
       table(parts.map(([name, value]) => [label(name), summary(value)]), { caption: "Harness parts" }),
-      note(`Workspace part digest ${short(shown.workspaceDigest)}. The model, prompt, tools offered and run settings are fixed when a session starts, so they are in that session's record.`),
+      note(`Fingerprint of the workspace settings ${short(shown.workspaceDigest)}. The model, prompt, tools offered and run settings are fixed when a session starts, so they are in that session's record.`),
       commandLine("In a terminal: ", `amc harness show --agent ${agentId}`)),
     await diffCard(agentId, sessions));
 });

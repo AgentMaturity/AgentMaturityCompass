@@ -1,4 +1,6 @@
-import { apiGet, showSignIn, whoami } from "./api.js";
+import { stamp } from "./home/facts.js";
+import { startTool } from "./look/tool.js";
+import { apiGet } from "./api.js";
 import { renderGapTable } from "./components/gapTable.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { moreInfo, recordRows } from "./pageKit.js";
@@ -39,14 +41,7 @@ function renderDimensionBars(rows) {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const root = document.getElementById("app");
-  const user = await whoami().catch(() => null);
-  if (!user) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${user.username ?? user.userId ?? "user"}`;
 
   const [gapEnvelope, scheduler, readiness] = await Promise.all([
     // 404: no score yet. A refusal (a record that does not pass its signature check) is shown in its own words.
@@ -60,7 +55,7 @@ async function main() {
     return;
   }
   if (!gap) {
-    root.innerHTML = card("Mechanic", "<p>No score yet, so there is no gap to show. Run a score first (amc run in the workspace folder); this page then compares it with your <a href='./equalizer'>target levels</a>.</p>");
+    root.innerHTML = card("Mechanic", "<p>Run <code>amc run</code> in the workspace folder to compare the score with your <a href='./equalizer'>target levels</a>.</p>");
     return;
   }
 
@@ -73,9 +68,9 @@ async function main() {
         then guides deterministic upgrades through instrumentation, governance, capabilities, and checkpointing.</p>`)}
       <div class="grid">
         <div><div class="muted">Readiness</div><div class="tile-value">${esc(gap.readiness)}</div></div>
-        <div><div class="muted">Integrity</div><div class="tile-value">${Number(gap.global?.integrityIndex || 0).toFixed(3)}</div></div>
-        <div><div class="muted">Correlation</div><div class="tile-value">${typeof gap.global?.correlationRatio === "number" ? gap.global.correlationRatio.toFixed(3) : "not measured"}</div></div>
-        <div><div class="muted">Next Forecast Refresh</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? new Date(scheduler.scheduler.nextRefreshTs).toISOString() : "n/a"}</div></div>
+        <div><div class="muted">Integrity</div><div class="tile-value">${Number.isFinite(gap.global?.integrityIndex) ? gap.global.integrityIndex.toFixed(3) : "Not measured yet"}</div></div>
+        <div><div class="muted">Correlation</div><div class="tile-value">${typeof gap.global?.correlationRatio === "number" ? gap.global.correlationRatio.toFixed(3) : "Not measured yet"}</div></div>
+        <div><div class="muted">Next forecast update</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? stamp(scheduler.scheduler.nextRefreshTs) : "n/a"}</div></div>
       </div>
     `
     )}
@@ -95,5 +90,5 @@ async function main() {
   ]);
 }
 
-void main();
+void startTool(main);
 

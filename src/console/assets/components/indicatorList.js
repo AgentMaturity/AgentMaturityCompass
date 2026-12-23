@@ -24,6 +24,6 @@ export function renderIndicatorList(container, indicators) {
       </li>`
         )
         .join("")}</ul>`
-    : "<p class='muted'>No leading indicators.</p>";
+    : "<p class='muted'>Record more runs to see which changes affect the estimate.</p>";
 }
 

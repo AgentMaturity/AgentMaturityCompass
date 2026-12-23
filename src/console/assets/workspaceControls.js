@@ -76,7 +76,7 @@ export function pageRows(body, onShow = () => {}) {
 }
 
 /** Add a copy action only for a single displayed AMC command. Never execute the copied text. */
-export function supportPage(doc) {
+export function supportPage(doc, drawCommand) {
   const root = doc.getElementById("app");
   if (!root || typeof MutationObserver === "undefined") return;
   const loading = doc.createElement("p");
@@ -93,8 +93,14 @@ export function supportPage(doc) {
     }
     if (target.nodeType !== 1) return;
     for (const code of target.querySelectorAll("code")) {
-      if (code.dataset.copy || code.closest("a,button,pre") || !/^amc [a-z][^\r\n]{0,200}$/.test(code.textContent)) continue;
+      if (code.dataset.copy || code.closest("a,button,pre") || !/^amc [a-z][^\r\n]*$/.test(code.textContent) || (!drawCommand && code.textContent.length > 205)) continue;
+      if (code.closest(".cmd")) continue;
       code.dataset.copy = "1";
+      if (drawCommand) {
+        code.insertAdjacentHTML("beforebegin", String(drawCommand(code.textContent, "In a terminal")));
+        code.remove();
+        continue;
+      }
       const button = doc.createElement("button");
       button.type = "button";
       button.className = "secondary";
@@ -125,7 +131,7 @@ export function workspaceLinks(owner) {
     ["integrations", "Connections", "Check agent connections and hooks."],
     ["ops", "Maintenance", "Check readiness, retention and backups."],
     ["budgets", "Budgets", "Review your agent’s limits."],
-    ["leases", "Leases", "Grant one model for a short time or revoke access."]
+    ["leases", "Passes", "Grant one model for a short time or revoke access."]
   ];
   return '<p>Use the colour theme control in the menu to change the appearance.</p>' +
     pages.map(([path, label, detail]) => '<section class="card"><h3><a href="./' + path + '">' +

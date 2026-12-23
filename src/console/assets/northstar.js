@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { renderPromptViewer } from "./components/promptViewer.js";
 import { renderPromptStatusChip } from "./components/promptStatusChip.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
@@ -40,16 +41,16 @@ export async function renderNorthstarPage(params) {
 
   const warningLines = [];
   if (!sigValid) {
-    warningLines.push("<div class='card status-bad'><strong>PROMPT POLICY UNTRUSTED</strong></div>");
+    warningLines.push("<div class='card status-bad'><strong>AMC could not verify the rules for these instructions.</strong></div>");
   }
   if (sigFail) {
-    warningLines.push("<div class='card status-bad'><strong>PROMPT PACK INVALID</strong></div>");
+    warningLines.push("<div class='card status-bad'><strong>AMC could not verify the signed instructions.</strong></div>");
   }
   if (lintFail) {
-    warningLines.push("<div class='card status-bad'><strong>PROMPT LINT FAILED</strong></div>");
+    warningLines.push("<div class='card status-bad'><strong>The instructions failed the format check.</strong></div>");
   }
   if (String(enforcement).toUpperCase() === "OFF") {
-    warningLines.push("<div class='card status-bad'><strong>Enforcement is off</strong></div>");
+    warningLines.push("<div class='card status-bad'><strong>AMC is not enforcing these instructions</strong></div>");
   }
 
   const tableRows = agents
@@ -58,12 +59,12 @@ export async function renderNorthstarPage(params) {
       const selected = row.agentId === agentId ? ' class="selected" aria-current="true"' : "";
       const short = (value) => value ? `<code title="${escapeHtml(value)}">${escapeHtml(String(value).slice(0, 12))}…</code>` : "-";
       return `<tr${selected}>
-        <td><code>${escapeHtml(row.agentId)}</code></td>
+        <td><a href="./northstar?agent=${encodeURIComponent(row.agentId)}">${escapeHtml(row.agentId)}</a></td>
         <td>${short(row.packId)}</td>
         <td>${short(row.packSha256)}</td>
         <td>${renderPromptStatusChip("Sig", row.signature || "MISSING")}</td>
         <td>${renderPromptStatusChip("Lint", row.lint || "MISSING")}</td>
-        <td>${escapeHtml(row.generatedTs ? new Date(row.generatedTs).toISOString() : "-")}</td>
+        <td>${escapeHtml(row.generatedTs ? stamp(row.generatedTs) : "-")}</td>
         <td>${escapeHtml(String(row.findings ?? 0))}</td>
       </tr>`;
     })
@@ -72,27 +73,27 @@ export async function renderNorthstarPage(params) {
   params.root.innerHTML = [
     ...warningLines,
     params.card(
-      "Northstar prompts",
+      "Instructions for this agent",
       `
       <div class="row wrap">
-        ${renderPromptStatusChip("Policy Signature", sigValid ? "PASS" : "FAIL")}
+        ${renderPromptStatusChip("Rules signature", sigValid ? "PASS" : "FAIL")}
         ${renderPromptStatusChip("Enforcement", enforcement)}
         ${renderPromptStatusChip("Scheduler", scheduler?.state?.enabled ? "ENABLED" : "DISABLED")}
       </div>
       <p class="muted">A prompt pack is the signed set of instructions AMC adds to your agent's model calls, built from what AMC knows about the agent.</p>
       <div class="row">
-        <button id="promptBuildNow" data-roles="OWNER,OPERATOR">Build pack for ${escapeHtml(agentId)}</button>
+        <button id="promptBuildNow" class="btn go" data-roles="OWNER,OPERATOR">Build pack for ${escapeHtml(agentId)}</button>
       </div>
       <div class="scroll"><table>
         <thead>
-          <tr><th>Agent</th><th>Pack ID</th><th>Pack SHA</th><th>Signature</th><th>Lint</th><th>Generated</th><th>Findings</th></tr>
+          <tr><th>Agent</th><th>Pack ID</th><th>File fingerprint</th><th>Signature</th><th>Checks</th><th>Generated</th><th>Findings</th></tr>
         </thead>
-        <tbody>${tableRows || "<tr><td colspan='7' class='muted'>No prompt packs yet.</td></tr>"}</tbody>
+        <tbody>${tableRows || "<tr><td colspan='7' class='muted'>Build the instructions to see their signature and date here.</td></tr>"}</tbody>
       </table></div>
       `
     ),
     params.card(
-      "Prompt Viewer",
+      "Current instructions",
       renderPromptViewer({
         provider: "openai",
         systemText: openai?.value ?? "",
@@ -100,7 +101,7 @@ export async function renderNorthstarPage(params) {
         recurrence: packJson?.value?.northstar?.recurrence ?? {}
       })
     ),
-    params.card("Prompt Diff", renderPromptDiffViewer(diff))
+    params.card("Changes to the instructions", renderPromptDiffViewer(diff))
   ].join("");
 
   params.onAction(document.getElementById("promptBuildNow"), "click", async () => {
@@ -109,7 +110,7 @@ export async function renderNorthstarPage(params) {
     });
     await renderNorthstarPage(params);
     const done = document.getElementById("promptBuildNow");
-    done?.insertAdjacentHTML("afterend", `<p class="status-ok" role="status">Prompt pack built${out.pack?.generatedTs ? ` at ${new Date(out.pack.generatedTs).toLocaleTimeString()}` : ""}.</p>`);
+    done?.insertAdjacentHTML("afterend", `<p class="status-ok" role="status">Prompt pack built${out.pack?.generatedTs ? ` at ${stamp(out.pack.generatedTs)}` : ""}.</p>`);
   });
 }
 

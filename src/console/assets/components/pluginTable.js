@@ -1,3 +1,4 @@
+import { stamp } from "../home/facts.js";
 function esc(text) {
   return String(text)
     .replaceAll("&", "&amp;")
@@ -12,7 +13,7 @@ export function renderPluginTable(container, rows) {
     return;
   }
   if (!Array.isArray(rows) || rows.length === 0) {
-    container.innerHTML = "<p class=\"muted\">No plugins installed.</p>";
+    container.innerHTML = "<p class=\"muted\">Install an add-on to see its version and source here.</p>";
     return;
   }
   container.innerHTML = `
@@ -36,7 +37,7 @@ export function renderPluginTable(container, rows) {
                 <td>${esc(row.id)}@${esc(row.version)}</td>
                 <td><code>${esc(row.publisherFingerprint)}</code></td>
                 <td><code>${esc(row.registryFingerprint)}</code></td>
-                <td>${row.installedTs ? new Date(row.installedTs).toISOString() : "-"}</td>
+                <td>${row.installedTs ? stamp(row.installedTs) : "-"}</td>
                 <td>${ok ? "PASS" : `FAIL${errors.length ? ` (${esc(errors[0])})` : ""}`}</td>
               </tr>
             `;

@@ -17,11 +17,11 @@ export async function renderContextGraphPage(params) {
       <div class="grid">
         <div><div class="muted">Agent</div><div class="tile-value">${esc(agentId)}</div></div>
         <div><div class="muted">Graph signature</div><div class="tile-value">${plainCodeHtml(verify?.workspaceGraph?.valid ? "PASS" : "UNVERIFIED")}</div></div>
-        <div><div class="muted">Pack signature</div><div class="tile-value">${plainCodeHtml(verify?.agentPacks?.find?.((row) => row.agentId === agentId)?.verify?.valid ? "PASS" : "UNVERIFIED")}</div></div>
-        <div><div class="muted">Pack Hash</div><div class="tile-value">${pack ? "present" : "missing"}</div></div>
+        <div><div class="muted">File signature</div><div class="tile-value">${plainCodeHtml(verify?.agentPacks?.find?.((row) => row.agentId === agentId)?.verify?.valid ? "PASS" : "UNVERIFIED")}</div></div>
+        <div><div class="muted">File fingerprint</div><div class="tile-value">${pack ? "present" : "missing"}</div></div>
       </div>
       ${recordDetails(verify, "Show the signature checks")}
-      ${recordDetails(pack, "Show the context pack")}
+      ${recordDetails(pack, "Show the file with these connections")}
     `)}
     <div id="cgxViewer"></div>
   `;

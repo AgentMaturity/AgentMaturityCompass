@@ -269,7 +269,7 @@ describe("canonical navigation", () => {
     upgradeWizard: "pages/equalizer.html", "operator-plan": "pages/operator-inbox.html", "review-packet": "pages/operator-inbox.html",
     valueAgent: "pages/value.html", valueKpis: "pages/value.html"
   };
-  // dashboard.html is an old copy of Home (data-page="home") kept so old bookmarks still open; nothing links to it on purpose.
+  // dashboard.html redirects to Home (data-page="home") kept so old bookmarks still open; nothing links to it on purpose.
   const OLD_ALIASES = ["dashboard"];
 
   test("every console page is in the menu, reached from its parent page, or an old alias", () => {
@@ -282,11 +282,13 @@ describe("canonical navigation", () => {
       expect(readFileSync(`src/console/${parent}`, "utf8"), `${parent} links to ${page}`).toMatch(new RegExp(`["'\`]\\./${page}(?:[?"'\`#$]|\\.html)`));
     }
     for (const page of Object.keys(PARENT_ONLY)) expect(menu.has(page), page).toBe(false);
-    expect(readFileSync("src/console/pages/dashboard.html", "utf8")).toContain('data-page="home"');
+    const alias = readFileSync("src/console/pages/dashboard.html", "utf8");
+    expect(alias).toContain('data-page="home"');
+    expect(alias).toContain('content="0;url=./home"');
     // Every page's static menu (the no-JavaScript fallback) lists the same "More" links as the canonical menu.
     const features = (api.CANONICAL_NAV ?? []).filter((link) => link.group === "features").map((link) => link.href);
     // A page of the new look draws its menu itself (look/frame.js) and has no static one.
-    for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html") && name !== "benchPortfolio.html")) {
+    for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html") && name !== "dashboard.html")) {
       if (readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"')) continue;
       const block = readFileSync(`src/console/pages/${file}`, "utf8").match(/<summary>All features<\/summary>([\s\S]*?)<\/details>/)?.[1] ?? "";
       expect(hrefs(block), file).toEqual(features);
@@ -310,7 +312,10 @@ describe("canonical navigation", () => {
     }
     const framed = readdirSync("src/console/pages").filter(file => file.endsWith(".html") &&
       readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"'));
-    expect([...navPages, ...framed].sort()).toEqual(readdirSync("src/console/pages").filter(file => file.endsWith(".html")).sort());
+    const redirects = readdirSync("src/console/pages").filter(file => file.endsWith(".html") &&
+      readFileSync(`src/console/pages/${file}`, "utf8").includes('<meta http-equiv="refresh" content="0;url=./home"'));
+    expect(redirects).toEqual(["dashboard.html"]);
+    expect([...navPages, ...framed, ...redirects].sort()).toEqual(readdirSync("src/console/pages").filter(file => file.endsWith(".html")).sort());
     expect(missing).toBe(0);
   });
 

@@ -1,4 +1,6 @@
-import { apiGet, apiPost, applyRoleGates, showSignIn, whoami } from "./api.js";
+import { stamp } from "./home/facts.js";
+import { startTool } from "./look/tool.js";
+import { apiGet, apiPost, applyRoleGates } from "./api.js";
 import { recordDetails } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
 import { renderPlanTimeline } from "./components/planTimeline.js";
@@ -23,20 +25,13 @@ async function latestPlan() {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const root = document.getElementById("app");
-  const user = await whoami().catch(() => null);
-  if (!user) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${user.username ?? user.userId ?? "user"}`;
 
   // Opening the page only reads the latest plan (C-01); making one writes a signed record, so it is a button.
   const plan = await latestPlan();
   if (!plan) {
     root.innerHTML = card("Upgrade plan", `<p>No upgrade plan yet. A plan compares your latest score with your target levels and lists the steps between them.</p>
-      <div class="row wrap"><button id="makePlanBtn" data-roles="OWNER,OPERATOR">Make an upgrade plan</button></div>`);
+      <div class="row wrap"><button class="btn go" id="makePlanBtn" data-roles="OWNER,OPERATOR">Make an upgrade plan</button></div>`);
     applyRoleGates(root);
     document.getElementById("makePlanBtn")?.addEventListener("click", async () => {
       await apiPost("/mechanic/plan/create", { scopeType: "WORKSPACE", scopeId: "workspace" });
@@ -53,22 +48,22 @@ async function main() {
         the approvals they need.
       </p>
       <div class="grid">
-        <div><div class="muted">Plan made</div><div class="tile-value">${plan.generatedTs ? esc(new Date(plan.generatedTs).toLocaleString()) : "-"}</div></div>
+        <div><div class="muted">Plan made</div><div class="tile-value">${plan.generatedTs ? esc(stamp(plan.generatedTs)) : "-"}</div></div>
         <div><div class="muted">Readiness</div><div class="tile-value">${esc(plan.summary?.readiness || "UNKNOWN")}</div></div>
         <div><div class="muted">Gap Points</div><div class="tile-value">${Number(plan.summary?.gapPointsTotal || 0).toFixed(2)}</div></div>
         <div><div class="muted">Unknown Questions</div><div class="tile-value">${Number(plan.summary?.unknownQuestionsCount || 0)}</div></div>
       </div>
       <div class="row wrap">
         <label><span class="muted">Why these changes (for the approvers)</span><input id="approvalReason" /></label>
-        <button id="requestApprovalBtn" data-roles="OWNER,OPERATOR">Request approvals</button>
+        <button class="btn go" id="requestApprovalBtn" data-roles="OWNER,OPERATOR">Request approvals</button>
         <button id="executePlanBtn" data-roles="OWNER,OPERATOR">Carry out the plan</button>
       </div>
       <div id="wizardOut" aria-live="polite"></div>
       ${recordDetails(plan)}
     `
     )}
-    ${card("Plan Timeline", `<div id="planTimeline"></div>`)}
-    ${card("Guided Steps", `<div id="wizardSteps"></div>`)}
+    ${card("When each step happens", `<div id="planTimeline"></div>`)}
+    ${card("What to do next", `<div id="wizardSteps"></div>`)}
   `;
 
   applyRoleGates(root);
@@ -110,5 +105,5 @@ async function main() {
   });
 }
 
-void main();
+void startTool(main);
 

@@ -70,12 +70,12 @@ export async function renderDiagnosticViewPage(params) {
   params.root.innerHTML = `
     ${params.card("Diagnostic", `
       ${statRowHtml([["Questions", questionCount], ["Not enough records", unknownCount, unknownCount > 0 ? "status-bad" : ""], ["Low confidence", lowConfidenceCount],
-        ["High risk", highRiskCount], ["Integrity", typeof auto.integrityIndex === "number" ? auto.integrityIndex.toFixed(3) : "n/a"]])}
+        ["High risk", highRiskCount], ["Integrity", typeof auto.integrityIndex === "number" ? auto.integrityIndex.toFixed(3) : "Not measured yet"]])}
       ${answeredBars ? `<p class="muted">Questions with enough records to answer, by area</p><ul class="ink-bars diag-bars" aria-label="Questions with enough records to answer, by area">${answeredBars}</ul>` : ""}
       ${moreInfo("About this score", `
         <div class="grid">
           <div><div class="muted">Agent</div><div class="tile-value">${esc(agentId)}</div></div>
-          <div><div class="muted">Score used</div><div class="tile-value" title="${esc(auto.runId ?? "")}">${auto.runId ? `latest (${esc(String(auto.runId).slice(0, 8))})` : "none"}</div></div>
+          <div><div class="muted">Score used</div><div class="tile-value" title="${esc(auto.runId ?? "")}">${auto.runId ? `latest (${esc(String(auto.runId).slice(0, 8))})` : "No score yet"}</div></div>
         </div>
         ${auto.confidenceSummary ? recordRows(auto.confidenceSummary) : ""}
       `)}
@@ -99,7 +99,7 @@ export async function renderDiagnosticViewPage(params) {
           : filter === "risk"
             ? card.getAttribute("data-high-risk") === "true"
             : true;
-        card.style.display = show ? "" : "none";
+        card.style.display = show ? "" : "No score yet";
       });
       // A filter opens the areas that have a matching question and folds the rest; "All" folds every area again.
       params.root.querySelectorAll(".records-folds > details.more-info").forEach((area) => {

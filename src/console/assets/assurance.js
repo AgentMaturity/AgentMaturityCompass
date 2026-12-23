@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { askInline, recordRows } from "./pageKit.js";
 import { renderFindingCard } from "./components/findingCard.js";
 import { renderScoreGauge } from "./components/scoreGauge.js";
@@ -13,7 +14,7 @@ function escapeHtml(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 function renderConfirmationProofRows(proofs) {
@@ -107,12 +108,12 @@ export async function renderAssurancePage(params) {
       <p class="muted">These results cover only the cases in this run.</p>
       <p>Selected agent <strong>${escapeHtml(agentId || "Unavailable")}</strong></p>
       ${renderScoreGauge({ label: "Score for these tests", score, status: scoreStatus })}
-      <div class="grid">
+      ${latestRun ? `<div class="grid">
         <div><div class="muted">Latest run</div><div class="tile-value"><code>${escapeHtml(latestRun?.runId || "-")}</code></div></div>
         <div><div class="muted">Checked at</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
         <div><div class="muted">Certificate for this run</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
         <div><div class="muted">Certificate result</div><div class="tile-value">${escapeHtml(certSummary?.status || "No verified match")}</div></div>
-      </div>
+      </div>` : '<p class="empty-state">Check this agent to see the test date and certificate here.</p>'}
       <div class="row wrap">
         <button id="assuranceRunNow" data-roles="OWNER,OPERATOR" class="btn go" ${agentId ? "" : "disabled"}>Check this agent</button>
         <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${measured ? "" : "disabled"}>Issue certificate</button>
@@ -137,7 +138,7 @@ export async function renderAssurancePage(params) {
       <div class="grid">
         <div><div class="muted">Active permissions</div><div class="tile-value">${confirmationScopes.length}</div></div>
         <div><div class="muted">Saved checks</div><div class="tile-value">${confirmationProofs.length}</div></div>
-        <div><div class="muted">Save original inputs</div><div class="tile-value">disabled</div></div>
+        <div><div class="muted">Save original inputs</div><div class="tile-value">Off</div></div>
         <div><div class="muted">What can be shared</div><div class="tile-value">Check records</div></div>
       </div>
       <p class="muted">AMC requires signed permission for these checks. Shared records include fingerprints, references and receipts. They exclude attack instructions.</p>

@@ -22,13 +22,13 @@ function download(name, part, label) {
 
 function packageCard(item) {
   if (!item.verified) {
-    return card(item.name, el("p", {}, pill("Does not verify", "stop"), " ", item.reason ?? ""), note("It is not offered for download. Check it with amc audit binder validation verify."));
+    return card(item.name, el("p", {}, pill("Does not verify", "stop"), " ", item.reason ?? ""), commandLine("Download is unavailable. Check the package in a terminal.", "amc audit binder validation verify"));
   }
   return card(item.name,
     bars(STATES.map(([state, label, tone]) => ({ label, tone, value: item.states?.[state] ?? 0 })), { label: `Controls of ${item.name} by state`, max: Math.max(1, item.controls) }),
     table([["State", pill("Verifies", "ok")], ["Kind", item.type], ["Agent", item.agentId], ["Built", when(item.generatedAt)],
       ["Evidence from", item.since === 0 ? "the first record" : when(item.since)], ["Issued by", item.issuance === "self-issued" ? "this workspace (self-issued)" : item.issuance],
-      ["Binder", item.binder ? item.binderChecked ? "beside it, and it matches" : "beside it" : "none"]]),
+      ["Printable copy", item.binder ? item.binderChecked ? "beside it, and it matches" : "beside it" : "none"]]),
     el("div", { class: "row wrap" }, download(item.name, "package", "Download the package"), item.binder ? download(item.name, "binder", "Download the binder") : null));
 }
 
@@ -36,7 +36,7 @@ void bootPage(async (app) => {
   const data = await readApi("/api/v1/console/validation/packages");
   const packages = Array.isArray(data.packages) ? data.packages : [];
   if (packages.length === 0) {
-    fill(app, card("Packages", empty("No evidence package in the workspace folder yet.", BUILD),
+    fill(app, card("Signed records", empty("No evidence package in the workspace folder yet.", BUILD),
       note("This page lists packages under their default names (evidence-….json) in the workspace folder; a package saved elsewhere with --out is not listed.")));
     return;
   }

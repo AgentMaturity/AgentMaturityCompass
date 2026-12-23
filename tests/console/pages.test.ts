@@ -25,7 +25,7 @@ describe("the scoring commands page", () => {
 
   test("names Studio, links home first and says where results appear", () => {
     expect(score).toContain("<title>Maturity score · AMC</title>");
-    const main = score.slice(score.indexOf("<main>"));
+    const main = score.slice(score.indexOf('<main id="main">'));
     expect(main.indexOf('<a href="./home">')).toBeGreaterThan(-1);
     expect(main.indexOf('<a href="./home">')).toBeLessThan(main.indexOf("<h2>"));
     expect(main).toContain("Scores run in the terminal; this page lists the commands.");
@@ -34,11 +34,12 @@ describe("the scoring commands page", () => {
     expect(score).not.toContain("./dashboard");
   });
 
-  test("has the shared shell (nav, top bar via app.js), no emoji and no stale app.js query", () => {
-    expect(score).toContain('<body data-page="score">');
-    expect(score).toContain("<nav>");
+  test("has the shared tool frame, no emoji and no stale app.js query", () => {
+    expect(score).toContain('<body data-look="new" data-page="score">');
+    expect(score).not.toContain("<nav>");
+    expect(score).toContain('href="./assets/look/tool.css"');
     expect(score).toContain('<div id="app">');
-    expect(score).toMatch(/<script type="module" src="\.\/assets\/app\.js\?v=\d{8}[a-z]+"><\/script>/);
+    expect(score).toMatch(/<script type="module" src="\.\/assets\/app\.js"><\/script>/);
     expect(score).not.toContain("20260711a");
     expect(score).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(readFileSync("src/console/assets/app.js", "utf8")).toContain('if (page === "score") return;');

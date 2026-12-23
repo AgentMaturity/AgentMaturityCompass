@@ -1,4 +1,4 @@
-import { claimBadge, claimLegend } from "./components/claimBadge.js";
+import { toolClaim, claimLegend } from "./components/claimBadge.js";
 import { esc, recordDetails } from "./pageKit.js";
 
 const periods = { "1d": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
@@ -32,7 +32,7 @@ export function evidenceSelection(catalog, url, agent) {
         ${catalog.stations.map(item => option(item.id, item.name, station)).join("")}
       </select></label>
       <label>Period<select name="window">${Object.entries(periods).map(([id, label]) => option(id, label, period)).join("")}</select></label>
-      <button type="submit">Show evidence</button>
+      <button class="btn go" type="submit">Show evidence</button>
     </form>
     <p role="status" class="muted" id="checkStatus">${esc(problem)}</p>
   </section>`;
@@ -40,7 +40,7 @@ export function evidenceSelection(catalog, url, agent) {
 }
 
 function checkRow(item) {
-  const label = item.descoped ? "Outside scope" : claimBadge({ ...item, statusDimensions: item.dimensions }) || "Needs evidence";
+  const label = item.descoped ? "Outside scope" : toolClaim({ ...item, statusDimensions: item.dimensions }) || "Needs evidence";
 
   const refs = item.evidenceRefs ?? [];
   const reasons = [...new Set([...(item.notEvaluatedReasons ?? []), ...(item.reasons ?? [])])];
@@ -87,7 +87,7 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     <div class="check-heading"><div><p class="muted">${esc(area)} · ${esc(periodName)}</p>
       <h2>${esc(family.id)} · ${esc(report.agentId)}</h2><p class="muted">${esc(family.name)}</p></div>
       <div><span class="muted">Coverage</span><strong>${pct(score)}</strong></div></div>
-    <p data-claim-for="report">${claimBadge(report)}</p>
+    <p data-claim-for="report">${toolClaim(report)}</p>
     <p>${esc(summary)}</p>
     ${count ? `<div class="check-counts">
       <span><strong>${esc(satisfied)}</strong> Passed</span>
@@ -97,10 +97,9 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     <p class="check-note"><strong>${review} mappings.</strong> AI drafted these checks. A qualified expert has yet to approve them. Ask your reviewer which rules apply. This report cannot certify compliance.</p>
     ${flags}
     <div class="check-source"><strong>Mapping signature</strong>
-      <p data-claim-for="mapping">${claimBadge(verify)}</p>
+      <p data-claim-for="mapping">${toolClaim(verify)}</p>
       <p>${esc(mappingStatus(verify, report))}</p>
     </div>
-    ${claimLegend()}
     ${items.length ? `<h3>Checks</h3>${items.map(checkRow).join("")}` : ""}
     ${count ? `<h3>Evidence for this agent</h3>
     <p>These percentages cover all frameworks and stations for this agent during the selected period.</p>
@@ -110,8 +109,9 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     ` : ""}
     ${recordDetails(report, "Full report and limits")}
     <h3>Across this workspace</h3>
-    ${fleet ? `<p data-claim-for="fleet">${claimBadge(fleet)}</p><p>Same framework, station and period for each agent.</p>
-        <ul>${fleet.agents.map(row => `<li data-claim-for="agent">${esc(row.agentId)} · ${pct(row.score)}<br>${claimBadge(row.claim)}</li>`).join("")}</ul>
+    ${fleet ? `<p data-claim-for="fleet">${toolClaim(fleet)}</p><p>Same framework, station and period for each agent.</p>
+        <ul>${fleet.agents.map(row => `<li data-claim-for="agent">${esc(row.agentId)} · ${pct(row.score)}<br>${toolClaim(row.claim)}</li>`).join("")}</ul>
         ${recordDetails(fleet, "All agent results")}` : "<p>Other agent results are unavailable. Try again later.</p>"}
+    ${claimLegend()}
   </section>`;
 }

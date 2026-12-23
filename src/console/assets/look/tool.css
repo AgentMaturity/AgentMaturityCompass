@@ -6,6 +6,8 @@
   font-size: 17px;
   /* The existing chart and gauge use these names. */
   --accent: var(--ink);
+  --warn: var(--wait);
+  --surface: var(--sunk);
   --line-strong: var(--edge);
   --muted: var(--ink-2);
   --surface-2: var(--sunk);
@@ -32,7 +34,7 @@
 .page :is(.card, .pack-card, .empty-state, .grid, .table-wrap, pre), #offlineBanner { padding: 28px; }
 .page :is(.card, .grid, .row, fieldset, .pack-grid) > * { min-width: 0; }
 .page :where(.card, fieldset, .empty-state, .more-info-body, .pack-card, .group, .card > div, .page-intro) > * + * { margin-top: 14px; }
-.page :is(.card, .empty-state, fieldset, .card > div) > * + :is(.row, .grid, .table-wrap, .btn, .card, form, details, fieldset, pre),
+.page :where(.card, .empty-state, fieldset, .card > div) > * + :is(.row, .grid, .table-wrap, .btn, .card, form, details, fieldset, pre),
 .page :is(p, .row) + .table-wrap, .page .group[open] > summary + *, .page .pack-grid { margin-top: 24px; }
 .page .group[open] { padding-bottom: 24px; }
 .page .group > summary { padding-block: 10px; }
@@ -44,6 +46,33 @@
   align-items: center;
   gap: 14px;
 }
+.page .card .row > * { margin: 0; }
+.page .table-wrap.empty-state thead, .page [data-empty] > :is(div, table) { display: none; }
+.page [data-empty]::before { content: attr(data-empty); }
+.page .table-wrap.empty-state td { padding: 0; }
+.page .table-wrap:not(.paper) { background: transparent; }
+.page .claim-note, .page .assessment-note summary { display: flex; gap: 14px; align-items: center; }
+.page .assessment-note summary span { text-decoration: underline; text-underline-offset: .22em; }
+.page .claim-note .ico, .page .assessment-note .ico { flex: none; }
+.page .claim-legend { margin-top: 44px; }
+.page .banner:has(.assessment-note) { background: transparent; box-shadow: none; border: 0; padding: 0; }
+/* The command list and the steps in these tools are also used in Simple. */
+.page .cmd.pro { display: grid !important; grid-template-columns: minmax(0, 1fr) auto 44px; margin-block: 14px; }
+.page .cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.page .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.page .studio-terminal-line { display: flex; gap: 14px; flex-wrap: wrap; justify-content: space-between; }
+.page .audit-selection > * + *, .page #app + section, .page .hero-panel + .grid { margin-top: 44px; }
+.page .card .grid > .card { margin-top: 0; }
+.page .row > .btn:not(.go, .danger, [aria-pressed=true]) { background: var(--btn); }
+.page .row > .btn:not(.go, .danger, [aria-pressed=true]):hover { border-color: var(--ink); }
+.page .row > .btn:disabled { cursor: not-allowed; }
+.page .row > button, .page summary { min-height: 44px; }
+@media (max-width: 860px) {
+  .page .cmd.pro { grid-template-columns: minmax(0, 1fr) 44px; }
+  .page .cmd .tiny { grid-column: 1; grid-row: 2; }
+}
+.page canvas, .page svg { max-width: 100%; }
+.page canvas { height: auto; }
 .page .spaced, .page .pack-card-foot { justify-content: space-between; }
 .page .grid, .page .pack-grid, .page #budgetFields {
   display: grid;
@@ -115,4 +144,32 @@
 @media (max-width: 860px) {
   .page :is(.grid, .pack-grid, #budgetFields) { grid-template-columns: minmax(0, 1fr); }
   .page .row > label { flex-basis: 100%; }
+}
+.page .stat-row, .page .check-counts { display: flex; flex-wrap: wrap; gap: 24px; list-style: none; padding: 0; }
+.page .stat-row strong, .page .check-counts strong { display: block; font-size: 21px; }
+.page .ink-bars { display: grid; gap: 14px; padding: 0; list-style: none; }
+.page .ink-bars li { display: grid; grid-template-columns: minmax(100px, 30%) 1fr auto; align-items: center; gap: 14px; }
+.page .bar-track { height: 10px; border-radius: var(--r-ctl); background: var(--sunk); overflow: hidden; }
+.page .bar-fill { display: block; height: 100%; background: var(--ink); }
+.page .checks-form form { display: grid; gap: 14px; }
+.page .checks-form button { justify-self: start; }
+.page > form { margin-top: 24px; }
+
+.page .claim-note.claim-badge {
+  display: flex;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  background: transparent;
+  padding: 0;
+}
+.page .claim-note + .claim-note { margin-top: 14px; }
+.page .check-heading { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.page .check-heading strong { display: block; font-size: 23px; }
+.page .check-note { border-inline-start: 3px solid var(--edge); padding-inline-start: 14px; }
+.page .check-row > summary { flex-wrap: wrap; }
+.page .check-row > summary > span { flex: 1 1 min(260px, 100%); }
+.page .cmd > * { margin: 0; }
+@media (min-width: 1024px) {
+  .page .checks-form form { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; align-items: end; }
 }

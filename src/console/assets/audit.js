@@ -1,10 +1,11 @@
+import { stamp } from "./home/facts.js";
 import { exportWorkspaceBinder } from "./auditBinder.js";
 import { recordRows, esc } from "./pageKit.js";
 import { renderControlFamilyCard } from "./components/controlFamilyCard.js";
 import { renderControlStatusChip } from "./components/controlStatusChip.js";
 
 function reportTime(ts) {
-  return Number.isFinite(ts) ? new Date(ts).toLocaleString() : "an unknown date";
+  return Number.isFinite(ts) ? stamp(ts) : "an unknown date";
 }
 
 function familySummary(families) {

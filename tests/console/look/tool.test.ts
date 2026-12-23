@@ -10,6 +10,15 @@ class ToolElement extends FakeElement {
   get firstChild() { return this.children[0] ?? null; }
   get value() { return this.getAttribute("value") ?? this.textContent; }
   set value(value: string) { this.setAttribute("value", value); }
+  getContext() { return null; }
+  after(node: FakeElement) {
+    const parent = this.parent!;
+    parent.insertBefore(node, parent.children[parent.children.indexOf(this) + 1] ?? null);
+  }
+  override querySelector(selector: string): FakeElement | null {
+    if (selector.startsWith(":scope > ")) return this.children.find(child => child.matches(selector.slice(9))) ?? null;
+    return super.querySelector(selector);
+  }
   getClientRects() { return []; }
   before(node: FakeElement) { this.parent!.insertBefore(node, this); }
   prepend(node: FakeElement) { this.insertBefore(node, this.firstChild); }
@@ -55,7 +64,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(page: string, me: object | null = { userId: "reader", username: "Reader", roles: ["VIEWER"] }) {
+function open(page: string, me: object | null = { userId: "reader", username: "Reader", roles: ["VIEWER"] }, replies = facts) {
   vi.resetModules();
   vi.useFakeTimers();
   const doc = new ToolDocument();
@@ -76,7 +85,7 @@ function open(page: string, me: object | null = { userId: "reader", username: "R
   vi.stubGlobal("reportError", (error: Error) => { throw error; });
   vi.stubGlobal("fetch", async (path: string) => {
     asked.push(path);
-    return Response.json(path === "/auth/me" ? me ?? { error: "missing or invalid token" } : facts[path.split("?")[0]!] ?? {},
+    return Response.json(path === "/auth/me" ? me ?? { error: "missing or invalid token" } : replies[path.split("?")[0]!] ?? {},
       { status: me ? 200 : 401 });
   });
   return { doc, events, asked };
@@ -105,11 +114,14 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
   doc.body.innerHTML = file.split(/<body[^>]*>/)[1]!.split("</body>")[0]!;
   const app = doc.getElementById("app")!;
   const ids = vi.spyOn(doc, "getElementById");
-  const script = file.match(/type="module" src="\.\/assets\/(\w+)\.js"/)![1]!;
-  await import(`../../../src/console/assets/${script}.js`);
+  const scripts = [...file.matchAll(/type="module" src="\.\/assets\/(\w+)\.js"/g)].map(match => match[1]!);
+  for (const script of scripts) await import(`../../../src/console/assets/${script}.js`);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   await vi.waitFor(() => {
     expect(app.querySelector(".card")).toBeTruthy();
+    expect(asked.length).toBe(3 + (scripts.includes("app") ? banner.length : 0) + tools[page].length);
+    expect(doc.getElementById("status")?.textContent).not.toContain("Signed in as");
+    expect(app.textContent).not.toMatch(/Cannot read properties|is not a function|unsupported selector/);
     expect(app.querySelector("[aria-busy]")).toBeNull();
     expect(app.textContent).not.toMatch(/undefined|NaN|\[object Object\]/);
     expect(doc.querySelector(".back")?.textContent).toBe("All tools");
@@ -124,7 +136,7 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
   const optional = ["claimStrip", "offlineBanner", "ownerNotices", "roleGateNote", "leaseToken"];
   const missing = ids.mock.calls.flatMap(([id], i) => !ids.mock.results[i]?.value && !optional.includes(id) ? [id] : []);
   expect(missing).toEqual([]);
-  expect(asked).toEqual(["/auth/me", "/api/v1/runtime/kill-switch", freeze, ...(script === "app" ? banner : []), ...tools[page]]);
+  expect(asked).toEqual(["/auth/me", "/api/v1/runtime/kill-switch", freeze, ...(scripts.includes("app") ? banner : []), ...tools[page]]);
   events.dispatchEvent(new Event("amc-session-ended"));
   expect(doc.getElementById("app")).toBeNull();
 });
@@ -139,4 +151,75 @@ test.each([null, { thisComputer: true, roles: [] }])("a private tool waits for a
   expect(asked).toEqual(["/auth/me"]);
   expect(doc.getElementById("app")).toBeNull();
   expect(doc.body.textContent).toMatch(/signed out|needs an account/);
+});
+
+test("integrity belongs to the latest score, and a measured zero is a real value", async () => {
+  const { latestIntegrity } = await import("../../../src/console/assets/pageKit.js");
+  const reading = (ts: number, value: number | null) => latestIntegrity({
+    maturityOverall: { points: [{ ts: 1 }, { ts: 2 }] }, integrityIndex: { points: [{ ts, value }] }
+  });
+  expect(latestIntegrity({})).toBeNull();
+  expect(latestIntegrity({ integrityIndex: { points: [{ ts: 2, value: 1 }] } })).toBeNull();
+  expect(reading(1, 0.8)).toBeNull();
+  expect(reading(2, null)).toBeNull();
+  expect(reading(2, 0)).toBe(0);
+  expect(reading(2, 0.4)).toBe(0.4);
+});
+
+test("missing measurements and an ambiguous agent have a next step in plain words", async () => {
+  const { plainCode, plainErrorText } = await import("../../../src/console/assets/plainError.js");
+  const { renderScoreGauge } = await import("../../../src/console/assets/components/scoreGauge.js");
+  expect(plainErrorText({ code: "AGENT_NOT_NAMED" })).toBe("Choose an agent first.");
+  expect(plainErrorText("This folder has 2 agents: a, b")).toBe("Choose an agent first.");
+  expect(plainErrorText("Error: INTEGRITY_NOT_MEASURED: missing")).toBe("Not measured yet");
+  expect(plainCode("INTEGRITY_NOT_MEASURED")).toBe("Not measured yet");
+  expect(renderScoreGauge({ score: null })).toContain("Not measured yet");
+  expect(renderScoreGauge({ score: 0 })).toContain("0.0/100");
+});
+
+test("a tool explains an unverified score quietly and never promotes an unknown claim kind", async () => {
+  const { CLAIM_PAGES, toolClaim, uncheckedAssessment } = await import("../../../src/console/assets/components/claimBadge.js");
+  for (const page of ["budgets", "leases", "audit", "standard", "trust"]) expect(CLAIM_PAGES.has(page)).toBe(false);
+  for (const page of ["compass", "assurance", "diagnosticView", "forecast"]) expect(CLAIM_PAGES.has(page)).toBe(true);
+  const note = uncheckedAssessment("<b>Missing</b>");
+  expect(note).toContain("Not checked yet");
+  expect(note).toContain("Why");
+  expect(note).toContain("&lt;b&gt;Missing&lt;/b&gt;");
+  expect(note).not.toMatch(/status-bad|<details open/);
+  expect(toolClaim({ claimKind: "__proto__" })).toContain("Not checked yet");
+  expect(toolClaim({ claimKind: '"><b>' })).not.toContain("<b>");
+  expect(toolClaim({ claimKind: "self_reported" })).toContain("A person said so. AMC has not checked it yet.");
+  expect(toolClaim({ claimKind: "observed", statusDimensions: { result: "fail" } })).toContain("failed");
+});
+
+test.each(["budgets", "leases", "audit", "assurance"])("%s keeps assessment notices with the score they describe", async page => {
+  const { doc, events } = open(page, undefined, {
+    ...facts,
+    "/agents/default/status": {
+      agentId: "default", latestRun: { runId: "one", sealVerified: true },
+      claimKind: "self_reported", statusDimensions: { result: "not_evaluated" }, claimLabel: "Self-reported <b>untrusted text</b>"
+    }
+  });
+  const file = readFileSync("src/console/pages/" + page + ".html", "utf8");
+  doc.body.innerHTML = file.split(/<body[^>]*>/)[1]!.split("</body>")[0]!;
+  await import("../../../src/console/assets/app.js");
+  events.dispatchEvent(new Event("DOMContentLoaded"));
+  await vi.waitFor(() => expect(doc.getElementById("app")?.querySelector(".card")).toBeTruthy());
+  const banner = doc.getElementById("ucBanner")!;
+  expect(banner.querySelector(".status-bad")).toBeNull();
+  if (page === "assurance") {
+    expect(banner.querySelector("summary")?.textContent).toContain("Not checked yet");
+    const strip = doc.getElementById("claimStrip")!;
+    expect(strip.querySelectorAll(".claim-note")).toHaveLength(1);
+    expect(strip.textContent).toContain("A person said so.");
+    const legend = doc.getElementById("claim-legend")!;
+    expect(legend.open).toBe(false);
+    expect(legend.querySelector("b")).toBeNull();
+    const order = legend.parent!.children;
+    expect(order.indexOf(legend)).toBeGreaterThan(order.indexOf(doc.getElementById("app")!));
+  } else {
+    expect(banner.hidden).toBe(true);
+    expect(doc.getElementById("claimStrip")).toBeNull();
+    expect(doc.getElementById("claim-legend")).toBeNull();
+  }
 });

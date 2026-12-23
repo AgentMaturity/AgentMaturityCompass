@@ -316,7 +316,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.locator("#revokeLeaseBtn").click();
       expect(await page.locator("#leaseToken").count()).toBe(1);
       await page.locator("#revokeLeaseBtn").click();
-      await page.getByText("1 revoked lease.", { exact: false }).first().waitFor();
+      await page.getByText("1 pass ended early.", { exact: false }).first().waitFor();
       expect(await page.locator("#leaseToken").count()).toBe(0);
       expect(authorized()).toBe(false);
       await page.setViewportSize({ width: 1280, height: 860 });

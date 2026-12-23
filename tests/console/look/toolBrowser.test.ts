@@ -2,9 +2,10 @@ import type { Browser } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
-import { facts, names, type Tool } from "./toolData.js";
+import { facts, names, tools, type Tool } from "./toolData.js";
 
-const ready: Record<Tool, string> = {
+const ready: Partial<Record<Tool, string>> = {
+  ...Object.fromEntries(names.map(name => [name, "#app .card"])),
   ops: "#ready .table-wrap", trust: "#app .table-wrap", signatures: "#app .empty-state",
   budgets: "#budgetFields input", leases: "#leaseFields", industrypacks: ".station-tile",
   benchmarks: "#benchPubReqBtn", assurance: "#assuranceRunNow", audit: "#auditRefreshCache", standard: "#standardGenerateBtn"
@@ -19,12 +20,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
   afterAll(async () => { await browser.close(); });
   test.each(names)("%s fits the window and keeps its controls reachable", async name => {
     await withLook(browser, async ({ page, console: base, trouble }) => {
-      await page.goto(base + "/" + name);
-      await page.locator(ready[name]).first().waitFor();
+      await page.goto(base + "/" + (name === "score" ? "score.html" : name));
+      await page.locator(ready[name]!).first().waitFor();
       expect(await page.locator("h1").count()).toBe(1);
       expect(await page.locator(".nav [data-place]").count()).toBe(6);
       expect(await page.locator(".back").getAttribute("href")).toBe("./toolbox");
-      expect(await page.locator(".page .go").count()).toBeLessThanOrEqual(1);
+      expect(await page.locator(".page form[aria-label=Agent]").count()).toBeLessThanOrEqual(1);
+      expect(await page.locator(".page .row").evaluateAll(rows => rows.every(row =>
+        row.querySelectorAll(":scope > .go").length <= 1))).toBe(true);
+      expect(await page.locator("#status").innerText()).not.toContain("Signed in as");
+      expect(await page.locator(".empty-state thead:visible").count()).toBe(0);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         for (const width of [1920, 1440, 1366, 1024, 720]) {
@@ -51,7 +56,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
       expect(await page.locator("#app").count()).toBe(0);
       expect(await page.locator("#shellNotice").innerText()).toContain("signed out");
       expect(trouble.filter(line => !line.includes("blocked by Playwright"))).toEqual([]);
-    }, {}, { instead: path => path in facts ? { status: 200, body: facts[path] } : false });
+    }, {}, { instead: path => {
+      const key = path.split("?")[0]!;
+      if (key in facts) return { status: 200, body: facts[key] };
+      return tools[name].some(url => url.split("?")[0] === key) ? { status: 200, body: {} } : false;
+    } });
   });
 
   test("Studio opens Maintenance and shows the retention preview without deleting records", async () => {

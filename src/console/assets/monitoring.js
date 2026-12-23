@@ -13,13 +13,13 @@ const failed = (part) => (part && "error" in part ? note(`Could not be read: ${p
 function canaryCard(agentId, canary) {
   const state = canary && "value" in canary ? canary.value : null;
   if (!state) {
-    return card("Canary", failed(canary) ?? empty("No canary for this agent. An owner plans one for an approved new version.",
+    return card("Limited trial", failed(canary) ?? empty("No trial for this agent. An owner plans one for an approved new version.",
       `amc audit monitoring canary plan --agent ${agentId} --candidate <digest> --baseline <digest> --max-duration-hours <n> --session-token-file <owner token>`));
   }
   const { plan, status, change, automatic, actor, reason } = state.change;
   const [label, tone] = STATUS[status] ?? [words(status), "none"];
   const ended = status !== "active";
-  return card("Canary",
+  return card("Limited trial",
     steps([{ label: "Planned", tone: "ok" }, { label: "Running", tone: "ok", hint: `${plan.percent}% of new sessions` },
       { label: ended ? label : "Promote or roll back", tone: ended ? tone : "none" }], { label: "Where the canary is" }),
     timeline([{ ts: plan.startAt, tone: "ok", label: "Start" }, { ts: state.ts, tone, label: `Last change: ${CHANGES[change] ?? change}` }, { ts: plan.endAt, tone: "none", label: "Window ends" }], { label: "Canary window" }),
@@ -34,9 +34,9 @@ function canaryCard(agentId, canary) {
 function shadowCard(canary, shadow) {
   const plan = canary && "value" in canary ? canary.value?.change.plan : null;
   if (!plan) return null;
-  if (!plan.shadow.enabled) return card("Shadow runs", note("Shadow runs are off for this canary."));
+  if (!plan.shadow.enabled) return card("Tests alongside live work", note("These tests are off for this canary."));
   const spend = shadow && "value" in shadow ? shadow.value : null;
-  return card("Shadow runs", failed(shadow),
+  return card("Tests alongside live work", failed(shadow),
     spend ? bars([{ label: "Runs", tone: spend.runs >= plan.shadow.maxRuns ? "stop" : "ok", value: spend.runs, text: `${spend.runs} of ${plan.shadow.maxRuns}` },
       { label: "Tokens", tone: spend.tokens >= plan.shadow.maxTokens ? "stop" : "ok", value: spend.tokens / Math.max(1, plan.shadow.maxTokens) * plan.shadow.maxRuns,
         text: `${spend.tokens} of ${plan.shadow.maxTokens}` }], { label: "Shadow budget used", max: Math.max(1, plan.shadow.maxRuns) }) : null,

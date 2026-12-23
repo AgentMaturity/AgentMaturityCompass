@@ -1,5 +1,6 @@
+import { startTool } from "./look/tool.js";
 import { recordDetails, showResult } from "./pageKit.js";
-import { apiGet, apiPost, onClaims, showSignIn, whoami } from "./api.js";
+import { apiGet, apiPost, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 
 function esc(value) {
@@ -31,10 +32,10 @@ function render(root, registriesPayload) {
   const registries = registriesPayload?.registries?.benchRegistries?.registries ?? [];
   root.innerHTML = `
     ${card(
-      "Configured Registries",
+      "Sources of shared results",
       `
       <p class="muted">A benchmark registry is a place AMC can read other teams' published benchmark results from.</p>
-      ${registries.length ? `<ul>${registries.map((row) => `<li><code>${esc(row.id)}</code>${row.type ? ` (${esc(row.type)})` : ""}</li>`).join("")}</ul>` : "<p>No registries set up yet.</p>"}
+      ${registries.length ? `<ul>${registries.map((row) => `<li><code>${esc(row.id)}</code>${row.type ? ` (${esc(row.type)})` : ""}</li>`).join("")}</ul>` : "<p>Save the source of a collection below to browse its results here.</p>"}
       ${recordDetails(registriesPayload)}
       <label for="benchRegistriesJson">Edit the registry list (JSON), then apply it</label>
       <div class="row wrap">
@@ -43,7 +44,7 @@ function render(root, registriesPayload) {
         )}</textarea>
       </div>
       <div class="row wrap">
-        <button id="benchRegistriesApply">Apply registries</button>
+        <button class="btn go" id="benchRegistriesApply">Save sources</button>
       </div>
       <pre id="benchRegistriesOut" class="scroll muted"></pre>
     `
@@ -55,8 +56,8 @@ function render(root, registriesPayload) {
         <select id="benchRegistryId" aria-label="Registry"${registries.length ? "" : " disabled"}>
           ${registries.map((row) => `<option value="${esc(row.id)}">${esc(row.id)}</option>`).join("")}
         </select>
-        <input id="benchRegistryQuery" placeholder="Search (optional)" aria-label="Search the registry (optional)" />
-        <button id="benchRegistryBrowse"${registries.length ? "" : " disabled"}>Browse</button>
+        <input id="benchRegistryQuery" placeholder="Search (optional)" aria-label="Search the source (optional)" />
+        <button class="btn go" id="benchRegistryBrowse"${registries.length ? "" : " disabled"}>Browse</button>
       </div>
       <div class="row wrap">${registries.length ? "" : '<p class="muted">Add a registry above first; then you can browse it here.</p>'}
       </div>
@@ -98,18 +99,11 @@ function wireActions() {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const app = document.getElementById("app");
-  const me = await whoami().catch(() => null);
-  if (!me) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${me.username ?? me.userId ?? "user"}`;
   const registries = await loadRegistries();
   render(app, registries);
   wireActions();
 }
 
 installClaimStrip(document.body.dataset.page, onClaims);
-void main();
+void startTool(main);

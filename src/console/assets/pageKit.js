@@ -1,7 +1,15 @@
 // Small pieces the console's secondary pages share (C-09, C-16, C-18): records as readable rows with the raw record under
 // "Show the record", an inline question instead of a browser prompt, and a second press to confirm a change that cannot be
 // taken back. Everything that came from Studio, a file or an agent is escaped here.
+import { stamp } from "./home/facts.js";
 import { icon, picture } from "./iconSet.js";
+
+// A run without an integrity reading adds no point to this series.
+export function latestIntegrity(series) {
+  const run = series?.maturityOverall?.points?.at(-1);
+  const point = series?.integrityIndex?.points?.at(-1);
+  return Number.isFinite(run?.ts) && point?.ts === run.ts && Number.isFinite(point.value) ? point.value : null;
+}
 
 export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -31,7 +39,7 @@ const KEY_WORDS = {
 
 export function keyWords(key) {
   if (Object.hasOwn(KEY_WORDS, key)) return KEY_WORDS[key];
-  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase().replace(/\bcert\b/g, "certificate").replace(/\blease\b/g, "pass");
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
@@ -43,9 +51,11 @@ export function codeWords(code) {
 }
 
 function cell(value, key = "") {
-  if (value === null || value === undefined || value === "") return '<span class="muted">none</span>';
+  if (value === null || value === undefined || value === "") return '<span class="muted">None recorded</span>';
+  if (value === "disabled" || value === "DISABLED") return "Off";
+  if (value === "none" || value === "NONE") return "None recorded";
   // A time in milliseconds under a key that names one (ts, createdTs, generatedAt…) reads as a date.
-  if (typeof value === "number" && value > 1e12 && /(?:^ts$|Ts$|At$|_ts$)/.test(key)) return esc(new Date(value).toLocaleString());
+  if (typeof value === "number" && value > 1e12 && /(?:^ts$|Ts$|At$|_ts$)/.test(key)) return esc(stamp(value));
   if (typeof value === "boolean") return value ? "yes" : "no";
   // A size in bytes reads as KB, MB or GB.
   if (typeof value === "number" && /(?:^b|B)ytes$/.test(key) && value >= 0) {
@@ -53,7 +63,7 @@ function cell(value, key = "") {
     return esc(`${unit === "bytes" ? size : size.toFixed(1)} ${unit}`);
   }
   if (typeof value === "number") return esc(Number.isInteger(value) ? value : Number(value.toFixed(3)));
-  if (Array.isArray(value) && value.every((item) => item === null || typeof item !== "object")) return value.length ? esc(value.join(", ")) : '<span class="muted">none</span>';
+  if (Array.isArray(value) && value.every((item) => item === null || typeof item !== "object")) return value.length ? esc(value.join(", ")) : '<span class="muted">None recorded</span>';
   if (typeof value === "object") return recordDetails(value, `${Array.isArray(value) ? `${value.length} items` : "Details"}`);
   // A state code reads as words, the code kept in the title: "READY" → "Ready", "INSUFFICIENT_EVIDENCE" → "Insufficient evidence".
   if (typeof value === "string" && /^[A-Z]{3,}(?:_[A-Z0-9]+)*$/.test(value)) {
@@ -126,7 +136,7 @@ export function confirmPress(button, what, ms = 6000) {
  * record". A <pre> output becomes a live region the first time; a handler that still holds the old element is followed
  * to the new one by its id.
  */
-export function showResult(target, value, words = `Done at ${new Date().toLocaleTimeString()}.`) {
+export function showResult(target, value, words = `Done at ${stamp(Date.now())}.`) {
   let el = target && !target.isConnected && target.id ? target.ownerDocument.getElementById(target.id) : target;
   if (!el) return;
   if (el.tagName === "PRE") {

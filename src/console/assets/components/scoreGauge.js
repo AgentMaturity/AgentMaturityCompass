@@ -27,9 +27,9 @@ export function renderScoreGauge(params) {
   }
   if (score === null || score === undefined || !Number.isFinite(Number(score))) {
     return `
-      <div class="card status-warn">
+      <div class="card empty-state">
         <div><strong>${escapeHtml(label)}</strong></div>
-        <div class="muted">${plainCodeHtml(status)} (numeric score unavailable)</div>
+        <div class="muted">${status === "UNKNOWN" ? "Not measured yet" : plainCodeHtml(status)}</div>
       </div>
     `;
   }

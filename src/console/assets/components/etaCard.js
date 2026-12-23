@@ -1,5 +1,5 @@
 function f(num) {
-  return Number(num || 0).toFixed(2);
+  return Number.isFinite(num) ? num.toFixed(2) + " days" : "Not measured yet";
 }
 
 function htmlEscape(value) {
@@ -16,15 +16,15 @@ export function renderEtaCard(container, eta) {
     return;
   }
   if (!eta || eta.status !== "OK") {
-    const reasons = Array.isArray(eta?.reasons) ? eta.reasons : ["insufficient completion history"];
-    container.innerHTML = `<p class="muted"><strong>ETA:</strong> Not known (${htmlEscape(reasons.join("; "))})</p>`;
+    const reasons = Array.isArray(eta?.reasons) ? eta.reasons : ["AMC needs more completed runs to estimate a date."];
+    container.innerHTML = `<p class="muted">No estimate yet. ${htmlEscape(reasons.join(". "))}</p>`;
     return;
   }
   container.innerHTML = `
     <div class="grid">
-      <div><div class="muted">Optimistic</div><div class="tile-value">${f(eta.optimisticDays)}d</div></div>
-      <div><div class="muted">Expected</div><div class="tile-value">${f(eta.expectedDays)}d</div></div>
-      <div><div class="muted">Conservative</div><div class="tile-value">${f(eta.conservativeDays)}d</div></div>
+      <div><div class="muted">Optimistic</div><div class="tile-value">${f(eta.optimisticDays)}</div></div>
+      <div><div class="muted">Expected</div><div class="tile-value">${f(eta.expectedDays)}</div></div>
+      <div><div class="muted">Conservative</div><div class="tile-value">${f(eta.conservativeDays)}</div></div>
     </div>
   `;
 }

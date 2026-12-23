@@ -26,13 +26,13 @@ export async function renderValueKpisPage(params) {
   params.root.innerHTML = [
     renderValueEvidenceBanner(snapshot, missingCode),
     params.card(
-      "KPI Contract",
+      "How results are measured",
       `
       <p class="muted">The signed value contract says which numbers count as value for this agent and how they are weighed.</p>
       ${contract ? recordRows(contract) : `<p>No value contract for <strong>${escapeHtml(agentId)}</strong> yet. A workspace owner creates one with <code>amc value init</code> in the workspace folder.</p>`}
       `
     ),
-    params.card("KPI Detail", cards || "<div class='card muted'>No KPI rows available.</div>")
+    params.card("Measures for this agent", cards || "<div class='empty-state'>Choose what to measure and collect results to see them here.</div>")
   ].join("");
 
   if (typeof params.subscribe === "function") {

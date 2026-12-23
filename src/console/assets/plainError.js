@@ -6,6 +6,7 @@ const ROLE_WORDS = { OWNER: "owner", OPERATOR: "operator", APPROVER: "approver",
 const roleList = (text) => text.split(/[|,]/).map((role) => ROLE_WORDS[role.trim()] || role.trim().toLowerCase()).join(" or ");
 
 const RULES = [
+  [/^This folder has \d+ agents:/, () => "Choose an agent first."],
   [/^missing or invalid token$/i, () => "You are signed out. Sign in again to go on."],
   [/^internal server error$/i, () => "AMC Studio hit a problem it did not expect, and nothing was changed. Try again; if it happens again, run amc doctor in the workspace folder."],
   [/^(?:Not permitted: )?requires role: (.+)$/i, (m) => `This needs the ${roleList(m[1])} role. A workspace owner can give it to you on the Users page.`],
@@ -24,6 +25,9 @@ const RULES = [
 /** The plain sentence for an error or a raw message. */
 export function plainErrorText(error) {
   let text = typeof error?.message === "string" ? error.message : String(error ?? "");
+  const code = [error?.code, error?.data?.code, text.replace(/^(?:\w*Error: )+/, "").split(":")[0]]
+    .find(value => value === "AGENT_NOT_NAMED" || value === "INTEGRITY_NOT_MEASURED");
+  if (code) return plainCode(code);
   // Class names and internal code prefixes ("ConsoleApiError: ", "Error: ", "BODY_INVALID: ", "transition_illegal: ").
   text = text.replace(/^(?:\s*(?:[A-Z][A-Za-z]*Error|Error)\s*:\s*)+/, "").replace(/^[A-Za-z]+(?:_[A-Za-z]+)+:\s*/, "").trim();
   for (const [pattern, words] of RULES) {
@@ -36,6 +40,7 @@ export function plainErrorText(error) {
 // Codes a page shows as a value (status, reason, class, role) in plain words. The code itself stays on the element's
 // title so support can still read it; API responses are unchanged.
 const CODE_WORDS = {
+  AGENT_NOT_NAMED: "Choose an agent first.", INTEGRITY_NOT_MEASURED: "Not measured yet", DISABLED: "Off", NONE: "None recorded",
   INSUFFICIENT_EVIDENCE: "Not enough evidence yet", NO_TRUSTED_RUN: "No trusted run yet", NOT_INITIALIZED: "Not set up yet",
   HOOK_NOT_INSTALLED: "Hook not installed", NOT_INSTALLED: "Not installed", NOT_BOUND: "Not connected",
   INTEGRITY_BELOW_MIN: "Integrity is below the minimum", CORRELATION_NOT_MEASURED: "Not yet measured against outcomes",

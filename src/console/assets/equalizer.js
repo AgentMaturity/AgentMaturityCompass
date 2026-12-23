@@ -1,4 +1,6 @@
-import { apiGet, apiPost, applyRoleGates, showSignIn, whoami } from "./api.js";
+import { stamp } from "./home/facts.js";
+import { startTool } from "./look/tool.js";
+import { apiGet, apiPost, applyRoleGates } from "./api.js";
 import { renderEqualizerSliders, collectEqualizerTargets } from "./components/equalizerSliders.js";
 import { moreInfo, recordDetails } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
@@ -17,14 +19,7 @@ function card(title, body) {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const root = document.getElementById("app");
-  const user = await whoami().catch(() => null);
-  if (!user) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${user.username ?? user.userId ?? "user"}`;
 
   const [targetsEnvelope, gapEnvelope] = await Promise.all([
     apiGet("/mechanic/targets").catch(() => null),
@@ -61,7 +56,7 @@ async function main() {
         : gapEnvelope ? "" : "<p>No score yet, so every measured level shows 0. Run a score (amc run in the workspace folder) to fill them in.</p>"}
       <div class="row wrap">
         <label><span class="muted">Why you are changing the targets (required)</span><input id="targetsReason" maxlength="500" /></label>
-        <button id="targetsApplyBtn" data-roles="OWNER">Save target levels</button>
+        <button class="btn go" id="targetsApplyBtn" data-roles="OWNER">Save target levels</button>
         <button id="targetsExcellenceBtn" class="secondary">Set every slider to 5</button>
       </div>
       <div id="equalizerOut" aria-live="polite"></div>
@@ -103,11 +98,11 @@ async function main() {
         targets: next,
         reason
       });
-      say(`<p class="status-ok" role="status">Saved and signed at ${esc(new Date().toLocaleTimeString())}.</p>${recordDetails(applied)}`);
+      say(`<p class="status-ok" role="status">Saved and signed at ${esc(stamp(Date.now()))}.</p>${recordDetails(applied)}`);
     } catch (error) {
       say(`<p class="status-bad" role="alert">${esc(plainErrorText(error))}</p>`);
     }
   });
 }
 
-void main();
+void startTool(main);

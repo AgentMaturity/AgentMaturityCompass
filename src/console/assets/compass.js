@@ -1,4 +1,5 @@
-import { esc, keyWords } from "./pageKit.js";
+import { stamp } from "./home/facts.js";
+import { esc, keyWords, latestIntegrity } from "./pageKit.js";
 
 function latestValue(series, key) {
   const row = series?.[key];
@@ -41,7 +42,7 @@ export async function renderCompassPage(params) {
   const insufficient = forecast.status === "INSUFFICIENT_EVIDENCE";
   const riskShort = latestValue(forecast.series?.indices ?? {}, "RiskAssuranceRisk");
   const maturityShort = latestValue(forecast.series ?? {}, "maturityOverall");
-  const integrity = latestValue(forecast.series ?? {}, "integrityIndex");
+  const integrity = latestIntegrity(forecast.series);
   const unknownCount = (auto.unknownReasons ?? []).length;
 
   const dimensionGrid = dimensionRows.map((row) => cardRow(row.name, row.score.toFixed(2))).join("");
@@ -52,7 +53,7 @@ export async function renderCompassPage(params) {
     ["RiskAssuranceRisk", latestValue(forecast.series?.indices ?? {}, "RiskAssuranceRisk")],
     ["DigitalDualityRisk", latestValue(forecast.series?.indices ?? {}, "DigitalDualityRisk")]
   ]
-    .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "n/a"))
+    .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "Not measured yet"))
     .join("");
   const valueGrid = [
     ["EmotionalValue", latestValue(forecast.series?.value ?? {}, "EmotionalValue")],
@@ -61,23 +62,23 @@ export async function renderCompassPage(params) {
     ["BrandValue", latestValue(forecast.series?.value ?? {}, "BrandValue")],
     ["LifetimeValue", latestValue(forecast.series?.value ?? {}, "LifetimeValue")]
   ]
-    .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "n/a"))
+    .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "Not measured yet"))
     .join("");
 
   params.root.innerHTML = `
-    ${params.card("Compass", `
+    ${params.card("Latest score", `
       <div class="grid">
         ${cardRow("Agent", agentId)}
-        ${cardRow("Maturity", typeof maturityShort === "number" ? maturityShort.toFixed(2) : "n/a")}
-        ${cardRow("Integrity", typeof integrity === "number" ? integrity.toFixed(3) : "n/a")}
-        ${cardRow("Drift Risk", typeof riskShort === "number" ? riskShort.toFixed(1) : "n/a")}
-        ${cardRow("Unknown Questions", unknownCount)}
-        ${cardRow("Next Refresh", scheduler?.nextRefreshTs ? new Date(scheduler.nextRefreshTs).toISOString() : "n/a")}
+        ${cardRow("Maturity", typeof maturityShort === "number" ? maturityShort.toFixed(2) : "Not measured yet")}
+        ${cardRow("Integrity", typeof integrity === "number" ? integrity.toFixed(3) : "Not measured yet")}
+        ${cardRow("Risk of a change", typeof riskShort === "number" ? riskShort.toFixed(1) : "Not measured yet")}
+        ${cardRow("Questions without enough evidence", unknownCount)}
+        ${cardRow("Next update", scheduler?.nextRefreshTs ? stamp(scheduler.nextRefreshTs) : "Not measured yet")}
       </div>
-      ${insufficient ? `<p class="status-bad"><strong>Not enough records yet.</strong> The forecast numbers are for information only.</p>` : ""}
+      ${insufficient ? `<p class="muted"><strong>Not enough records yet.</strong> The forecast numbers are for information only.</p>` : ""}
     `)}
-    ${params.card("Five Dimensions", `<div class="grid">${dimensionGrid}</div>`)}
-    ${params.card("Five Strategy-Failure Risks", `<div class="grid">${riskGrid}</div>`)}
-    ${params.card("Five Value Dimensions", `<div class="grid">${valueGrid}</div>`)}
+    ${params.card("Scores by area", `<div class="grid">${dimensionGrid}</div>`)}
+    ${params.card("Where the plan could fail", `<div class="grid">${riskGrid}</div>`)}
+    ${params.card("What the work is worth", `<div class="grid">${valueGrid}</div>`)}
   `;
 }

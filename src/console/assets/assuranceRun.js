@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { recordRows } from "./pageKit.js";
 import { renderFindingCard } from "./components/findingCard.js";
 import { renderScoreGauge } from "./components/scoreGauge.js";
@@ -17,7 +18,7 @@ function query(name) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 export async function renderAssuranceRunPage(params) {
@@ -29,7 +30,7 @@ export async function renderAssuranceRunPage(params) {
   }
 
   if (!runId) {
-    params.root.innerHTML = params.card("Assurance run", "<p class='muted'>No test runs yet. Start one from the Assurance page.</p>");
+    params.root.innerHTML = params.card("Assurance run", "<p class='muted'>No test runs yet. <a href='./assurance'>Start a check</a> to see its results here.</p>");
     return;
   }
 
@@ -57,8 +58,8 @@ export async function renderAssuranceRunPage(params) {
         <div><div class="muted">Scope</div><div class="tile-value">${escapeHtml(`${run?.scope?.type || "?"}:${run?.scope?.id || "?"}`)}</div></div>
         <div><div class="muted">Result</div><div class="tile-value">${result}</div></div>
       </div>
-      <div class="muted">Packs: ${(run?.selectedPacks || []).map((row) => `<code>${escapeHtml(row)}</code>`).join(" ") || "none"}</div>
-      <div class="muted">Evidence gates: integrity=${escapeHtml(String(run?.evidenceGates?.integrityIndex ?? "-"))}, correlation=${escapeHtml(String(run?.evidenceGates?.correlationRatio ?? "-"))}, observed=${escapeHtml(String(run?.evidenceGates?.observedShare ?? "-"))}</div>
+      <div class="muted">Test sets ${(run?.selectedPacks || []).map((row) => `<code>${escapeHtml(row)}</code>`).join(" ") || "None selected"}</div>
+      <div class="muted">Checks on the evidence · Integrity ${escapeHtml(String(run?.evidenceGates?.integrityIndex ?? "-"))} · Correlation ${escapeHtml(String(run?.evidenceGates?.correlationRatio ?? "-"))} · Observed ${escapeHtml(String(run?.evidenceGates?.observedShare ?? "-"))}</div>
       `
     ),
     params.card(

@@ -16,7 +16,7 @@ export function renderBenchPercentileTable(root, percentiles) {
   root.innerHTML = `
     <table>
       <thead><tr><th>Metric</th><th>Percentile</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="2" class="muted">No percentile data.</td></tr>`}</tbody>
+      <tbody>${rows || `<tr><td colspan="2" class="muted">Compare saved results to see how they rank within the group.</td></tr>`}</tbody>
     </table>
   `;
 }

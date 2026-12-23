@@ -27,7 +27,7 @@ async function signatures(app) {
   const signed = records.some((record) => (record.signatures ?? []).length) || orphans.length > 0;
   const [overall, tone] = data.status === "verified" && !signed ? ["No signature to check yet", "none"] : OVERALL[data.status] ?? [words(data.status), "none"];
   const intro = card(agent ? `Signatures of agent ${agent}` : "Signatures in this workspace", el("p", {}, pill(overall, tone)), note(policyWords(data.policy), ""),
-    (data.notices ?? []).map((line) => note(line)), el("p", {}, "To sign a decision, choose Sign… on a request in ", el("a", { href: "./approvals", class: "btn go", text: "Approvals" }), "."));
+    (data.notices ?? []).map((line) => note(line)), el("p", {}, "To sign a decision, choose Sign… on a request in ", el("a", { href: "./approvals", text: "Approvals" }), "."));
   if (records.length === 0 && orphans.length === 0) {
     fill(app, intro, card("Signed records", empty("No record has or needs an electronic signature yet.",
       data.policy === "absent" ? "amc esign policy install --file <policy.yaml> --session-token-file <owner token>" : "")));

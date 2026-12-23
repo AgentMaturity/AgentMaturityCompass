@@ -24,11 +24,12 @@ const LEGEND = [
 ];
 
 export const CLAIM_PAGES = new Set(["home", "transparency", "compliance", "assurance", "passport", "industrypacks", "a4",
-  "a4Project", "agent", "compass", "diagnosticView", "evidenceDrilldown", "trust",
-  "assuranceRun", "assuranceCert", "standard", "benchmarks", "benchCompare", "benchPortfolio", "benchRegistry", "compare",
+  "a4Project", "agent", "compass", "diagnosticView", "evidenceDrilldown", "drift",
+  "assuranceRun", "assuranceCert", "benchmarks", "benchCompare", "benchPortfolio", "benchRegistry", "compare",
   "forecast", "forecastAgent", "forecastNode", "portfolioForecast", "org", "outcomes", "value", "valueAgent", "valueKpis",
-  "audit", "auditBinder", "fleet", "systemic"]);
+  "auditBinder", "fleet", "systemic"]);
 
+import { mark } from "../look/parts/strength.js";
 import { plainCode } from "../plainError.js";
 
 function esc(value) {
@@ -40,11 +41,13 @@ function segment(label, name) {
   return String(label ?? "").split(" · ").find((part) => part.startsWith(prefix))?.slice(prefix.length);
 }
 
+const resultTone = result => result === "pass" ? "pill ok" : result === "fail" ? "pill bad" : "pill";
+
 /** The kind and result, with all five dimensions in the tooltip; the strip's one legend explains the words. */
 export function claimBadge(claim) {
   if (!claim || typeof claim.claimKind !== "string") return "";
   const result = claim.statusDimensions?.result;
-  const tone = result === "pass" ? "pill ok" : result === "fail" ? "pill bad" : "pill";
+  const tone = resultTone(result);
   const kind = segment(claim.claimLabel, "Claim") ?? plainCode(claim.claimKind);
   const outcome = segment(claim.claimLabel, "Result") ?? (result === "pass" || result === "fail" ? result : "not evaluated");
   return `<span class="claim-badge ${tone}" data-claim-kind="${esc(claim.claimKind)}" title="${esc(claim.claimLabel)}">`
@@ -54,6 +57,30 @@ export function claimBadge(claim) {
 export function claimLegendHtml() {
   return LEGEND.map(([heading, entries]) => `<h3>${heading}</h3><ul>${entries
     .map(([term, text]) => `<li><strong>${esc(term)}</strong>: ${esc(text)}</li>`).join("")}</ul>`).join("\n");
+}
+
+const TOOL_LABELS = {
+  synthetic_example: ["made", "Made-up data. This example cannot count as evidence."],
+  self_reported: ["said", "A person said so. AMC has not checked it yet."],
+  observed: ["seen", "AMC recorded what happened."],
+  independently_reviewed: ["checked", "An independent reviewer approved this result."]
+};
+
+// The short label never upgrades a self-report. Preserve the complete server label in the record.
+export function toolClaim(claim) {
+  if (typeof claim?.claimKind !== "string") return "";
+  const kind = claim.claimKind;
+  const result = claim.statusDimensions?.result;
+  const [strength, words] = Object.hasOwn(TOOL_LABELS, kind) ? TOOL_LABELS[kind] : ["none", "Not checked yet."];
+  const outcome = result === "pass" ? "Reported as passed. " : result === "fail" ? "Reported as failed. " : "";
+  const pending = !outcome && ["seen", "checked"].includes(strength) ? " No verdict yet." : "";
+  return `<span class="claim-note claim-badge ${resultTone(result)}" data-claim-kind="${esc(kind)}">`
+    + `${mark(strength)}<span>${outcome}${words}${pending}</span></span>`;
+}
+
+export function uncheckedAssessment(reason) {
+  return `<details class="assessment-note"><summary>${mark("none")} Not checked yet <span>Why</span></summary>
+    <p>${esc(reason)} <a href="./trust">Check trust settings</a></p></details>`;
 }
 
 /** Collapsed, so the strip stays a few lines long. */
@@ -71,16 +98,30 @@ export function installClaimStrip(page, onClaims) {
   if (!CLAIM_PAGES.has(page) || !app) return;
   const strip = document.createElement("section");
   strip.id = "claimStrip";
-  strip.className = "card claim-strip";
+  const tool = document.body?.dataset?.look === "new" && app.parentElement?.matches(".page") && !["home", "agent", "a4", "a4Project"].includes(page);
+  strip.className = tool ? "claim-strip" : "card claim-strip";
   app.before(strip);
   // The legend renders once, so a reader who opened it keeps it open while more claims arrive.
   const tag = document.body?.dataset?.look === "new" ? "h2" : "h3";
-  strip.innerHTML = `<${tag}>Claims on this page</${tag}><p></p>${claimLegend()}`;
-  const badgeLine = strip.querySelector("p");
+  if (tool) app.parentElement.insertAdjacentHTML("beforeend", claimLegend());
+  strip.innerHTML = tool ? "<div></div>" : `<${tag}>Claims on this page</${tag}><p></p>${claimLegend()}`;
+  const badgeLine = strip.querySelector(tool ? "div" : "p");
   const seen = new Map();
   // A page with no labelled result has nothing to explain: the strip is not shown until one arrives (styles.css).
   const render = () => {
-    badgeLine.innerHTML = seen.size > 0 ? [...seen.values()].map(claimBadge).join(" ") : "";
+    const claims = [...seen.values()];
+    badgeLine.innerHTML = tool ? [...new Set(claims.map(toolClaim))].join("") : claims.map(claimBadge).join(" ");
+    if (tool) {
+      const legend = document.getElementById("claim-legend");
+      if (!legend) return; // The frame may have ended the session during a read.
+      legend.hidden = !claims.length;
+      let records = legend.querySelector("pre");
+      if (!records) {
+        records = document.createElement("pre");
+        legend.append(records);
+      }
+      records.textContent = [...seen.keys()].join("\n");
+    }
     strip.classList.toggle("claim-strip-empty", seen.size === 0);
   };
   render();
