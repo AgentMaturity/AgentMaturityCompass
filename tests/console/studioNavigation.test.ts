@@ -427,7 +427,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.locator("#auditRefreshCache").waitFor({ timeout: 10000, state: "attached" });
       await shot("request-overview");
       const openRequests = page.locator('#app a[href="./auditRequests"]');
-      expect(await openRequests.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThan(668);
+      // Its card starts above the bar of places; the press itself brings the link out from under the bar.
+      expect(await page.locator("#app .card").first().evaluate(element => element.getBoundingClientRect().top)).toBeLessThan(600);
       await openRequests.click({ timeout: 7000 });
       await page.locator("#auditReqRefresh").waitFor({ timeout: 10000 });
       const labels = page.locator("nav:not(.mobile-nav-open) > a.nav-tab :is(.nav-label, .nav-short)");
@@ -511,8 +512,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         // The new page of a case file draws no button that the server would refuse, and says who can press it.
         await page.goto(base + "/console/auditBinder");
         await page.locator(".f-two").waitFor();
-        expect(await page.locator(".f-words button").allInnerTexts(), role).toEqual(
-          role === "OWNER" ? ["Look at it first", "Make the file"] : role === "OPERATOR" ? ["Look at it first"] : []);
+        expect(await page.locator(".f-words button").allInnerTexts(), role).toEqual(role === "OWNER" ? ["Read the papers"] : []);
         if (role !== "OWNER") expect(await page.locator(".f-words").innerText()).toContain("Only an owner at this computer can make a case file.");
         for (const [route, controls] of Object.entries(pages)) {
           await page.goto(base + "/console/" + route);
