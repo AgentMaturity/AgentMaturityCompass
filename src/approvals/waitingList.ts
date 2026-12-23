@@ -12,7 +12,7 @@ import { esignRequiredFor } from "../esign/esignQuorum.js";
 import { approvalCallField } from "../evidence/sessionAudit.js";
 import { listAgents, loadAgentConfig } from "../fleet/registry.js";
 import { redactReasoningMemoryItem } from "../learning/reasoningMemory.js";
-import { listHeldReasoningMemory, studioMemoryDecisions, studioReviewAllowed } from "../learning/reasoningMemoryReview.js";
+import { listHeldReasoningMemory, noteShownWhole, studioMemoryDecisions, studioReviewAllowed } from "../learning/reasoningMemoryReview.js";
 import { itemIntegrityProblem } from "../learning/reasoningMemoryGate.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import { isToolhubCommand } from "../toolhub/commandArguments.js";
@@ -82,8 +82,8 @@ function approval(reader: Reader, inbox: ApprovalInboxItem, toolhub: ApiRouteCon
   const offer = (p: A4Principal | null): Offer => {
     if (p && !rolesAllowed.some(role => p.roles.includes(role))) return { you: "no_role" };
     if (!inbox.contextIntegrity.valid) return { you: "blocked", why: [inbox.contextIntegrity.reasonCode ?? "CONTEXT_UNTRUSTED"] };
-    if (!p) return { you: admin ? "only_no" : "unknown" };
     if (r.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) return { you: "terminal" };
+    if (!p) return { you: admin ? "only_no" : "unknown" };
     if (requesterExcluded(r, p, () => rule.requireDistinctUsers)) return { you: "only_no" };
     if (rule.requireDistinctUsers && alreadyApproved(votes, p)) return { you: "decided" };
     if (needsSignature && (p.authSource !== "LOCAL_USER" || !r.esignRequirement?.roles.some(role => p.roles.includes(role))))
@@ -148,10 +148,11 @@ function memory(reader: Reader, agentId: string): void {
     const owners = studioReviewAllowed(reader.workspace) ? reader.people.filter(p => p.roles.includes("OWNER") &&
       p.authSource === "LOCAL_USER" && !p.roles.includes("AGENT") && p.userId !== "local-demo") : [];
     reader.eligible.set(item.memoryId, owners);
+    const shown = noteShownWhole(item.summary);
     reader.result.items.push({ id: item.memoryId, kind: "memory", ...reader.agent(agentId),
-      summary: secretRegions(item.summary).length || /[/\\]/.test(item.summary) ? "AMC hid this note. Open it to review it." : item.summary,
+      summary: !shown || secretRegions(item.summary).length || /[/\\]/.test(item.summary) ? "AMC hid this note. Open it to review it." : item.summary,
       askedBy: { username: null, you: null }, createdTs: Date.parse(item.createdAt), expiresTs, required: 1, received: 0,
-      decided: [], rolesAllowed: ["OWNER"], needsSignature: false, you: reader.principal && owners.includes(reader.principal) ? "decide" : "terminal" });
+      decided: [], rolesAllowed: ["OWNER"], needsSignature: false, you: shown && reader.principal && owners.includes(reader.principal) ? "decide" : "terminal" });
   }
 }
 
@@ -204,7 +205,7 @@ export const waitingList: (workspace: string, context?: ApiRouteContext, forecas
         const row = approval(reader, inbox, context?.toolhub);
         requests.set(row.id, inbox);
         const stopped = frozen.actionClasses.includes(r.actionClass);
-        result.items.push(row.kind === "call" ? { ...row, stopped, afterYes: stopped ? "refused" : forecast?.(r) } : row);
+        result.items.push(row.kind === "call" ? { ...row, stopped, afterYes: forecast?.(r) } : row);
       }
     } catch { reader.problem("approvals", ["APPROVAL_UNAVAILABLE"], { agentId }); }
   }

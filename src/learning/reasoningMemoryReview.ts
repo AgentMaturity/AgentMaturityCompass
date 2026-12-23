@@ -8,6 +8,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { agentMarker, interactiveOperator, operatorRefusalText, type OperatorFactor } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
@@ -49,9 +50,15 @@ export function studioReviewAllowed(workspace: string): boolean {
   return getMode(workspace) !== "agent" && agentMarker() === null && process.env.AMC_NO_SIGN !== "1";
 }
 
+/** Whether a page shows every character of a note. One with hidden characters is accepted in a terminal, which writes them out. */
+export function noteShownWhole(summary: string): boolean {
+  return visibleApprovalName(summary.replace(/[\n\t]/g, ""));
+}
+class HiddenNoteText extends Error {}
+
 /** The actor is derived from the live cookie and the password check. A caller cannot supply a Studio factor. */
 export function reviewMemoryInStudio(ctx: SigningRequest, ownerId: string, input: Omit<Review, "workspace">, password: string):
-  { auditEventId: string } | { status: 403 | 429; code: string; error: string; retry?: number } {
+  { auditEventId: string } | { status: 403 | 409 | 429; code: string; error: string; retry?: number } {
   const signer = sessionSigner(ctx);
   const headers = ctx.req.headers;
   if (!signer || signer.userId !== ownerId || ownerId === "local-demo" || signer.roles.includes("AGENT") || !signer.roles.includes("OWNER")
@@ -62,9 +69,14 @@ export function reviewMemoryInStudio(ctx: SigningRequest, ownerId: string, input
   if ("gate" in checked) return { status: 429, code: "SIGNING_THROTTLED", error: "Too many attempts. Wait before trying again.", retry: checked.gate.retryAfterSeconds };
   if ("attempt" in checked || !checked.roles.includes("OWNER") || checked.roles.includes("AGENT"))
     return { status: 403, code: "PASSWORD_REFUSED", error: "AMC could not confirm your owner password. Nothing was signed." };
-  const { auditEventId } = applyReview({ ...input, workspace: ctx.workspace,
-    factor: { how: "studio-password", user: signer.username, userId: signer.userId, failedAttempts: checked.failedAttempts } });
-  return { auditEventId };
+  try {
+    const { auditEventId } = applyReview({ ...input, workspace: ctx.workspace,
+      factor: { how: "studio-password", user: signer.username, userId: signer.userId, failedAttempts: checked.failedAttempts } });
+    return { auditEventId };
+  } catch (error) {
+    if (!(error instanceof HiddenNoteText)) throw error;
+    return { status: 409, code: "MEMORY_HIDDEN_TEXT", error: "This note has characters that a page does not show. Read it in a terminal with amc memory show, or reject it here." };
+  }
 }
 
 function applyReview(input: Review & { factor: OperatorFactor | StudioFactor }): Reviewed {
@@ -81,6 +93,7 @@ function applyReview(input: Review & { factor: OperatorFactor | StudioFactor }):
   if (item.itemSha256 !== input.reviewedSha256) throw new Error(`Memory item ${item.memoryId} is not the item you reviewed (its digest is now ${item.itemSha256}). Show it again.`);
   const problem = itemIntegrityProblem(input.workspace, file, item);
   if (problem) throw new Error(`Memory item ${item.memoryId} cannot be reviewed: ${problem}.`);
+  if (input.factor.how === "studio-password" && input.decision === "accept" && !noteShownWhole(item.summary)) throw new HiddenNoteText();
   const updated = reviewedReasoningMemoryItem(item, input.decision);
   const native = item.allowedConsumers.includes("native");
   const auditEventId = signRow(input.workspace, REVIEW_SESSION_PREFIX, { auditType: REVIEW_AUDIT_TYPE, subjectId: item.memoryId, agentId,

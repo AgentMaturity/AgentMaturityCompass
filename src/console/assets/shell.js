@@ -229,7 +229,7 @@ export function setNavBadge(doc, href, count) {
   if (!link) return;
   link.querySelector(".nav-badge")?.remove();
   if (!(count > 0)) return;
-  const shown = count >= 50 ? "50+" : String(count); // the inbox reads stop at 50 (api.js OPEN_LIMIT)
+  const shown = count >= 50 ? "50+" : String(count); // a menu has room for two digits
   link.insertAdjacentHTML("beforeend", `<span class="nav-badge"><span aria-hidden="true">${shown}</span><span class="visually-hidden">, ${shown} open</span></span>`);
 }
 

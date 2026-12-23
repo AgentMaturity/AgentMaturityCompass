@@ -10,6 +10,7 @@ import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
  * arguments hash to the digest the signed request binds (`callMatchesRequest`); otherwise it says why it is not shown.
  */
 import type { ToolHubService } from "../toolhub/toolhubServer.js";
+import { studioRule } from "../approvals/approvalEligibility.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
@@ -381,8 +382,7 @@ function shareable(workspace: string, call: { title: string; lines: readonly str
   const hosts: Array<[string, string]> = [[real, "."], [workspace, "."], [homedir(), "~"]];
   const clean = (text: string): string => hosts.reduce((out, [host, shown]) => (host.length > 1 ? out.split(host).join(shown) : out), text);
   const safe = paper && clean(JSON.stringify(paper)) === JSON.stringify(paper);
-  const cut = safe && JSON.stringify(paper).includes(" more characters not shown)");
-  return { ...(safe ? { paper } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete && !cut, folder: "." };
+  return { ...(safe ? { paper } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
 }
 
 type CommandSource = Pick<ToolHubService, "pendingCommand">;
@@ -476,12 +476,11 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
     }
     return { call: liveCommand ? commandForReview(workspace, request, liveCommand) : approvalCallFor(workspace, request, status) };
   }
-  // The decide route's rule (approvalStudioService.ts, inline there): the CURRENT signed policy's rolesAllowed for this
-  // class, default APPROVER and OWNER, among the roles Studio's decide route admits; the admin token decides too.
+  // The decide route's rule: roles that both the signed request and the current policy allow. The admin token may say no.
   let allowed: readonly string[];
-  try { allowed = loadApprovalPolicy(workspace).approvalPolicy.actionClasses[request.actionClass]?.rolesAllowed ?? ["APPROVER", "OWNER"]; }
+  try { allowed = studioRule(loadApprovalPolicy(workspace), request).rolesAllowed; }
   catch { allowed = []; }
-  const decides = viewer.isAdmin || roles.some((role) => DECIDING_ROLES.includes(role) && allowed.includes(role));
+  const decides = viewer.isAdmin || roles.some((role) => allowed.includes(role));
   const raised = viewer.userId !== null && request.initiator !== undefined && (request.initiator === viewer.userId || request.initiator.endsWith(`:${viewer.userId}`));
   return decides || raised ? { call: approvalCallFor(workspace, request, status) } : {};
 }

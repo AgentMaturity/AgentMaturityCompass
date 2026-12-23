@@ -311,7 +311,7 @@ function inbox(route: A4Route): void {
   const now = Date.now();
   const items = visibleProjects(route).map(({ row }) => {
     const state = loadA4State(route.store, row.project_id, now);
-    const { readiness } = evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now);
+    const readiness = viewerReadiness(evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now), state, route.native, route.workspace);
     const blockers = readiness.items.filter((entry) => entry.mandatory && entry.status !== "READY" && entry.status !== "COMPLETE")
       .map((entry) => ({ id: entry.id, status: entry.status, kind: entry.kind, reasonCodes: entry.reasonCodes }));
     return { projectId: row.project_id, agentId: row.agent_id, name: row.name, stage: row.stage, step: row.step, hold: row.hold === 1, status: readiness.status, blockers, allowed: readiness.allowed, gates: readiness.gates };

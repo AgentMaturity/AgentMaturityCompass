@@ -5,6 +5,7 @@ import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { createApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import { addUser, createSession } from "../../src/auth/authApi.js";
 import { approvalConsumptionPaths } from "../../src/approvals/approvalChainStore.js";
+import { createFreezeIncident } from "../../src/drift/freezeEngine.js";
 import { writeLesson } from "../helpers/reasoningMemoryFixture.js";
 import { bindingOf, createRequest, makeFixture, type EsignFixture } from "../esign/esignHarness.js";
 
@@ -121,6 +122,8 @@ test("only the asker or an owner can cancel and a final vote races a withdrawal"
   const base = "/approvals/requests/" + r.approvalRequestId;
   expect((await request(second.token, base + "/cancel", {})).status).toBe(403);
   const vote = { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: bindingOf(r) };
+  const stale = await request(approver.token, base + "/decide", { ...vote, expectedRequestDigestSha256: "0".repeat(64) });
+  expect(await stale.json()).toMatchObject({ code: "APPROVAL_CHANGED", error: "It changed while you were reading. Open it again." });
   const declined = await request(approver.token, base + "/decide", vote);
   expect(await declined.json()).toMatchObject({ code: "APPROVAL_INITIATOR" });
   expect((await request(owner.token, base + "/decide", vote)).status).toBe(200);
@@ -129,6 +132,65 @@ test("only the asker or an owner can cancel and a final vote races a withdrawal"
   expect((await list(approver.token)).items).toEqual([]);
   const own = createRequest(fx, { initiator: approver.userId, intentId: "apr_own" });
   expect((await request(approver.token, "/approvals/requests/" + own.approvalRequestId + "/cancel", {})).status).toBe(200);
+});
+
+test("a note with characters that a page does not show can be refused here but not accepted", async () => {
+  const { workspace, owner } = await setup();
+  const { OWNER_PASSWORD } = await import("../esign/esignHarness.js");
+  const { initActionPolicy } = await import("../../src/governor/actionPolicyEngine.js");
+  initActionPolicy(workspace);
+  const notes = ["Keep it short\u{e0061}\u{e0062}", "Keep it \u202eshort", "Keep it\u200b short"].map((text, at) => writeLesson(workspace, "hidden-" + at, text));
+  const plain = writeLesson(workspace, "plain", "First line\n\tsecond line");
+  const { items } = await list(owner.token);
+  for (const note of notes) {
+    const item = items.find((row: { id: string }) => row.id === note.memoryId);
+    expect(item).toMatchObject({ you: "terminal", summary: "AMC hid this note. Open it to review it." });
+    const body = { agentId: note.agentId, memoryId: note.memoryId, itemSha256: note.itemSha256, password: OWNER_PASSWORD };
+    const answer = await request(owner.token, "/api/v1/memory/review", { ...body, decision: "accept" });
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ code: "MEMORY_HIDDEN_TEXT" });
+    expect((await request(owner.token, "/api/v1/memory/review", { ...body, decision: "reject" })).status).toBe(200);
+  }
+  expect(items.find((row: { id: string }) => row.id === plain.memoryId)).toMatchObject({ you: "decide", summary: "First line second line" });
+  expect((await request(owner.token, "/api/v1/memory/review", { agentId: plain.agentId, memoryId: plain.memoryId, itemSha256: plain.itemSha256,
+    password: OWNER_PASSWORD, decision: "accept" })).status).toBe(200);
+});
+
+test("a note is reviewed in Studio only with signing on, over a safe connection and before it runs out", async () => {
+  const { workspace, owner } = await setup();
+  const { OWNER_PASSWORD } = await import("../esign/esignHarness.js");
+  const { initActionPolicy } = await import("../../src/governor/actionPolicyEngine.js");
+  const { createSigningThrottle } = await import("../../src/studio/loginThrottle.js");
+  const { reviewMemoryInStudio } = await import("../../src/learning/reasoningMemoryReview.js");
+  const { writeReasoningMemoryFromEpisode } = await import("../../src/learning/reasoningMemory.js");
+  initActionPolicy(workspace);
+  const signingThrottle = createSigningThrottle();
+  const note = writeLesson(workspace, "guards", "A short note");
+  const review = ({ memoryId, itemSha256 } = note, clientIp = "127.0.0.1", header: Record<string, string> = {}) => reviewMemoryInStudio({
+    req: { headers: { cookie: "amc_session=" + owner.token, ...header }, socket: { localAddress: "127.0.0.1" } }, workspace, clientIp, trustForwarded: false, signingThrottle,
+    auth: { isAdmin: false, agentId: null, userId: owner.userId, sessionAuthSource: "LOCAL_USER" }
+  } as unknown as Parameters<typeof reviewMemoryInStudio>[0], owner.userId, { agentId: "default", memoryId, reviewedSha256: itemSha256, decision: "accept" }, OWNER_PASSWORD);
+  expect(review(note, "10.0.0.9")).toMatchObject({ code: "TLS_REQUIRED" });
+  for (const name of ["authorization", "x-amc-admin-token", "x-amc-agent-token", "x-amc-lease", "x-api-key"])
+    expect(review(note, "127.0.0.1", { [name]: "x" }), name).toMatchObject({ code: "OWNER_REQUIRED" });
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  expect(review()).toMatchObject({ code: "OWNER_REQUIRED" });
+  expect((await list(owner.token)).items).toMatchObject([{ id: note.memoryId, you: "terminal" }]);
+  vi.stubEnv("AMC_NO_SIGN", "");
+  const late = writeLesson(workspace, "late", "A late note");
+  const [old] = writeReasoningMemoryFromEpisode({ workspace, agentId: "default", episodeSelector: late.sourceEpisodeId, summaryOverride: "An old note", ttlDays: 0 }).items;
+  expect(() => review(old)).toThrow("It changed while you were reading");
+  expect(review()).toMatchObject({ auditEventId: expect.any(String) });
+});
+
+test("a stopped agent's call reads as refused in the list and in the answer to a yes", async () => {
+  const { workspace, approver } = await setup();
+  const row = createRequest(fx, { intentId: "hook-stopped" });
+  createFreezeIncident({ workspace, agentId: "default", ruleId: "test-stop", previousRunId: null, currentRunId: null, deltas: {}, actionClasses: ["WRITE_HIGH"], reason: "test" } as unknown as Parameters<typeof createFreezeIncident>[0]);
+  expect((await list(approver.token)).items).toMatchObject([{ id: row.approvalRequestId, you: "decide", stopped: true, afterYes: "refused" }]);
+  const answer = await request(approver.token, "/approvals/requests/" + row.approvalRequestId + "/decide",
+    { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: bindingOf(row) });
+  expect(await answer.json()).toMatchObject({ afterYes: "refused" });
 });
 
 test("memory decisions require the same local owner, fresh password, browser proof and unchanged note", async () => {

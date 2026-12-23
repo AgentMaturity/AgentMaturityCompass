@@ -167,6 +167,8 @@ describe("session audit for the console", () => {
     expect(who(["OPERATOR"])).toEqual({});
     expect(who(["AUDITOR"]), "a deciding role this request does not allow").toEqual({});
     expect(who(["OPERATOR"], "operator1").call).toBeDefined();
+    expect(approvalCallField(workspace, { ...request, rolesAllowed: ["OWNER"] }, "PENDING", { isAdmin: false, userId: "someone", roles: ["APPROVER"] }),
+      "today's rule allows this role, the signed request does not").toEqual({});
     const text = JSON.stringify(who(["APPROVER"]));
     expect(text).toContain("notes.txt");
     expect(text).not.toContain(workspace);
@@ -267,6 +269,13 @@ describe("session audit for the console", () => {
     initApprovalPolicy(workspace, { ...policy, approvalPolicy: { ...policy.approvalPolicy, actionClasses: { ...policy.approvalPolicy.actionClasses,
       WRITE_HIGH: { ...policy.approvalPolicy.actionClasses.WRITE_HIGH!, rolesAllowed: ["OWNER"] } } } });
     expect(approver(), "the signed request still names APPROVER, the current rule does not").toEqual({});
+  });
+
+  it("a long file that is shown whole can be approved, whatever its text says", () => {
+    const content = Array(100).fill("y".repeat(60)).join("\n") + "\nthere are 3 more characters not shown)\n";
+    const raw = JSON.stringify({ path: "long.txt", content });
+    chat(raw);
+    expect(asked("fs.write", raw).call).toMatchObject({ complete: true, approveHere: true, paper: { kind: "file", path: "long.txt", text: content } });
   });
 
   it("security (M3): a call cut for display is not approvable on the console", () => {

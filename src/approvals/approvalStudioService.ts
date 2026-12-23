@@ -52,6 +52,8 @@ export const studioApprovalDenyInputSchema = z.object({
 export type StudioSignatureInput = NonNullable<z.infer<typeof studioApprovalDecisionInputSchema>["esign"]>;
 export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
+const CHANGED = "It changed while you were reading. Open it again.";
+
 export class ApprovalStudioError extends Error {
   constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number, readonly code: string = "APPROVAL_REFUSED") {
     super(message);
@@ -220,7 +222,7 @@ async function decideLocked(params: DecideInput): DecideResponse {
   if (boundDigest === undefined && reviewed !== undefined) {
     const request = loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true });
     const binding = approvalRequestBindingDigest(request);
-    if (reviewed !== binding && reviewed !== sha256Hex(canonicalize(request))) throw new ApprovalStudioError(409, "approval request changed after review", undefined, "APPROVAL_CHANGED");
+    if (reviewed !== binding && reviewed !== sha256Hex(canonicalize(request))) throw new ApprovalStudioError(409, CHANGED, undefined, "APPROVAL_CHANGED");
     if (!params.actor.isAdmin && params.actor.authSource === "LOCAL_USER" && params.actor.userId
       && activeUserRecord(params.workspace, params.actor.userId) !== null) boundDigest = binding;
   }
@@ -261,7 +263,7 @@ async function decideLocked(params: DecideInput): DecideResponse {
     throw new ApprovalStudioError(403, PROJECT_PLAN_REVIEW_REQUIRED, undefined, "PROJECT_PLAN_REVIEW_REQUIRED");
   }
   if (params.expectedRequestDigestSha256 !== undefined && params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(inbox.request)) {
-    throw new ApprovalStudioError(409, "This request changed. Review it again before deciding.", undefined, "APPROVAL_CHANGED");
+    throw new ApprovalStudioError(409, CHANGED, undefined, "APPROVAL_CHANGED");
   }
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
     throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.", undefined, "TERMINAL_REQUIRED");
@@ -366,8 +368,8 @@ async function decideLocked(params: DecideInput): DecideResponse {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/approval request (?:is not pending|context is untrusted):|approval request changed after review/i.test(message)) {
-      throw new ApprovalStudioError(409, message, undefined, message.includes("not pending") ? "APPROVAL_NOT_PENDING"
-        : message.includes("changed after review") ? "APPROVAL_CHANGED" : "APPROVAL_CONTEXT_UNTRUSTED");
+      if (message.includes("changed after review")) throw new ApprovalStudioError(409, CHANGED, undefined, "APPROVAL_CHANGED");
+      throw new ApprovalStudioError(409, message, undefined, message.includes("not pending") ? "APPROVAL_NOT_PENDING" : "APPROVAL_CONTEXT_UNTRUSTED");
     }
     // P1-78 through Studio (P2-13): the initiator's own approval is a refusal, not a server error.
     if (/^initiator cannot approve their own request/.test(message)) throw new ApprovalStudioError(403, message, undefined, "APPROVAL_INITIATOR");

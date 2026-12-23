@@ -1,10 +1,16 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { openA4Store } from "../../src/a4/a4Store.js";
 import { waitingList } from "../../src/approvals/waitingList.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { a4, A4Project, a4Workspace, routerSession } from "./a4Harness.js";
+import { Journey } from "./a4Journey.js";
 
-afterEach(cleanupGovernanceFixtures);
+const build = vi.hoisted(() => ({ open: false }));
+vi.mock("../../src/a4/assembleBuild.js", async importOriginal => {
+  const real = await importOriginal<typeof import("../../src/a4/assembleBuild.js")>();
+  return { ...real, reviewRefusals: (...args: Parameters<typeof real.reviewRefusals>) => build.open ? ["BUILD_SESSION_OPEN"] : real.reviewRefusals(...args) };
+});
+afterEach(() => { build.open = false; cleanupGovernanceFixtures(); });
 
 test("a project writer, an independent owner and a hosted namesake see their own gate permissions", async () => {
   const { workspace, owner, alice } = a4Workspace();
@@ -36,6 +42,16 @@ test("the inbox keeps both projects and evaluates each for the caller", async ()
       allowed: expect.objectContaining({ decide: expect.objectContaining({ allowed: true }) }) }),
     expect.objectContaining({ projectId: second.projectId, allowed: expect.objectContaining({ decide: expect.objectContaining({ allowed: false }) }) })
   ]));
+});
+
+test("the inbox holds a review while a build session is open, as the project page does", async () => {
+  const j = await Journey.start();
+  await j.throughAspire();
+  build.open = true;
+  const page = (await j.p.get(j.t.alice, "/readiness?stage=assemble")).body.data!;
+  const { items } = (await a4(j.t.workspace, j.t.alice, "GET", "/api/v1/a4/inbox")).body.data as { items: { allowed: Record<string, unknown> }[] };
+  expect(items[0]!.allowed.review).toMatchObject({ allowed: false, reasonCodes: expect.arrayContaining(["BUILD_SESSION_OPEN"]) });
+  expect(items[0]!.allowed).toEqual((page as { allowed: unknown }).allowed);
 });
 
 test("a damaged project hides neither a good gate nor the fact that the list is incomplete", async () => {

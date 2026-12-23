@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { ActionClass } from "../types.js";
+import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { actionPolicyOutcomes } from "../tools/guards/actionPolicyGuard.js";
 import type { ApprovalRequestRecord } from "./approvalSchemas.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
@@ -10,7 +11,7 @@ type Forecast = (call: Call) => AfterYes | undefined;
 type Outcome = { actionClass: ActionClass; afterYes: AfterYes };
 type Rules = { governorOutcomes(workspace: string, agentId: string): { outcomes: readonly Outcome[] } };
 
-/** One governor read per agent per response. Older workspaces built before the rules module use the original endpoint's verdict. */
+/** One read per agent per response. A build without the rules module uses the verdict of the governor directly. */
 export async function afterYesFor(workspace: string): Promise<Forecast> {
   const modulePath = "../governor/yesOutcomes.js";
   const rules: Rules | null | undefined = await import(modulePath).catch(() => {
@@ -18,13 +19,20 @@ export async function afterYesFor(workspace: string): Promise<Forecast> {
     return existsSync(new URL(modulePath, import.meta.url)) || existsSync(new URL("../governor/yesOutcomes.ts", import.meta.url)) ? null : undefined;
   });
   const cache = new Map<string, readonly Outcome[]>();
+  const stops = new Map<string, readonly string[] | null>();
   return call => {
     const native = call.intentId.startsWith("apr_");
     if (!native && !/^(hook-|intent_)/.test(call.intentId)) return undefined;
+    const { agentId } = call;
+    if (!stops.has(agentId)) {
+      try { stops.set(agentId, activeFreezeStatus(workspace, agentId).actionClasses); } catch { stops.set(agentId, null); }
+    }
+    const stopped = stops.get(agentId);
+    if (!stopped) return "unknown";
+    if (stopped.includes(call.actionClass)) return "refused";
     if (call.effectiveMode === "SIMULATE") return "simulated";
     if (!native) return "next_step";
     if (rules === null) return "unknown";
-    const { agentId } = call;
     if (!cache.has(agentId)) {
       try {
         const rows = rules ? rules.governorOutcomes(workspace, agentId).outcomes :

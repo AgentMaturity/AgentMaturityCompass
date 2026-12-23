@@ -22,6 +22,12 @@ function shortened(text: string): string {
   return chars.length <= 4000 ? text : chars.slice(0, 4000).join("") + " … (" + (chars.length - 4000) + " more characters not shown)";
 }
 
+/** The address as it is written must name the host that is asked: no user part, and no letters another host shows as. */
+function plainAddress(address: string): boolean {
+  const { origin, username, password } = new URL(address);
+  return !username && !password && address.startsWith(origin) && /^(?:$|[/?#])/.test(address.slice(origin.length));
+}
+
 /** Rename only unambiguous fields. An alias beside its canonical field must never overwrite it. */
 function aliases(row: Record<string, unknown>, names: Record<string, string>): Record<string, unknown> | undefined {
   const renamed = Object.entries(row).map(([key, value]) => [Object.hasOwn(names, key) ? names[key]! : key, value] as const);
@@ -30,31 +36,38 @@ function aliases(row: Record<string, unknown>, names: Record<string, string>): R
 }
 
 function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper | undefined {
+  // Lines that hold the whole call beside a cut paper would make a call shown in full look unread.
+  const text = (value: string): string => shown.complete ? value : shortened(value);
   if (["send_email", "email.send", "mail.send", "send_message", "message.send", "post_message"].includes(tool)) {
     const result = message.safeParse(aliases(row, { recipient: "to", address: "to", title: "subject", body: "text", message: "text", content: "text" }));
-    if (result.success) return { kind: "message", ...result.data, text: shortened(result.data.text) };
+    if (result.success) return { kind: "message", ...result.data, text: text(result.data.text) };
   }
-  if (["bash", "shell", "run_command"].includes(tool)) {
+  // A warning in the lines has no place on this paper.
+  if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith("AMC could not read this command"))) {
     const result = command.safeParse(aliases(row, { line: "command", cwd: "workdir", folder: "workdir" }));
     if (result.success && (result.data.workdir || tool === "bash")) return { kind: "command", line: result.data.command, folder: result.data.workdir ?? "." };
   }
   if (["web_fetch", "http_request", "http.request"].includes(tool)) {
-    const input = aliases(row, { url: "address", body: "text" });
-    const result = web.safeParse({ ...(tool === "web_fetch" ? { method: "GET" } : {}), text: "", ...input });
-    if (result.success) return { kind: "web", ...result.data, text: shortened(result.data.text) };
+    // web_fetch only reads an address. A method or a text in its call would not be sent.
+    const input = tool === "web_fetch" ? Object.keys(row).join() === "url" && { method: "GET", address: row.url } : aliases(row, { url: "address", body: "text" });
+    const result = web.safeParse({ text: "", ...input });
+    if (result.success && plainAddress(result.data.address)) return { kind: "web", ...result.data, text: text(result.data.text) };
   }
   if (tool === "fs.write" || tool === "fs.edit") {
     const result = (tool === "fs.write" ? file : change).safeParse(row);
     if (!result.success) return;
     const { path } = result.data;
     if ("content" in result.data && shown.lines[0] === "New file: " + path)
-      return { kind: "file", path, text: shortened(result.data.content) };
+      return { kind: "file", path, text: text(result.data.content) };
     // Only use the already reviewed diff. Reopening the file could show a different change.
     if (!shown.complete || shown.lines[0] !== "Change to: " + path || shown.lines[1] !== "--- a/" + path || shown.lines[2] !== "+++ b/" + path) return;
     const diff = shown.lines.slice(3);
     if (diff.some(line => line.startsWith("\\")) || !diff.some(line => line.startsWith("@@ "))) return;
     const lines = (prefix: string) => diff.filter(line => line.startsWith(prefix)).map(line => line.slice(1));
-    return { kind: "change", path, removed: lines("-"), added: lines("+") };
+    const removed = lines("-"), added = lines("+");
+    // The lines show a tab as spaces. A change that then looks like none stays with the lines.
+    if (removed.join("\n") === added.join("\n")) return;
+    return { kind: "change", path, removed, added };
   }
   return;
 }

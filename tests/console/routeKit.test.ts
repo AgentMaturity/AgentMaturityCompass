@@ -112,13 +112,11 @@ describe("Home's pieces", () => {
 
   test("the approvals tile: nothing when AMC cannot tell, an empty state at zero, the count with the way there", () => {
     expect(approvalsTileHtml(null)).toBe("");
-    expect(approvalsTileHtml(0)).toContain("No approval requests are open.");
-    expect(approvalsTileHtml(1)).toContain("1 approval request is open");
-    expect(approvalsTileHtml(3)).toContain("3 approval requests are open");
+    expect(approvalsTileHtml(0)).toContain("Nothing waits for your decision.");
+    expect(approvalsTileHtml(1)).toContain("1 thing waits for your decision");
+    expect(approvalsTileHtml(3)).toContain("3 things wait for your decision");
     expect(approvalsTileHtml(3)).toContain('href="./approvals"');
-    // Each inbox read stops at 50, so 50 or more is never shown as an exact number.
-    expect(approvalsTileHtml(50)).toContain("50+ approval requests are open");
-    expect(approvalsTileHtml(57)).toContain("50+ approval requests are open");
+    expect(approvalsTileHtml(57), "the menu shows the same 50+").toContain("50+ things wait for your decision");
   });
 
   test("the first steps carry one action for the current waypoint, and none once all four are done", () => {

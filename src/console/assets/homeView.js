@@ -78,10 +78,9 @@ export async function mountHomePacks(home, demo, current) {
  */
 export function approvalsTileHtml(count) {
   if (count === null || count === undefined) return "";
-  if (count === 0) return emptyState({ line: "No approval requests are open." });
-  // The inbox reads stop at 50 requests (api.js), so a count that reached it is "50+", never a number that may be short.
+  if (count === 0) return emptyState({ line: "Nothing waits for your decision." });
   const shown = count >= 50 ? "50+" : String(count);
-  return `<div class="wait-tile">${icon("approvals", { size: 24 })}<div class="wait-tile-words"><strong>${count === 1 ? "1 approval request is open" : `${esc(shown)} approval requests are open`}</strong>`
+  return `<div class="wait-tile">${icon("approvals", { size: 24 })}<div class="wait-tile-words"><strong>${count === 1 ? "1 thing waits for your decision" : `${esc(shown)} things wait for your decision`}</strong>`
     + `<span>Someone must approve or decline before the work goes on.</span></div><a class="button secondary" href="./approvals">Open approvals</a></div>`;
 }
 
