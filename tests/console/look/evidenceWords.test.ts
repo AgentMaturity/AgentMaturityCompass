@@ -137,9 +137,11 @@ describe("the check of one record", () => {
 });
 
 test("a chain with no checked end cannot claim that every record is here", () => {
-  for (const end of ["not-checked", undefined]) {
-    expect(chainWords({ ...CHAIN, end }, 100, NOW).title).not.toContain("No record is missing");
+  for (const end of ["not-checked", "newer", undefined]) {
+    expect(chainWords({ ...CHAIN, end, newer: 3 }, 100, NOW).title).not.toContain("No record is missing");
   }
+  expect(chainWords({ ...CHAIN, end: "newer", newer: 3 }, 100, NOW)).toMatchObject({ state: "grey", title: "The chain of records fits.",
+    lines: ["AMC notes its end whenever a chat or a run ends. 3 records came after the last note.", "Last check today, 14:00."] });
 });
 
 test("folders distinguish same-minute files and only name readers and count papers when supplied", async () => {

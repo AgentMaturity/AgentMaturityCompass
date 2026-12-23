@@ -272,7 +272,7 @@ it("says that the end fits only when no record came after the noted one", async 
     for (const text of ["one", "two"]) ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", meta: { auditType: "EXAMPLE" }, payload: text, inline: true });
   } finally { ledger.close(); }
   wholeCheck();
-  expect((await data()).chain).toMatchObject({ ok: true, end: "not-checked", newer: 2 });
+  expect((await data()).chain).toMatchObject({ ok: true, end: "newer", newer: 2 });
   const db = openLedger(workspace);
   try {
     for (const name of db.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").pluck().all() as string[]) db.db.exec(`DROP TRIGGER "${name}"`);

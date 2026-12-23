@@ -12,8 +12,11 @@ export interface ChainCheck {
   ok: boolean | null;
   records: number;
   texts: "verified" | "not-read";
-  /** "fits" when the last record is the one that this computer noted, and no check saw more. Else records can be missing. */
-  end: "fits" | "not-checked";
+  /**
+   * "fits" when the last record is the one that this computer noted, and no check saw more. "newer" when records came after the
+   * noted one and all that a check saw are still there. Else records can be missing.
+   */
+  end: "fits" | "newer" | "not-checked";
   /** How many records came after the noted one, also when they are gone again. Null when there was no note to compare. */
   newer: number | null;
   keyPinned: boolean;
@@ -69,7 +72,7 @@ export function rememberCheck(workspace: string, input: {
     : ok === false ? "The check failed. Run amc verify in the workspace folder."
     : "AMC could not finish the check. Run amc verify in the workspace folder.");
   checks.set(key(workspace), { whole: input.whole, most, check: { checkedAt: Date.now(), records: input.records, texts: input.texts,
-    end: head?.position === most ? "fits" : "not-checked", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
+    end: head?.position === most ? "fits" : head && head.position + head.newer === most ? "newer" : "not-checked", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
 }
 
 interface StoreAnswer {

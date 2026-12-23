@@ -45,6 +45,8 @@ export function chainWords(chain, total, now = Date.now()) {
     lines: [chain.problem?.words ?? "Run amc verify in the workspace folder.", last], first: chain.problem?.recordId ?? null };
   if (chain.ok !== true) return { state: "grey", title: "AMC could not finish its check of the chain.",
     lines: [chain.problem?.words, last].filter(Boolean) };
+  if (chain.end === "newer") return { state: "grey", title: "The chain of records fits.", lines: [
+    `AMC notes its end whenever a chat or a run ends. ${count(chain.newer, "record")} came after the last note.`, last] };
   if (chain.end !== "fits") return { state: "grey", title: "AMC could not check the end of the chain.", lines: [last] };
   const later = total - chain.records;
   return { state: "whole", title: "No record is missing from the chain.", lines: [

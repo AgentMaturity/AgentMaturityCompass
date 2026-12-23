@@ -17,7 +17,7 @@ const nullableText = { type: ["string", "null"] };
 const marks = { enum: ["made", "said", "seen", "told", "checked"] };
 const kinds = { enum: ["chat", "decision", "action", "change", "other"] };
 const chain = { anyOf: [{ type: "null" }, object({ checkedAt: integer, ok: { type: ["boolean", "null"] }, records: integer,
-  texts: { enum: ["verified", "not-read"] }, end: { enum: ["fits", "not-checked"] }, newer: { type: ["integer", "null"] }, keyPinned: flag,
+  texts: { enum: ["verified", "not-read"] }, end: { enum: ["fits", "newer", "not-checked"] }, newer: { type: ["integer", "null"] }, keyPinned: flag,
   problem: { anyOf: [{ type: "null" }, object({ recordId: nullableText, words: text })] } })] };
 const record = object({ id: text, at: integer, type: text, kind: kinds, sentence: text, who: nullableText, agentId: nullableText,
   agentName: nullableText, strength: marks, fingerprint: text, signed: flag, also: { type: "array", items: text }, front: flag, activity: flag,
