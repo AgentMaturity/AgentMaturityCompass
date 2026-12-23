@@ -2519,7 +2519,8 @@ components:
         maxTokens:
           type: integer
           minimum: 1
-          maximum: 1024
+          maximum: 16384
+          description: The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model.
       oneOf:
         - required:
             - prompt
@@ -2548,7 +2549,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 32
+          maximum: 100
         prompt:
           type: string
           minLength: 1
@@ -2656,7 +2657,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 32
+          maximum: 100
     NativeTaskRelease:
       type: object
       additionalProperties: false
@@ -2666,7 +2667,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 32
+          maximum: 100
         intent:
           type: string
           description: Refuse if the task gained a session or no permission awaits retirement.
@@ -2682,7 +2683,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 32
+          maximum: 100
         text:
           type: string
           minLength: 1
@@ -2770,7 +2771,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 32
+          maximum: 100
       description: A new owner-scoped request ID for the child task, and the parent's current revision. The child
         keeps the parent's pinned provider, model, tools digest, checks and limits, with its own lease; it starts
         with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>.
@@ -4723,6 +4724,146 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+    A4CompanyKeys:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              enum:
+                - status
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+            - key
+          properties:
+            action:
+              enum:
+                - save
+            provider:
+              type: string
+              enum:
+                - anthropic
+                - openai
+                - gemini
+                - mistral
+                - deepseek
+                - xai
+                - groq
+                - openrouter
+                - together
+                - fireworks
+            key:
+              type: string
+              maxLength: 16384
+              description: Goes in and never comes out.
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+          properties:
+            action:
+              enum:
+                - test
+            provider:
+              type: string
+              enum:
+                - anthropic
+                - openai
+                - gemini
+                - mistral
+                - deepseek
+                - xai
+                - groq
+                - openrouter
+                - together
+                - fireworks
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+          properties:
+            action:
+              enum:
+                - models
+            provider:
+              type: string
+              enum:
+                - anthropic
+                - openai
+                - gemini
+                - mistral
+                - deepseek
+                - xai
+                - groq
+                - openrouter
+                - together
+                - fireworks
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+            - confirmed
+          properties:
+            action:
+              enum:
+                - remove
+            provider:
+              type: string
+              enum:
+                - anthropic
+                - openai
+                - gemini
+                - mistral
+                - deepseek
+                - xai
+                - groq
+                - openrouter
+                - together
+                - fireworks
+            confirmed:
+              enum:
+                - true
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+          properties:
+            action:
+              enum:
+                - begin
+            provider:
+              enum:
+                - openrouter
+            limitUsd:
+              type: integer
+              enum:
+                - 5
+                - 10
+                - 25
+                - 50
+              default: 10
+              description: The spending limit AMC asks OpenRouter for, in US dollars.
+            days:
+              type: integer
+              enum:
+                - 7
+                - 30
+                - 90
+              default: 90
+              description: The days after which the key ends.
     A4StationReview:
       type: object
       additionalProperties: false
@@ -14936,6 +15077,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/live:
+    get:
+      summary: Follow the words of an answer while it is written
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      description: "Server-sent events. idle {}: nothing is being written. words {turn, from, text}: a new piece of
+        the answer to message turn, after the first from characters; from 0 replaces everything. again {turn}:
+        the words so far do not count. held {turn}: more than 400 characters wait, because they may be part of a
+        secret; the next event ends that. end {turn, matches}: the answer is over, so read the task once. The
+        words are provisional; the task's record holds the answer. The stream stays open for the next message
+        and ends when the caller may no longer read the task."
+      responses:
+        "200":
+          description: The event stream; a comment line every 15 seconds keeps it open.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: A reviewed example or a background task does not show its answer word by word. Read the task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Too many open streams, or the task service is unavailable. Read the task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/options:
     get:
       summary: Inspect native task setup without executing a model or tool
@@ -16327,6 +16561,104 @@ paths:
                 $ref: "#/components/schemas/A4Error"
         "423":
           description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/keys:
+    post:
+      summary: See, save, test or remove the key of one AI company, list its models, or start a sign-in with OpenRouter
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4CompanyKeys"
+      responses:
+        "200":
+          description: Local owner only. The companies and whether a key is saved, a test result, the models, or the
+            page to open. No answer holds a key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "422":
+          description: "A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved,
+            and an older key stays."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so
+            that it opens."
           content:
             application/json:
               schema:
