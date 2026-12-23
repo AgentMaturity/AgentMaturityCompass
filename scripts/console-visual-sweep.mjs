@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Opens every Compass Console page (src/console/pages) in a running Studio at 1440 and 390 px wide, in the light and the
+// Opens every AMC page (src/console/pages) in a running Studio at 1440 and 390 px wide, in the light and the
 // dark theme, takes a screenshot of each, and fails on (a) a console error or page error, (b) anything drawn past the
 // window's right edge, or (c) an asset request that failed. A script for people checking the console's look,
 // not a gate check: it needs a running Studio and a person to sign in as. Run it from the repository root:
-//   npm run console:sweep -- --base http://127.0.0.1:3210 --user owner --password-file <file> [--out <folder>] [--pages home,a4]
+//   npm run console:sweep -- --base http://127.0.0.1:3212 --user owner --password-file <file> [--out <folder>] [--pages home,a4]
 // Errors before the sign-in (the sign-in page asks who is signed in and is told nobody) are not counted, nor are the
 // reads that answer 404 by design on a workspace with no data yet (EXPECTED_404). It never prints a password.
 import { createRequire } from "node:module";

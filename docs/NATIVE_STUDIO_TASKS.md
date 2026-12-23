@@ -1,14 +1,16 @@
 # Run native AMC tasks in Studio
 
-Open **Run a task** from the Compass Console menu or Home. Select an agent, check setup, choose a provider and enter a task. AMC runs the task through its own native model loop and records the conversation in its evidence ledger. No DSH or Pi installation is required.
+Use **Find** to open **Run a task** (`/console/native-tasks`). Under **Task settings**, enter the agent and choose **Check setup**. Choose an AI and the tools it may use. Enter the job and press **Run task**. Return under **Your tasks**. When finished, choose **Close and verify** to check the record. Read the answer separately for mistakes.
+
+For a terminal example, run `amc agent-loop run "Check the recording path." --provider stub --tools none`. For a conversation, open **Chat** or run `amc chat`.
 
 Choose **Stand-in model (canned replies)** to try the workflow without credentials or a provider charge. This exercises recording and task controls; it does not produce a real model answer. Demo sessions can use this mode with no tools. Sign in as an authorized operator to use a real provider or workspace tools.
 
 ## Connect a model
 
-Save the key of an AI company on the Studio host: use the masked `amc credentials set` prompt with its name, for example `ANTHROPIC_API_KEY`, or the server environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests a key with its company first; [Saved model keys](VAULT.md#saved-model-keys) has the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
+As the local owner, open **Connections**. Choose **Connect an AI**, or **Connect something** then **An AI**. Choose **Paste a key**. In the terminal on the same computer, `amc credentials set ANTHROPIC_API_KEY` prompts for a key without showing it. The server can also read its environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests a key with its company first; [Saved model keys](VAULT.md#saved-model-keys) has the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
 
-Select an AI company, and supply a model ID your account can access. Checking setup makes no provider request and does not prove that a credential works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
+Select an AI company, and supply a model ID your account can access. Checking setup makes no request to the company. A saved key may still fail. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
 
 The selected agent remains attached to the task after creation. Its tools and approvals do not follow later changes to Studio's default agent. Another user or agent cannot adopt the task by knowing its ID.
 
@@ -20,13 +22,13 @@ Workspace tools require valid signed configuration and an approval policy with a
 
 Under an active compiled plan whose `identity-binding` requires an agent lease (`L0-IDN-01`), Studio mints a signed lease for each workspace-tools runtime it starts or resumes, hands it to that runtime alone and revokes it when the runtime stops and at archive. Such a task does not start when the active plan does not verify or no lease can be minted, for example because the lease signing key is unavailable; the task shows the reason. See [compiled-plan enforcement](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/catalog/COMPILER.md#activation-and-enforcement).
 
-The browser cannot create grants, change budgets, load arbitrary plugins or install MCP servers. Native CLI and SDK configuration remain available to operators for those capabilities. See [native shell confinement](NATIVE_SANDBOX_UBUNTU.md) before enabling shell execution.
+**Run a task** cannot grant itself tools or raise limits. An owner can change the daily defaults in **House rules**, or use **Apply budgets** on [Budgets](BUDGETS.md). In **Connect something**, choose **A tool for agents** and then **Show the line for Terminal** after entering the details. Follow the [tool instructions](PLUGINS.md#connect-a-tool-or-message-channel) in the terminal. The page cannot install an MCP server. See [native shell confinement](NATIVE_SANDBOX_UBUNTU.md) before enabling shell execution.
 
 You can use a read-only workspace policy for repository review. The native runtime accepts a signed subset such as `fs.read`, `glob` and `grep` with matching `READ_ONLY` action classes; editing and shell tools need not be granted. **Check setup** shows the supported tools from the signed policy, and explicitly identifies a read-only subset. Studio still requires its configured approval quorum for each workspace tool call. To change an existing policy, review its entries and path restrictions on the host, then use `amc tools sign`; resetting all tool defaults is unnecessary.
 
 ### If Studio cannot end a temporary permission
 
-A task that uses workspace tools may need a temporary permission called a lease. If Studio says it could not revoke one, leave the task paused. Ask the workspace owner to check that AMC can read and update its signed list of revoked permissions. Closing the app alone does not prove the permission has ended.
+A task that uses workspace tools may need a temporary permission called a lease. If Studio says it could not revoke one, leave the task paused. Ask the workspace owner to check that AMC can read and update its signed list of revoked permissions. The permission may remain active after you close the app.
 
 After the owner restores access, refresh the task. Choose **Resume session** for an open task, or **Archive closed task** for a closed one. If the start stopped before Studio attached a session, choose **End temporary permission**. Studio checks the earlier permissions before it lets the task continue or finish archiving. It keeps their IDs in the signed task record so it can retry after a restart. A competing request to resume cannot take permission away from a running session.
 
@@ -60,7 +62,7 @@ Open **View check output** for the exact authenticated check-result payload. AMC
 | Refresh status | Reconciles the displayed state after a disconnected or uncertain request, without resubmitting it. |
 | Retry original submission | After a successful status refresh leaves admission unconfirmed, explicitly resends the original request and identity. Edited draft text is preserved for a later submission. |
 
-The activity view displays authenticated, committed updates. It does not show an answer word by word; an API client can, see [Live words of an answer](#live-words-of-an-answer). Task ending reasons and evidence verification are separate: recorded output does not prove task success, and workspace-key consistency is not an external trust anchor.
+The activity view displays authenticated, committed updates. It does not show an answer word by word; an API client can, see [Live words of an answer](#live-words-of-an-answer). Task ending reasons and evidence verification are separate: a recorded answer can be wrong, and workspace-key consistency is not an external trust anchor.
 
 If a request loses its response, keep the draft and refresh status. The browser retains its request ID and does not automatically submit a replacement. A conflicting request ID or stale revision produces a conflict response. After a Studio restart, eligible tasks appear released; resume explicitly before submitting a new turn. Uncertain prior admissions are flagged rather than replayed.
 
@@ -68,7 +70,7 @@ When a successful refresh still cannot confirm the request, **Retry original sub
 
 Retry stays bound to the original agent, workspace and sign-in. It cannot move a task into another account or acquire changed grants. The pending request lives only in the current page; no prompt or credential is saved to browser storage. Keep the page open while resolving an uncertain admission. Reloading discards its in-memory request and draft; first inspect your task list before making a replacement submission.
 
-A refused retry does not prove the original request failed. A sign-in, ownership, rate-limit or policy refusal can happen before Studio looks up the earlier admission. The page therefore keeps that request unconfirmed, preserves your draft and requires another successful refresh before an explicit retry. A failed setup refresh also leaves **Refresh status** available so a temporary outage cannot strand the pending request.
+The original request may have succeeded even if AMC refuses the retry. A sign-in, ownership, rate-limit or policy refusal can happen before Studio looks up the earlier admission. The page therefore keeps that request unconfirmed, preserves your draft and requires another successful refresh before an explicit retry. A failed setup refresh also leaves **Refresh status** available so a temporary outage cannot strand the pending request.
 
 Resume checks the signed native session and recorded ledger prefix even while Studio's unrelated gateway session is still open. It does not classify that incomplete archive as fully verified. Existing signatures, present seals, native identity and writer ownership remain admission requirements; complete cold verification remains a separate operation.
 

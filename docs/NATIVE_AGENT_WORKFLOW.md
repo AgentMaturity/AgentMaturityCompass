@@ -1,10 +1,14 @@
 # Your first native AMC workflow
 
-This workflow requires the current **1.2.0 source build**. Follow [the source installation](INSTALL.md#option-b-from-github-development) first; the published npm package and GitHub release are 1.1.1 and predate these native commands.
+For this checkout, follow [the source installation](INSTALL.md#option-b-from-github-development).
 
 AMC runs its own model loop with workspace tools, approval gates, sessions, context compaction and MCP connections. It does not need DSH, Pi or another agent runtime. Use this path to request an answer, work with explicitly permitted files, continue a recorded conversation and inspect its evidence. A first score is a baseline; it is not an agent task.
 
-For a browser workflow, open **Run a task** in Compass Console. It runs the same native AMC runtime with selected-agent ownership, bounded turns, cancellation, approval links and resumable sessions. See [Run native AMC tasks in Studio](NATIVE_STUDIO_TASKS.md) for setup, recovery and the browser's tool boundaries.
+For a conversation, open **Chat** and type a question. Choose **Only this chat** to leave folders out. Press **Send**. When **Recorded** appears below an answer, open it to inspect the record. In the terminal, use `amc chat --provider stub --tools none` for made-up replies.
+
+For an agent job, use **Find** to open **Run a task**. Open **Task settings**, check the agent and choose **Check setup**. Review access before **Run task**. Use **Your tasks** to return and **Close and verify** to check the record. See [Run native AMC tasks in Studio](NATIVE_STUDIO_TASKS.md).
+
+To watch another program, open **Connect something** in **Connections** or use **Find**. Choose **An agent I already have**, then **Claude Code** or **Codex**. Follow the [browser and terminal steps](PAIRING.md#watch-claude-code-or-codex). Watching records events from that program. It does not put the program in charge of Chat.
 
 Installed local exercises cover file editing, terminal chat and extensions, TypeScript/Python session lifecycle, and governed stdio/HTTP MCP calls with real approvals. They use scripted local providers; live-provider quality, broader platforms and human usability remain separate measurements. The corrected native Linux shell and Streamable HTTP MCP each have separate installed acceptance receipts.
 
@@ -107,7 +111,7 @@ child turn and in its printed resume command, so a home-only slash skill is not
 lost when the next process starts. Workspace skills still take precedence.
 
 Pass reference names with `--credential`, never secret values. Local metadata
-being present does not prove remote authentication, task correctness or verified
+being present does not establish remote authentication, task correctness or verified
 evidence; each remains a separate outcome.
 
 ### Reading session totals
@@ -137,7 +141,7 @@ resume must return the requested session; a fork must return a distinct child.
 Truncated or malformed output and unsupported driver states stop chat without an
 automatic retry or a guessed session ID. The previous known reference, when one
 exists, remains available for deliberate inspection and verified resume. This
-protocol check does not itself verify signatures or prove a task succeeded: a
+protocol check does not itself verify signatures or establish success. A
 valid failed or cancelled result retains its recorded outcome.
 
 Interactive approval also separates a signed decision from clean command
@@ -303,7 +307,7 @@ amc import ./session.v2.jsonl --agent default --dry-run --json
 
 Inspect the reported source hashes, semantic digest, failures, unknowns and losses. Apply the same source with `--expected-digest` set to the reviewed semantic digest. The importer preserves settled stream records, tool/cancel outcomes and lineage; inherited history is not counted as new child execution. It refuses unsupported required formats/events and malformed rows. Compressed Zstandard files and v0/v1 migration require an explicit supported export first.
 
-Imports remain `SELF_REPORTED` and `NOT_EVALUATED`. `amc imports show IMPORT_ID` lists normalized artifacts and portable profile paths. The [External Evidence Profile](EXTERNAL_EVIDENCE_PROFILE.md) explains standalone verification with `amc imports verify-profile profile.json --original original.jsonl --json`, independent digests and admitted authority keys; an unsigned profile names no signer, so that command exits 1 for it even when its digests check out. A valid portable file does not prove its source task ran or succeeded, and the profile's availability does not establish industry adoption.
+Imports remain `SELF_REPORTED` and `NOT_EVALUATED`. `amc imports show IMPORT_ID` lists normalized artifacts and portable profile paths. The [External Evidence Profile](EXTERNAL_EVIDENCE_PROFILE.md) explains standalone verification with `amc imports verify-profile profile.json --original original.jsonl --json`, independent digests and admitted authority keys; an unsigned profile names no signer, so that command exits 1 for it even when its digests check out. A valid portable file does not establish its source task ran or succeeded, and the profile's availability does not establish industry adoption.
 
 ## Source entry points for Graphify
 
@@ -311,12 +315,12 @@ Use the [Code Graph guide](CODE_GRAPH.md) for extraction and queries. The follow
 
 | Workflow | Start reading here | Follow into |
 |---|---|---|
-| First-use inspection and credential metadata | `src/setup/nativeFirstUseGuide.ts` — `inspectNativeFirstUse` | `src/credentials/localCredentialsService.ts`; `src/cli-credentials-commands.ts` |
+| First-use inspection and credential metadata | `src/setup/nativeFirstUseGuide.ts`, `inspectNativeFirstUse` | `src/credentials/localCredentialsService.ts`; `src/cli-credentials-commands.ts` |
 | Interactive and single-turn execution | `src/setup/nativeInteractiveSession.ts`; `src/setup/nativeChatProfile.ts`; `src/cli-agent-commands.ts` | `src/kernel/agentLoopRunner.ts`; packaged runtime seam `src/kernel/amcRuntime.ts` |
 | Session ownership and cold verification | `src/session/sessionOwnership.ts`; `src/agent/runReport.ts` | `src/ledger/ledgerSessionTransactions.ts`; `src/session/sessionService.ts` |
 | Native context compaction | `src/cli-session-compaction-commands.ts`; `src/session/sessionCompactionWorkflow.ts`; automatic: `src/agent/compaction/autoCompact.ts` | `src/session/sessionService.ts`; `src/session/surfaceCompaction.ts`; `src/session/surfaceCompactionValidation.ts` |
 | Governed workspace/MCP calls | `src/agent/agentToolset.ts`; `src/setup/nativeMcpConfig.ts` | `src/mcp/nativeMcpClient.ts`; `src/mcp/nativeMcpHttpTransport.ts`; the recorder binder in `src/cli-agent-commands.ts` |
-| Application-owned native runtime | `src/sdk/nativeAgentClient.ts` — `AMCNativeClient` | `src/acp/acpCli.ts`; `src/acp/acpStdioMain.ts`; `src/acp/acpAgentServer.ts` |
+| Application-owned native runtime | `src/sdk/nativeAgentClient.ts`, `AMCNativeClient` | `src/acp/acpCli.ts`; `src/acp/acpStdioMain.ts`; `src/acp/acpAgentServer.ts` |
 | Signed native text/command extensions | `src/cli-native-extension-commands.ts`; `src/extensions/nativeExtensionRuntime.ts` | `src/extensions/nativeExtensionStore.ts`; `src/prompt/context/contextHost.ts` |
 | DSH process capture | `src/adapters/deepseekHarnessLaunch.ts`; `src/adapters/builtins/deepseekHarness.ts` | `src/adapters/adapterRunner.ts`; gateway and ledger capture paths |
 | Imported and portable history | `src/importers/dshSessionImport.ts`; `src/importers/neutralImporter.ts` | `src/importers/externalEvidenceExport.ts`; `src/standard/externalEvidenceFiles.ts` |

@@ -50,7 +50,9 @@ Attributes on every point: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen
 
 ### Exit flush
 
-Short commands (`amc agent-loop run`, `amc agent-loop chat`, `amc eval suite run`) flush buffered telemetry after their action with a 2 s budget (`flushSharedObservabilityExporter`), and `session/close` or `session/release` triggers a flush of its own. A flush that finds another in flight waits for it within its own budget, then sends what was buffered since under its own timeout; it never adopts the earlier flush as its own result, so rows written after `session/close` (an eval run's audit row, say) still go out. What the budget cannot send is counted. A flush still in flight when the budget ends (a `session/close` flush retrying a down collector) keeps the process alive until its own timeout and retries settle anyway, so the exit flush waits for it too; the count is then final, and the exit flush writes it as a `TELEMETRY_DROPPED` row before the process ends (no later action would). Before this build, a short run buffered its rows and lost them at exit without counting the loss.
+When a command finishes, AMC tries to send any buffered telemetry if export is on. This includes `amc chat`, its longer form `amc agent-loop chat`, `amc agent-loop run "<prompt>"` and `amc eval suite run <suite>`. Closing or releasing a session also triggers a send.
+
+The final send has a two-second budget and no retries. AMC waits for earlier sends to finish, so exit can take longer. If items were dropped, AMC tries to write the count in a `TELEMETRY_DROPPED` row in the existing workspace ledger. If the count remains unwritten, look for a warning on standard error.
 
 ### Limits
 

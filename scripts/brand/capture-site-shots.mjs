@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Re-takes the Compass Console pictures on the website (website/img/*.webp: three on the home page, which website/a4.html
+// Re-takes the AMC screenshots on the website (website/img/*.webp: three on the home page, which website/a4.html
 // also shows, and one more on a4.html) from a running Studio, so they can be refreshed whenever the console changes.
 //
 // Needs a scratch workspace with exactly one person in it (an owner) and no agent project yet: the home card shows
@@ -7,7 +7,7 @@
 // offered only while one person can sign in. Start one in an empty folder with its own HOME, for example:
 //   amc up --no-baseline --no-open && amc user init --username owner --password-file <file>
 // then run, from the repository root:
-//   npm run capture:site-shots -- --base http://127.0.0.1:3210 --user owner --password-file <file> [--out website/img]
+//   npm run capture:site-shots -- --base http://127.0.0.1:3212 --user owner --password-file <file> [--out website/img]
 // It signs in, captures Home's "Build an agent for your industry" card with a pack chosen (a4-start.webp), starts a
 // practice project from it as a person would and captures that project's "What to do now" panel (a4-project.webp), then
 // captures Home with the project under way (console-home.webp), then adds a second person and captures a pack project

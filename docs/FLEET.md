@@ -77,8 +77,7 @@ For each agent the inventory shows:
 - **Still needs**: what the agent lacks from the fleet minimum: an owner, a budget, verified control and a qualified
   runtime release. This is a list for you to act on; nothing is blocked because of it.
 
-The Compass Console shows the same table on the **Fleet** page, with **Download as CSV** and **Download as JSON**
-buttons. Studio answers `GET /api/v1/fleet/inventory` (add `?format=csv` for the spreadsheet file, `?window=7d` for
+Open **Agents** (`/console/fleet`) and find **Inventory and shared work**. Choose **Download as CSV** or **Download as JSON**. Choose **Pro** behind your picture to see the table. Studio answers `GET /api/v1/fleet/inventory` (add `?format=csv` for the spreadsheet file, `?window=7d` for
 another cost window). Reading the inventory writes nothing.
 
 Use `GET /api/v1/fleet/inventory?light=1` for JSON without costs. Both forms include the agent's job, the most
@@ -124,12 +123,17 @@ AMC refuses a name that is not a plain agent id (1 to 64 lower-case letters, dig
 
 ## Freeze an agent now
 
+1. Sign in as an owner. Open **Agents** and choose the registered agent. On **My agent**, press **Stop it**. Picking a reason stops changes immediately. To write your own reason, enter it and press **Stop it** again. Leave private details out.
+2. Check the agent's records. Reading stays available. An action already running may finish. Other agents can keep working.
+3. To resume, choose **Let it work again**. Review every stop listed, fill in **What did you find?** and press **Let it work again**. This can lift several incidents, including drift stops. Check the result. A separate workspace stop still applies.
+
+For a single incident, use the terminal commands below.
+
 ```bash
 amc fleet status --freeze support-bot --reason "Sent refunds it should not have"
 ```
 
-The console's Fleet page has a **Freeze now** button (it asks why), and Studio answers `POST /api/v1/fleet/freeze`
-with `{"agentId": "...", "reason": "..."}`. The route takes a signed-in OWNER, like every other fleet change.
+The owner sends `POST /api/v1/fleet/freeze` with `{"agentId": "...", "reason": "..."}`. To lift one incident, send `POST /api/v1/fleet/freeze/lift` with the same fields and `incidentId`.
 
 A freeze writes a signed freeze incident and a signed audit row (`FLEET_AGENT_FROZEN`) that names who froze which
 agent and why. Every action above read-only is then refused for that agent until a person lifts the freeze:
@@ -143,8 +147,9 @@ native agent's tools and hooks in control mode). An agent that calls a model or 
 
 Lifting a freeze needs a person. Every way of lifting one (`amc freeze lift`, the SDK, Studio's lift routes) is
 refused in a process that carries an agent marker (for example one started by Claude Code, Codex, Gemini CLI or pi)
-and in a workspace in agent mode, and Studio's lift routes also need an OWNER session, never an agent's lease. Run
-`amc freeze lift` yourself, in your own terminal.
+and in a workspace in agent mode, and Studio's lift routes also need an OWNER session, never an agent's lease. Use your own account to lift a stop.
+
+If a workspace stop is active, review it first. **Stop every agent** opens a different page (`/console/stop-all`). An owner gives a reason and presses **Stop every agent** there. A full stop blocks new actions and AI questions through AMC, including chats. Close programs AMC only watches where they run. To lift workspace stops, review the reports, enter what you found and choose **Open work again**. Check individual stops separately.
 
 If AMC cannot read its records, the inventory says cost and last seen are **not known** (for each agent and each
 owner) rather than showing zero or "never".

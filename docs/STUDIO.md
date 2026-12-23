@@ -40,9 +40,9 @@ Token file:
 
 For a new integration, use `POST /approvals/requests/{id}/decide` with a reviewer’s explicit `decision` of `APPROVE_SIMULATE`, `APPROVE_EXECUTE` or `DENY`. The older `POST /approvals/{id}/approve` path also accepts an explicit `mode` of `SIMULATE` or `EXECUTE`. A signed-in reviewer who sends neither choice gets HTTP 400. A reason alone cannot grant permission. Review the exact request and supply its digest when signing. See [electronic signatures](ELECTRONIC_SIGNATURES.md).
 
-The first `amc up` creates the token file: mode 0600, 64 hexadecimal characters. AMC replaces a file that holds anything else (and says so on stderr), and never prints the token. `amc studio ping` and SDK clients send it as `x-amc-admin-token`; on A4 routes it reads only. `amc doctor` checks the file's mode and shape (`studio-admin-token`). To rotate it: `amc down`, delete the file, `amc up`. Every client holding the old value stops working at once.
+The first `amc up` creates the token file: mode 0600, 64 hexadecimal characters. AMC replaces a file that holds anything else (and says so on stderr), and never prints the token. `amc studio ping` and SDK clients send it as `x-amc-admin-token`; on A4 routes it reads only. `amc doctor` checks the file's mode and shape (`studio-admin-token`). The token expires after one hour. Run `amc studio rotate-admin-token` in the workspace to replace it immediately. The old value stops working.
 
-Header required for protected endpoints:
+For protected endpoints that accept the admin token, send it in this header.
 - `x-amc-admin-token: <token>`
 
 API surface boundaries:
@@ -63,9 +63,13 @@ amc studio ping
 
 ## Typical Workflow
 
+Replace `<agentId>` with your agent's name and `node agent.js` with its start command. The adapter issues a lease. AMC can observe model requests that reach its gateway. Run the assessment after the program finishes.
+
 ```bash
 amc up
 amc connect --agent <agentId>
-amc supervise --agent <agentId> --route http://127.0.0.1:3210/openai -- <cmd...>
-amc run --agent <agentId> --window 14d
+amc adapters run --agent <agentId> --adapter generic-cli -- node agent.js
+amc --agent <agentId> run --window 14d
 ```
+
+For older scripts, put the agent before the command. For example, `amc --agent <agentId> supervise --route http://127.0.0.1:3210/openai -- node agent.js` sets the program's base address. This example assumes the default gateway and a client that adds `/v1/chat/completions`. Use the gateway address and route from `amc connect --agent <agentId>`. The browser usually uses port 3212. The deprecated `supervise` command issues no lease and alone cannot give you `OBSERVED` evidence.

@@ -15,9 +15,13 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
   - verifies manifest signature
   - verifies encrypted payload hash
   - verifies decrypted file hashes
-- Backup passphrase is read from:
-  - `AMC_BACKUP_PASSPHRASE_FILE`, or
-  - interactive prompt (CLI only).
+- For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. There is no password prompt. Use the same password to make, check and restore the copy.
+
+## Find the backup instructions
+
+Sign in with a named account. Open **Preferences** (`/console/settings`) and find **Copies**. Owners and operators can see when AMC last found a copy among the last 500 seals. **How to make a copy** shows commands to run in a terminal on the computer running AMC. The page cannot create, check or restore the file. A local chat without a named sign-in has no **Copies** section.
+
+Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 
 ## Scheduled recovery copies
 
@@ -67,7 +71,7 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 - Use an initialized operator workspace outside the restore target and on the same filesystem. Restore stages there and records scratch deletion decisions in its ledger under evidence and blob holds. A gate or verification refusal does not publish the staged copy. Over an existing workspace, replaced entries (normally `.amc`) are kept in `<target>/.amc-pre-restore-*`; handle those entries under the workspace's retention and legal-hold rules.
 - After restore, AMC runs ops/transparency verification checks.
 - Before replacing a folder, AMC compares the records in the backup with the evidence history this machine remembers at the destination. If the ledger check fails, an existing destination stays intact, even with `--force`. Protected restores also refuse to publish a failed ledger to an empty path.
-- A valid signature on the backup proves who signed that archive. The original workspace may have newer records, including audit entries written while creating the backup. On an ordinary restore to a missing folder, a failed ledger check leaves an untrusted copy with `.amc/RESTORE_WARNING.txt`. The command exits 1 by default. Keep the copy offline and preserve the original, the backup and the verification report for the owner. Never reset this machine's history to make a backup pass.
+- A valid signature ties the archive to the signing key. The original workspace may have newer records, including audit entries written while creating the backup. On an ordinary restore to a missing folder, a failed ledger check leaves an untrusted copy with `.amc/RESTORE_WARNING.txt`. The command exits 1 by default. Keep the copy offline and preserve the original, the backup and the verification report for the owner. Never reset this machine's history to make a backup pass.
 - A restore checks its copy under the workspace id of the restore target's real path. That id is the name of the folder after the last `workspaces` segment of the path when that name is a valid workspace id (2 to 63 lowercase letters, digits or hyphens, starting with a letter or digit), and the default id `default` otherwise.
 - `amc backup verify` resolves the original folder passed to `--checkpoint-workspace`, including relative paths and links. It checks the workspace ID at the resolved path. If a key revocation list is present but its workspace ID cannot be read, recovery verification stops. Keep the original backup intact and try a verified copy. A matching ID alone cannot establish trust.
 

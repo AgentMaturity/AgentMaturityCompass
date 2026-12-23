@@ -10,7 +10,7 @@ The local starter compares each agent’s own full scores. It records a signed i
 
 The starter sets no delivery channels. It does not change vault secrets, automatically pause actions, check separate assurance packs, set a minimum trace correlation, start a recurring monitor or lift an existing pause. Existing controls still apply. The check can miss important changes. Choose tools, tests, technical limits and human review for the specific job before using live data.
 
-Choose **Check for drift now** after two full scores. Read the incident and the independent pause status. A pause applies only to operations routed through the relevant AMC controls. See [Fleet](FLEET.md) for how to review and lift a pause.
+Choose **Check for drift now** after two full scores. Read the incident and the independent pause status. A pause applies only to operations routed through the relevant AMC controls. The Drift page cannot lift a pause. As an owner, open **Agents**, choose the agent and press **Let it work again**. Check all listed stops, enter what you found and confirm only if you intend to lift them all. To lift one incident, use the terminal command below. See [Fleet](FLEET.md#freeze-an-agent-now) for separate workspace stops.
 
 ### What the owner signs
 
@@ -44,7 +44,7 @@ amc drift check --agent <id> --against observed --window 7d
 amc drift report --agent <id> --out .amc/agents/<id>/reports/drift.md
 
 amc freeze status --agent <id>
-amc freeze lift --agent <id> --incident <incidentId>
+amc freeze lift --agent <id> --incident <incidentId> --reason "<what you checked>"
 ```
 
 ## Read a score comparison
@@ -80,7 +80,7 @@ through the AMC gateway, tool calls the hooks decided, and tool outcomes the hoo
 
 A note says what changed in the numbers and which recorded rows it rests on. It does not say why, and it does not say
 whether the agent is safe or working. Exit code 3 means there were no rows to compare. The same counts and rates, for
-the last 24 hours, are on the Live runs page of the Compass Console (`GET /api/v1/runtime/tool-rates`).
+the last 24 hours, are on the **Live runs** page in AMC (`GET /api/v1/runtime/tool-rates`).
 
 When an agent recorded more rows in the window than AMC reads at once (200,000), the newest rows are counted and the
 output and the console say that only part was read.

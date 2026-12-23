@@ -9,6 +9,18 @@ AMC approvals are signed, quorum-aware human authorization for high-impact actio
 
 The CLI, Dashboard, diagnostics, and Studio all read this chain. There is no separate notification authority or second approval store.
 
+## Review a request in AMC
+
+Open **Approvals** and choose **For you**. Open a request and read the exact action, the agent and who asked. For a tool call, choose **Yes, approve** or **No**. Add your reason and choose **Record decision**. If the action needs a signature, use **Sign to decide** and check the statement before signing. In **Pro**, **Dry run only** cannot authorize a real action. Check **Decided** for your answer. Other reviewers may still need to act.
+
+In a terminal, start with `amc approvals list --agent <agentId> --status pending`. Follow the [CLI steps](#cli) to inspect the request and sign in as the reviewer.
+
+### Choose who can decide
+
+An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
+
+Choose **See who decides what** to open **People and roles**. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](PAIRING.md#people-and-programs).
+
 ## Flow
 
 1. An agent creates a ToolHub intent.
@@ -98,8 +110,7 @@ verified the reviewer pass `"authenticated"`: the CLI's session-token path (and 
 prompts, ACP, and the TypeScript and Python SDKs' `approve`), Studio's decision routes (the signed-in session and its
 live roles), and the audit evidence approval in Studio and in the CLI. The Studio admin token cannot approve: it names no
 person, so Studio answers 403 to its approving decisions on every route, before anything is written, and it can only deny.
-Sign in as a user with the needed role instead; on a workspace with no user yet, create the owner account with
-`amc user init --username <you>`. `amc audit request approve
+Sign in as a user with the needed role instead; on a workspace with no user yet, run `amc account` for the first local account. For manual setup, use `amc user init --username <you>`. `amc audit request approve
 <requestId> --session-token-file <file>` records the signed-in OWNER's decision, and `amc audit request create
 --session-token-file <file>` makes the signed-in AUDITOR the requester, who can never approve that request. Both refuse to
 run without a session token file and refuse a `--actor` or `--requester` that names anyone but the signed-in user.
@@ -209,7 +220,7 @@ merely because instructions were printed. Ctrl-C cancels the waiting native turn
 
 The list command searches only a case-insensitive stable request-ID fragment. It filters status, action class, approval risk tier, effective mode, inclusive RFC3339 or epoch-millisecond creation bounds, deterministic order, and a 1-200 row limit. It does not search tool names, raw arguments, intent or work-order IDs, reviewer identities, decision reasons, commands, MCP servers, prompts, payloads, credentials, Vault references, tokens, absolute paths, or destination URLs. `show` is the explicit authenticated local detail command for an approver who needs to inspect signed request context.
 
-Every list result is the same schema-versioned projection used by Studio and `GET /approvals/requests`. It reports normalized filters, aggregate inventory counts, total matches, returned rows, truncation, and generic integrity reason codes. The result says `derivedView: true`, `recorded: false`, and `proofEligible: false`: it is not a new activity record and does not prove that an approved action executed.
+Every list result is the same schema-versioned projection used by Studio and `GET /approvals/requests`. It reports normalized filters, aggregate inventory counts, total matches, returned rows, truncation, and generic integrity reason codes. The result says `derivedView: true`, `recorded: false`, and `proofEligible: false`: it is not a new activity record and cannot tell you whether the approved action ran.
 
 Before filtering, AMC audits every canonical request, decision, consumption record, and detached signature. Invalid signatures, malformed artifacts, filename or agent binding failures, unknown request references, duplicate bindings, or detached signatures without their artifact fail closed with an empty result. A narrow filter cannot hide corrupt activity and then imply a complete history. Current policy/context drift remains visible on each historical row, but does not rewrite the integrity of the signed historical inventory.
 
@@ -244,6 +255,8 @@ Decision values are `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY`. Unknown va
 If AMC cannot show a recorded call in full, Studio refuses both kinds of approval from a browser session with HTTP 409 and `APPROVAL_CALL_INCOMPLETE`. You can still say no. To inspect the request in a terminal, run `amc approvals show <requestId> --agent <agentId>`. The command does not reveal withheld arguments.
 
 ## Lifecycle Delivery
+
+To tell reviewers in Teams, sign in as the owner on the computer running AMC. Open **Connections**, then **Messages to people**. Under **Add a Teams channel**, enter the private workflow address and a name. Choose events and press **Show me what changes**. Check the destination and choose **Save this channel**. Use **Send a test message** on an enabled channel and check Teams. People decide in AMC. For terminal setup, use the steps below.
 
 Run `amc integrations init`, store channel credentials in Vault, configure routing in `.amc/integrations.yaml`, sign the edited file with `amc integrations sign` (owner mode; `init` rewrites the template), then verify with:
 

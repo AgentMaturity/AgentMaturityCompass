@@ -2,6 +2,12 @@
 
 AMC budgets control model requests and tool execution per agent using signed policy and verified usage evidence. AMC's native runtime reserves a request or tool slot before dispatch, including across concurrent SQLite-backed sessions.
 
+## Change a limit in AMC
+
+As an owner, open your picture and choose **House rules**. Press a daily number for questions to an AI, small changes or bigger changes. Check the limits first. Choosing a preset saves and signs the whole file immediately. To enter your own number, use **Another number**, then **Save limit**. **Put it back** restores the previous value when offered. Agents with their own limits keep them.
+
+For one agent, open **Budgets** with **Find**. Check the agent name. Edit the fields or open **Edit as JSON**. Review the full file before you choose **Apply budgets**. The page shows limits only. Run `amc budgets status --agent <id>` for usage. After a manual file edit, review it and run `amc budgets sign`.
+
 ## Config
 
 File:
@@ -64,7 +70,7 @@ Admission uses integer trillionths of USD, rounding exposure upward and availabl
 | Field | Meaning |
 | --- | --- |
 | `llmRequests` | Dispatched or reserved requests in the reporting window |
-| `llmPreparedRequests` | Prepared request records, which alone do not prove dispatch |
+| `llmPreparedRequests` | Prepared request records, which alone cannot tell you whether AMC sent the request |
 | `llmTokens`, `llmCostUsd` | Known usage subtotals |
 | `unknownLlmTokenRequests`, `unknownLlmCostRequests` | Requests with incomplete token or price coverage |
 | `llmTokenUsageComplete`, `llmCostUsageComplete` | Whether the corresponding subtotal covers all counted requests |

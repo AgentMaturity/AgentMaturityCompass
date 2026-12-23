@@ -1,29 +1,49 @@
-# Compass Console
-
-Start with a fictional task. You can try AMC without an AI account or API key.
-
-**If you have the local Mac preview**, open **AMC Preview** to start a chat. For this guided task, choose **Keep my work** and then **Make an account**. Follow [the Mac setup steps](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview) to protect your account. Choose **Built into this Mac app** for an on-device reply when available. **Sample reply** repeats the input so you can see what AMC records.
-
-**If someone set up AMC for you**, use the address your operator gave you. Sign in with your workspace account. This is separate from your model provider account.
+# AMC in your browser
 
 ## Start
 
-**If you installed the command line package**, run these commands in your workspace.
+Type `amc` in your terminal to open Chat. From home, AMC usually saves work in `~/AMC`. Try a fictional question first. To keep your work under your name, run `amc account` in the same workspace. Open the private link, choose a name and password, then press **Go on**.
 
-```bash
-amc up
-amc status
-```
+In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), choose **Keep my work**, then **Make an account**. If a team set up AMC, use its address and your workspace sign-in.
 
-Open the console address AMC prints. It listens on your computer by default and tries the last port, then 3212, then a free port. You can also run `amc dashboard open`. The [offline report](DASHBOARD.md) is available separately.
+## Six places
 
-On **Home**, choose **See an agent at work** for a sample task. An owner or operator can choose **Give an agent a job** to write instructions and set limits. Open **More** and choose **Check my agent** to see the selected agent or **How AMC works** for a short tour.
+| Open | What to do there |
+| --- | --- |
+| **Home** | See what needs you. Choose **See an agent at work** for a sample or **Give an agent a job** to start a project. **More** holds **Check my agent**, **Watch an agent I already use** and **How AMC works**. |
+| **Chat** | Ask an AI. Check where your words go before you send. Select **Recorded** under an answer to open its record. |
+| **Agents** | Open one agent to see its job, rules, latest work and score. |
+| **Approvals** | Start in **For you**. Read the action before you answer. Find earlier answers in **Decided**. |
+| **Evidence** | Find a record and check who reported it. An owner can **Make a case file**. |
+| **Connections** | Choose an AI, [watch Claude Code or Codex](PAIRING.md#watch-claude-code-or-codex), set up tools or send notices to Teams. |
 
-On Home, open **More** and choose **Watch an agent I already use** for the terminal commands and follow [Connect](CONNECT.md). Check which actions pass through AMC before relying on its controls.
+## Your picture and settings
+
+Choose **You and your settings** beside **Find**. Under **Look**, choose **Light**, **Dark** or **Auto** to follow your computer. Under **Detail**, **Simple** shows the basics. **Pro** adds tables, files and commands.
+
+The menu shows your name, roles and workspace. Open **Your profile**, **People and roles**, **House rules**, **Preferences** or **All tools**. Choose **Sign out** when you finish.
+
+## Stop work
+
+- In Chat, **Stop** asks AMC to end the current answer.
+- For one registered agent, an owner opens **Agents**, chooses the agent and presses **Stop it**. Picking a reason stops changes immediately. Reading can continue. Review the stops before choosing **Let it work again**.
+- For the workspace, an owner opens the picture menu and chooses **Stop every agent**. Give a reason and press **Stop every agent** on that page. This also stops new chat requests. **Open work again** leaves individual stops in place.
+
+An action already running may finish. Close programs AMC only watches where they run. [Check what stopped](FLEET.md#freeze-an-agent-now).
+
+## Keyboard
+
+Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
+
+In Chat, **Enter** sends and **Shift+Enter** starts a line. On **Run a task**, **Enter** starts a line and **Command+Enter** or **Ctrl+Enter** sends.
+
+## Reference
+
+In a workspace, `amc up` starts AMC and prints the address. Use `amc status` to check it and `amc down` to stop it. To open Home, use `amc dashboard open`. The [offline report](DASHBOARD.md) is separate.
 
 ## Accounts
 
-In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC.
+If `~/AMC` holds other work, AMC uses `~/AMC-workspace` when you start from home. In an empty folder it starts there. You can start a local chat without an account.
 
 `amc up` prints a private link for chat. It works once for ten minutes. Opening it leaves an existing full sign-in in place. A chat session lasts up to eight hours. A new chat link or restarting Studio ends the previous chat session. Before you create an account you can connect an AI. Only the same session can replace or remove a key it saved. For other saved keys, sign in as an owner.
 
@@ -40,7 +60,7 @@ amc user password <name> --spare-code
 
 Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. If you do not know it any more, read [Forgot your password?](#forgot-your-password). To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
 
-For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. `--spare-code` has no unattended form: a person types the code. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
+For unattended use, open the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. `--spare-code` has no unattended form: a person types the code. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot verify these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
 
 ### Names and sign-ins
 
@@ -49,6 +69,8 @@ An owner can include your full name when adding your account. If it is blank, yo
 When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start and expiry time. The one you are using has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in. Send `{"everywhere":true}` to end the others and stay signed in here. This leaves separate company dashboard sign-ins and API keys in place.
 
 ### Change a house rule
+
+Open **House rules** from your picture. Press a daily number to change [limits](BUDGETS.md). Under **Who must say yes**, select an action, choose **Preview change** and review the differences before **Save this rule**. **See who decides what** opens [People and roles](PAIRING.md#people-and-programs).
 
 Read `GET /api/v1/console/house-rules` to check which files AMC could verify. When saving limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`. If someone else saved first, open the limits again and review their changes before editing.
 
@@ -75,7 +97,7 @@ For an owner at a terminal, `amc approvals login` and `amc user password` prompt
 
 Clients using the HTTP API must handle `202` with `check: true`. The temporary `amc_owner_check` cookie only completes sign-in. On the same origin, GET `/auth/owner-check` and follow its `link`, `enroll` or `code` step. POST a JSON object there with `ownerSetup`, `oneTimeCode` or `recoveryCode` as appropriate. Treat the pairing response and all cookies as secrets. An enrolled owner can submit a fresh `oneTimeCode` with the original username and password. The host portfolio uses `/host/api/owner-check` and an individual hosted workspace uses `/w/<id>/auth/owner-check`. Each challenge works only on the route that started it. Use HTTPS for remote access.
 
-Authenticator codes help when a password leaks. They can still be phished. An administrator who controls local storage, the process and the signing keys can change the trust boundary. Separate those privileges in production. A signature alone cannot prove who held a device.
+Authenticator codes help when a password leaks. They can still be phished. An administrator who controls local storage, the process and the signing keys can change the trust boundary. Separate those privileges in production. A signature alone cannot tell you who held a device.
 
 ### Forgot your password?
 
@@ -127,7 +149,7 @@ These names and controls are for a local workspace. What you can change depends 
   - Another AI can go on in the middle of a chat. AMC asks first when a chat that stayed on this computer would go to a company.
   - **Only this chat** gives the AI this chat and no folder. **A folder** lets it work in the folder `workspace` under your action policy.
   - **Delete this chat** says what AMC keeps. An older Studio can only take a chat out of the list, and its words stay in the record.
-- **Sign in** opens the **Welcome back.** page. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
+- **Sign in** opens the **Welcome back.** page. Use your workspace account here. For LAN access, see [Pair another device](PAIRING.md#lan-mode).
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.
 - **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **What it did** shows the last 24 hours. AMC’s own notes stay in Evidence and do not change the last contact time. **All agents** opens the list. Choose **Pro** for downloads and shared work.
@@ -137,8 +159,8 @@ These names and controls are for a local workspace. What you can change depends 
 - **Governor** lists **What the agent may do here** under the current action policy. Use **Show the reasons** to understand which actions can run, need approval, allow a dry run or are blocked.
 - **Tools (ToolHub)** lists allowed tools and pending intents. A pending intent is a proposed action.
 - **Approvals** opens **For you**. **You asked** shows your requests. Choose **See what you decided** to open **Decided**. Use **Search and filter** to find requests for one agent. Inspect the whole call before approving. If Studio cannot show it safely, follow the request’s terminal instructions. Project approvals follow that project’s rules.
-- **Evidence** shows your case files and the records of a day. Choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
-- **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. Get qualified advice about your own obligations before relying on a pack.
+- **Evidence** shows your case files and the records of a day. An owner can choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
+- **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. The legal content is experimental. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
 - **Your profile** shows your roles and **How you sign in**. Choose **End it** beside a sign-in or **End all the others** to keep this window. You can set your name for signatures once. **Connect an AI** opens Connections.
 - **House rules** shows the saved daily limits. **See rule sets** compares a set before an owner replaces rules. **See who decides what** opens People and roles. AMC shows limits from a signed file. Under **Who must say yes**, an owner can preview a rule and confirm each warning before saving it.
@@ -154,7 +176,7 @@ These names and controls are for a local workspace. What you can change depends 
 
 ## Role restrictions
 
-Studio greys out write actions that require another role. Run a task, Build pack, Run compare and Refresh binder cache require an operator or owner. Publishing benchmarks requires an owner. To prepare or export a case file in Studio, sign in as an owner directly on the computer running AMC. Building a review packet requires an auditor or owner. The server checks the current role again on every request.
+AMC hides or disables actions your role cannot take. Run a task, Build pack, Run compare and Refresh binder cache require an operator or owner. Publishing benchmarks requires an owner. An operator can refresh the working copy of a case file. Saving or requesting an outside copy requires an owner signed in directly on the computer running AMC. Building a review packet requires an auditor or owner. The server checks the current role again on every request.
 
 Viewers can still read the unsigned Monitoring report, refresh a binder view and filter the approvals inbox. If Studio refuses a first task submission for lack of a role, the draft stays in place. A refused retry cannot settle an earlier submission whose response was lost. Refresh status to check that submission.
 
@@ -163,6 +185,12 @@ Viewers can still read the unsigned Monitoring report, refresh a binder view and
 A case file holds the results that one reader needs, and a fingerprint of every record behind them. Read **Missing** for records AMC could not check, unavailable references and papers someone left out. The file includes the required report, even when a separate paper about the same subject is omitted. Removing a paper cannot remove a required result. A blank score means unknown.
 
 ### Prepare and save
+
+Sign in as an owner on the computer running AMC. On **Evidence**, choose **Make a case file**. On **Case file** (`/console/auditBinder`), select an agent or the whole workspace. Choose **Look at it first**. Check the names, results and missing records. Tick **I read what goes out**. Choose **Make the file** for a local copy or **Ask to send it outside** to request review.
+
+AMC reads the records again when it makes the file. Review the saved copy before sharing it. **Check it again** checks its seal. To create a local copy from the terminal, use `amc audit binder create --scope workspace --out case.amcaudit`.
+
+### Save the exact preview through the API
 
 Use the Studio API on the computer running AMC. Both requests need the signed-in owner's session cookie, the matching Origin and the session's `x-amc-native-csrf` header. Use the console's `apiPost` helper for these requests.
 
@@ -194,6 +222,8 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 - The pairing address contains no admin token. Open it on the other device and enter the pairing code separately.
 
 ## Check connections
+
+Open **Connections**. For Claude Code or Codex, choose **Connect something**, **An agent I already have** and the program. [Review the files first](PAIRING.md#watch-claude-code-or-codex). **A tool for agents** shows [terminal instructions](PLUGINS.md#connect-a-tool-or-message-channel). To set up Teams, choose [Messages to people](APPROVALS.md#lifecycle-delivery).
 
 A direct local owner session can list saved MCP servers and their granted tool names with `GET /api/v1/mcp/servers`. This check starts no server. `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
 

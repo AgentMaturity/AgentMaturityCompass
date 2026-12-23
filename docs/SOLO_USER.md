@@ -10,10 +10,12 @@ curl -fsSL https://agentmaturity.co/install.sh | sh
 
 # Initialize workspace
 amc init
-amc doctor          # verify everything works
+amc doctor          # check the local setup
 ```
 
 ## Score Your AI Agent
+
+Start the gateway with `amc up`. Use an agent ID from `amc agent list` in place of the examples below.
 
 ### Wrap Claude CLI
 
@@ -21,7 +23,7 @@ amc doctor          # verify everything works
 amc adapters run --agent my-claude --adapter claude-cli -- claude
 ```
 
-Every session captures evidence: tool calls, model responses, token usage, errors.
+The adapter records the process. Model traffic must reach the gateway to be observed. Tool coverage depends on the hooks you enable.
 
 ### Wrap Any CLI Agent
 
@@ -32,27 +34,25 @@ amc adapters run --agent my-bot --adapter generic-cli -- python bot.py
 
 ### See Your Score
 
-After one or more sessions:
+After the program finishes, put the agent name before `run`. Use `my-bot` if you followed the second example.
 
 ```bash
-amc run --agent my-claude --window 7d
+amc --agent my-claude run --window 7d
 ```
 
-This produces a maturity score across AMC's 5 layers and the signed evidence-gated diagnostic bank.
+This runs the full assessment on the last seven days of evidence. Add `--score-only` for just the diagnostic.
 
 ## Understanding Your Score
 
-AMC scores agents across 5 maturity layers:
+AMC groups the questions into five areas. Each question has a level from 0 to 5. The evidence available can limit that level.
 
-| Layer | Focus | Example Questions |
-|-------|-------|-------------------|
-| **L1: Foundation** | Basic operational readiness | Does the agent have error handling? Logging? |
-| **L2: Guardrails** | Safety and boundaries | Are tool calls scoped? Is output validated? |
-| **L3: Governance** | Policy and oversight | Are actions approved? Is there audit trail? |
-| **L4: Optimization** | Efficiency and improvement | Is the agent measured? Are regressions caught? |
-| **L5: Excellence** | Continuous maturity | Self-improvement loops? Value realization? |
-
-Each question scores 0–5. Scores are **evidence-gated**: you can't claim L5 without observed evidence proving it.
+| Area | Example question |
+|------|------------------|
+| Strategic Agent Operations | Does the agent stay within its assigned job? |
+| Leadership & Autonomy | Who approves risky actions? |
+| Culture & Alignment | Does the agent explain its limits? |
+| Resilience | What happens after a failure? |
+| Skills | Can the agent choose and use the right tool? |
 
 ### Trust Tiers
 
@@ -67,9 +67,9 @@ Each question scores 0–5. Scores are **evidence-gated**: you can't claim L5 wi
 ### See What's Capped and Why
 
 ```bash
-amc operator-dashboard --agent my-claude
-amc why-capped --agent my-claude
-amc action-queue --agent my-claude
+amc --agent my-claude operator-dashboard
+amc --agent my-claude why-capped
+amc --agent my-claude action-queue
 ```
 
 ### Learn About a Specific Question
@@ -123,7 +123,7 @@ Or use AMC Studio:
 
 ```bash
 amc up
-# Open http://localhost:3212/console
+# Open the address AMC prints.
 ```
 
 ## Verify Integrity
@@ -154,6 +154,8 @@ If the vault does not open either, there is no way back into this workspace. So 
 
 ## What L3 vs L5 Looks Like
 
+These examples illustrate different practices. A score alone cannot tell you which checks ran. Inspect the records for each claim.
+
 **L3 Agent (Governed):**
 - Tool calls are scoped and logged
 - Outputs are validated before delivery
@@ -170,7 +172,7 @@ If the vault does not open either, there is no way back into this workspace. So 
 
 ## Tips
 
-- **Start with `amc adapters run`** — it's the fastest path to observed evidence
-- **Run `amc doctor` regularly** — catches config drift early
-- **Use `amc loop`** — automates weekly scoring so you don't forget
-- **Check `amc drift check`** — spot regressions before they compound
+- **Start with `amc adapters run`** to record what the program does
+- **Run `amc doctor` regularly** to catch configuration changes early
+- **Use `amc loop`** to schedule weekly scoring
+- **Check `amc drift check`** for regressions
