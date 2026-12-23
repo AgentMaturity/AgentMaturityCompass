@@ -310,7 +310,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc confidence` | Confidence drift tracking | - | - |
 | `amc confidence calibration` | Show calibration report | `--json` | - |
 | `amc confidence drift` | Show drift trend | `--json` | - |
-| `amc confidence-components` | Show per-component confidence breakdown | `--agent <id>` | - |
+| `amc confidence-components` | Show per-component confidence breakdown | `--agent <id>`<br>`--run <runId>` | - |
 | `amc confidence-heatmap` | Display confidence heatmap by question and layer | - | - |
 | `amc config` | Inspect resolved runtime configuration | - | - |
 | `amc config explain` | Explain config source precedence and risky settings | `--json` | - |
@@ -482,7 +482,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval online schedule tick` | - | `--session <token-file>` | - |
 | `amc eval online status` | - | `--session <token-file>` | - |
 | `amc eval registry` | Show signed metadata for existing AMC evaluators | `--refresh`<br>`--json` | - |
-| `amc eval run` | One-shot evaluation: read amcconfig.yaml, run all diagnostic tests, output results | `--format <format>`<br>`--output <path>`<br>`--window <window>`<br>`--agent <agentId>`<br>`--fail-on-error`<br>`--threshold <n>` | - |
+| `amc eval run` | Read .amc/amc.config.yaml and run a full diagnostic | `--format <format>`<br>`--output <path>`<br>`--window <window>`<br>`--agent <agentId>`<br>`--fail-on-error`<br>`--threshold <n>` | - |
 | `amc eval status` | Show imported eval coverage per AMC dimension | `--agent <agentId>`<br>`--window <window>`<br>`--json` | - |
 | `amc eval suite` | Task suites run against the native agent: graders, pass@k, baselines and gates | - | - |
 | `amc eval suite baseline` | Reduce a recorded results file to a baseline and record its digest in the ledger | `--out <path>` | - |
@@ -1122,7 +1122,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc provider list` | List provider templates | - | - |
 | `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls | `--out <directory>`<br>`--endpoints`<br>`--coverage` | - |
 | `amc quality-report` | Show quality report | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
-| `amc quickscore` | Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence | `--json`<br>`--quiet`<br>`--answers <jsonOrFile>`<br>`--eu-ai-act`<br>`--auto`<br>`--rapid`<br>`--agent <agentId>`<br>`--share` | - |
+| `amc quickscore` | Full default interactive diagnostic — or use --rapid for a shorter survey, --auto for ledger evidence | `--json`<br>`--quiet`<br>`--answers <jsonOrFile>`<br>`--eu-ai-act`<br>`--auto`<br>`--rapid`<br>`--agent <agentId>`<br>`--share` | - |
 | `amc quickstart` | 2-minute quickstart with Quick Score assessment | `--profile <name>`<br>`--minimal`<br>`--startup-plan`<br>`--what-broken`<br>`--role <role>`<br>`--framework <name>`<br>`--answers-out <path>`<br>`--json` | - |
 | `amc rate` | Rate agent run quality (thumbs up/down) | `--score <score>`<br>`--tags <tags>`<br>`--comment <text>`<br>`--agent <agentId>` | - |
 | `amc receipts-chain` | Show full delegation chain for a receipt | - | - |

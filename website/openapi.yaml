@@ -9576,10 +9576,17 @@ paths:
 
   /v1/score/run:
     post:
-      tags: [score]
-      summary: Run full diagnostic
-      description: Trigger a full diagnostic run (CLI equivalent of `amc run`). Defaults to the current default question set unless `questionSetVersion` is explicitly set to `amc-lifecycle-2026-v1` or `lifecycle`.
+      summary: Run a full diagnostic
+      tags:
+        - Score
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -9587,31 +9594,70 @@ paths:
               properties:
                 agentId:
                   type: string
-                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
+                  description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+                    from amc agent use, then the only agent set up here. With none set up, AMC uses default.
+                    With several and no choice, AMC returns 409 AGENT_NOT_NAMED.
                 window:
                   type: string
-                  default: '14d'
+                  default: 14d
                 targetName:
+                  type: string
+                runtimeForHarness:
                   type: string
                 claimMode:
                   type: string
-                  enum: [auto, owner, harness]
+                  enum:
+                    - auto
+                    - owner
+                    - harness
                 questionSetVersion:
                   type: string
-                  enum: [amc-legacy-240-v1, amc-lifecycle-2026-v1, legacy, lifecycle]
+                  enum:
+                    - amc-legacy-240-v1
+                    - amc-lifecycle-2026-v1
+                    - legacy
+                    - lifecycle
                 applyIndustryPackWeights:
                   type: boolean
                   deprecated: true
-                  description: Deprecated and ignored. Industry Pack weighting was removed in 2.0.0; a licence never changes a score.
+                  description: Ignored. A licence never changes a score.
       responses:
-        '200':
-          description: Diagnostic report with separate artifact validity and evidence readiness
+        "200":
+          description: Run a full diagnostic
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/DiagnosticReportResponse'
-                  - $ref: '#/components/schemas/ClaimResult'
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/score/quickscore:
     post:
@@ -9686,93 +9732,242 @@ paths:
 
   /v1/score/latest:
     get:
-      tags: [score]
-      summary: Get latest run report
+      summary: Get the latest run report
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
       responses:
-        '200':
-          description: Latest run report
+        "200":
+          description: Get the latest run report
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/DiagnosticReportResponse'
-                  - $ref: '#/components/schemas/ClaimResult'
-
-  /v1/score/history:
-    get:
-      tags: [score]
-      summary: List run history from ledger
-      parameters:
-        - name: agentId
-          in: query
-          schema:
-            type: string
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-      responses:
-        '200':
-          description: Run history
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  data:
-                    type: object
-                    properties:
-                      runs:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            claim:
-                              $ref: '#/components/schemas/ClaimResult'
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
-  /v1/score/compare:
+  /v1/score/history:
     get:
-      tags: [score]
-      summary: Compare two runs (GET)
+      summary: List recorded runs for one agent
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: runA
-          in: query
-          required: true
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
-        - name: runB
-          in: query
-          required: true
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+        - in: query
+          name: limit
+          required: false
           schema:
-            type: string
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
-          schema:
-            type: string
+            type: integer
+            default: 50
       responses:
-        '200':
-          description: Comparison result
+        "200":
+          description: List recorded runs for one agent
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimResult'
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          agentId:
+                            type: string
+                          total:
+                            type: integer
+                            description: Number of runs returned after applying the limit.
+                          runs:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                run_id:
+                                  type: string
+                          withoutReport:
+                            type: array
+                            items:
+                              type: string
+                            description: Workspace run IDs without a readable report. AMC cannot assign them to an agent.
+                        required:
+                          - agentId
+                          - runs
+                          - total
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          runs:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                claim:
+                                  $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
+
+  /v1/score/compare:
+    get:
+      summary: Compare two runs
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      parameters:
+        - in: query
+          name: runA
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: runB
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+            description: A run ID needs no agent. Supply agentId to search only that agent's runs.
+      responses:
+        "200":
+          description: Compare two runs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data: {}
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
     post:
-      tags: [score]
-      summary: Compare two runs (POST)
+      summary: Compare two runs
+      tags:
+        - Score
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
-              required: [runA, runB]
               properties:
                 runA:
                   type: string
@@ -9780,20 +9975,45 @@ paths:
                   type: string
                 agentId:
                   type: string
-                  description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+                  description: A run ID needs no agent. Supply agentId to search only that agent's runs.
+              required:
+                - runA
+                - runB
       responses:
-        '200':
-          description: Comparison result
+        "200":
+          description: Compare two runs
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimResult'
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data: {}
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
 
   /v1/score/formal-spec:
     post:
-      tags: [score]
-      summary: Full formal-spec diagnostic score
+      summary: Run a formal specification diagnostic
+      tags:
+        - Score
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -9801,22 +10021,63 @@ paths:
               properties:
                 agentId:
                   type: string
-                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
+                  description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+                    from amc agent use, then the only agent set up here. With none set up, AMC uses default.
+                    With several and no choice, AMC returns 409 AGENT_NOT_NAMED.
                 window:
                   type: string
+                  default: 30d
       responses:
-        '200':
-          description: Full diagnostic result
+        "200":
+          description: Run a formal specification diagnostic
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimResult'
+                allOf:
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/score/adversarial:
     post:
-      tags: [score]
-      summary: Test gaming resistance
+      summary: Test resistance to score inflation
+      tags:
+        - Score
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -9824,127 +10085,285 @@ paths:
               properties:
                 agentId:
                   type: string
-                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
+                  description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+                    from amc agent use, then the only agent set up here. With none set up, AMC uses default.
+                    With several and no choice, AMC returns 409 AGENT_NOT_NAMED.
       responses:
-        '200':
-          description: Adversarial test result
+        "200":
+          description: Test resistance to score inflation
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimResult'
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data: {}
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/score/runs:
     get:
-      tags: [score]
-      summary: List all runs for agent
+      summary: List run IDs for one agent
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
-        - name: limit
-          in: query
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+        - in: query
+          name: limit
+          required: false
           schema:
             type: integer
+            default: 20
       responses:
-        '200':
-          description: Run ID list
+        "200":
+          description: List run IDs for one agent
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimResult'
+                allOf:
+                  - type: object
+                    required:
+                      - ok
+                      - data
+                    properties:
+                      ok:
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          agentId:
+                            type: string
+                          total:
+                            type: integer
+                          runIds:
+                            type: array
+                            items:
+                              type: string
+                        required:
+                          - agentId
+                          - runIds
+                          - total
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/score/run/{runId}:
     get:
-      tags: [score]
-      summary: Get specific run report
+      summary: Get a run by ID
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: runId
-          in: path
+        - in: path
+          name: runId
           required: true
           schema:
             type: string
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
+            description: A run ID needs no agent. Supply agentId to search only that agent's runs.
       responses:
-        '200':
-          description: Run report
+        "200":
+          description: Get a run by ID
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/DiagnosticReportResponse'
-                  - $ref: '#/components/schemas/ClaimResult'
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
 
   /v1/score/report/{runId}:
     get:
-      tags: [score]
-      summary: Generate report for a run
+      summary: Read a report as JSON or Markdown
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: runId
-          in: path
+        - in: path
+          name: runId
           required: true
           schema:
             type: string
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
-        - name: format
-          in: query
+            description: A run ID needs no agent. Supply agentId to search only that agent's runs.
+        - in: query
+          name: format
+          required: false
           schema:
             type: string
-            enum: [json, md]
+            enum:
+              - json
+              - md
       responses:
-        '200':
-          description: Report (JSON or Markdown)
+        "200":
+          description: Read a report as JSON or Markdown
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/DiagnosticReportResponse'
-                  - $ref: '#/components/schemas/ClaimResult'
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
             text/markdown:
               schema:
                 type: string
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
 
   /v1/score/report:
     get:
-      tags: [score]
-      summary: Generate report (query param)
+      summary: Read a report as JSON or Markdown
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: runId
-          in: query
+        - in: query
+          name: runId
           required: true
           schema:
             type: string
-        - name: agentId
-          in: query
-          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
-        - name: format
-          in: query
+            description: A run ID needs no agent. Supply agentId to search only that agent's runs.
+        - in: query
+          name: format
+          required: false
           schema:
             type: string
-            enum: [json, md]
+            enum:
+              - json
+              - md
       responses:
-        '200':
-          description: Report
+        "200":
+          description: Read a report as JSON or Markdown
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/DiagnosticReportResponse'
-                  - $ref: '#/components/schemas/ClaimResult'
+                  - $ref: "#/components/schemas/DiagnosticReportResponse"
+                  - $ref: "#/components/schemas/ClaimResult"
             text/markdown:
               schema:
                 type: string
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
 
   /v1/score/session:
     post:
@@ -10990,20 +11409,76 @@ paths:
 
   /v1/evidence/gaps:
     get:
-      tags: [evidence]
-      summary: Evidence gaps for agent
+      summary: List evidence gaps for one agent
+      tags:
+        - Score
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       parameters:
-        - name: agentId
-          in: query
+        - in: query
+          name: agentId
+          required: false
           schema:
             type: string
-        - name: runId
-          in: query
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+        - in: query
+          name: runId
+          required: false
           schema:
             type: string
+            description: AMC selects the agent first, even when you supply a run ID.
       responses:
-        '200':
-          description: Evidence gaps
+        "200":
+          description: List evidence gaps for one agent
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data: {}
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/evidence/ingest:
     post:
@@ -13205,24 +13680,89 @@ paths:
   # ── BOM ────────────────────────────────────────────────────────
   /v1/bom/generate:
     post:
-      tags: [bom]
-      summary: Generate maturity BOM
+      summary: Generate a maturity bill of materials
+      tags:
+        - Score
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
-              required: [runId, outFile]
               properties:
-                runId:
-                  type: string
-                outFile:
-                  type: string
                 agentId:
                   type: string
+                  description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+                    from amc agent use, then the only agent set up here. With none set up, AMC uses default.
+                    With several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+                runId:
+                  type: string
+                  description: Use latest for the chosen agent. A run ID needs no agent. Supply agentId to search only that
+                    agent's runs.
+                outFile:
+                  type: string
+                bundleId:
+                  type: string
+                certId:
+                  type: string
+              required:
+                - runId
+                - outFile
       responses:
-        '201':
-          description: BOM generated
+        "201":
+          description: Generate a maturity bill of materials
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      outFile:
+                        type: string
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "404":
+          description: No matching run is available.
+        "409":
+          description: Only for runId latest. Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                  ok:
+                    type: boolean
+                    enum:
+                      - false
+                  requestId:
+                    type: string
+                required:
+                  - error
+                  - code
+                  - ok
+                  - requestId
 
   /v1/bom/sign:
     post:
@@ -30881,3 +31421,223 @@ paths:
             default: amc.example.com
             description: DNS name for your self-hosted AMC deployment
   # END GENERATED EXPERIMENT RUN PATHS
+  # BEGIN GENERATED DIAGNOSTIC PATHS
+  /diagnostic/run:
+    post:
+      summary: Run a diagnostic and create a plan for one agent
+      tags:
+        - Diagnostic
+      security:
+        - amcSessionCookie: &a1 []
+        - amcAdminToken: &a2 []
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      parameters:
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+      responses:
+        "200":
+          description: Run a diagnostic and create a plan for one agent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      agentId:
+                        type: string
+                      runId:
+                        type: string
+                      measuredScores:
+                        type: object
+                        additionalProperties:
+                          type: number
+                      evidenceCoverage:
+                        type: object
+                        additionalProperties:
+                          type: number
+                      unknownReasons:
+                        type: array
+                        items:
+                          type: object
+                          properties: {}
+                      recommendedUpgradeActions:
+                        type: array
+                        items:
+                          type: string
+                      integrityIndex:
+                        type: number
+                      trustLabel:
+                        type: string
+                      reportStatus:
+                        type: string
+                      transformPlan:
+                        type: object
+                        properties:
+                          created:
+                            type: boolean
+                          planId:
+                            type: string
+                            nullable: true
+                          next3Tasks:
+                            type: array
+                            items:
+                              type: string
+                    required:
+                      - agentId
+                      - runId
+                      - integrityIndex
+                      - trustLabel
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Invalid request
+        "401":
+          description: Sign in again or supply the required credential.
+        "403":
+          description: The caller lacks access to this action or resource.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                required:
+                  - error
+                  - code
+    servers: &a3
+      - url: http://localhost:3212
+        description: Local AMC Studio instance
+      - url: https://{host}
+        description: Self-hosted AMC API behind your ingress, load balancer, or API gateway
+        variables:
+          host:
+            default: amc.example.com
+            description: DNS name for your self-hosted AMC deployment
+  /diagnostic/auto-answer:
+    get:
+      summary: Read measurements from the latest run
+      tags:
+        - Diagnostic
+      security:
+        - amcSessionCookie: *a1
+        - amcAdminToken: *a2
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      parameters:
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+            description: Send agentId to choose an agent. Otherwise AMC checks AMC_AGENT_ID, then the workspace choice
+              from amc agent use, then the only agent set up here. With none set up, AMC uses default. With
+              several and no choice, AMC returns 409 AGENT_NOT_NAMED.
+        - in: query
+          name: empty
+          required: false
+          schema:
+            description: Return an empty result with HTTP 200 when no run exists.
+            enum:
+              - ok
+      responses:
+        "200":
+          description: Read measurements from the latest run
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      agentId:
+                        type: string
+                      runId:
+                        type: string
+                      measuredScores:
+                        type: object
+                        additionalProperties:
+                          type: number
+                      evidenceCoverage:
+                        type: object
+                        additionalProperties:
+                          type: number
+                      unknownReasons:
+                        type: array
+                        items:
+                          type: object
+                          properties: {}
+                      recommendedUpgradeActions:
+                        type: array
+                        items:
+                          type: string
+                      integrityIndex:
+                        type: number
+                      trustLabel:
+                        type: string
+                      reportStatus:
+                        type: string
+                      transformPlan:
+                        type: object
+                        properties:
+                          created:
+                            type: boolean
+                          planId:
+                            type: string
+                            nullable: true
+                          next3Tasks:
+                            type: array
+                            items:
+                              type: string
+                    required:
+                      - runId
+                  - type: object
+                    properties:
+                      empty:
+                        enum:
+                          - true
+                      code:
+                        enum:
+                          - NO_RUN_YET
+                    required:
+                      - empty
+        "401":
+          description: Sign in again or supply the required credential.
+        "403":
+          description: The caller lacks access to this action or resource.
+        "404":
+          description: No score is available yet.
+        "409":
+          description: Several agents are available. Send agentId to choose one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - AGENT_NOT_NAMED
+                required:
+                  - error
+                  - code
+    servers: *a3
+  # END GENERATED DIAGNOSTIC PATHS
