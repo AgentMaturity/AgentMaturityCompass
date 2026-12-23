@@ -20,7 +20,8 @@ The installer builds the **public GitHub branch** on your computer and prints th
 This checkout reports version 2.0.0 and is not published yet as a package.
 [Read the update guide](docs/RELEASE_2.0.md) before opening an existing workspace.
 The older `install.sh` installs release 1.1.1. It lacks the project menu and the chat described here.
-See [installation options](docs/INSTALL.md) for Windows, other releases and building from a checkout.
+To build from a checkout, run `pnpm install --frozen-lockfile`, then `pnpm run build`.
+See [installation options](docs/INSTALL.md) for Windows and other releases.
 
 The [Windows source installer](docs/INSTALL.md) has not been tested on a real Windows machine yet.
 

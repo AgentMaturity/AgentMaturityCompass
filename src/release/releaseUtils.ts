@@ -42,10 +42,12 @@ export function runChecked(
   const out = spawnSync(cmd, args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...extraEnv }
+    env: { ...process.env, ...extraEnv },
+    maxBuffer: 64 * 1024 * 1024 // npm pack lists every file of the package.
   });
   if (out.status !== 0) {
-    throw new Error(`Command failed: ${cmd} ${args.join(" ")}\n${(out.stdout ?? "") + (out.stderr ?? "")}`);
+    const reason = out.error ? `${out.error.message}\n` : "";
+    throw new Error(`Command failed: ${cmd} ${args.join(" ")}\n${reason}${(out.stdout ?? "") + (out.stderr ?? "")}`);
   }
   return {
     stdout: out.stdout ?? "",

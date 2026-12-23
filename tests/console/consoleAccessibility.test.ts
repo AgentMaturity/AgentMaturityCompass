@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "vitest";
 import { CANONICAL_NAV } from "../../src/console/assets/shell.js";
-import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 import { FakeDocument } from "./fakeDom.js";
 import { checkPageMarkup } from "./pageAccessibility.js";
 import { withStudio } from "./withStudio.js";
@@ -36,7 +35,6 @@ test("the browser gate includes all console pages and the four mobile journeys",
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes axe and mobile controls are large enough", async () => {
   const { errors } = await import("@playwright/test");
-  clearAgentMarkersForTest(); // Studio serves a person here, even when a coding agent starts Vitest.
   await withStudio(async (page, base) => {
     const failures: string[] = [];
     const location = () => new URL(page.url()).pathname;

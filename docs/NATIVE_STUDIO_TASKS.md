@@ -233,7 +233,7 @@ origin must be established by the operator, not inferred from the rendered label
 A signed-in owner or operator on this computer can read their own
 `GET /api/v1/native-tasks/{taskId}/draft?agentId=…`. It returns the revision,
 first question, last finished answer, its SHA-256 fingerprint, and folder and skill notes.
-A draft saves nothing. See [Skills](NATIVE_SKILLS.md) and [Agent projects](A4_FORGE.md).
+A draft saves nothing. See [Skills](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SKILLS.md) and [Agent projects](A4_FORGE.md).
 
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings

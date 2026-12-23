@@ -48,7 +48,7 @@ function launch(id: string, workspace: string, actor: Person, clientRequestId: s
   const home = realpathSync(resolveAmcHome());
   const root = join(ensureContainedDir(home, "examples"), id);
   mkdirSync(root, { mode: 0o700 });
-  const child = fork(new URL("./clinicWorker.js", import.meta.url), [], {
+  const child = fork(new URL("../../dist/studio/clinicWorker.js", import.meta.url), [], {
     cwd: root, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
     env: { HOME: root, USERPROFILE: root, TMPDIR: root, TEMP: root, TMP: root,
       AMC_HOME: join(root, "amc"), AMC_CREDENTIALS_FILE: join(root, "credentials.yaml"), AMC_NO_AUTO_REBUILD: "1" }

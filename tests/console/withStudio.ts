@@ -1,3 +1,4 @@
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -13,6 +14,7 @@ export async function withStudio(run: (page: import("@playwright/test").Page, ba
   const { chromium, webkit } = await import("@playwright/test");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-console-navigation-")));
   const workspace = join(root, "workspace"), username = "owner", password = randomUUID();
+  clearAgentMarkersForTest(); // Studio serves a person here, even when a coding agent starts Vitest.
   vi.stubEnv("AMC_HOME", join(root, "home"));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
@@ -35,7 +37,7 @@ export async function withStudio(run: (page: import("@playwright/test").Page, ba
     expect(login.status()).toBe(200);
     try { await run(page, base, workspace); }
     catch (error) {
-      console.error("Studio page", new URL(page.url()).pathname, (await page.locator("#app").allInnerTexts()).join("").slice(0, 600));
+      console.error("Studio page", new URL(page.url()).pathname, (await page.locator("#app, #main").allInnerTexts()).join("").slice(0, 600));
       throw error;
     }
   } finally {
