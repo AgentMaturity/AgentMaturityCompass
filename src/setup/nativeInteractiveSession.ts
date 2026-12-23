@@ -480,7 +480,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         // Commands stay on one line so they can be copied; the prose wraps.
         for (const line of renderStatusLines({ scope, notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
           resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) })) {
-          if (/^(Resume in this workspace|Check the record):/.test(line)) io.log(line); else say(line);
+          if (/^(Continue in this folder|Check the record):/.test(line)) io.log(line); else say(line);
         }
         return false;
       }

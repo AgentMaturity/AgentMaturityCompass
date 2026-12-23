@@ -621,6 +621,22 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.withdrawCalls).toEqual(["list:known-session"]);
   });
 
+  it("/status keeps the command that goes on with a chat whole in a narrow window", async () => {
+    const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    Object.defineProperty(process.stdout, "columns", { configurable: true, value: 40 });
+    try {
+      seam.answers = ["task", "/status", "/exit"];
+      seam.results = [{ code: 0, body: summary() }];
+      await run();
+    } finally {
+      if (columns) Object.defineProperty(process.stdout, "columns", columns);
+      else Reflect.deleteProperty(process.stdout, "columns");
+    }
+    const lines = logs.filter(line => line.startsWith("Continue in this folder:"));
+    expect(lines).toHaveLength(2); // for /status and when the chat ends
+    for (const line of lines) expect(line).toContain("--session known-session");
+  });
+
   // M-02: chat's own commands answer without a turn child and never reach the skill lookup.
   it("answers /status, /cost, /model and /clear itself, and /clear starts the next task in a new session", async () => {
     seam.answers = ["task", "/status", "/cost", "/model", "/model other-model", "/clear", "second task", "/exit"];
