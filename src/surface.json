@@ -1562,6 +1562,7 @@
     "core": [
       "a4",
       "a4Project",
+      "about-you",
       "agent",
       "agent-rules",
       "agent-runs",
@@ -1572,6 +1573,7 @@
       "audit",
       "auditBinder",
       "auditRequests",
+      "bring",
       "budgets",
       "chat",
       "compass",
@@ -1608,6 +1610,7 @@
       "score",
       "settings",
       "signatures",
+      "skills",
       "standard",
       "stop-all",
       "toolbox",

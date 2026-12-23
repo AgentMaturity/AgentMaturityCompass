@@ -1,31 +1,30 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { clearAgentMarkersForTest } from "../../helpers/agentMarkers.js";
 import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, picture } from "./standIn.js";
 
-/** The page Chat in the real Studio, after a real sign-in, beside the old pages. The other files use a stand-in server. */
+/** The page Chat in the real Studio, after a real sign-in, beside other pages. The other files use a stand-in server. */
 const NEW_PAGE = "src/console/pages/chat.html";
 
 test("the page asks for the four sheets of the frame, then for the parts, then for its own", () => {
   const sheets = [...readFileSync(NEW_PAGE, "utf8").matchAll(/look\/([\w/]+)\.css/g)].map(([, name]) => name);
   expect(sheets.slice(0, 4)).toEqual(["tokens", "base", "frame", "boxes"]);
-  expect(sheets.slice(4, -1).every((name) => name!.startsWith("parts/"))).toBe(true);
-  expect(sheets.at(-1)).toBe("chat");
+  expect(sheets.slice(4, -2).every((name) => name!.startsWith("parts/"))).toBe(true);
+  expect(sheets.slice(-2)).toEqual(["chat", "work"]);
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Studio", { timeout: BUSY_MAC }, () => {
-  /** Skills are built in another copy. An AMC without them answers 404, and the page then shows nothing of them. */
-  const comesLater = (url: string) => url.includes("/api/v1/skills");
   const watch = (page: Page): string[] => {
     const trouble: string[] = [];
     page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));
     page.on("console", (message) => {
       // The helper blocks service workers, and Playwright says so on every old page.
-      const known = message.text().includes("blocked by Playwright") || comesLater(message.location().url);
+      const known = message.text().includes("blocked by Playwright");
       if (["error", "warning"].includes(message.type()) && !known) trouble.push(`${message.type()}: ${message.text()}`);
     });
-    page.on("response", (response) => { if (response.status() >= 400 && !comesLater(response.url())) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
+    page.on("response", (response) => { if (response.status() >= 400) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
     return trouble;
   };
   /** What a person sees of a page: is its main part there, and is it not left half faded? */
@@ -38,6 +37,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
       main: box.width > 300 && box.height > 200 && main.checkVisibility({ opacityProperty: true, visibilityProperty: true })
     };
   });
+
+  // The suite itself may run under a coding agent, and an agent may not start the person's own programs.
+  beforeEach(() => clearAgentMarkersForTest());
 
   test("draws the frame and nothing of the old page, and every request gets its answer", () => withStudio(async (page, base) => {
     const trouble = watch(page);
@@ -57,12 +59,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await picture(page, "studio-1440-light");
   }));
 
-  test("from an old page to Chat and back: the look stays, the menu leads there, and nothing stays faded", () => withStudio(async (page, base) => {
+  test("from an expert page to Chat and back: the look stays, the menu leads there, and nothing stays faded", () => withStudio(async (page, base) => {
     const trouble = watch(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => localStorage.setItem("amc-theme", "light"));
     await page.goto(`${base}/console/score.html`);
-    expect(await page.locator("link[href*='assets/look/']").count()).toBe(0);
     await page.locator("nav a[href='./chat']").first().click();
     await page.waitForURL(/\/console\/chat$/);
     await page.locator("#c-in").waitFor();
@@ -82,7 +83,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await page.goBack();
     await page.waitForURL(/\/console\/score\.html$/);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
-    expect(await page.locator("link[href*='assets/look/']").count()).toBe(0);
     expect(trouble).toEqual([]);
   }));
 
@@ -96,7 +96,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await page.reload();
     await page.getByText("AMC is not running.").waitFor();
     expect(await page.locator(".nav").getByRole("link").count()).toBe(6);
-    await expect.poll(() => seen(page)).toEqual({ theme: undefined, menu: true, main: true });
+    await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
     await picture(page, "studio-stopped-1440-light");
   }, "allow"));
 

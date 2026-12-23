@@ -72,6 +72,9 @@ export const CANONICAL_NAV = [
     ["./fleet", "All agents", "Fleet status and how your agents work together."]]],
   ["Workspace", "person", [["./settings", "Workspace settings", "People, trust, connections and upkeep."],
     ["./profile", "Your profile", "Your account and how you sign in."],
+    ["./about-you", "About you", "Choose what AIs may read about you."],
+    ["./skills", "Skills", "Write and review instructions for chats."],
+    ["./bring", "Bring your things", "Choose what to copy from other assistants."],
     ["./house-rules", "House rules", "Daily limits and tools for agents."],
     ["./toolbox", "All tools", "Find any page by its name or what it does."],
     ["./users", "Users", "Who can sign in, and their roles."],
@@ -368,11 +371,13 @@ export const store = (key, value) => {
 };
 
 /** Sets the colour theme on this page and keeps it for the next one. "auto" keeps nothing, so the system decides. */
-export function chooseTheme(choice, root = document.documentElement) {
-  if (choice === "light" || choice === "dark") root.dataset.theme = choice; else delete root.dataset.theme;
+export function chooseTheme(choice) {
   store("amc-theme", choice === "auto" ? null : choice);
-  globalThis.amcThemeBar?.();
+  globalThis.amcUseTheme?.(choice);
 }
+/** What this person chose: "light", "dark" or "auto". */
+/** @param {{ readonly theme?: string, readonly themeAuto?: string }} marks */
+export const themeChoice = ({ theme, themeAuto }) => themeAuto === undefined ? theme ?? "auto" : "auto";
 
 /** The theme switch, the fold button, More's page filter and closing More on a click outside it (browser only). */
 function bindRail(doc) {
@@ -380,12 +385,12 @@ function bindRail(doc) {
   if (!root || doc.body?.dataset?.railBound === "1") return;
   doc.body.dataset.railBound = "1";
   const showTheme = () => {
-    const current = root.dataset.theme || "auto";
+    const current = themeChoice(root.dataset);
     for (const option of doc.querySelectorAll(".theme-option")) option.setAttribute("aria-pressed", String(option.getAttribute("data-theme-choice") === current));
   };
   for (const option of doc.querySelectorAll(".theme-option")) {
     option.addEventListener("click", () => {
-      chooseTheme(option.getAttribute("data-theme-choice"), root);
+      chooseTheme(option.getAttribute("data-theme-choice"));
       showTheme();
     });
   }

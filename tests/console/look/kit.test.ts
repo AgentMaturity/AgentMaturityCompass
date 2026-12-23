@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { ico, word } from "../../../src/console/assets/look/icons.js";
 import { address, btn, cmd, face, initials, line, seg } from "../../../src/console/assets/look/kit.js";
@@ -63,6 +64,10 @@ describe("the other parts", () => {
 
   test("an unknown icon is a question mark, not an error", () => {
     expect(String(ico("no-such-icon"))).toBe(String(ico("unknown")));
+    const files = globSync("src/console/assets/**/*.js"), unknown = String(ico("unknown"));
+    const asked = files.flatMap(file => [...readFileSync(file, "utf8").matchAll(/\bico\("([^"]+)"/g)].map(m => `${file}: ${m[1]}`));
+    expect(asked.length).toBeGreaterThan(50);
+    expect(asked.filter(name => !name.endsWith(": unknown") && String(ico(name.split(": ")[1]!)) === unknown)).toEqual([]);
     expect(String(ico("constructor"))).toBe(String(ico("unknown")));
     expect(String(ico("send", 24))).toMatch(/^<svg class="ico" width="24" height="24" [^>]*aria-hidden="true">/);
   });

@@ -17,7 +17,8 @@ export class NativeTasksPage {
   constructor(page, expect, base, agent) { Object.assign(this, { page, expect, base, agent }); }
   url(page = "chat") { return `${this.base}/console/${page}?agent=${encodeURIComponent(this.agent)}${page === "chat" ? "&chat=new&folder=1" : ""}`; }
   async open(credentials) {
-    await this.page.addInitScript(() => localStorage.setItem("amc-depth", "pro"));
+    // about:blank, where some tests wait, has no storage.
+    await this.page.addInitScript(() => { try { localStorage.setItem("amc-depth", "pro"); } catch { /* Not a page of AMC. */ } });
     await this.page.goto(this.url());
     await this.page.locator("#nativeTaskSettingsMore summary, #loginUser, #shellNotice[data-kind=signedOut] a").first().waitFor({ state: "visible" });
     const signIn = this.page.locator("#shellNotice[data-kind=signedOut] a");

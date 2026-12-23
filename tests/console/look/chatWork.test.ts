@@ -283,9 +283,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
         });
         await expect.poll(() => clear(".c-request .paper")).toBe(true);
         await card.focus();
-        for (const name of ["Yes, once", "No"]) {
+        // The lines of the call come first, so that the keyboard can scroll them before it answers.
+        for (const name of [/^File report\.md/, /^Yes, once$/, /^No$/]) {
           await page.keyboard.press("Tab");
-          expect(await page.locator(":focus").innerText()).toBe(name);
+          expect(await page.locator(":focus").innerText()).toMatch(name);
           await expect.poll(() => clear(":focus")).toBe(true);
         }
       }, { colorScheme: "dark" }));

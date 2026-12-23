@@ -21,14 +21,13 @@ function first(s, title) {
 
 function shelf(s) {
   const packs = demo(s.me);
-  const bring = installed("bring") ? "./bring" : "./connect?what=bring";
   return html`<nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
     <a class="w-stand" id="homeRunTile" href="${sample(s)}">
       <span class="w-name"><strong>See an agent at work</strong><small>Start with a sample task</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-lt"><span class="paper"><span>Example</span>
         <b>Write a short note about the change in opening hours.</b></span><span class="pane">Save this note?</span></span></span></a>
     ${(builder(s) || s.me.thisComputer) && jobDoor()}
-    <a class="w-stand" href="${packs ? "./industrypacks" : bring}">
+    <a class="w-stand" href="${packs ? "./industrypacks" : "./bring"}">
       <span class="w-name"><strong>${packs ? "Explore industry packs" : "Bring your things"}</strong>
         <small>${packs ? "Find examples for your work" : "From your other assistants"}</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-bx"><i class="paper w-pg w-pa"></i><i class="paper w-pg w-pb"></i>

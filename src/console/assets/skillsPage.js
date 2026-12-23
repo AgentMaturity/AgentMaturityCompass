@@ -1,0 +1,12 @@
+import { start } from "./look/frame.js";
+import { draftActs, loadForm, mountForm, newView } from "./skillForm.js";
+import { loadList, loadPaper, skillActs, watch } from "./skills/actions.js";
+import { listView, paperView } from "./skills/view.js";
+
+const query = new URLSearchParams(location.search), name = query.get("skill");
+const page = query.get("new") === "1"
+  ? { title: "Keep a skill", load: loadForm(query), render: newView, acts: draftActs, mount: mountForm }
+  : name ? { title: "One skill", load: loadPaper(name, query.get("digest")), render: paperView, acts: skillActs, mount: watch }
+    : { title: "Skills", load: loadList, render: listView, acts: skillActs, mount: watch };
+
+void start({ page: "skills", place: "connections", ...page });

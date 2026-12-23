@@ -1,6 +1,7 @@
 import { accountName } from "../login/facts.js";
 // The two menus of the frame: the one behind the picture of the person, and More on a phone.
 import { plainCode } from "../plainError.js";
+import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
 import { face, line, seg } from "./kit.js";
@@ -18,9 +19,12 @@ export function openPersonMenu(me) {
   const signedIn = Boolean(me) && me.userId !== "local-demo";
   show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
     me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
-    ${choice("Look", "amc-look", root.theme ?? "auto", LOOKS)}
+    ${choice("Look", "amc-look", themeChoice(root), LOOKS)}
     ${choice("Detail", "amc-detail", root.depth ?? "simple", DETAILS)}
     ${line("person", "Your profile", { to: "./profile" })}
+    ${line("memory", "About you", { to: "./about-you" })}
+    ${line("edit", "Skills", { to: "./skills" })}
+    ${line("folder", "Bring your things", { to: "./bring" })}
     ${line("people", "People and roles", { to: "./users" })}
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("sliders", "Preferences", { to: "./settings" })}

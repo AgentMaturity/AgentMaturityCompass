@@ -236,7 +236,8 @@ integration("P09 original media picker follows real discovery, keeps ordering lo
     await page.keyboard.press("Escape");
     await check(page.locator("#nativeTaskSubmit")).toBeDisabled();
     await check(page.locator("#nativeTaskAttachmentList")).toContainText("second.png");
-    await check(page.locator("#nativeTaskDraftBytes")).toContainText("explicit input capabilities");
+    await check(page.locator("#nativeTaskSubmissionPreview")).toContainText("Remove a file or choose an AI that accepts it.");
+    await check(page.locator("#nativeTaskDraftBytes")).toContainText("nothing is silently converted");
     expect(writes).toHaveLength(0);
   });
 }, 180_000);

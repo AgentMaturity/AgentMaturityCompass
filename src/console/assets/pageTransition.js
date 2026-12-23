@@ -6,33 +6,34 @@
     const root = document.documentElement;
     if (localStorage.getItem("amc-glass") === "off") root.dataset.solid = "";
     if (localStorage.getItem("amc-motion") === "off") root.dataset.calm = "";
-    const theme = localStorage.getItem("amc-theme");
-    if (theme === "light" || theme === "dark") root.dataset.theme = theme;
     if (localStorage.getItem("amc-rail") === "collapsed") root.dataset.rail = "collapsed";
-  } catch { /* no storage, or no document yet: the system theme and the open rail */ }
-  // The window's title bar takes the page colour of the theme in use (manifest.json can name only one colour). The theme
-  // switch (shell.js) calls it again, so the bar follows a theme chosen on the page.
+  } catch { /* no storage, or no document yet: the open rail */ }
+  // The window's title bar takes the page colour of the theme in use (manifest.json can name only one colour).
   const themeBar = () => {
     try {
       for (const old of document.querySelectorAll('meta[name="theme-color"]')) old.remove();
-      const chosen = document.documentElement.dataset.theme;
-      const bar = (color, media) => {
-        const meta = document.createElement("meta");
-        meta.name = "theme-color";
-        meta.content = color;
-        if (media) meta.media = media;
-        document.head.append(meta);
-      };
-      const palette = getComputedStyle(document.documentElement);
-      const light = palette.getPropertyValue("--compass-light-bg").trim();
-      const dark = palette.getPropertyValue("--compass-dark-bg").trim();
-      if (!light || !dark) return;
-      if (chosen) bar(chosen === "dark" ? dark : light);
-      else { bar(light, "(prefers-color-scheme: light)"); bar(dark, "(prefers-color-scheme: dark)"); }
+      const color = getComputedStyle(document.documentElement).getPropertyValue(`--compass-${document.documentElement.dataset.theme}-bg`).trim();
+      if (!color) return;
+      const meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.content = color;
+      document.head.append(meta);
     } catch { /* no head yet: the manifest's colour */ }
   };
-  themeBar();
-  globalThis.amcThemeBar = themeBar;
+  // data-theme names the theme in use, also when it follows the computer (data-theme-auto). So one rule for each theme is
+  // enough in a style sheet. Without JavaScript the sheets of the page follow the computer by themselves.
+  const computer = matchMedia("(prefers-color-scheme: light)");
+  const useTheme = (choice) => {
+    const { dataset } = document.documentElement, chosen = choice === "light" || choice === "dark";
+    dataset.theme = chosen ? choice : computer.matches ? "light" : "dark";
+    if (chosen) delete dataset.themeAuto; else dataset.themeAuto = "";
+    themeBar();
+  };
+  let kept = null;
+  try { kept = localStorage.getItem("amc-theme"); } catch { /* no storage: the theme of the computer */ }
+  useTheme(kept);
+  globalThis.amcUseTheme = useTheme;
+  computer.addEventListener("change", () => { if (document.documentElement.dataset.themeAuto !== undefined) useTheme("auto"); });
   const quiet = () => document.documentElement?.dataset?.calm !== undefined || document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   // A transition that is skipped rejects ready, finished and updateCallbackDone; a hidden page or reduced motion skips it.
   const settle = (transition) => {

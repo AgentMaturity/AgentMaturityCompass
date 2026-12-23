@@ -52,21 +52,19 @@ describe("a page of the new look", () => {
 });
 
 describe("the look a person chooses", () => {
-  test("is set on the page and kept for the next one; Auto keeps nothing, so the system decides", async () => {
+  test("is set on the page and kept for the next one; Auto keeps nothing, so the computer decides", async () => {
     const kept = new Map<string, string>();
-    const bar = vi.fn();
+    const use = vi.fn();
     vi.stubGlobal("localStorage", { setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) });
-    vi.stubGlobal("amcThemeBar", bar);
-    const { chooseTheme } = await import("../../../src/console/assets/shell.js");
-    const root = { dataset: {} as Record<string, string> };
-    const choose = (look: string) => chooseTheme(look, root as unknown as HTMLElement);
-    choose("dark");
-    expect([root.dataset.theme, kept.get("amc-theme")]).toEqual(["dark", "dark"]);
-    choose("light");
-    expect([root.dataset.theme, kept.get("amc-theme")]).toEqual(["light", "light"]);
-    choose("auto");
-    expect(root.dataset).toEqual({});
+    vi.stubGlobal("amcUseTheme", use);
+    const { chooseTheme, themeChoice } = await import("../../../src/console/assets/shell.js");
+    chooseTheme("dark");
+    expect(kept.get("amc-theme")).toBe("dark");
+    chooseTheme("light");
+    expect(kept.get("amc-theme")).toBe("light");
+    chooseTheme("auto");
     expect(kept.has("amc-theme")).toBe(false);
-    expect(bar).toHaveBeenCalledTimes(3);
+    expect(use.mock.calls).toEqual([["dark"], ["light"], ["auto"]]);
+    expect([themeChoice({ theme: "dark" }), themeChoice({ theme: "light", themeAuto: "" }), themeChoice({})]).toEqual(["dark", "auto", "auto"]);
   });
 });

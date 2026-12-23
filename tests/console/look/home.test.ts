@@ -21,7 +21,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
         expect(await page.locator(".w-stand").count()).toBe(3);
         expect(await page.locator("h1").innerText()).toBe("What do you need?");
         expect(await page.getByRole("link", { name: /Bring your things/ }).getAttribute("href"))
-          .toMatch(/^\.\/(bring|connect\?what=bring)$/);
+          .toBe("./bring");
         await layout(page, "home-first-" + colorScheme);
         expect(await page.locator("#homeBuildTile").getAttribute("href")).toBe("./a4?new=1");
         f.waiting.items.push(f.call);

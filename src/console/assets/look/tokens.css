@@ -1,9 +1,9 @@
 /* The new look of AMC in names: black, white and one green. The other sheets in this folder use these names only.
    --lume is the one bright green. It marks the next step of a person and nothing else.
 
-   Dark is the base. Light stands here twice, for "Light" and for "Auto" on a light system, because CSS has no way to
-   share a block between a selector and a media query. tests/console/look/tokens.test.ts keeps both equal.
-   pageTransition.js sets data-theme on the root element before the first paint. "Auto" sets nothing. */
+   Dark is the base. pageTransition.js names the theme in use on the root element before the first paint, also for "Auto".
+   Light stands here a second time for a page without JavaScript, because CSS has no way to share a block between a
+   selector and a media query. tests/console/look/tokens.test.ts keeps both equal. */
 
 :root {
   color-scheme: dark;

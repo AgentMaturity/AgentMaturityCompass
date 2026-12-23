@@ -198,7 +198,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(54);
+    expect(hrefs(html)).toHaveLength(57);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -231,7 +231,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(56);
+    expect(first).toBe(59);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -243,14 +243,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(56);
+    expect(nav.querySelectorAll("a")).toHaveLength(59);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(54);
+    expect(api.CANONICAL_NAV?.length).toBe(57);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
@@ -530,20 +530,26 @@ describe("studio-ui inherit review fixes", () => {
     expect(styles).toContain("scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));");
   });
 
-  test("the title bar colour follows a theme chosen on the page", () => {
-    type Meta = { name?: string; content?: string; media?: string; remove: () => void };
+  test("the page names the theme in use, follows the computer in Auto, and colours the title bar", () => {
+    type Meta = { name?: string; content?: string; remove: () => void };
     const metas: Meta[] = [];
     const dataset: Record<string, string> = {};
     const document = { documentElement: { dataset }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
       createElement: () => { const meta: Meta = { remove: () => metas.splice(metas.indexOf(meta), 1) }; return meta; } };
-    const sandbox: Record<string, unknown> = { document, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => ({ matches: false }) };
-    sandbox.getComputedStyle = () => ({ getPropertyValue: (name: string) => palette.get(name) });
+    let changed = () => {};
+    const computer = { matches: false, addEventListener: (_: string, act: () => void) => { changed = act; } };
+    const sandbox: Record<string, unknown> = { document, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => computer };
+    sandbox.getComputedStyle = () => ({ getPropertyValue: (name: string) => palette.get(name) ?? "" });
     vm.runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), sandbox);
-    const bars = () => metas.map((meta) => `${meta.content}|${meta.media ?? ""}`);
-    expect(bars()).toEqual(["#F4F6F8|(prefers-color-scheme: light)", "#0F172A|(prefers-color-scheme: dark)"]);
-    dataset.theme = "dark";
-    (sandbox.amcThemeBar as () => void)();
-    expect(bars()).toEqual(["#0F172A|"]);
-    expect(readFileSync("src/console/assets/shell.js", "utf8")).toContain("globalThis.amcThemeBar?.();");
+    const now = () => [dataset.theme, dataset.themeAuto, ...metas.map((meta) => meta.content)];
+    expect(now()).toEqual(["dark", "", "#0F172A"]);
+    computer.matches = true;
+    changed();
+    expect(now()).toEqual(["light", "", "#F4F6F8"]);
+    (sandbox.amcUseTheme as (choice: string) => void)("dark");
+    changed();
+    expect(now()).toEqual(["dark", undefined, "#0F172A"]);
+    (sandbox.amcUseTheme as (choice: string) => void)("auto");
+    expect(now()).toEqual(["light", "", "#F4F6F8"]);
   });
 });

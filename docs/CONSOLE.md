@@ -21,7 +21,7 @@ In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), cho
 
 Choose **You and your settings** beside **Find**. Under **Look**, choose **Light**, **Dark** or **Auto** to follow your computer. Under **Detail**, **Simple** shows the basics. **Pro** adds tables, files and commands.
 
-The menu shows your name, roles and workspace. Open **Your profile**, **People and roles**, **House rules**, **Preferences** or **All tools**. Choose **Sign out** when you finish.
+The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Preferences** or **All tools**. Choose **Sign out** when you finish.
 
 ## Stop work
 
@@ -165,6 +165,9 @@ These names and controls are for a local workspace. What you can change depends 
 - **Evidence** shows your case files and the records of a day. An owner can choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
 - **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. The legal content is experimental. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
+- **About you** keeps a note for chats. Choose **Who may read it** and **See it as an AI gets it** to check the words before sharing them.
+- **Skills** lists the instructions you can use in a chat and the ones waiting for review. Choose **Write one** or **Bring some from another assistant**. Read the files and warnings before allowing a skill.
+- **Bring your things** lets you look through **Claude Code and Codex** on the computer running AMC or **Paste what any assistant knows about you**. Select what to copy and review it before you confirm.
 - **Your profile** shows your roles and **How you sign in**. Choose **End it** beside a sign-in or **End all the others** to keep this window. You can set your name for signatures once. **Connect an AI** opens Connections.
 - **House rules** shows the saved daily limits. **See rule sets** compares a set before an owner replaces rules. **See who decides what** opens People and roles. AMC shows limits from a signed file. Under **Who must say yes**, an owner can preview a rule and confirm each warning before saving it.
 - **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. The expert pages have an **All tools** link above the title.

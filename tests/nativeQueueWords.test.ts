@@ -102,7 +102,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in owner can run
     await check(page.locator("#homeGreeting")).toHaveText("What do you need?", { timeout: 20_000 }); // made-up answers are practice, not work
     await page.locator("#homeOptions > summary").click();
     await page.locator("#homeMore > summary").click();
-    const steps = page.locator("#homeMore > div").filter({ hasText: " · " });
+    const steps = page.locator("#homeMore > ul > li").filter({ hasText: " · " });
     await check(steps.locator(`a[href*="session=${sessionId}"]`)).toHaveCount(2, { timeout: 20_000 });
     await check(steps.filter({ hasText: "Made-up data. No AI ran." }).first()).toBeVisible();
     await check(steps.filter({ hasText: "· waiting" })).toHaveCount(2);

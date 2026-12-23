@@ -1,0 +1,84 @@
+import { change, get, loadMine, problem, writes } from "../mine/common.js";
+import { onReturn } from "../self/reads.js";
+import { detailPath } from "./facts.js";
+import { password } from "./view.js";
+
+export const loadList = ({ me }) => loadMine(me, "skills", () => get("skills"));
+export const loadPaper = (name, digest) => ({ me }) => loadMine(me, "skills", async () => {
+  if ([".", ".."].includes(name)) throw Object.assign(new Error(), { code: "SKILL_UNKNOWN" });
+  const paper = await get(detailPath(name, digest));
+  if (paper.skill.name !== name || digest && paper.skill.digest !== digest) {
+    throw Object.assign(new Error("It changed while you were reading. Open it again."), { code: "SKILL_CHANGED" });
+  }
+  return { paper, user: me.userId };
+});
+
+export function confirmSkill(api, decision, name) {
+  const skipped = [...document.querySelectorAll(".q-prog")].some(el => !el.open && !el.dataset.read);
+  api.show(password(decision, name, skipped), { label: "Confirm your decision", look: "ask" });
+}
+
+export function takePassword(form) {
+  const field = form.elements.password;
+  const value = field.value;
+  field.value = "";
+  return value;
+}
+
+async function decide(decision, form, api) {
+  const password = takePassword(form);
+  const { paper } = api.state, { name, digest } = paper.skill;
+  if (!password || !digest) return;
+  const skill = await change(api, detailPath(name) + "/decision", { decision, digest, password });
+  api.shut();
+  if (skill.name !== name || skill.digest !== digest) {
+    return api.draw({ failure: "Its files changed. Open the list again and look at its state." });
+  }
+  api.draw({ paper: { ...paper, skill }, result: skill.why });
+}
+
+export const skillActs = {
+  "q-group": (value, _, api) => {
+    api.draw({ group: Number(value) });
+    document.getElementById("q-list").focus();
+  },
+  "q-stay": (_, b, api) => api.draw({ result: "It stays stopped. You can decide later." }),
+  "q-out": (_, b, api) => confirmSkill(api, "remove", api.state.paper.skill.name),
+  "q-yes": (_, b, api) => {
+    const end = document.querySelector(".q-sign"), top = document.querySelector(".q-fixed").getBoundingClientRect().top;
+    if (end.getBoundingClientRect().bottom > top && !api.state.reached) {
+      end.focus({ preventScroll: true });
+      end.scrollIntoView({ block: "end" });
+      api.say("Read to the end first. Then press again.");
+      return;
+    }
+    confirmSkill(api, "accept", api.state.paper.skill.name);
+  },
+  ...writes({ "q-confirm": decide })
+};
+
+export function watch(main, api) {
+  if (!api.state.skills && !api.state.paper) return;
+  const end = main.querySelector(".q-sign");
+  for (const file of main.querySelectorAll(".q-prog")) file.ontoggle = () => {
+    if (file.open) file.dataset.read = "yes";
+  };
+  const check = () => {
+    if (!end || api.state.reached) return;
+    const bar = main.querySelector(".q-fixed").getBoundingClientRect();
+    if (end.getBoundingClientRect().bottom <= Math.min(bar.top, innerHeight) + 1) {
+      api.set({ reached: true });
+      main.querySelector(".q-stage").classList.add("q-done");
+    }
+  };
+  check();
+  window.addEventListener("scroll", check, { passive: true });
+  const stop = onReturn(api, async (_, safe) => {
+    if (end) return api.toast("Skills changed. Open the list again to check.", { stay: true });
+    try {
+      const data = await get("skills");
+      if (safe()) api.draw({ ...data, group: 0 });
+    } catch (error) { if (safe()) api.toast(problem(error), { stay: true }); }
+  }, ["SKILLS_CHANGED"]);
+  return () => { stop?.(); window.removeEventListener("scroll", check); };
+}

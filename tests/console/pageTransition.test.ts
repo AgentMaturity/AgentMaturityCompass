@@ -12,7 +12,7 @@ type Listener = (event: Record<string, unknown>) => void;
 function load(visibilityState = "visible", reduced = false) {
   const listeners = new Map<string, Listener>();
   const context = {
-    DOMException, document: { visibilityState }, matchMedia: () => ({ matches: reduced }),
+    DOMException, document: { visibilityState, documentElement: { dataset: {} } }, matchMedia: () => ({ matches: reduced, addEventListener: () => {} }),
     addEventListener: (type: string, listener: Listener) => listeners.set(type, listener)
   };
   runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), context);
