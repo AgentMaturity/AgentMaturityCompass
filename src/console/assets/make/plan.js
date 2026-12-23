@@ -1,14 +1,14 @@
 // The plan of an agent as a paper with one question beside it. a4.js reads, sends and draws again. It calls `dress` with
-// what it knows, and puts the result in place of its own first panel. The three checks of a job live here, on the page
-// only: the server records one confirmation of the whole plan, not three.
+// what it knows, and puts the result in place of its own first panel. The job checks stay local until one confirmation records them.
+import { safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd, face } from "../look/kit.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { backTo, lead } from "./briefView.js";
-import { named } from "./needs.js";
-import { QUARTERS, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, tryAgain } from "./planWords.js";
+import { listed, named } from "./needs.js";
+import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, tryAgain, whoCan } from "./planWords.js";
 import { pic } from "./pics.js";
 import { dressRelease } from "./release.js";
 
@@ -61,7 +61,7 @@ const WRITES = {
 
 function foot(ctx) {
   if (!ctx.stageRevision) return "This part has no answers yet.";
-  const no = ctx.project.revisionNo > 0 ? `Record ${ctx.project.revisionNo}. ` : "", status = openGate(ctx)?.status;
+  const no = ctx.stageRevision.revisionNo > 0 ? `Record ${ctx.stageRevision.revisionNo}. ` : "", status = openGate(ctx)?.status;
   if (status === "PENDING") return `${no}It waits for an answer now.`;
   if (["direction_approved", "built", "reviewed", "completion_approved"].includes(ctx.project.step) || status === "QUORUM_MET") return `${no}This version does not change. A change starts a new one.`;
   return `${no}Nothing here is real until it has its yes.`;
@@ -71,9 +71,10 @@ function sheet(ctx, look) {
   const author = iWrote(ctx) ? "you" : nameOf(ctx, saved?.createdByKey), when = saved?.ts ? `, ${day(saved.ts)}` : "";
   const extra = WRITES[stage]?.(ctx);
   return html`<article class="paper m-sheet" aria-label="The plan"><header><h2 class="a4-project-name" dir="auto">${project.name ?? "Agent plan"}</h2><p>${stageRevision
-    ? `The plan for ${stage === "activate" ? "going live" : `its ${QUARTERS[stage].toLowerCase()}`}. Saved by ${author ?? "a person AMC cannot name"}${when}.` : `Nothing is written for ${QUARTERS[stage]} yet.`}</p></header>
+    ? `${planNumber(saved) || "The plan"} for ${stage === "activate" ? "going live" : `its ${QUARTERS[stage].toLowerCase()}`}. Saved by ${author ?? "a person AMC cannot name"}${when}.` : `Nothing is written for ${QUARTERS[stage]} yet.`}</p></header>
     ${list(ctx.answers).length > 0 && says(author === "you" ? me?.username : author ?? "?", author === "you" ? "You said" : `${author ?? "Somebody"} said`, stage === "aspire" ? said(ctx) : rows(ctx))}
     ${stage === "aspire" && list(ctx.answers).length > 0 && says(null, "AMC works with this", works(ctx, look))}${extra && says(null, "What AMC will do", extra)}
+    <p class="tiny">${safetyWords(project.safetyTest)}</p>
     <p class="paper-foot">${pic("file", 16)}<span>${foot(ctx)}</span></p></article>`;
 }
 
@@ -85,11 +86,17 @@ let checks = { id: "", ...FRESH };
 let last = null;
 /** What the three words say now. A tick belongs to these words: a change that was refused, or that somebody else made, takes it away. */
 const placesOf = (value) => JSON.stringify([...list(value)].sort());
-const facts = (ctx) => [answerOf(ctx, "riskTier"), isStrict(answerOf(ctx, "riskTier")), placesOf(answerOf(ctx, "markets"))];
+const facts = (ctx) => [answerOf(ctx, "riskTier"), answerOf(ctx, "governance"), placesOf(answerOf(ctx, "markets"))];
 function checksOf(ctx) {
   const id = ctx.project.projectId;
   if (checks.id !== id) checks = { id, ...FRESH };
-  return { ...checks, ok: facts(ctx).map((fact, at) => checks.seen[at] === fact), later: checks.later && !list(answerOf(ctx, "markets")).length };
+  return { ...checks, ok: facts(ctx).map((fact, at) => fact != null && checks.seen[at] === fact && (at !== 2 || fact !== "[]")), later: checks.later && !list(answerOf(ctx, "markets")).length };
+}
+const CHECKS = ["riskTier", "governance", "markets"];
+const LABELS = { riskTier: "risk", governance: "approvals", markets: "country" };
+export function checkedAnswers(ctx) {
+  const { ok } = checksOf(ctx);
+  return CHECKS.filter((_, index) => ok[index]);
 }
 const openCheck = ({ ok, later, at }) => at ?? [0, 1, 2].find((index) => !ok[index] && !(index === 2 && later)) ?? null;
 
@@ -111,9 +118,16 @@ function check(ctx, state) {
     <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>`,
   html`${btn("Save the place", { act: "m-saveland", go: true })}${btn("I do not know yet", { act: "m-noland", quiet: true })}`);
 }
+function rulesOf(ctx) {
+  const rules = approvalRules(ctx);
+  if (!rules) return html`<p class="tiny">AMC could not read the approval rules.</p>`;
+  return html`<details data-a4-open="approval-rules"><summary>${rules.summary}</summary>
+    <p>Each request has its own votes and time limit.</p><ul>${rules.all.map(line => html`<li>${line}</li>`)}</ul></details>`;
+}
+
 function checked(ctx, state, move) {
   const text = `${state.ok[2] ? "" : "The place is still open. It is needed for the rules. "}${boxText(ctx, move)}`;
-  return question(state.ok[2] ? "You checked all three" : "You checked two of three", text, "", html`${chainButton(pressOf(ctx, move))}${btn("Change my answers", { to: briefOf(ctx), quiet: true })}`);
+  return question(state.ok[2] ? "You checked all three" : "You checked two of three", text, rulesOf(ctx), html`${chainButton(pressOf(ctx, move))}${btn("Change my answers", { to: briefOf(ctx), quiet: true })}`);
 }
 export const briefOf = ({ project }) => `./a4?new=1&project=${encodeURIComponent(project.projectId)}`;
 const chainButton = ({ label, chain }) => html`<button type="button" class="btn go a4-primary" data-a4-chain="${chain.join(" ")}"><span>${label}</span></button>`;
@@ -140,6 +154,8 @@ function step(ctx, { move, plain }) {
   return html`<h2 id="a4StartTitle" tabindex="-1">${title || plain}</h2>
     ${reason?.reason && html`<blockquote dir="auto"><p>${reason.reason}</p><footer>${reason.username ?? "A person"}, ${day(reason.ts)}</footer></blockquote>`}
     <p class="a4-now"${move.keep && html` data-a4-keep="${move.keep}"`}>${gaps.brief ? `Nobody can say yes before you have said it: ${gaps.ids.map((id) => QUESTION_LABELS[id]?.[0] ?? id).join(" ")}` : text}</p>
+    ${here && !press && gate?.status !== "PENDING" && ctx.readiness?.deciders && html`<p>${whoCan(ctx)}</p>`}
+    ${here && (press?.chain.some(name => name.startsWith("request-")) || move.act?.press === "open-effect" || ctx.readiness?.nextGate) && rulesOf(ctx)}
     ${slot("saved")}${slot("access")}${slot("people")}
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${votes ? html`<div data-m-approvals></div>` : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
@@ -160,8 +176,63 @@ function planTop(ctx, pieces) {
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}${lead(top[0], top[1])}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
       <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}</section></div>
-    ${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
+    ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
 }
+const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";
+
+/** Read through the displayed head only. Keep just the job confirmations, including older ones without a checklist. */
+export async function readConfirmations(detail, head) {
+  const found = [];
+  let cursor = 0;
+  while (cursor <= head) {
+    const { transitions, nextCursor } = await detail(`/transitions?cursor=${cursor}`);
+    if (!Array.isArray(transitions) || !Number.isSafeInteger(nextCursor) || nextCursor <= cursor) return null;
+    found.push(...transitions.filter(row => row.seq <= head && row.kind === "STEP" && row.stage === "aspire" && row.body?.to === "understood"));
+    cursor = nextCursor;
+  }
+  return found;
+}
+
+export async function readTrials(detail, project, readiness) {
+  const reasons = list(readiness?.allowed?.decide?.reasonCodes);
+  if (reasons.some(reason => ["PRINCIPAL_ROLE_INSUFFICIENT", "PRINCIPAL_NOT_MEMBER", "ADMIN_TOKEN_REFUSED"].includes(reason))) return "restricted";
+  const data = await detail("/trial/results");
+  if (data?.projectId !== project.projectId || !Array.isArray(data?.items)) return null;
+  return data.items.filter(row => row.headSeq <= project.headSeq);
+}
+
+const RESULT = { passed: "Passed", "did-not-pass": "Did not pass", unchecked: "Not checked", unfinished: "Unfinished", unavailable: "Unavailable" };
+
+function examples({ trials, stageRevision }) {
+  if (trials === "restricted") return html`<p>Only project approvers and owners can read example runs.</p>`;
+  if (!Array.isArray(trials)) return html`<p>AMC could not read the example runs. Reload to try again.</p>`;
+  if (!trials.length) return html`<p>No example runs yet.</p>`;
+  const current = trials.filter(row => !row.earlierPack && row.revisionNo != null && row.revisionNo === stageRevision?.revisionNo);
+  return html`<p>Example runs · ${current.length} ${current.length === 1 ? "run" : "runs"} for this step.</p>
+    <ul>${trials.map(row => html`<li>${row.revisionNo == null ? "Unknown record" : `Record ${row.revisionNo}`} · ${day(row.createdTs)} ·
+      ${row.model} · ${RESULT[row.status] ?? "Unknown result"}
+      ${row.sample && html`<p>Made-up data. No AI ran.</p>`}${row.earlierPack && html`<p>Made with an earlier version of this pack</p>`}</li>`)}</ul>`;
+}
+
+function confirmation(row) {
+  const labels = list(row.body.checked).filter(key => CHECKS.includes(key)).map(key => LABELS[key]);
+  const person = row.actorUsername ?? "Someone";
+  const words = labels.length ? `${person} marked ${listed(labels)}` : Array.isArray(row.body.checked)
+    ? `${person} marked no checks` : `${person} confirmed the job. Individual checks were not recorded`;
+  return html`<li>${words}. Self-reported · Record ${row.revisionNo} · ${day(row.ts)}</li>`;
+}
+
+function historyOf(ctx) {
+  const revisions = list(ctx.revisions).filter(row => row.revisionNo <= ctx.project.revisionNo);
+  if (!revisions.length && !list(ctx.trials).length) return "";
+  return html`<details class="m-fold" data-a4-open="plan-history"><summary>Plan history</summary>
+    <ol>${revisions.reverse().map(row => html`<li>${[QUARTERS[row.stage], planNumber(row), `Record ${row.revisionNo}`, row.ts && day(row.ts)].filter(Boolean).join(" · ")}</li>`)}</ol>
+    ${ctx.readingDetails ? html`<p role="status">Reading job checks…</p>` : ctx.confirmations == null ? html`<p>AMC could not read the job checks. Reload to try again.</p>`
+      : ctx.confirmations.length > 0 && html`<ol>${[...ctx.confirmations].reverse().map(confirmation)}</ol>`}
+    ${!ctx.readingDetails && examples(ctx)}
+  </details>`;
+}
+
 /** Pro: every answer with the name of the engine, and the command that shows the same. */
 const FROM = { user: "A person", inferred: "AMC", carried: "An earlier part" };
 const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this part</h2><div class="m-table"><table><thead><tr><th scope="col">Question</th><th scope="col">Name in the file</th><th scope="col">Answer</th><th scope="col">From</th></tr></thead>
@@ -171,7 +242,7 @@ const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this
 /** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */
 export function dress(ctx, pieces) {
   last = { ctx, pieces };
-  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot }) : planTop(ctx, pieces), pieces.html);
+  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, number: planNumber(savedAs(ctx)) }) : planTop(ctx, pieces), pieces.html);
 }
 /** Draws the first part again from the last answers of the server, after a press that sends nothing. */
 function again(patch = {}) {
@@ -223,7 +294,7 @@ export const planActs = {
   "m-saveland"(_value, _button, api) {
     const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
     if (!chosen.length) return api.toast("Choose a place first.");
-    checks = { ...checks, seen: tick(2, placesOf(chosen)), at: null, change: false, lands: undefined };
+    checks = { ...checks, seen: tick(2, placesOf(chosen)), later: false, at: null, change: false, lands: undefined };
     send({ answers: landAnswers(last.ctx, chosen) });
   },
   "m-noland"() {

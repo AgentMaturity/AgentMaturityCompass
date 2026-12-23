@@ -9,7 +9,7 @@
 import { apiNativeRequest } from "./api.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
-import { deploymentChecks, itemWithRecord } from "./a4Plain.js";
+import { deploymentChecks, itemWithRecord, safetyWords, TEST_SCOPE } from "./a4Plain.js";
 import { decidedByMe, rememberDecided } from "./a4Who.js";
 
 const { esc } = view;
@@ -118,6 +118,7 @@ function releaseRecord(release) {
   const controls = (rows) => list(rows).map((row) => [`<code>${esc(row.controlId)}</code>`, `<code>${esc(row.status)}</code>`, esc(row.evidenceRef ?? "none"),
     `<code>${esc(row.claimKind ?? "none")}</code>`, `<code>${esc(row.satisfiedBy ?? "none")}</code>`, esc(row.reason ?? "")]);
   return `<h4>Release record <code>${esc(release.releaseId)}</code></h4>
+    <p>${esc(safetyWords(release.safetyTest))} ${TEST_SCOPE}</p>
     <p class="muted">Version ${esc(release.version)} · package <code>${esc(release.packageDigest)}</code> · record envelope
       <code>${release.envelopeValid ? "valid under this workspace's keys or its pinned notary" : "does not verify"}</code> · transparency entry <code>${esc(release.transparencyEntryId ?? release.transparency?.reason ?? "none")}</code>
       · previous <code>${esc(release.previousReleaseId ?? "none")}</code> · base <code>${esc(release.baseReleaseId ?? "none")}</code></p>
@@ -180,7 +181,10 @@ function renderRelease(ctx) {
       ? list(ctx.allowed.progress?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(ctx.allowed.progress?.reasonCodes))) : ctx.allowed.progress
       : view.held("The deployment approval does not have enough approvals yet"), `data-gate="${esc(completion?.gateId ?? "")}" ${project}`)}</div>
     ${tokenBox(tokens.get(ctx.project.projectId))}
-    ${loadButton(ctx)}${release ? releaseRecord(release) : ""}
+    ${loadButton(ctx)}${release ? `<details data-a4-open="release-tests"><summary>Agent tests since each release</summary>
+      <p>${TEST_SCOPE} Each row uses the latest result since that release was made.</p>
+      <ul>${views(ctx).releases.map(row => `<li>Version ${esc(row.version)} · ${esc(row.releaseId)} · ${esc(safetyWords(row.safetyTest))}</li>`).join("")}</ul>
+    </details>${releaseRecord(release)}` : ""}
     ${release && release.transparencyEntryId === null ? `<div class="row wrap">${view.actionButton("Append the transparency entry", "append-transparency", ctx.allowed.release,
       `data-release="${esc(release.releaseId)}" ${project}`)}</div>` : ""}`;
 }

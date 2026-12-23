@@ -112,10 +112,15 @@ describe("the three checks", () => {
     draw();
     plan.planActs["m-right"]("0");
     plan.planActs["m-right"]("1");
+    plan.planActs["m-noland"]();
+    expect(plan.checkedAnswers(context("high", []))).toEqual(["riskTier", "governance"]);
+    plan.planActs["m-look"]("2");
     plan.planActs["m-land"]("EU");
     plan.planActs["m-saveland"]("", null, { toast() {} });
     expect(title(draw())).toBe("Where does it work?");
     expect(title(draw("high", ["EU"]))).toBe("You checked all three");
+    expect(plan.checkedAnswers(context("high", ["EU"]))).toEqual(["riskTier", "governance", "markets"]);
+    expect(plan.checkedAnswers(context("critical", []))).toEqual(["governance"]);
   });
 
   test("when switching the rules on failed, the finished part keeps its reviewers and the way to try again", () => {
@@ -135,4 +140,25 @@ describe("the three checks", () => {
     for (const words of ["Its job: drafts replies.", "The problem: Replies are &lt;slow&gt;.", "Its goals: faster replies.", "Today: By hand.", "Its field: Health.", "It must respect: no payment actions."]) expect(paper).toContain(words);
     expect(paper).not.toContain("It may read");
   });
+});
+
+test("a refused change keeps the draft visible without including it in another answer", async () => {
+  const api = whole(), note = { hidden: true };
+  const listeners = new Map<string, (event: object) => void>();
+  api.set({ project: { projectId: "p", stage: "aspire", step: "asked", headSeq: 1 }, at: 0, asked: true, saved: words.answersToSend(api.state) });
+  const unmount = brief.mountBrief({
+    addEventListener: (key: string, fn: (event: object) => void) => listeners.set(key, fn),
+    removeEventListener: (key: string) => listeners.delete(key), querySelector: () => note
+  }, api);
+  listeners.get("input")!({ target: { id: "m-in-0", value: "Draft" } });
+  expect(note.hidden).toBe(false);
+  api.set({ next: { ...api.state.answers, job: "Draft" } });
+  reply = () => no(400, "INPUT_INVALID");
+  await brief.briefActs.change("", { elements: {} }, api);
+  brief.briefActs.turn("3", null, api);
+  expect(api.state.answers.job).toBe("Find visits.");
+  brief.briefActs.turn("0", null, api);
+  expect(api.state.jobDraft).toBe("Draft");
+  expect(kept.size).toBe(0);
+  unmount();
 });

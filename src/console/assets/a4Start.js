@@ -8,7 +8,7 @@ import { desktopPreview, windowsPreview } from "./a4Html.js";
 import { planDecision, planStep, retryMove } from "./a4PlanStep.js";
 import { QUESTION_LABELS } from "./a4Questions.js";
 import { SELF_APPROVE, activeDraft, decidedByMe, reservedApproval, selfApproves, selfCountsOnce } from "./a4Who.js";
-import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
+import { refusalLines, repairWords, deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
 import { approvalPeople, moveState, projectState, releaseBlocked, releaseEvidence, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
@@ -30,7 +30,6 @@ export const PRACTICE_IS = "A practice project lets you try A4 Forge alone. Each
 const SOD = "The person who wrote, built or requested a stage cannot approve it (separation of duties)";
 const NOT_INDEPENDENT = "A second approver in the same workspace meets separation of duties; it is not an independent review";
 
-
 const addUserCommand = (role = "APPROVER") => `amc user add --username <name> --role ${role}`;
 const code = (text) => `<code>${esc(text)}</code>`;
 
@@ -39,6 +38,8 @@ const codesOf = (readiness, id) => list(itemOf(readiness, id)?.reasonCodes);
 const prefixed = (codes, prefix) => codes.filter((value) => String(value).startsWith(prefix)).map((value) => String(value).slice(prefix.length));
 /** Items an owner acknowledges before asking for approval (they hold progress, and an acknowledgement supersedes a gate). */
 const toAcknowledge = (readiness) => list(readiness?.items).filter((item) => item.mandatory && item.status === "WAITING"
+  && !["deployment.receipt", "monitoring.source", "context_reaches_runtime_frame", "toolset_ready"].includes(item.id)
+  && !list(item.reasonCodes).includes("REGULATED_READY_PLAN_ONLY")
   && item.acknowledged === null && list(readiness?.allowed?.requestGate?.reasonCodes).includes(item.id));
 
 /**
@@ -66,7 +67,7 @@ export function nextMove(ctx) {
   // A requirement still holds the step (a lowercase code is a readiness item): that requirement comes first.
   const holding = codes.map((value) => itemOf(ctx.readiness, value)).find((entry) => entry && entry.status !== "READY" && entry.status !== "COMPLETE");
   if (holding) {
-    return { now: `First: ${holding.nextAction?.label ?? `${holding.id} is not ready yet`}. Then ${move.act.label[0].toLowerCase()}${move.act.label.slice(1)}.`,
+    return { now: `First: ${(repairWords(holding) ?? `${holding.id} is not ready yet`).replace(/\.$/, "")}. Then ${move.act.label[0].toLowerCase()}${move.act.label.slice(1)}.`,
       act: ITEM_ACTIONS[holding.id] ? { label: ITEM_ACTIONS[holding.id][0], press: ITEM_ACTIONS[holding.id][1] } : { label: "Show what is missing", focus: "#a4Missing" } };
   }
   return move;
@@ -130,11 +131,7 @@ function rawMove(ctx) {
     : { now: `${title(stage)} is complete.` };
 }
 
-/**
- * The second request the panel waits on, while it waits for approvers: Assemble's apply, Adapt's plan activation or
- * Activate's release (its engine request id from readiness), else "". Readiness carries no names: a4.js reads the
- * request's people from GET /approvals/requests/:id/view, which writes nothing.
- */
+/** Second requests have their own reviewers from GET /approvals/requests/:id/view. */
 export function pendingSecondRequest(ctx) {
   const codes = codesOf(ctx.readiness, ctx.stage === "adapt" ? "plan_review_opened" : ctx.stage === "activate" ? "release_effect" : "effect_gate");
   const id = String(prefixed(codes, "APPROVAL_REQUEST:")[0] ?? "").split(":")[0];
@@ -303,7 +300,7 @@ function gateMove(ctx, kind) {
       act: { label: "Re-open the plan review", press: "open-effect" } } : { now: "The owner needs to open a fresh plan review before you can vote.", waits: true };
     if (decision && !decision.known) return { now: "AMC could not confirm the latest plan votes. Refresh before applying any rules.", waits: true };
     if (needed && effect.includes("EFFECT_GATE_NOT_OPEN")) return { effect: true, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
-      + `a project owner opens it, then two approvers approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
+      + `a project owner opens it, then the required people approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
     const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0];
     if (needed && effectStatus && effectStatus !== "QUORUM_MET" && effectStatus !== "CONSUMED") {
       // Whoever the completion gate excludes (its requester, authors, builders) is excluded from the effect's request too.
@@ -452,11 +449,11 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
   const excluded = list(gate.excludedKeys).map((key) => names.get(key) ?? key);
   const approved = list(gate.decisions).filter((decision) => String(decision.decision).startsWith("APPROVE")).map((decision) => decision.username);
   const auditor = codesOf(ctx.readiness, "gate.required_reviews").some((value) => String(value).includes("AUDITOR"));
-  const short = prefixed(codesOf(ctx.readiness, "sod"), "ELIGIBLE:")[0];
+  const legacy = Number(prefixed(codesOf(ctx.readiness, "sod"), "ELIGIBLE:")[0]), row = ctx.readiness?.deciders;
+  const remaining = row === undefined ? legacy - (gate.approvals ?? approved.length) : row?.gateId === gate.gateId ? row?.count : null;
   const missing = prefixed(codesOf(ctx.readiness, "sod"), "ROLE_MISSING:");
-  const remaining = Math.max(0, Number(short) - (gate.approvals ?? approved.length));
   const availability = missing.length ? (missing.length === 1 && missing[0] === "AUDITOR" ? "An auditor still needs to approve." : `A vote from ${missing.join(" and ")} is still needed.`)
-    : short !== undefined ? `${remaining} other ${remaining === 1 ? "reviewer" : "reviewers"} can approve.` : "";
+    : Number.isSafeInteger(remaining) && remaining >= 0 ? `${remaining} other ${remaining === 1 ? "reviewer" : "reviewers"} can approve.` : "";
   // Alone, one self-approval meets a one-approval gate; a gate that needs more says what the person's own approval does instead.
   const who = selfApproves(ctx.readiness, required) ? `${esc(SELF_APPROVE)} Self-approval counts once.` : ctx.readiness?.selfApprovalAllowed === true
     ? esc(selfCountsOnce(required)) : `${SOD}${excluded.length ? `: ${excluded.map(esc).join(", ")} cannot approve this one` : ""}.`;
@@ -661,6 +658,8 @@ export function explainError(error) {
 }
 export function errorHtml(error) {
   const { sentence, detail, next, code: errorCode } = explainError(error);
+  const lines = refusalLines(error);
+  if (lines) return `<span class="status-bad">${error.data.detail.items?.length ? "Not ready yet." : esc(sentence)}</span> <small class="muted"><code>A4_NOT_READY</code></small>${lines}`;
   return `<span class="status-bad">${esc(sentence)}</span>${next ? ` ${esc(next)}` : ""}${detail || errorCode
     ? ` <small class="muted">${detail ? esc(detail) : ""}${errorCode ? ` <code>${esc(errorCode)}</code>` : ""}</small>` : ""}`;
 }

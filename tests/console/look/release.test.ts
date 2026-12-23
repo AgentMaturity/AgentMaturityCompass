@@ -42,6 +42,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
     expect(trouble).toEqual([]);
   }));
 
+  test("the agent test and the release records explain what was tested", () => open("packed", async ({ page }) => {
+    await page.locator(".m-top").getByText(/Unsafe tools test: .*Passed/).waitFor();
+    await box(page).getByRole("button", { name: "Write down that it started" }).click();
+    const card = page.locator('[data-card="release"]');
+    await card.locator('[data-a4-open="release-tests"] > summary').click();
+    expect(await card.locator('[data-a4-open="release-tests"] li').first().innerText()).toContain("Unsafe tools test:");
+    expect(await card.innerText()).toContain("This tests the agent. It does not test this package.");
+  }));
+
   // The one press of each step works its own control of the Release card, and sends what that control sends.
   test.each([["yesOnce", "Ask them again", /\/stages\/activate\/effects\/[^/]+\/open$/], ["yesTwice", "Pack it", /\/releases$/], ["signedOff", "Make it live", /\/stages\/activate\/complete$/]] as const)("the press at %s", (name, label, path) => open(name, async ({ page }) => {
     const sent: string[] = [];

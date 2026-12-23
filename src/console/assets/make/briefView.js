@@ -13,7 +13,8 @@ export const note = (picture, title, text) => html`<div class="m-note">${pic(pic
 
 const pill = (act, value, label, on, picture) => html`<button type="button" class="pill" data-act="${act}" data-val="${value}" aria-pressed="${String(on)}">${
   on ? ico("check", 18) : picture && pic(picture, 18)}<span>${label}</span></button>`;
-const sayWhy = (state) => state.hint && html`<p class="m-hint" data-result>${state.hint}</p>`;
+const repairs = lines => html`<ul class="m-hint" data-result>${lines.map(({ words, id }) => html`<li>${words} <small>(${id})</small></li>`)}</ul>`;
+const sayWhy = state => Array.isArray(state.hint) ? repairs(state.hint) : state.hint && html`<p class="m-hint" data-result>${state.hint}</p>`;
 export const fieldId = (at) => `m-in-${at}`;
 
 const bigText = ({ id, ask, hint }, at, value) => html`<textarea class="m-text" id="${fieldId(at)}" name="${id}" rows="${id === "job" || id === "good" ? 2 : 1}"
@@ -45,7 +46,7 @@ const readingNotes = ({ reads }) => html`${note("file", "AMC writes this into th
 /** What stands in the glass box for one question. */
 function box(state) {
   const { at, answers } = state, question = QUESTIONS[at];
-  if (question.id === "job") return html`${bigText(question, at, answers.job)}${ideas(state)}`;
+  if (question.id === "job") return html`${bigText(question, at, state.jobDraft ?? answers.job)}${ideas(state)}`;
   if (question.id === "read") return html`${reading(state)}${oneMore(question, at)}${readingNotes(state)}`;
   if (question.id === "never") {
     const offered = [...new Set([...(state.idea?.never ? [state.idea.never] : []), ...question.pills, ...answers.never])];
@@ -92,7 +93,7 @@ const finish = (state) => html`<div class="pane m-ask"><label class="m-named"><s
 /** The server did not take it, or did not answer. What was typed stays, and the same request goes out again. */
 const stuck = ({ stuck: { words, sure, wrong }, sent, answers }) => {
   const made = Boolean(sent.projectId), change = sure && made && wrong; // the same answers would be refused once more
-  return html`<div class="pane m-ask m-stuck" data-result><h2${words.hold && html` id="a4StorageHold"`}>${words[0]}</h2><p>${words[1]}</p>
+  return html`<div class="pane m-ask m-stuck" data-result><h2${words.hold && html` id="a4StorageHold"`}>${words[0]}</h2>${words.repairs?.length ? repairs(words.repairs) : html`<p>${words[1]}</p>`}
   ${made && html`<p>The agent exists already. AMC goes on where it stopped.${!sent.answered && countAnswered(answers) > 0 && " If you open it now, the answers on this page are lost."}</p>`}
   <div class="actions">${change && btn("Change an answer", { act: "unstick", go: true })}${
   made || !sure ? btn("Try again", { act: "write", go: !change }) : btn("Go back", { act: "unstick", go: true })}${
@@ -134,7 +135,8 @@ const pane = (state) => (state.busy ? writing(state) : state.stuck ? stuck(state
     : state.project ? html`<div class="actions">${btn("Back to the plan", { to: planAddress(state.project.projectId), go: true })}</div>` : finish(state));
 
 export const renderBrief = (state) => (state.view === "no" ? notAllowed(state) : html`${state.project ? backTo(planAddress(state.project.projectId), "The plan") : backTo("./a4", "Your agents")}
-  <div class="m-brief" id="a4CreateForm"><div>${headline(state)}${pane(state)}</div>${folder(state)}</div>${needs(state)}`);
+  <div class="m-brief" id="a4CreateForm"><div>${headline(state)}
+    ${state.project && state.mayChange && html`<p id="m-job-note" class="m-hint" role="status"${state.jobDraft === undefined && html` hidden`}>Its job · Not saved yet</p>`}${pane(state)}</div>${folder(state)}</div>${needs(state)}`);
 
 const notAllowed = ({ workspace }) => html`${backTo("./a4", "Your agents")}<section class="m-empty" data-lamp>${lead(workspace.readOnly ? "This workspace only shows its records." : "Your role can read plans.",
   workspace.readOnly ? "Nothing new can start here." : "An owner or an operator starts a new agent.", "Ask one of them, or look at the agents that are here already.")}

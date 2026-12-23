@@ -27,7 +27,7 @@ async function look(journey: Journey, name: "alice" | "bob" | "audrey"): Promise
   const project = (await read(base)).body.data!.project ?? replies[base]!.body.data;
   const { revisionNo, stage } = project as { revisionNo: number; stage: string };
   await read("/api/v1/a4/options");
-  for (const tail of ["/gates", "/revisions", "/comments", "/members", "/releases", "/value", "/monitor"]) await read(base + tail);
+  for (const tail of ["/gates", "/revisions", "/transitions", "/trial/results", "/comments", "/members", "/releases", "/value", "/monitor"]) await read(base + tail);
   await read(`${base}/readiness`, `?stage=${stage}`);
   await read(`${base}/evidence`, `?revision=${revisionNo}`);
   if (revisionNo > 1) await read(`${base}/revisions/diff`, `?from=${revisionNo - 1}&to=${revisionNo}`);

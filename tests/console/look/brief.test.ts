@@ -236,6 +236,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
     await page.getByText("arjun saved them on 20 December 2026", { exact: false }).first().waitFor();
     await picture(page, "brief-saved-1440-dark");
     await page.getByRole("button", { name: "Change: Its job" }).click();
+    const job = page.getByRole("textbox", { name: "What should it do?" });
+    await job.fill("An unsaved change <b>");
+    await page.getByRole("button", { name: "Change: Never" }).click();
+    await page.getByText(/Not saved yet/).waitFor();
+    await page.getByRole("button", { name: "Change: Its job" }).click();
+    expect(await job.inputValue()).toBe("An unsaved change <b>");
     expect(await page.getByRole("group", { name: "Which field is it for?" }).count()).toBe(0); // a change does not send it
     await page.getByRole("button", { name: "Change: Never" }).click();
     await page.getByRole("button", { name: "Pay or order anything" }).click();

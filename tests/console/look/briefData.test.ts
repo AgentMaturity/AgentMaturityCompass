@@ -121,3 +121,11 @@ describe("when the server says no", () => {
     expect(surelyRefused(error(undefined))).toBe(false);
   });
 });
+
+test("an unsaved job is kept apart from the answers another paper sends", async () => {
+  const { renderBrief } = await import("../../../src/console/assets/make/briefView.js");
+  const view = (at: number) => String(renderBrief({ ...whole, project: { projectId: "p" }, mayChange: true, at, jobDraft: "Draft <b>", workspace: {} } as never));
+  expect(view(0)).toContain("Draft &lt;b&gt;</textarea>");
+  expect(view(3)).toContain("Not saved yet");
+  expect(view(3)).toContain(said.job);
+});

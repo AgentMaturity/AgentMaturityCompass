@@ -93,7 +93,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await press(page, "Ask for approval");
     await page.locator("#a4Notice:not(:empty)").waitFor();
     expect(sent.map(({ path }) => path)).toEqual(["/stages/aspire/confirm-understanding"]);
+    expect(sent[0]!.body.checked).toEqual(["riskTier", "governance"]);
   }, {}, refuse));
+
+  test("an approval refusal lists every missing requirement and repair", () => open("written", async ({ page }) => {
+    const rules = box(page).locator('[data-a4-open="approval-rules"]');
+    await rules.locator("summary").click();
+    expect(await rules.locator("li").count()).toBe(8);
+    await press(page, "Ask for approval");
+    const notice = page.locator("#a4Notice");
+    await expect.poll(() => notice.innerText()).toContain("Review the tools.");
+    expect(await notice.innerText()).toContain("Record the test start.");
+    expect(await notice.locator("br").count()).toBe(2);
+  }, {}, (path, method) => method === "POST" && path.endsWith("/request") && {
+    status: 409, body: { ok: false, code: "A4_NOT_READY", error: "Not ready yet.", detail: {
+      reasonCodes: ["toolset_ready", "deployment.receipt"], items: [
+        { id: "toolset_ready", nextAction: { label: "Review the tools." } }, { id: "deployment.receipt", nextAction: { label: "Record the test start." } }
+      ]
+    } }
+  }));
 
   test("an owner stands for what AMC cannot see, with a reason", () => open("acknowledge", async ({ page }) => {
     const sent: { path: string; body: Record<string, unknown> }[] = [];
@@ -109,6 +127,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ path: "/acknowledge", body: { itemId: "sod.self_provisioned", stage: "aspire", reason: "I work with both of them." } });
   }, {}, refuse));
+
+  test("the voter sees only eligible names and earlier examples stay out of the current count", () => {
+    const world = structuredClone(worlds.vote!), base = `/api/v1/a4/projects/${world.id}`;
+    const data = world.replies[base]!.body.data as { revisionNo: number; headSeq: number };
+    const row = { revisionNo: data.revisionNo, headSeq: data.headSeq, createdTs: Date.now(), caseId: "a".repeat(64), provider: "stub", model: "sample", sample: true, status: "unchecked" };
+    return withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4Project?project=${world.id}`);
+      await box(page).getByText(/still (?:has|have) to say yes: .*you/).waitFor();
+      await page.locator('[data-a4-open="plan-history"] summary').press("Enter");
+      await page.getByText("Made with an earlier version of this pack").waitFor();
+      await page.getByText(/1 run for this step/).waitFor();
+      expect(await wide(page)).toBe(0);
+    }, { viewport: { width: 720, height: 450 } }, { me: world.me, instead: inWorld(world, path => path.endsWith("/trial/results") && {
+      status: 200, body: { ok: true, data: { projectId: world.id, items: [row, { ...row, earlierPack: true }] } }
+    }) });
+  });
 
   test("a person who asked waits, and gets a message to send", () => open("asked", async ({ page }) => {
     await page.getByRole("heading", { level: 1, name: "You asked for approval. Someone else decides next." }).waitFor();

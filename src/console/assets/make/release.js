@@ -1,6 +1,7 @@
 // The way to live work: three platforms, two gates, and one next step. Ready is the quarter "Go live". The test place
 // is reached when a person has written down a start there. Live is only what the project itself names as deployed.
 // The pack, the keys and the receipts are the Release card of a4Activate.js. It stands below, with every check it has.
+import { safetyWords, TEST_SCOPE } from "../a4Plain.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, face } from "../look/kit.js";
@@ -61,7 +62,7 @@ function door(open, people, text) {
   return html`<li class="m-door${open && " open"}"><svg viewBox="0 0 96 150" width="96" height="150" aria-hidden="true"><path class="m-frame" d="M4 148V30Q4 4 48 4t44 26v118"/><path class="m-leaf" d="${open ? "M12 146V34L34 44v92Z" : "M12 146V32Q14 12 48 12t36 20v114Z"}"/></svg>
     <span class="m-faces">${people.map((name) => html`<span class="m-yes on">${face(name, 34)}<span class="sr">${name} said yes</span></span>`)}</span><p>${text}</p></li>`;
 }
-/** Who has said yes at a gate. Who still can is not named: the server says how many, not who. */
+/** Only people who have already voted yes appear at a door. */
 function people(ctx, kind) {
   const gate = list(ctx.gates).filter((row) => row.gate === kind && row.stage === "activate").at(-1);
   const voted = list(gate?.decisions).filter((vote) => String(vote.decision).startsWith("APPROVE")).map((vote) => vote.username).filter(Boolean);
@@ -130,14 +131,15 @@ const cannot = (ctx) => html`<section class="pane m-q a4-step-panel" data-state=
   <div class="actions">${btn("Copy the steps for your server person", { act: "m-server", go: true })}${btn("Read the steps", { act: "m-steps", quiet: true })}</div>
   ${ctx.stage === ctx.project.stage && html`<p class="tiny">This part starts on the server. Nothing here can be sent for approval.</p>`}</section>`;
 
-export function dressRelease(ctx, pieces, { quarters, proPart, step, slot }) {
+export function dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, number }) {
   const at = reached(ctx), here = serverHere(ctx) || at === 3, [quiet, loud, text] = releaseWords(ctx, pieces.move);
   note = ctx.options?.workspace?.start?.deployNote ?? pieces.move.how ?? "";
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}
     <p class="m-where">${ico(here ? "check" : "stopped", 18)}<span>${here ? "This server can do all of it: the parts, the test place and real work." : "This computer can do Job, Setup and Rules. The test place and real work need a server."}</span></p>
-    ${lead(quiet, loud, text)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
-    <div class="m-live">${here || pieces.move.act?.href ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${releaseStep(ctx, pieces, at, slot) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
-    ${releaseFacts(ctx.stageRevision?.spec)}${proPart(ctx)}<div class="m-tools">${slot("tools")}</div></div>`;
+    ${lead(quiet, loud, text)}<div class="m-bar">${quarters(ctx)}${number && html`<strong>${number}</strong>`}${slot("notices")}</div>
+    <div class="m-live">${here || pieces.move.act?.href ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${openGate(ctx)?.kind === "direction" && openGate(ctx)?.status === "QUORUM_MET" && rulesOf(ctx)}${releaseStep(ctx, pieces, at, slot) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
+    <p class="m-where"><span>${safetyWords(ctx.project.safetyTest)} ${TEST_SCOPE}</span></p>
+    ${releaseFacts(ctx.stageRevision?.spec)}${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}</div></div>`;
 }
 /** The form for a start stands in the card under the records, and is there only once these are read. */
 let toForm = false;

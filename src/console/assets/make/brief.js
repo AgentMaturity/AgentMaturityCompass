@@ -1,5 +1,6 @@
 // The page of the five questions: what it reads, what each press does, and the three writes that make a new agent.
 // A first visit is ./a4?new=1, with an idea &pack=<id>. The answers of an agent that exists are ./a4?new=1&project=<id>.
+import { refusalRepairs } from "../a4Plain.js";
 import { packAnswers, packIdOf } from "../a4Pack.js";
 import { isA4StorageHold } from "../a4StorageHold.js";
 import { canCreate, isOwner } from "../a4Who.js";
@@ -121,7 +122,7 @@ function takeAnswer(api) {
   const words = input?.value.trim() ?? "";
   const value = question.many ? (words && !answers[question.id].includes(words) ? added(answers[question.id], words) : answers[question.id]) : words;
   if (!value.length) return api.draw({ hint: question.many ? "Choose at least one, or write your own." : "Write a few words first." });
-  letGo(input);
+  if (!project || question.id !== "job") letGo(input);
   if (question.id === "job" && !field && !idea && !project) return change(api, { answers: withAnswer(api.state, "job", value), hint: "Choose the field too. AMC needs it to find the rules that count." });
   return { answers: withAnswer(api.state, question.id, value) };
 }
@@ -233,7 +234,7 @@ async function write(api) {
     const sure = surelyRefused(error, again);
     if (sure) delete sent[sent.answered ? "understand" : sent.projectId ? "answers" : "create"];
     const words = refusal(error);
-    change(api, { busy: 0, sent: { ...sent }, stuck: { words: { ...words, hold: isA4StorageHold(error) }, sure, wrong: error?.status === 400 } });
+    change(api, { busy: 0, sent: { ...sent }, stuck: { words: { ...words, repairs: refusalRepairs(error), hold: isA4StorageHold(error) }, sure, wrong: error?.status === 400 } });
   }
 }
 const post = (api, path, body) => apiNativeRequest(A4 + path, { method: "POST", body, nativeCsrfToken: api.me.nativeCsrfToken });
@@ -272,7 +273,10 @@ async function saveChange(reason, api) {
   } catch (error) {
     // The words stay in the field. The head may have moved, so the next press starts from what the server has now.
     const now = await savedAnswers(project.projectId).catch(() => null);
-    change(api, { busy: 0, hint: refusal(error).join(" "), ...(now && { project: now.project, saved: now.saved }), answers: next });
+    const job = now?.answers.job ?? api.state.answers.job;
+    const repairs = refusalRepairs(error);
+    change(api, { busy: 0, hint: repairs.length ? repairs : refusal(error).join(" "), ...(now && { project: now.project, saved: now.saved }),
+      answers: { ...next, job }, jobDraft: api.state.jobDraft === job ? undefined : api.state.jobDraft });
   }
 }
 
@@ -285,6 +289,13 @@ export function mountBrief(main, api) {
     main.querySelector(`button[data-act="${act}"]`)?.click();
   };
   const name = (event) => {
+    // A job draft belongs to this open page. Saving another paper must not submit it.
+    if (api.state.project && event.target.id === fieldId(0)) {
+      const jobDraft = event.target.value === api.state.answers.job ? undefined : event.target.value;
+      api.set({ jobDraft });
+      main.querySelector("#m-job-note").hidden = jobDraft === undefined;
+      return;
+    }
     if (event.target.id !== "m-name-in") return;
     api.set({ name: event.target.value }); // a look at one of the papers does not lose it
     main.querySelector("#m-name").textContent = event.target.value.trim() || "New agent";

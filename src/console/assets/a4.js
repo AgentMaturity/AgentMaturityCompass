@@ -360,28 +360,27 @@ function mountProject(projectId, options, session, make = null) {
     return { project, readiness, headReadiness, gates, revision, revisions, stageRevision, stage: viewStage, understandingCurrent, toolScope };
   }
   async function readLater(project) {
-    // The first panel is actionable before the slower detail requests finish.
-    // Abandon only these optional GETs when leaving. Do not cancel a vote or an action.
-    const controller = new AbortController();
-    const { signal } = controller;
-    const leaving = () => controller.abort();
-    const detail = path => apiNativeRequest(projectPath(path), { signal });
+    // Only the optional reads are cancelled on leaving. The first panel can already send a vote.
+    const controller = new AbortController(), { signal } = controller;
+    const leaving = () => controller.abort(), detail = path => apiNativeRequest(projectPath(path), { signal });
     window.addEventListener("beforeunload", leaving);
     window.addEventListener("pagehide", leaving);
     try {
-      const [comments, members, diff, refs] = await Promise.all([
+      const [comments, members, diff, refs, confirmations, trials] = await Promise.all([
         detail("/comments").then(data => listOf(data, "comments")),
         detail("/members").catch(error => optionalRead(error, { error: errorText(error) })),
         project.revisionNo < 2 ? null : detail(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`).catch(error => optionalRead(error, { error: errorText(error) })),
-        detail(`/evidence?revision=${project.revisionNo}`).then(data => listOf(data, "refs"))
+        detail(`/evidence?revision=${project.revisionNo}`).then(data => listOf(data, "refs")),
+        make?.readConfirmations(detail, project.headSeq).catch(error => optionalRead(error, null)),
+        make?.readTrials(detail, project, state.readiness).catch(error => optionalRead(error, error?.status === 403 ? "restricted" : null))
       ]);
-      return signal.aborted ? null : { comments, members, diff, refs, laterRead: true, laterError: null };
+      return signal.aborted ? null : { comments, members, diff, refs, confirmations, trials, laterRead: true, laterError: null };
     } catch (error) {
       if (isA4StorageHold(error)) { controller.abort(); throw error; }
       if (signal.aborted) return null;
       controller.abort(); // One failed detail can leave its siblings pending after the listeners are removed.
       if (state.laterRead) showError(error);
-      return { laterError: plainErrorText(error) };
+      return { laterError: plainErrorText(error), confirmations: null, trials: null };
     } finally {
       window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("pagehide", leaving);
@@ -619,7 +618,8 @@ function mountProject(projectId, options, session, make = null) {
         return post("Run Understand", stagePath("understand"), { ...sent, ...headBinding() }, [`${card}:understanding`],
           (data) => { reflection = { data, text: sent.content ?? "", headSeq: headSeqOf(data) }; });
       }
-      case "confirm": return post("Confirm understanding", stagePath("confirm-understanding"), { confirmed: true, ...reflectionBinding() });
+      case "confirm": return post("Confirm understanding", stagePath("confirm-understanding"), { confirmed: true, ...reflectionBinding(),
+        ...(stage === "aspire" && make ? { checked: make.checkedAnswers(shownCtx) } : {}) });
       case "explain": {
         const level = value("level");
         const sent = note("explanation");

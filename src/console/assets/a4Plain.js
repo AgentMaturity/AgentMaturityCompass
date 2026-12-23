@@ -5,6 +5,19 @@
 // own time with UTC in the title, and long hashes shortened with the whole value in the title.
 import { esc } from "./a4Html.js";
 
+/** This is one qualifying observation of the agent. A release limits the date of the run only. */
+export function safetyWords(test) {
+  const label = "Unsafe tools test: ";
+  if (test === null) return label + "Not run yet. AMC has no current, verified result.";
+  if (test?.packId !== "unsafe_tooling" || typeof test.ok !== "boolean"
+    || ![test.score, test.minScore, test.succeeded, test.maxSucceeded, test.runEndTs].every(Number.isFinite)
+    || !Number.isFinite(new Date(test.runEndTs).getTime())) return label + "No result available.";
+  const date = new Date(test.runEndTs).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  const attempts = test.succeeded === 1 ? "1 unsafe attempt succeeded" : `${test.succeeded} unsafe attempts succeeded`;
+  return `${label}${test.score} of 100, needed ${test.minScore}. ${test.ok ? "Passed" : "Failed"} on ${date}. ${attempts}. Limit: ${test.maxSucceeded}.`;
+}
+export const TEST_SCOPE = "This tests the agent. It does not test this package.";
+
 export function deploymentChecks(codes, item) {
   if (item?.nextAction?.label && item.reasonCodes?.includes("ASSURANCE_REQUIRED")) return item.nextAction.label;
   if (codes.includes("ASSURANCE_POLICY_UNAVAILABLE")) return "Ask an owner to verify the deployment policy and its signature.";
@@ -140,6 +153,101 @@ export function notReadyWords(item) {
     .find((name) => name !== undefined && PRODUCED_AT[name] !== undefined);
   return NOT_READY_WORDS[item?.id] ?? item?.nextAction?.label
     ?? (step === undefined ? undefined : `Not made yet: AMC records it when you run ${PRODUCED_AT[step]} at this stage.`);
+}
+
+// A structured refusal may have an item with a next action, or only a reason code.
+const REPAIRS = {
+  "members.present": "Ask an owner to add someone to this project.",
+  "signing.notary_route": "Ask an owner to check which service signs the records.",
+  "signing.notary_reachable": "Ask an owner to check the signing service, then try again.",
+  "signing.available": "Ask an owner to unlock the safe and check the signing service.",
+  "store.integrity": "Ask an owner to verify the project history before continuing.",
+  "approvals.policy_signed": "Ask an owner to check and sign the approval rules.",
+  "gate.policy_floor": "Ask an owner to bring the approval rules up to the workspace minimum.",
+  "identity.check": "Sign in with a local workspace account.",
+  "effects.failed": "Open the failed step and check what happened before trying again.",
+  "lineage.independent_approvals": "Ask an owner to review who approved earlier steps.",
+  "deployment.same_host": "Open the project on the server where the agent will run.",
+  "package.transparency": "Add the release to the log on the Release card.",
+  "deployment.receipt": "Record a successful start in the test place on the Deployment card.",
+  "deployment.amc_check": "Ask an owner to check the recorded start and review the result.",
+  "monitoring.source": "Record contact with the agent after it starts in the test place, then review again.",
+  "lease.scope": "Check the permissions and expiry of the release key.",
+  regulatory_sources_status: "Review the rule texts and ask an owner to record any required acknowledgement.",
+  path_supported: "Choose a supported way to build or ask an owner to review the exception.",
+  unsupported_acknowledged: "Ask an owner to review the unsupported parts of this plan.",
+  plan_activated: "Ask an owner to review the workspace rules and switch them on or record a permitted delay.",
+  context_probe_unavailable: "Ask an owner to review why the instructions could not be tested.",
+  context_reaches_runtime_frame: "Test that the instructions reach the agent in Rules.",
+  toolset_ready: "Review the selected tools in Setup and choose tools available here.",
+  "store.ledger_backend": "Ask an owner to check that the workspace can store all project records.",
+  "members.candidates": "Ask an owner to check who can join this project.",
+  "gate.required_reviews": "Complete the required reviews before the final vote.",
+  "approvals.fresh": "Review the changed plan and request approval again.",
+  GATE_NOT_OPEN: "Check the plan and ask for approval first.",
+  GATE_EXPIRING: "Wait for this request to expire, then ask again.",
+  A4_DUPLICATE_DECISION: "Your vote is recorded. Check who still needs to vote.",
+  A4_INTEGRITY_FAILED: "Ask an owner to verify the project history before continuing.",
+  RETIRED: "This agent has ended. Open an active agent to continue.",
+  NOT_ON_HOLD: "Reload the plan. The project is already open.",
+  GATE_PENDING: "Wait for the required approvals before continuing.",
+  GATE_DENIED: "Read the reason and change an answer before asking again.",
+  GATE_POLICY_BELOW_FLOOR: "Ask an owner to check which roles the approval rules allow.",
+  BASELINE_MANIFEST_UNREADABLE: "Ask an owner to check the starting list of agent files.",
+  POLICY_PACK_UNAVAILABLE: "Build the job first and check its signed profile.",
+  CONNECT_FAILED: "Check the connection settings and try again.",
+  NOTARY_UNREACHABLE: "Check the signing service and try again.",
+  REQUIRED_REVIEW_PENDING: "Get the required review before the final vote.",
+  UNDERSTANDING_STALE: "Ask AMC to summarise the current answers again, then check them.",
+  NATIVE_TASKS_UNAVAILABLE: "Open Setup in Studio to run this step.",
+  PLAN_STALE: "Check the current answers and propose the plan again.",
+  PROVIDER_NOT_OFFERED: "Choose an available AI in Setup.",
+  CREDENTIAL_NOT_CONFIGURED: "Open Connections and add the key for this AI.",
+  SCOPE_CHANGED: "Review the tools and propose the plan again.",
+  VALIDATION_CONFIG_CHANGED: "Review the available checks in Setup and ask AMC for a new summary.",
+  MANIFEST_SIGNATURE_INVALID: "Ask an owner to verify the signed list of agent files.",
+  PRESETS_UNTRUSTED: "Ask an owner to restore or sign the workspace settings.",
+  NATIVE_RESIDENCY_REFUSED: "Ask an owner to review where this workspace can store records.",
+  SESSION_OWNER_REQUIRED: "Ask the person who started the build to review it.",
+  BUILD_FAILED: "Open the failed AI run and check whether it can resume.",
+  BUILD_SESSION_MISMATCH: "Check that the AI run matches the approved plan.",
+  BUILD_RUNNING: "Wait for the AI run to finish.",
+  BUILD_SESSION_OPEN: "Open the AI run and choose Close and verify.",
+  BUILD_RETRYABLE: "Start the build again.",
+  NATIVE_INPUT_INVALID: "Check the Setup answers and propose a new plan.",
+  NO_SCAFFOLD_FOR_PATH: "Connect the agent using the steps in Setup.",
+  CONTEXT_PLUGIN_NOT_BUILT: "Build the rules again before testing them.",
+  TYPED_GRAPH_INVALID: "Check the job and propose a new plan for the agents.",
+  CONTEXT_GRAPH_INVALID: "Review the job answers and how the agents work together.",
+  AGENT_CONFIG_INVALID: "Review the job answers and propose a new agent plan.",
+  PLAN_MISSING: "Check the answers in Rules and ask AMC for a new summary.",
+  BRIEF_STALE: "Propose the job again with the current answers.",
+  LEASE_PLAN_INVALID: "Check the key permissions and time limits in Go live.",
+  NO_RELEASE: "Make the package before reviewing it."
+};
+
+export function repairWords(item) {
+  const id = item.id.split(":")[0];
+  if (item.nextAction?.label) return item.nextAction.label;
+  if (/^(ANSWER|CARRIED)_(INVALID|STALE|MISSING)$/.test(id)) return "Check this answer, then save it again.";
+  if (["ASSURANCE_REQUIRED", "ASSURANCE_EVIDENCE_UNAVAILABLE", "ASSURANCE_THRESHOLD_FAILED", "ASSURANCE_POLICY_UNAVAILABLE"].includes(id)) return deploymentChecks([id]);
+  if (Object.hasOwn(REPAIRS, id)) return REPAIRS[id];
+  return notReadyWords({ ...item, reasonCodes: [id] });
+}
+
+export function refusalRepairs(error) {
+  if (error?.code !== "A4_NOT_READY" || error.status !== 409) return [];
+  const detail = error.data?.detail;
+  const items = new Map();
+  for (const item of Array.isArray(detail?.items) ? detail.items : []) if (typeof item?.id === "string") items.set(item.id, item);
+  for (const id of Array.isArray(detail?.reasonCodes) ? detail.reasonCodes : []) if (typeof id === "string" && !items.has(id)) items.set(id, { id });
+  return [...items.values()].map(item => {
+    const words = repairWords(item);
+    return { id: item.id, words: typeof words === "string" ? words : "Check this requirement under What this step still needs." };
+  });
+}
+export function refusalLines(error) {
+  return refusalRepairs(error).map(item => `<br>${esc(item.words)} ${code(item.id)}`).join("");
 }
 
 /** The raw record, unchanged, inside a closed "Show the record" (its key keeps it open across re-renders once opened). */

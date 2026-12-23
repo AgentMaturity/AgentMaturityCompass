@@ -67,13 +67,22 @@ describe("the press and what it does", () => {
     expect(boxText({ ...setup, stageRevision: { spec: { session: { tools: "none" } } } }, press("build"))).toContain("uses no tool");
     expect(pressOf(base({ step: "proposed" }), press("complete"))!.chain).toEqual(["complete", "build"]);
   });
-  test("it names how many must say yes, and only people of this plan", () => {
-    expect(voters(base())).toEqual(["lena"]);
-    expect(boxText(base({}, { readiness: { items: [], nextGate: { required: 1, eligible: 1 } } }), press("confirm"))).toBe("Somebody else must read it. One yes is enough. lena can decide.");
-    // The server counts fewer people than have a place in the plan: then nobody is named who may be refused.
-    expect(boxText(base({}, { readiness: { items: [], nextGate: { required: 1, eligible: 0 } } }), press("confirm"))).toContain("None of the people of this plan can decide now.");
-    expect(boxText(base({}, { readiness: { items: [] } }), press("confirm"))).toBe("Somebody else must read it.");
-    expect(boxText(base({ members: people.slice(0, 1) }, { readiness: { items: [] } }), press("confirm"))).toContain("Nobody else belongs to this agent yet.");
+  test("only the people named for this request can be named on the page", () => {
+    const candidate = (count: number | null, names: string[] | null) => base({ step: "proposed" }, { readiness: {
+      nextGate: { gate: "direction", required: 1 }, deciders: { gate: "direction", gateId: null, count, people: names }
+    } });
+    expect(voters(base())).toEqual([]);
+    expect(voters(candidate(2, ["nina", "Jon"]))).toEqual(["you", "Jon"]);
+    expect(boxText(candidate(2, null), press("request-direction"))).toContain("2 people can decide");
+    expect(boxText(candidate(0, []), press("request-direction"))).toContain("Nobody can decide");
+    expect(boxText(candidate(null, null), press("request-direction"))).toContain("AMC cannot say who may decide here right now.");
+    const pending = waiting();
+    pending.readiness.deciders = { gate: "direction", gateId: "g", count: 2, people: ["Mia", "Jon"] };
+    expect(boxText(pending, {})).toContain("One person still has to say yes: Mia or Jon.");
+    pending.readiness.gates.direction.approvals = 0;
+    expect(boxText(pending, {})).toContain("Two people still have to say yes: Mia or Jon.");
+    pending.readiness.deciders.gateId = "other";
+    expect(boxText(pending, {})).not.toContain("Mia");
     expect(boxText(waiting(), {})).toMatch(/^1 of 2 said yes\. The request ends on 24 December/);
     expect(openGate(waiting())!.kind).toBe("direction");
   });

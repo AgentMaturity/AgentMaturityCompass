@@ -338,17 +338,16 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    while an approval is under way. Every other section of the stage, Members included, is under "Everything else in this
    stage", unchanged; who the project is and its version are under "About this project".
 
-   Each project page opens with one sentence on where the agent stands, the four stages, and the plan as a sheet of paper:
-   who said what, and what AMC works with. Beside the plan stands one question or one next step, with one green button.
-   For a new job the page first asks about three marked words of the plan: the risk, who approves, and the country. These
-   three checks are kept on the page only; the record holds one confirmation of the whole answer. **Ask for approval**
-   then makes up to four signed records, one after the other: your confirmation, the explanation, the proposal and the
-   request. If one of them is refused, the next press goes on from there. A person who may decide finds the reason field
-   and the yes and no beside the plan.
+   The project page shows the stage, the plan and one next step. For a new job, check the risk, approvals and
+   country. You can leave the country open. **Plan history** shows which checks you reported and numbers proposals
+   within each stage. Earlier pack runs stay in history and do not count toward the current step. Unsaved edits to
+   the job last while the page stays open. Expand the approval rules for voters, time limits and separate requests.
+   **Ask for approval** makes up to four signed records in order, covering confirmation, explanation, proposal and
+   request. After a refusal, the next press resumes there. Voters give a reason and choose yes or no beside the plan.
 
-   At Go live the page draws the way to live work: ready, the test place, live. A place counts as reached only when the
-   records say so. AMC never starts the agent itself. On a computer that is no server, the page says so and offers the
-   steps for a server.
+   Go live shows ready, test and live as the records confirm each step. AMC never starts the agent itself. If you
+   need a server, the page gives setup steps. Each release shows the agent’s qualifying unsafe tools test since
+   that release was made. This one test does not identify the package that ran.
 
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
    step is not yours to take (an approver at Build, say), the panel says so instead. Errors are shown as sentences with

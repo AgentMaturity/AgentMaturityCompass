@@ -26,10 +26,18 @@ export const savedAs = ({ revisions, stageRevision }) => list(revisions).find((r
 export const iWrote = (ctx) => Boolean(ctx.me?.userId) && String(savedAs(ctx)?.createdByKey).endsWith(`:${ctx.me.userId}`);
 export const nameOf = (ctx, key) => [...list(ctx.project.members), ...list(ctx.members?.candidates)].find((row) => row.principalKey === key)?.username;
 
-/** Everybody whose place in this plan is to say yes, without the person who looks at it. Whether the workspace lets each of
- * them, only the server knows: it says how many (nextGate.eligible). */
-export const voters = ({ project, me }) => [...new Set(list(project.members).filter((row) => list(row.projectRoles ?? row.roles).some((role) => role === "approver" || role === "owner")
-  && row.username !== me?.username && row.username).map((row) => row.username))];
+// Names are a viewer-specific answer. Never reconstruct a hidden list from project members.
+function deciders(ctx) {
+  const { deciders: row } = ctx.readiness ?? {};
+  const gate = openGate(ctx), pending = gate?.status === "PENDING";
+  const kind = pending ? gate.kind : ctx.project.step === "reviewed" || ctx.project.step === "built" ? "completion" : "direction";
+  return ctx.project.stage === ctx.stage && row?.gate === kind && row.gateId === (pending ? gate.gateId : null) ? row : null;
+}
+
+export function voters(ctx) {
+  const row = deciders(ctx);
+  return row?.count === list(row?.people).length ? list(row.people).map(name => name === ctx.me?.username ? "you" : name) : [];
+}
 
 /** May this person check what AMC understood? Then the page asks about the three things that decide what follows. */
 export const checksOpen = (ctx) => ctx.stage === "aspire" && ctx.project.stage === "aspire" && ctx.project.step === "asked" && !ctx.project.hold && Boolean(ctx.reflection || ctx.understandingCurrent)
@@ -114,9 +122,9 @@ const yes = (count) => (count === 1 ? "One yes is enough." : `${count} different
 export function boxText(ctx, move) {
   const { project, stage, readiness } = ctx, gate = openGate(ctx), press = move.act?.press;
   if (gate?.status === "PENDING") return [Number.isSafeInteger(gate.required) && `${gate.approvals ?? 0} of ${gate.required} said yes.`,
-    gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, "A change ends the request, and you ask again."].filter(Boolean).join(" ");
+    gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, whoCan(ctx, gate), "A change ends the request, and you ask again."].filter(Boolean).join(" ");
   if (ASK_YES.includes(press)) return askText(ctx, readiness?.nextGate);
-  if (press === "review" || press === "request-completion") return `${stage === "activate" ? "AMC checks the pack and what is written down about the test place." : "AMC checks once more what it wrote."} ${readiness?.nextGate?.required ? yes(readiness.nextGate.required) : ""} Nobody signs off their own work.`;
+  if (press === "review" || press === "request-completion") return `${stage === "activate" ? "AMC checks the pack and what is written down about the test place." : "AMC checks once more what it wrote."} ${readiness?.nextGate?.required ? yes(readiness.nextGate.required) : ""} ${whoCan(ctx)}`.trim();
   if (press === "understand" && !ctx.stageRevision) return "AMC brings over what you answered before. Then it asks what is new in this part.";
   if (project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
   if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? withTools(ctx) : "");
@@ -131,15 +139,50 @@ const CARRY = {
   assemble: "This starts the AI that the plan names, and an AI company can charge for it.",
   adapt: "AMC writes these rules down for this agent. Nothing goes live. The rules in force stay until other people have signed off."
 };
-/** Names only when the server counts as many people as there are names. */
-function whoCan(names, count) {
-  if (!names.length) return "Nobody else belongs to this agent yet.";
-  if (count === names.length) return `${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names, "or")} can decide.`;
-  return Number.isSafeInteger(count) ? `${count === 1 ? "One person" : `${count || "None"} of the people`} of this plan can decide now.` : "";
+/** A count of eligible people can be larger or smaller than the number of votes still needed. */
+export function whoCan(ctx, gate = null) {
+  const row = deciders(ctx);
+  if (!row) return "";
+  const { count } = row;
+  if (!Number.isSafeInteger(count)) return "AMC cannot say who may decide here right now.";
+  if (!count) return "Nobody can decide here right now.";
+  const names = listed(voters(ctx), "or");
+  const left = gate ? gate.required - gate.approvals : 0;
+  if (names && left > 0 && left <= count) {
+    const need = left === 1 ? "One person still has" : `${left === 2 ? "Two" : left} people still have`;
+    return `${need} to say yes: ${names}.`;
+  }
+  if (names) return names === "you" ? "You can decide." : `${names} can decide.`;
+  return count === 1 ? "One person can decide." : `${count} people can decide.`;
 }
 function askText(ctx, next) {
-  if (ctx.readiness?.selfApprovalAllowed === true) return "You are the only person here, so you may approve it yourself. The record shows that.";
-  return ["Somebody else must read it.", next?.required && yes(next.required), whoCan(voters(ctx), next?.eligible)].filter(Boolean).join(" ");
+  const alone = ctx.readiness?.selfApprovalAllowed === true;
+  return [alone ? "You may approve your own work here. The record shows that." : "Somebody else must read it.",
+    next?.required && yes(next.required), whoCan(ctx)].filter(Boolean).join(" ");
+}
+
+const roles = rule => listed(list(rule.rolesAllowed).map(role => role.toLowerCase()), "or") || "no eligible role";
+const peopleNeeded = rule => `${rule.required} ${rule.required === 1 ? "person" : "people"} (${roles(rule)})`;
+const secondWords = rule => rule.second
+  ? `A second yes${rule.second.when === "strict" ? " for strict plans" : ""} from ${peopleNeeded(rule.second)} within ${rule.second.minutes} ${rule.second.minutes === 1 ? "minute" : "minutes"}.`
+  : "No second request.";
+
+export function approvalRules({ stage, project }) {
+  const rules = list(project.gateRules);
+  const kind = ["built", "reviewed", "completion_approved"].includes(project.step) ? "completion" : "direction";
+  const active = rules.find(row => row.stage === stage && row.gate === kind);
+  const live = rules.find(row => row.stage === "activate" && row.gate === "direction");
+  if (!active) return null;
+  const line = row => {
+    const role = row.roleVote?.toLowerCase();
+    const include = role ? `, including ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : "";
+    return `${peopleNeeded(row)}${include} · ${row.days} ${row.days === 1 ? "day" : "days"}.`;
+  };
+  const liveLine = live && live !== active ? (live.second ? " Go live needs a second yes." : " Go live has no second request.") : "";
+  return {
+    summary: `${line(active)}${active.second ? " " + secondWords(active) : ""}${liveLine}`,
+    all: rules.map(row => `${QUARTERS[row.stage]} ${row.gate === "direction" ? "plan" : "sign-off"} · ${line(row)} ${secondWords(row)}`)
+  };
 }
 
 /* ---- the three checks of a job ---- */

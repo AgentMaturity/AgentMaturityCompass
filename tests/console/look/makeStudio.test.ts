@@ -50,6 +50,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("an agent plan in the 
     await press("Save the place");
     await box.getByRole("heading", { name: "You checked all three" }).waitFor({ timeout: 30_000 });
     expect(await page.locator(".m-sheet").innerText()).toContain("the United States");
+    const rules = box.locator('[data-a4-open="approval-rules"]');
+    await rules.locator("summary").press("Enter");
+    expect(await rules.locator("li").count()).toBe(8);
     const before = await head();
     await press("Ask for approval");
     await expect.poll(async () => (await head()).step, { timeout: 60_000 }).toBe("proposed");
@@ -57,6 +60,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("an agent plan in the 
     expect((await head()).headSeq).toBeGreaterThanOrEqual(before.headSeq + 4);
     await box.locator("#a4StartTitle").waitFor();
     await page.waitForTimeout(500);
+    await page.locator(".m-sheet").getByText(/Plan 1 for its job/).waitFor();
+    const history = page.locator('[data-a4-open="plan-history"]');
+    await history.locator("summary").click();
+    await history.getByText(/marked risk, approvals and country/).waitFor();
+    expect(await history.innerText()).toContain("Plan 1");
     await picture(page, "studio-asked-1440-light");
 
     // The way to live work of the same agent: nothing is reached, and this computer is no server.
