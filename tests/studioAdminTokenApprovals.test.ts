@@ -13,6 +13,7 @@ import { decideApprovalInStudio } from "../src/approvals/approvalStudioService.j
 import { auditRequestCreateForApi, auditRequestListForApi } from "../src/audit/auditApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { listTransformAttestations } from "../src/transformation/transformAttestations.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { killSwitchStatus } from "../src/runtime/killSwitch.js";
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 
@@ -31,6 +32,7 @@ describe("the admin token cannot approve in Studio", () => {
   let auditorA: Session;
   let auditorB: Session;
   beforeAll(async () => {
+    for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, "");
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "admin-token-approval-fixture-only");
     workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-admin-token-approvals-")));
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
@@ -167,6 +169,37 @@ describe("the admin token cannot approve in Studio", () => {
     expect(recorded.status, await recorded.clone().text()).toBe(201);
     expect((await recorded.json() as { data: { reviewerId: string } }).data.reviewerId).toBe("bootstrap-admin");
   });
+
+  it("sends one change for each successful stop, lift and report, without reasons", async () => {
+    const stream = await fetch(origin + "/events/org", { headers: { cookie: `amc_session=${owner.token}` }, signal: AbortSignal.timeout(45_000) });
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader(), decoder = new TextDecoder();
+    try {
+      const stop = "/api/v1/runtime/kill-switch", freeze = "/api/v1/fleet/freeze";
+      const reason = "private fixture words";
+      const first = await asUser(freeze, owner, { agentId: "default", reason });
+      expect(first.status).toBe(201);
+      const { incidentId } = (await first.json() as { data: { incidentId: string } }).data;
+      const lift = { incidentId, agentId: "default", reason };
+      expect((await asAdmin(freeze + "/lift", lift)).status).toBe(403);
+      expect((await asUser(freeze + "/lift", auditorA, lift)).status).toBe(403);
+      expect((await asUser(freeze + "/lift", owner, lift)).status).toBe(200);
+      const all = await asUser(stop, owner, { mode: "stop_all", reason });
+      expect(all.status).toBe(201);
+      const { killId } = (await all.json() as { data: { killId: string } }).data;
+      expect((await asUser(stop + "/release", owner, { killId, incidentId: "report", reason })).status).toBe(201);
+      expect((await asUser("/api/v1/incidents", owner, { title: reason })).status).toBe(201);
+      let data = "";
+      while (!data.includes("event: INCIDENT_CREATED")) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        data += decoder.decode(chunk.value);
+      }
+      expect(data).not.toContain(reason);
+      expect([...data.matchAll(/^event: (FREEZE_\w+|KILL_SWITCH_\w+|INCIDENT_CREATED)$/gm)].map(match => match[1]))
+        .toEqual(["FREEZE_APPLIED", "FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "INCIDENT_CREATED"]);
+    } finally { await reader.cancel(); }
+  }, 60_000);
 
   it("lets the admin token stop with the kill switch but not release it; a signed-in owner releases it", async () => {
     const activated = await asAdmin("/api/v1/runtime/kill-switch", { scope: { kind: "agent", id: "kill-switch-fixture" },

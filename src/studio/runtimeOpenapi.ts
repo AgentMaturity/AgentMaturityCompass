@@ -12,7 +12,12 @@ const limit = { ...integer, default: 25 };
 const orgRun = { redacted: { ...flag, default: true } };
 const lifecycle = { ...agent, redacted: { ...flag, default: false, description: "Set true to receive a redacted artifact." } };
 const notFound = { "404": { description: "No matching record." } };
-const reason = { ...text, pattern: "\\S" };
+const reason = { ...text, pattern: "\\S", minLength: 1, maxLength: 500 };
+const list = (items: object) => ({ type: "array", items });
+const freeze = object({ active: flag, incidentIds: stringList,
+  incidents: list(object({ incidentId: id, createdTs: integer, reason: text, frozenBy: text })) });
+const stop = { killId: id, scope: object({ kind: text, id }), mode: text, reason: text, issuedBy: text, issuedTs: integer };
+const release = { incidentId: id, releasedBy: text, releasedTs: integer };
 
 export function runtimeOperations(): Paths {
   return {
@@ -44,7 +49,10 @@ export function runtimeOperations(): Paths {
         data: object({ marks: { type: "array", items: object({ ts: integer, kind: text }) }, first: { type: ["integer", "null"] },
           last: { type: ["integer", "null"] }, count: integer, complete: flag }) },
       { method: "GET", path: "/runtime/kill-switch", summary: "Check active stops and unverifiable records",
-        data: object({ active: flag, kills: { type: "array", items: {} }, unverifiable: integer }, ["active", "kills", "unverifiable"]) },
+        query: { ended: { ...integer, minimum: 1, maximum: 100 } },
+        data: object({ active: flag, kills: list(object({ ...stop, signature: text, incidentId: { anyOf: [id, { type: "null" }] } })),
+          ended: list(object({ ...stop, ...release, releaseReason: text })), unverifiable: integer }, ["active", "kills", "unverifiable"]),
+        responses: { "400": { description: "KILL_HISTORY_LIMIT" }, "503": { description: "KILL_UNAVAILABLE" } } },
       { method: "POST", path: "/runtime/kill-switch", summary: "Stop new effects or all work in a chosen scope", status: 201,
         description: "Omitting scope applies the stop to the workspace. Name an incident to bind the stop to that record. stop_new_effects still allows model calls and read-only tools, even in provider scope. Use stop_all to block model calls in scope.",
         data: object({ killId: id, mode: text, reason, incidentId: { anyOf: [id, { type: "null" }] } }, ["killId", "mode", "reason"]),
@@ -53,18 +61,24 @@ export function runtimeOperations(): Paths {
         responses: { "400": { description: "Check the scope, mode, reason and incident ID." } } },
       { method: "POST", path: "/runtime/kill-switch/release", summary: "Release an active stop against its incident",
         sessionOnly: true, status: 201, description: "Sign in as an owner. Use the incident linked to the stop if one was recorded. Releasing an agent stop_all does not resume a suspended agent. Check its lifecycle before starting more work.",
-        data: object({ killId: id, incidentId: id, release: { const: true } }, ["killId", "incidentId", "release"]),
-        body: object({ killId: id, incidentId: id }, ["killId", "incidentId"]),
-        responses: { "400": { description: "The stop or incident could not be verified." } } },
+        data: object({ killId: id, ...release, reason, release: { const: true } }, ["killId", "incidentId", "release"]),
+        body: object({ killId: id, incidentId: id, reason }, ["killId", "incidentId"]),
+        responses: { "400": { description: "KILL_REASON_REQUIRED, KILL_NOT_ACTIVE, KILL_REPORT_MISMATCH or KILL_NOT_SIGNED." } } },
       { method: "GET", path: "/runtime/tool-rates", summary: "Measure observed tool use in a time window",
         query: { ...agent, window: { ...text, default: "24h", description: "A positive count of minutes, hours or days, for example 30m." } } },
       { method: "GET", path: "/fleet/inventory", summary: "List agents with cost and status",
+        data: object({ agents: list(object({ ...agent, freeze: { anyOf: [freeze, { type: "null" }] } })) }),
         query: { light: { const: "1", description: "Leave out costs. Use without CSV options." }, window: { ...text, description: "A positive duration such as 30s, 45m, 12h or 30d." },
           format: { const: "csv", description: "Download a CSV file." }, include: { const: "csv", description: "Include CSV in JSON." } },
         successContent: { "text/csv": { schema: text } } },
-      { method: "POST", path: "/fleet/freeze", summary: "Freeze one agent and open an incident", status: 201,
-        description: "Keep the returned incident ID. A person reviews and lifts this freeze at the terminal.",
+      { method: "POST", path: "/fleet/freeze", summary: "Freeze one agent", status: 201,
+        description: "Keep the returned stop ID. An owner can lift the freeze in Studio or at the terminal.",
         body: object({ agentId: reason, reason }, ["agentId", "reason"]) },
+      { method: "GET", path: "/fleet/freeze/status", summary: "Check an agent's active stops", query: agent, data: freeze },
+      ...["fleet", "drift"].map(area => ({ method: "POST" as const, path: "/" + area + "/freeze/lift", sessionOnly: true,
+        summary: "Lift an agent's manual stops or a specific rule stop",
+        body: object({ ...agent, incidentId: id, reason }, ["agentId", "incidentId", "reason"]),
+        data: object({ lifted: flag, liftedIds: stringList }), responses: notFound })),
       { method: "GET", path: "/governor/outcomes", summary: "Inspect action policy outcomes for an agent", query: agent }
     ]),
     ...protectedEndpoints("Run history", [

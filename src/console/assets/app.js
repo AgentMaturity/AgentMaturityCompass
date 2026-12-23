@@ -1,3 +1,4 @@
+import { freezeText, stopText } from "./look/stops.js";
 import { driftResult } from "./driftView.js";
 import { showDriftSetup } from "./driftSetup.js";
 import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } from "./experimentComparison.js";
@@ -1193,6 +1194,8 @@ function plainStatusLine({ readOnly, notaryBroken, transparencyOk, hasResult, la
   return `<p class="uc-line">${htmlEscape(where)} · ${hasResult ? "Results ready" : "No results yet"} · Records check out</p>`;
 }
 
+const readAgentStop = agentId => apiGet("/api/v1/fleet/freeze/status?agentId=" + encodeURIComponent(agentId)).then(result => result.data).catch(() => null);
+const freezeCount = status => !status?.incidents || status.incidentIds?.includes("integrity") ? "Unknown" : status.incidents.length;
 async function refreshUnifiedBanner(assessment) {
   if (!bannerEl) {
     return;
@@ -1226,16 +1229,16 @@ async function refreshUnifiedBanner(assessment) {
         claimEligible = false;
       }
     }
-    const freezes = Array.isArray(status?.studio?.activeFreezes) ? status.studio.activeFreezes.length : 0;
-    // P2-26: an active kill switch heads the banner; an unreadable status says so rather than showing nothing.
-    const killEnvelope = await apiGet("/api/v1/runtime/kill-switch").catch(() => null);
-    const kill = killEnvelope?.data ?? killEnvelope;
-    const killLine = kill === null ? `<div class="danger"><strong>Kill switch:</strong> status unavailable</div>`
-      : kill.active ? `<div class="danger"><strong>KILL SWITCH ACTIVE:</strong> ${htmlEscape(kill.kills.map((k) => `${k.killId} (${k.scope.kind}:${k.scope.id}, ${k.mode})`).join("; ") || "unverifiable record treated as stop_all")}. Protected effects are refused until an OWNER releases it.</div>` : "";
+    const [freeze, killEnvelope] = await Promise.all([assessment?.freeze ?? readAgentStop(agentId),
+      apiGet("/api/v1/runtime/kill-switch").catch(() => null)]);
+    const freezes = freezeCount(freeze);
+    const kill = stopText(killEnvelope?.data);
+    const killLine = kill ? `<div class="danger">${htmlEscape(kill)}</div>` : "";
     const trustMode = status?.trust?.mode || "UNKNOWN";
     const trustOk = status?.trust?.ok === true;
     // A freeze is a safety state like the kill switch: it stays in sight, outside Details.
-    const freezeLine = freezes > 0 ? `<div class="danger"><strong>Freeze active:</strong> ${freezes} ${freezes === 1 ? "pause is" : "pauses are"} stopping some agent actions until a person lifts ${freezes === 1 ? "it" : "them"}.</div>` : "";
+    const text = freezeText(freeze);
+    const freezeLine = text ? `<div class="danger">${htmlEscape(text)}</div>` : "";
     bannerEl.innerHTML = `${killLine}${freezeLine}
       ${plainStatusLine({ readOnly: status.readOnlyMode, notaryBroken: trustMode === "NOTARY" && !trustOk, transparencyOk: transparency.ok, hasResult: evidenceStatus !== "NO RUN",
         latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null, assessmentHeld, noLevel: confirmed?.level === null })}
@@ -1413,7 +1416,7 @@ async function renderHome() {
     .catch(() => ({ state: null, activation: null }));
   const benchmarkStats = await apiGet("/benchmarks/stats").catch(() => ({ count: 0, groups: [], scatter: [] }));
   const agents = agentsResp.agents || [];
-  const activeFreezes = Array.isArray(status.studio?.activeFreezes) ? status.studio.activeFreezes.length : 0;
+  const freeze = await readAgentStop(agentId), activeFreezes = freezeCount(freeze);
   const vaultState = status.vaultLocked ? "LOCKED" : "UNLOCKED";
   const studioRunning = status.studio?.running === false ? "STOPPED" : "RUNNING";
   const demoMode = getCurrentUser()?.userId === "local-demo";
@@ -1426,7 +1429,7 @@ async function renderHome() {
   const agentStatus = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`).catch(() => null);
   const latestRun = agentStatus?.latestRun;
   const confirmed = await confirmedAssessment(apiGet, agentId, agentStatus);
-  await refreshUnifiedBanner({ agentId, status: agentStatus, confirmed });
+  await refreshUnifiedBanner({ agentId, status: agentStatus, confirmed, freeze });
   agentStrip?.replace(confirmed?.claimLabel ? [confirmed] : []);
   // The greeting and its three ways in, then "Waiting for you" (a4.js adds its approval tile there).
   if (homeStart) {
@@ -3026,6 +3029,7 @@ function subscribeOrgSse(onUpdate, key = "page") {
       "INCIDENT_CREATED",
       "FREEZE_APPLIED",
       "FREEZE_LIFTED",
+      "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "INCIDENT_UPDATED",
       "POLICY_PACK_APPLIED",
       "APPROVAL_REQUEST_CREATED",
       "APPROVAL_DECISION_RECORDED",
@@ -4013,6 +4017,9 @@ async function renderPage() {
   } else if (getAdminToken()) {
     setStatus("Using admin token session.");
   }
+  if (bannerEl && page !== "native-tasks") subscribeOrgSse(event => {
+    if (["KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "FREEZE_APPLIED", "FREEZE_LIFTED"].includes(event.type)) void refreshUnifiedBanner();
+  }, "stops");
   if (page === "native-tasks") { if (bannerEl) bannerEl.hidden = true; }
   else if (page !== "agent" && page !== "home") await refreshUnifiedBanner();
 

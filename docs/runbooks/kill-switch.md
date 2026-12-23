@@ -81,6 +81,14 @@ says so (`unsigned.unreadable`).
 
 ## 2. Release (OWNER)
 
+Find the automatic report in `GET /api/v1/incidents?agent=*` by matching
+`triggerId` to `kill_switch:<killId>`. If the stop already names a report,
+use that report for release. Include an optional `reason` of 1 to 500 characters
+on one line. Signed-in readers can see those words. Leave out keys and private
+information. `GET /api/v1/runtime/kill-switch?ended=20` returns the latest
+20 released stops with the two names and times. Older releases may have no
+`releaseReason`. The limit can be 1 to 100.
+
 Use the session cookie from step 1 (sign in again if the session has
 expired):
 

@@ -223,6 +223,16 @@ describe("full OpenAPI contract", () => {
     }
   });
 
+  test("describes stop history, attributed reviews, signed-in lifts and selected assurance runs", () => {
+    const { paths } = generateFullOpenApiSpec();
+    expect(paths["/api/v1/runtime/kill-switch"]?.get).toMatchObject({ parameters: [{ name: "ended" }] });
+    expect(JSON.stringify(paths["/api/v1/incidents/{id}"]?.get)).toContain("rejectedReviews");
+    expect(paths["/api/v1/incidents/{id}"]?.patch).toHaveProperty("responses.409");
+    expect(paths["/api/v1/fleet/freeze/lift"]?.post).toMatchObject({ security: [{ sessionCookie: [] }] });
+    for (const path of ["/assurance/runs", "/assurance/runs/{runId}"])
+      expect(paths[path]?.get).toMatchObject({ parameters: expect.arrayContaining([expect.objectContaining({ name: "agentId" })]) });
+  });
+
   test("includes studio + bridge + gateway endpoints", () => {
     const spec = generateFullOpenApiSpec();
 

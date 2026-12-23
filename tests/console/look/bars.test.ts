@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
       expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "People and roles", "Workspace settings", "All tools", "Freeze an agent", "On the page Agents, one at a time", "Sign out"]);
+        "Detail", "Simple", "Pro", "People and roles", "Workspace settings", "All tools", "Stop every agent", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -91,15 +91,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     expect(await look.page.locator(".cmd.pro").isVisible()).toBe(false);
   }));
 
-  test("only an owner sees the way to freeze an agent", async () => {
+  test("only an owner sees the way to stop every agent", async () => {
     await open(async (look) => {
       await press(look, "You and your settings");
-      expect(await look.page.getByRole("link", { name: /Freeze an agent/ }).getAttribute("href")).toBe("./fleet");
+      expect(await look.page.getByRole("link", { name: /Stop every agent/ }).getAttribute("href")).toBe("./stop-all");
     });
     await open(async (look) => {
       await press(look, "You and your settings");
       expect(await look.page.getByRole("dialog").innerText()).toContain("Auditor, Viewer, Local workspace");
-      expect(await look.page.getByRole("link", { name: /Freeze an agent/ }).count()).toBe(0);
+      expect(await look.page.getByRole("link", { name: /Stop every agent/ }).count()).toBe(0);
     }, { me: { userId: "u2", username: "mina", roles: ["AUDITOR", "VIEWER"] } });
   });
 
@@ -163,7 +163,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await press(look, "More");
     await look.page.mouse.move(200, 5);
     const sheet = look.page.getByRole("dialog", { name: "More places" });
-    expect((await sheet.innerText()).split("\n").filter(Boolean)).toEqual(["Evidence", "What AMC recorded", "Connections", "The tools that work with AMC", "All tools", "Freeze an agent", "On the page Agents, one at a time"]);
+    expect((await sheet.innerText()).split("\n").filter(Boolean)).toEqual(["Evidence", "What AMC recorded", "Connections", "The tools that work with AMC", "All tools", "Stop every agent"]);
     await still(look);
     await picture(look.page, "more-390-dark");
     const box = (await sheet.boundingBox())!;

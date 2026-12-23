@@ -61,7 +61,7 @@ export interface FleetInventoryRow extends QuietStatus {
   /** null when no daily budget applies. `inherited` means it comes from the shared "default" entry. */
   budget: { maxCostUsdPerDay: number | null; maxLlmTokensPerDay: number; inherited: boolean } | null;
   /** null for agents that are not registered (AMC keeps freeze records only for registered agents) or when unreadable. */
-  freeze: { active: boolean; incidentIds: string[] } | null;
+  freeze: { active: boolean; incidentIds: string[]; incidents?: ReturnType<typeof activeFreezeStatus>["incidents"] } | null;
   /** null when AMC's records could not be read. */
   cost: FleetInventoryCost | null;
   /** The fleet minimum this agent does not meet yet: an owner, a budget, verified control, a qualified runtime. */
@@ -279,7 +279,7 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
     freezeFor: (agentId) => {
       try {
         const status = activeFreezeStatus(workspace, agentId);
-        return { active: status.active, incidentIds: status.incidentIds };
+        return { active: status.active, incidentIds: status.incidentIds, incidents: status.incidents };
       } catch { return null; }
     }
   });

@@ -62,6 +62,7 @@ export interface ProjectedControl {
   label: string;
   scope: string;
   when: string[];
+  approval?: { required: number; rolesAllowed: string[]; distinctUsers: boolean; ttlMinutes: number };
   requestedAction: ProjectedControlAction;
   effectiveAction: ProjectedControlAction;
   status: ProjectedControlStatus;
@@ -458,6 +459,8 @@ function approvalFamily(workspace: string): ControlFamilyProjection {
             ];
         return {
           controlId: `approval:${actionClass}`,
+          ...(rule ? { approval: { required: rule.requiredApprovals, rolesAllowed: [...rule.rolesAllowed],
+            distinctUsers: rule.requireDistinctUsers, ttlMinutes: rule.ttlMinutes } } : {}),
           label: `${ACTION_CLASS_TITLES[actionClass]} approval`,
           scope: `action class ${actionClass}`,
           when,

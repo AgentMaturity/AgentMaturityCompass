@@ -266,6 +266,31 @@ describe("assurance unification migration", () => {
     } finally { damaged.mockRestore(); }
   });
 
+  test("Studio lists and opens only the selected agent's assurance runs", async () => {
+    const { startStudioApiServer } = await import("../src/studio/studioServer.js");
+    const workspace = newWorkspace();
+    const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "assurance-fixture" });
+    const headers = { "content-type": "application/json", "x-amc-admin-token": "assurance-fixture",
+      [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE };
+    const get = (path: string) => fetch(api.url + "/assurance/runs" + path, { headers });
+    try {
+      const runs = new Map<string, string>();
+      for (const id of ["default", "second"]) {
+        const response = await fetch(api.url + "/assurance/run", { method: "POST", headers,
+          body: JSON.stringify({ scope: "agent", id, pack: "notaryAttestation" }) });
+        expect(response.status).toBe(200);
+        runs.set(id, (await response.json() as { run: { runId: string } }).run.runId);
+      }
+      for (const [agentId, runId] of runs) {
+        const query = "?agentId=" + agentId;
+        expect(await (await get(query)).json()).toMatchObject({ agentId, runs: [{ runId }] });
+        expect(await (await get("/" + runId + query)).json()).toMatchObject({ report: { agentId } });
+      }
+      expect((await get("/" + runs.get("default") + "?agentId=second")).status).toBe(404);
+      expect((await get("?agentId=../second")).status).toBe(400);
+    } finally { await api.close(); }
+  }, 240_000);
+
   test("Studio rejects group runs and withholds the latest score after the report changes", async () => {
     const { startStudioApiServer } = await import("../src/studio/studioServer.js");
     const workspace = newWorkspace();

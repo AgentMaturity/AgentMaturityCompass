@@ -374,3 +374,12 @@ describe("where app.js wires the refresh paths", () => {
     expect(home, "the nav Approvals badge shows the same fresh count as the tile").toMatch(/draw: \(count\) => \{[^}]*setNavBadge\(document, "\.\/approvals", count\);/);
   });
 });
+
+test("PATCH sends the resolution through the shared request and returns the envelope", async () => {
+  const request = vi.fn().mockResolvedValue({ data: { ok: true, data: { state: "RESOLVED" } } });
+  const ctx = vm.createContext({ request });
+  vm.runInContext(bodyOf(api, "async function apiPatch("), ctx);
+  const body = { resolution: "The check passed." };
+  expect(await ctx.apiPatch("/api/v1/incidents/report", body)).toEqual({ ok: true, data: { state: "RESOLVED" } });
+  expect(request).toHaveBeenCalledWith("/api/v1/incidents/report", expect.objectContaining({ method: "PATCH", body }));
+});

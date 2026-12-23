@@ -6,6 +6,7 @@ import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
 import { projectSigner, type StudioSigningOptions } from "./studioEsignRoutes.js";
 import { assertNativeBrowserAdmission, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
+import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
 export interface StudioApiAuthContext {
@@ -144,6 +145,12 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     roles = apiAuth.roles;
     chatPrincipalId = apiAuth.isAdmin ? "bootstrap-admin" : apiAuth.userId
       ? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${apiAuth.userId}` : undefined;
+    if (params.method === "POST" && ["/api/v1/fleet/freeze/lift", "/api/v1/drift/freeze/lift"].includes(params.pathname)
+        && (adminToken || !principal)) {
+      params.json(params.res, 403, { ok: false, error: adminToken ? ADMIN_TOKEN_STATEMENT_REFUSED : "Sign in as an owner to lift a stop.",
+        code: adminToken ? ADMIN_TOKEN_REFUSED_CODE : "PERSON_REQUIRED" });
+      return true;
+    }
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
     const signedObservation = isSignedObservation(params.pathname, params.method);
     const ownerSetup = isOwnerSetupWrite(params.pathname, params.method);

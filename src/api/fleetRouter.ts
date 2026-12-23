@@ -4,10 +4,12 @@
  */
 
 import { z } from 'zod';
+import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { reasonHint, stopReason } from './stopInput.js';
 import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { answerFreezeLiftError, answerFreezeUnavailable } from './driftRouter.js';
+import { answerFreezeLiftError, answerFreezeUnavailable, liftAgentStops } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
 
 export async function handleFleetRoute(
@@ -279,13 +281,15 @@ export async function handleFleetRoute(
     try {
       if (!principal) { apiError(res, 403, 'A freeze must name the person who asks for it; sign in and try again.'); return true; }
       const body = await bodyJson<{ agentId?: unknown; reason?: unknown }>(req);
-      if (typeof body.agentId !== 'string' || typeof body.reason !== 'string' || !body.agentId.trim() || !body.reason.trim()) {
+      if (typeof body?.agentId !== 'string' || typeof body.reason !== 'string' || !body.agentId.trim() || !body.reason.trim()) {
         apiError(res, 400, 'Say which agent to freeze and why: agentId and reason are both needed.'); return true;
       }
+      if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
       const { freezeAgentNow, FREEZE_SCOPE_NOTE } = await import('../fleet/fleetActions.js');
       const guard = () => { if (revalidateAuthority !== undefined && !revalidateAuthority()) refused(); };
       guard();
-      const incident = await freezeAgentNow({ workspace, agentId: body.agentId, reason: body.reason, frozenBy: principal, via: 'studio' }, guard);
+      const incident = await freezeAgentNow({ workspace, agentId: body.agentId, reason: body.reason, frozenBy: principal, via: 'studio',
+        onPublished: () => requestContextOf(res)?.emitOrgEvent?.("FREEZE_APPLIED") }, guard);
       apiSuccess(res, {
         frozen: true, agentId: incident.agentId, incidentId: incident.incidentId, actionClasses: incident.freeze.actionClasses,
         frozenBy: principal, auditEventId: incident.auditEventId, scope: FREEZE_SCOPE_NOTE,
@@ -316,15 +320,12 @@ export async function handleFleetRoute(
   if (pathname === '/api/v1/fleet/freeze/lift' && method === 'POST') {
     try {
       const body = await bodyJson<{ agentId: string; incidentId: string; reason: string }>(req);
-      if (!body.agentId || !body.incidentId || !body.reason) {
+      if (typeof body?.agentId !== 'string' || !body.agentId.trim() || typeof body.incidentId !== 'string' || !body.incidentId || !body.reason) {
         apiError(res, 400, 'Required: agentId, incidentId, reason'); return true;
       }
-      const freeze = await import('../drift/freezeEngine.js');
-      const input = { workspace, agentId: body.agentId, incidentId: body.incidentId, reason: body.reason };
-      const guard = () => { if (!revalidateAuthority?.()) { if (!res.headersSent) apiError(res, 403, 'Current authority no longer permits this operation'); throw new Error('Current authority no longer permits this operation'); } };
-      if (revalidateAuthority !== undefined) guard();
-      if (revalidateAuthority === undefined) freeze.liftFreeze(input); else await freeze.liftFreezeForAuthority(input, guard);
-      apiSuccess(res, { lifted: true, agentId: body.agentId });
+      if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
+      const { liftedIds } = await liftAgentStops(workspace, body, res, revalidateAuthority, principal);
+      apiSuccess(res, { lifted: true, agentId: body.agentId, liftedIds });
     } catch (err) {
       answerFreezeLiftError(res, err, revalidateAuthority !== undefined);
     }

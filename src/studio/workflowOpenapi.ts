@@ -80,7 +80,21 @@ export function adapterOperations(): Paths {
 
 export function incidentRecordOperations(): Paths {
   const responses = { ...invalid, "404": { description: "Unknown incident." } };
+  const row = { incidentId: text, agentId: text, title: text, severity: text, state: text, createdTs: integer, triggerType: text, triggerId: text };
+  const rows = { count: integer, incidents: { type: "array", items: object(row) }, pinnedPastLimit: integer };
   return protectedEndpoints("Incident review", [
+    { method: "GET", path: "/incidents", summary: "List reports",
+      query: { agent: { ...text, description: "Use * for all agents. Defaults to default." }, status: { enum: ["open", "closed"] }, limit: integer },
+      data: object({ ...rows, unsigned: object({ ...rows, rejected: integer, unreadable: flag }) }) },
+    { method: "POST", path: "/incidents", summary: "Open a report", status: 201,
+      body: object({ agentId: text, title: label, severity: text, description: text }, ["title"]),
+      data: object({ incidentId: text, agentId: text, state: text, openedBy: text }) },
+    { method: "GET", path: "/incidents/{id}", summary: "Read a report and its verified reviews", responses,
+      data: object({ ...row, description: text, openedBy: text, closedBy: text, rejectedReviews: integer, reviewsUnreadable: flag,
+        reviews: { type: "array", items: object({ recordId: text, reviewerId: text, reviewedTs: integer, decision: text, rationale: text, clockIds: stringList }) } }) },
+    { method: "PATCH", path: "/incidents/{id}", summary: "Close a report or add evidence",
+      body: object({ resolution: { ...label, pattern: "\\S" }, evidenceId: text }),
+      responses: { ...responses, "409": { description: "INCIDENT_ALREADY_CLOSED" } } },
     { method: "POST", path: "/incidents/{id}/clock-events", status: 201,
       summary: "Record a trigger or a notification for an incident",
       description: "Supply a trigger name or the ID of the clock that was notified. Include the time zone. Recording an event does not send a notification.",

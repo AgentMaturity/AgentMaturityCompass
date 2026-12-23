@@ -509,3 +509,8 @@ export async function apiPost(path, body) {
   });
   return result.data;
 }
+
+export async function apiPatch(path, body) {
+  const result = await request(path, { method: "PATCH", headers: { "content-type": "application/json" }, body });
+  return result.data;
+}

@@ -98,7 +98,7 @@ function terminalUser(): string {
  * the authenticated principal on the API; `guard` only adds a refusal (the API's authority recheck).
  */
 export async function freezeAgentNow(
-  input: { workspace: string; agentId: string; reason: string; frozenBy?: string; via?: "cli" | "studio" },
+  input: { workspace: string; agentId: string; reason: string; frozenBy?: string; via?: "cli" | "studio"; onPublished?: () => void },
   guard: () => void = () => {}
 ): Promise<FreezeIncident & { auditEventId: string }> {
   const reason = oneLine(input.reason, REASON_MAX);
@@ -114,9 +114,10 @@ export async function freezeAgentNow(
     workspace: input.workspace, agentId, ruleId: MANUAL_FREEZE_RULE_ID,
     previousRunId: "none (frozen by a person)", currentRunId: "none (frozen by a person)",
     deltas: { overallDrop: 0, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 0 },
-    actionClasses: [...MANUAL_FREEZE_CLASSES], reason: `Frozen by ${frozenBy}: ${reason}`,
+    actionClasses: [...MANUAL_FREEZE_CLASSES], reason, frozenBy,
     remediation: { concept: [], culture: [], capabilities: [], configuration: ["A person froze this agent by hand. Lift the freeze when the agent is cleared to act again."] }
   }, guard);
+  input.onPublished?.();
   try {
     const audit = appendOpsAuditEvent({ workspace: input.workspace, auditType: FLEET_AGENT_FROZEN, agentId, severity: "HIGH",
       payload: { incidentId: incident.incidentId, frozenBy, via: input.via ?? "cli", reason, actionClasses: incident.freeze.actionClasses } });

@@ -22,7 +22,8 @@
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
 
-import { logout, pendingApprovalCount, whoami } from "../api.js";
+import { startStopBand } from "./stops.js";
+import { apiGet, withBase, logout, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
 import { chooseTheme, showShellNotice, store } from "../shell.js";
 import { BOXES, ask, bookmark, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
@@ -37,6 +38,7 @@ import { PLACES, workspaceName } from "./places.js";
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
   document.title = `${title} · AMC`;
   const frame = drawFrame(place);
+  startStopBand(frame.main, apiGet, withBase);
   let state = Object.freeze({});
   let me = null;
   let leave;

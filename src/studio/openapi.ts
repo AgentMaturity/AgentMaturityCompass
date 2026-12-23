@@ -192,6 +192,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/assurance/runs": {
       get: {
         summary: "List assurance run history",
+        parameters: [{ name: "agentId", in: "query", required: false, schema: { type: "string" } }],
         "x-amc-roles": [...readers],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
@@ -892,6 +893,10 @@ function studioSchemas(): Record<string, unknown> {
         label: { type: "string" },
         scope: { type: "string" },
         when: { type: "array", items: { type: "string" } },
+        approval: { type: "object", properties: {
+          required: { type: "integer" }, rolesAllowed: { type: "array", items: { type: "string" } },
+          distinctUsers: { type: "boolean" }, ttlMinutes: { type: "integer" }
+        }, required: ["required", "rolesAllowed", "distinctUsers", "ttlMinutes"] },
         requestedAction: { type: "string", enum: ["observe", "warn", "block", "execute", "simulate", "deny", "require_approval", "allow", "inactive", "unavailable"] },
         effectiveAction: { type: "string", enum: ["observe", "warn", "block", "execute", "simulate", "deny", "require_approval", "allow", "inactive", "unavailable"] },
         status: { type: "string", enum: ["active", "inactive", "fail_closed", "unavailable"] },

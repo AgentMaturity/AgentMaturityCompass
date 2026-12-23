@@ -24,6 +24,8 @@ export const OWNER = { userId: "owner", username: "owner", roles: ["OWNER"] };
 export const BUSY_MAC = 120_000;
 
 function answer(path: string, url: URL, answers: Answers): { status: number; body: unknown } | undefined {
+  if (path === "/api/v1/runtime/kill-switch") return { status: 200, body: { ok: true, data: { active: false, kills: [], unverifiable: 0 } } };
+  if (path === "/api/v1/fleet/freeze/status") return { status: 200, body: { ok: true, data: { active: false, incidentIds: [], incidents: [] } } };
   if (path === "/healthz") return { status: 200, body: { ok: true } };
   if (path === "/auth/me") {
     return answers.me
@@ -43,6 +45,7 @@ function reply(request: IncomingMessage, response: ServerResponse, answers: Answ
   const url = new URL(request.url ?? "/", "http://stand-in");
   // One host can serve several workspaces under /w/<name>/ (multiWorkspaceHostMode.test.ts).
   const path = url.pathname.replace(/^\/w\/[^/]+(?=\/)/, "");
+  if (path === "/events/org") { response.writeHead(204).end(); return; }
   const file = answers.files?.[path];
   if (file) { response.writeHead(200, { "content-type": file.type }).end(file.text); return; }
   const instead = answers.instead?.(path, request.method ?? "GET") ?? false;

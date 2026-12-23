@@ -321,6 +321,16 @@
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
+      "siteId": "src/console/assets/look/stops.js:EventSource:62f2663120e970a0:1",
+      "path": "src/console/assets/look/stops.js",
+      "line": 50,
+      "call": "EventSource",
+      "source": "stream = new EventSource(url, { withCredentials: true });",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The stop band listens to the current workspace at /events/org using the browser session. It sends no reasons or report contents."
+    },
+    {
       "siteId": "src/console/assets/experimentComparisonUpload.js:fetch:8205182862bd3ff5:1",
       "path": "src/console/assets/experimentComparisonUpload.js",
       "line": 74,

@@ -73,7 +73,7 @@ import {
   assurancePolicyApplyForApiAsync as assurancePolicyApplyForApi,
   assurancePolicyForApiAsync as assurancePolicyForApi,
   assuranceReadinessGate, prepareAssuranceReadinessAsync,
-  assuranceRunDetailForApi,
+  assuranceAgent, assuranceRunDetailForApi,
   assuranceRunBodySchema,
   assuranceRunForApi,
   assuranceRunsForApi,
@@ -1367,7 +1367,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       // ── AMC REST API v1 ─────────────────────────────────────────────
       if (pathname.startsWith("/api/v1/")) {
-        bindRequestContext(res, { requestId: resolveRequestId(req, { trustInbound: trustForwarded }), method, path: pathname, startedAt: requestStartedAt });
+        bindRequestContext(res, { requestId: resolveRequestId(req, { trustInbound: trustForwarded }), method, path: pathname, startedAt: requestStartedAt, emitOrgEvent });
         const handled = await handleStudioApiDelegation({
           pathname,
           method,
@@ -3744,7 +3744,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        const agentId = resolveAgentId(options.workspace);
+        const chosen = assuranceAgent.optional().safeParse(url.searchParams.get("agentId") ?? undefined);
+        if (!chosen.success) { json(res, 400, { error: "Choose a valid agent ID." }); return; }
+        const agentId = resolveAgentId(options.workspace, chosen.data);
         json(res, 200, { agentId, runs: assuranceRunsForApi(options.workspace, agentId) });
         return;
       }
@@ -3755,10 +3757,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const runId = decodeURIComponent(assuranceRunMatch[1] ?? "");
-        const detail = assuranceRunDetailForApi({
-          workspace: options.workspace,
-          runId
-        });
+        const chosen = assuranceAgent.optional().safeParse(url.searchParams.get("agentId") ?? undefined);
+        if (!chosen.success) { json(res, 400, { error: "Choose a valid agent ID." }); return; }
+        const detail = assuranceRunDetailForApi({ workspace: options.workspace, runId, agentId: chosen.data });
         if (!detail.run) {
           json(res, 404, { error: "run not found" });
           return;

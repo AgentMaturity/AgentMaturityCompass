@@ -20,7 +20,7 @@ const assurance: Control[] = [
   { method: "POST", path: "/assurance/policy/apply", access: owners, summary: "Sign and apply assurance policy",
     body: apply, data: object(paths), responses: invalid },
   { method: "GET", path: "/assurance/runs/{runId}", access: readers, summary: "Inspect an assurance run, findings and trace references",
-    data: object({ run: document, report: document, findings: document, traceRefs: document }),
+    query: { agentId: text }, data: object({ run: document, report: document, findings: document, traceRefs: document }),
     responses: { "404": { description: "No run with this ID." } } },
   { method: "POST", path: "/assurance/cert/issue", access: operators, summary: "Issue an assurance certificate for a run",
     body: object({ runId: id, outFile: text }, ["runId"]), data: cert, responses: invalid },

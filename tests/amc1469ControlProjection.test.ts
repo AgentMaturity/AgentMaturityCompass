@@ -194,6 +194,7 @@ describe("AMC-1469 verified control projection", () => {
     ]));
     expect(control(projection, "approval:WRITE_HIGH")).toMatchObject({
       scope: "action class WRITE_HIGH",
+      approval: { required: 2, rolesAllowed: ["APPROVER", "OWNER"], distinctUsers: true, ttlMinutes: 15 },
       requestedAction: "require_approval",
       effectiveAction: "require_approval",
       status: "active",

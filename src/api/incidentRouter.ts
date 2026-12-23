@@ -2,6 +2,7 @@
  * incidentRouter.ts — Incident API routes backed by SQLite incident store.
  */
 
+import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
@@ -17,6 +18,7 @@ import {
   recordIncidentClockEvent
 } from '../incidents/incidentClockEvents.js';
 import { recordWorkspaceOversight, recordWorkspaceOversightAsync } from '../incidents/oversightRecord.js';
+import { recordReportActor, reportActors, reportReviews } from '../incidents/reportPeople.js';
 import { startIncidentClocks } from '../incidents/clockRuntime.js';
 import { incidentNoticeDrafts } from '../incidents/noticeDraft.js';
 import { signHexDigest, getSigningKey, getPublicKeyHistory } from '../crypto/keys.js';
@@ -135,6 +137,7 @@ async function handleIncidentClockRoute(
       record = recordWorkspaceOversight({ ...input, privateKeyPem: getSigningKey(workspace, 'artifact-seal'), publicKeys: getPublicKeyHistory(workspace, 'auditor') });
     }
     if (res.headersSent) return true;
+    requestContextOf(res)?.emitOrgEvent?.("INCIDENT_UPDATED");
     apiSuccess(res, record, 201);
     return true;
   } catch (err) {
@@ -178,7 +181,7 @@ export async function handleIncidentRoute(
       const listed = withUnsignedIncidents(workspace, agentId, incidents.map(i => ({ ...i, state: latestStates.get(i.incidentId) ?? i.state })),
         (i) => status === 'closed' ? i.state === 'RESOLVED' : status === 'open' ? i.state === 'OPEN' : true, limit);
       const summary = <R extends Incident>(i: R) => ({ incidentId: i.incidentId, agentId: i.agentId, severity: i.severity, state: i.state,
-        title: i.title, createdTs: i.createdTs, ...('unsigned' in i ? { unsigned: true } : {}) });
+        triggerType: i.triggerType, triggerId: i.triggerId, title: i.title, createdTs: i.createdTs, ...('unsigned' in i ? { unsigned: true } : {}) });
       apiSuccess(res, { count: listed.signed.length, incidents: listed.signed.map(summary), pinnedPastLimit: listed.pinnedSigned,
         unsigned: { count: listed.unsigned.length, incidents: listed.unsigned.map(summary), pinnedPastLimit: listed.pinnedUnsigned,
           rejected: listed.unsignedRejected, unreadable: listed.unsignedUnreadable },
@@ -205,12 +208,13 @@ export async function handleIncidentRoute(
         description?: string;
       }>(req);
 
-      if (!body.title) { apiError(res, 400, 'title required'); return true; }
+      if (!text(body?.title).trim()) { apiError(res, 400, 'title required'); return true; }
 
       const agentId = body.agentId ?? 'default';
       const incidentId = `incident_${randomUUID().replace(/-/g, '')}`;
       const now = Date.now();
       const severity = normalizeSeverity(body.severity);
+      if (revalidateAuthority && !revalidateAuthority()) return true;
       const prevHash = store.getLastIncidentHash(agentId);
 
       const partial: Omit<Incident, 'incident_hash' | 'signature'> = {
@@ -244,12 +248,15 @@ export async function handleIncidentRoute(
       };
 
       store.insertIncident(incident);
+      requestContextOf(res)?.emitOrgEvent?.("INCIDENT_CREATED");
+      if (principal && !adminToken) recordReportActor(ledger, incident, principal);
       const clockRun = startIncidentClocks({ workspace, db: ledger.db, incidentId, nowTs: now });
 
       apiSuccess(res, {
         incidentId,
         agentId,
         state: 'OPEN',
+        ...(principal && !adminToken ? { openedBy: principal } : {}),
         clocks: { status: clockRun.status, recorded: clockRun.decisions.length },
       }, 201);
     } catch (err) {
@@ -294,6 +301,10 @@ export async function handleIncidentRoute(
         agentId: incident.agentId,
         severity: incident.severity,
         state: currentState,
+        triggerType: incident.triggerType,
+        triggerId: incident.triggerId,
+        ...reportActors(ledger, incident, transitions.at(-1)),
+        ...reportReviews(workspace, incident),
         title: incident.title,
         description: incident.description,
         createdTs: incident.createdTs,
@@ -335,6 +346,11 @@ export async function handleIncidentRoute(
         evidenceId?: string;
       }>(req);
 
+      if ((body?.resolution !== undefined || !body?.evidenceId) && !text(body?.resolution).trim()) {
+        apiError(res, 400, 'Write down what you found before closing the report.', 'INCIDENT_RESOLUTION_REQUIRED');
+        return true;
+      }
+      if (revalidateAuthority && !revalidateAuthority()) return true;
       const privateKey = getSigningKey(workspace, 'ledger-row');
       const now = Date.now();
 
@@ -346,6 +362,10 @@ export async function handleIncidentRoute(
           ? existingTransitions[existingTransitions.length - 1]!.toState
           : incident.state;
 
+        if (currentState === 'RESOLVED' || currentState === 'POSTMORTEM') {
+          apiError(res, 409, 'This report is already closed. Open it again to read the findings.', 'INCIDENT_ALREADY_CLOSED');
+          return true;
+        }
         const transitionId = `tr_${randomUUID().replace(/-/g, '')}`;
         const transitionPayload = canonicalize({
           transition_id: transitionId,
@@ -357,15 +377,18 @@ export async function handleIncidentRoute(
         });
         const transitionSig = signHexDigest(sha256Hex(transitionPayload), privateKey);
 
-        store.insertIncidentTransition({
+        const transition = {
           transitionId,
           incidentId,
           fromState: currentState,
-          toState: 'RESOLVED',
+          toState: 'RESOLVED' as const,
           reason: body.resolution,
           ts: now,
           signature: transitionSig,
-        });
+        };
+        store.insertIncidentTransition(transition);
+        requestContextOf(res)?.emitOrgEvent?.("INCIDENT_UPDATED");
+        if (principal && !adminToken) recordReportActor(ledger, incident, principal, transition);
       }
 
       // Handle evidenceId → add causal edge

@@ -74,7 +74,7 @@ export function assurancePolicyApplyForApi(params: {
 }
 
 const agentScope = z.string().regex(/^agent$/i, "Choose one agent. A single run cannot assess a workspace or node.");
-const assuranceAgent = z.string().max(128).regex(/^[a-z0-9_][a-z0-9_-]*$/i, "Choose a valid agent ID.")
+export const assuranceAgent: z.ZodType<string> = z.string().max(128).regex(/^[a-z0-9_][a-z0-9_-]*$/i, "Choose a valid agent ID.")
   .refine(id => normalizeAgentId(id) === id.toLowerCase(), "Choose a valid agent ID.");
 const assuranceWindow = z.number().int().positive().refine(days => Number.isSafeInteger(days * 86_400_000),
   "Use a whole number of days within the supported time range.");
@@ -242,12 +242,13 @@ export function assuranceRunsForApi(workspace: string, agentId = resolveAgentId(
 
 export function assuranceRunDetailForApi(params: {
   workspace: string;
+  agentId?: string;
   runId: string;
 }) {
   const provenance = new ProvenanceChecker(params.workspace);
   try {
     const policy = loadAssurancePolicy(params.workspace);
-    const agentId = resolveAgentId(params.workspace);
+    const agentId = resolveAgentId(params.workspace, params.agentId);
     const report = readAssuranceRun(params.workspace, agentId, params.runId, provenance);
     return {
       run: legacyProjectionForReport(policy.assurancePolicy.thresholds, report),

@@ -9,12 +9,8 @@ const LOOKS = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
 const DETAILS = [["simple", "Simple"], ["pro", "Pro"]];
 const choice = (name, act, now, options) => html`<div class="menu-row"><span>${name}</span>${seg(act, now, options, name)}</div>`;
 
-/**
- * AMC has no page that stops every agent at once. An owner can freeze one agent after the other on the page Agents, so
- * the line says that and only an owner sees it. When a page can stop them all, this is the line to change.
- */
 const freeze = (me) => me?.roles?.includes("OWNER")
-  && line("stopped", "Freeze an agent", { to: "./fleet", text: "On the page Agents, one at a time", cls: "stop" });
+  && line("stopped", "Stop every agent", { to: "./stop-all", cls: "stop" });
 
 export function openPersonMenu(me) {
   const root = document.documentElement.dataset;
