@@ -90,7 +90,7 @@ export function decisionView(s) {
   const index = list?.findIndex(q => q.id === s.id);
   return html`<section id="app" data-appr="${s.id}"><div class="d-top">${btn("Approvals", { icon: "back", to: "./approvals", quiet: true })}
     ${index >= 0 && !s.result && html`<span class="small">${index + 1} of ${list.length} that wait for you</span>`}</div>
-    <div class="d-grid"><div><p class="soft">${f.subject}</p><h1>${f.title}</h1>
+    <div class="d-grid"><div>${f.subject && html`<p class="soft">${f.subject}</p>`}<h1>${f.title}</h1>
     <div class="d-thing d-stack">${screens[s.screen][1](s, f)}
       ${f.decisions?.length > 0 && html`<section><h2>Answers on record</h2>
         ${f.decisions.map(v => html`<div class="d-record"><p>${v.username} ${vote(v.decision)} · ${when(v.ts ?? v.decisionTs, s.now)}</p>

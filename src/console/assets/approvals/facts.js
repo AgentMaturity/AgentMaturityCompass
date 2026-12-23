@@ -88,12 +88,12 @@ export function rowFacts(q, now, plans = {}, reader) {
 }
 
 const sources = { approvals: "approval requests", projects: "plans", evidence: "requests for evidence", memory: "notes" };
-function warnings(waiting) {
+function warnings(waiting, limits) {
   const notes = [];
   for (const [source, label] of Object.entries(sources)) {
     const state = waiting?.sources?.[source];
     if (state === "ok" || state === "off") continue;
-    if (state === "not_allowed") notes.push("Your role cannot see " + label + ".");
+    if (state === "not_allowed") limits.push("Your role cannot see " + label + ".");
     else notes.push("AMC could not check all the " + label + ".");
   }
   for (const p of waiting?.problems ?? []) {
@@ -106,7 +106,7 @@ function warnings(waiting) {
 
 const groupSize = 50;
 export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = "", group = 0 }) {
-  const notes = warnings(waiting);
+  const limits = [], notes = warnings(waiting, limits);
   if (kill === null) notes.push("AMC could not check whether work is stopped.");
   const all = agent ? waiting.items.filter(q => q.agentId === agent) : waiting.items;
   const stopped = Boolean(workspaceStop(kill));
@@ -124,6 +124,7 @@ export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = ""
     : stopped ? "Agents are stopped." : notes.length || !person ? "What AMC could read." : open ? "Waiting for others." : "Nothing waits for you.";
   if (tab === "asked") title = open ? "You wait for " + (open === 1 ? "one answer." : open + " answers.") : "What you asked.";
   if (tab === "decided") title = "What you decided.";
+  notes.push(...limits);
   if (!person) notes.push(admin(me) ? "Sign in as a person to say yes." : "AMC could not check whose turn it is.");
   else if (!me.roles.some(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role))) notes.push("You can read this list. An approver decides.");
   // Rank the whole list, but format dates, names and links only for what is on the page.

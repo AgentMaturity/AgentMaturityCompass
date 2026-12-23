@@ -23,6 +23,19 @@ export const toolWords = {
   delegate_continue: ["continue with another agent", "Continued with another agent"]
 };
 
+export function callTitle(agent, tool) {
+  let action;
+  if (tool === "fs.write") action = "save a file";
+  else if (tool === "web_fetch") action = "read a page of the web";
+  else if (["shell", "run_command"].includes(tool)) action = "run a command";
+  else if (["send_email", "email.send", "mail.send", "send_message", "message.send", "post_message"].includes(tool)) action = "send a message";
+  else if (Object.hasOwn(toolWords, tool)) {
+    const [verb, , target] = toolWords[tool];
+    action = target ? verb + " " + target : verb;
+  } else action = "use " + (tool || "a tool");
+  return agent + " wants to " + action;
+}
+
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 export function stepLine(step) {
   const { text, status } = step;

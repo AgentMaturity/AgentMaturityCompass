@@ -59,3 +59,15 @@ test("the active list counts eligible starters and reports exactly who can still
   expect(String(rowFacts({ ...needsTwo, canDecide: 0 }, now).people)).toContain("Nobody");
   expect(String(rowFacts({ ...needsTwo, canDecide: undefined }, now).people)).not.toContain("Too few people");
 });
+
+test("a role limit is a small note, a failed read still changes the heading", () => {
+  const limited = { ...sources, evidence: "not_allowed" };
+  const result = (memory: string) => queue({ ...state, waiting: { ...waiting, items: [], sources: { ...limited, memory } } });
+  expect(result("ok")).toMatchObject({ title: "Nothing waits for you.", notes: ["Your role cannot see requests for evidence."] });
+  expect(result("partly").title).toBe("What AMC could read.");
+});
+
+test.each([["fs.write", "save a file"], ["bash", "run a command"], ["web_fetch", "read a page of the web"],
+  ["send_message", "send a message"], ["foo_tool", "use foo_tool"]])("names the action of %s", (toolName, action) => {
+  expect(rowFacts({ ...call, toolName }, now).title).toBe("<b> wants to " + action);
+});

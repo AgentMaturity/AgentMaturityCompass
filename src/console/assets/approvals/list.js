@@ -85,7 +85,7 @@ function forYou(q, s) {
     ${q.mine.length > 0 && html`${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
       ${rows(q.group ? q.mine : q.mine.slice(3), s)}
       <div class="pro">${table(["Request", "Who can answer", "Ends"], q.mine.map(item =>
-        [html`<a href="${item.to}">${item.title}</a>`, item.people, item.left]))}</div>`}
+        [html`<a href="${item.to}">${item.title}</a> ${item.toolName || ""}`, item.people, item.left]))}</div>`}
     ${q.rest.length > 0 && html`<h2>Other requests</h2>${rows(q.rest, s)}`}`;
 }
 
@@ -100,7 +100,7 @@ export function listView(s) {
     <div class="title-row"><h1 data-tell>${q.title}</h1>${seg("tab", s.tab, tabs, "Which approvals")}</div>
     ${s.agent && html`<p>Showing ${s.agent}. ${btn("All agents", { to: "./approvals" })}</p>`}
     ${s.error && html`<p role="alert">${s.error} This list is from ${stamp(s.now)}. ${btn("Refresh", { act: "reload" })}</p>`}
-    ${q.notes.map(note => html`<p>${note}</p>`)}
+    ${q.notes.map(note => html`<p class="small">${note}</p>`)}
     ${q.last > 0 && html`<p data-range>Requests ${q.range}</p>`}
     ${s.tab === "you" ? forYou(q, s) : q.all.length ? rows(q.all, s) : html`<p>No entries to show here.</p>`}
     ${q.last > 0 && html`<div role="group" class="actions" aria-label="Request groups">
