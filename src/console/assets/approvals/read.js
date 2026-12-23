@@ -1,0 +1,123 @@
+import { apiGet, apiNativeRequest } from "../api.js";
+import { a4Projects } from "../a4Approvals.js";
+import { demo } from "../home/facts.js";
+import { activation, admin, digest, queue } from "./facts.js";
+
+export const get = path => apiGet(path, { signal: AbortSignal.timeout(30000) });
+export const project = id => "/api/v1/a4/projects/" + encodeURIComponent(id);
+export const one = id => "/approvals/requests/" + encodeURIComponent(id);
+export async function data(path) {
+  const body = await get("/api/v1/" + path);
+  if (body?.ok !== true || !body.data) throw new Error("Missing answer");
+  return body.data;
+}
+
+async function waitingList(tab, retry = true) {
+  const waiting = await data("console/waiting" + (tab === "you" ? "" : "?view=" + tab + "&limit=200"));
+  if (!Array.isArray(waiting.items) || !waiting.items.every(q => q?.id && q.agentId && q.kind && q.you)
+    || !Number.isFinite(Date.parse(waiting.evaluatedAt))) throw new Error("Missing requests");
+  if (retry && waiting.problems?.some(p => p.reasonCodes?.includes("APPROVAL_ACTIVITY_INVENTORY_CHANGED"))) return waitingList(tab, false);
+  return waiting;
+}
+
+export async function plansFor(waiting) {
+  const plans = {};
+  const rows = waiting.items.filter(q => activation(q) && q.projectId && q.status === "PENDING");
+  if (rows.length) {
+    const projects = await a4Projects();
+    for (const { projectId, agentId } of projects) {
+      const match = rows.filter(q => q.projectId === projectId && q.agentId === agentId);
+      if (!match.length) continue;
+      const result = await apiNativeRequest(project(projectId)).catch(() => null);
+      for (const q of match) if (result?.planStorage?.approvalRequestId === q.id) plans[q.id] = projectId;
+    }
+  }
+  return plans;
+}
+
+export async function readQueue(me, tab = "you", agent = "") {
+  if (demo(me)) return { me, tab, agent };
+  const waiting = await waitingList(tab);
+  const now = Date.parse(waiting.evaluatedAt);
+  const kill = await data("runtime/kill-switch").catch(() => null);
+  return { me, waiting, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
+}
+
+export const listActs = {
+  async tab(value, button, api) {
+    if (api.state.busy || api.state.signedOut) return;
+    api.set({ busy: true });
+    try {
+      const next = await readQueue(api.me, value, api.state.agent);
+      if (api.state.signedOut) return;
+      api.draw({ ...next, searching: false, busy: false, preview: null });
+      api.say(queue(next).title);
+    } finally { api.set({ busy: false }); }
+  },
+  reset(value, button, api) {
+    button.form.reset();
+    location.assign("./approvals" + (api.state.agent ? "?agent=" + encodeURIComponent(api.state.agent) : ""));
+  },
+  async search(value, form, api) {
+    if (api.state.busy) return;
+    api.set({ busy: true });
+    const filters = Object.fromEntries(new FormData(form));
+    const params = new URLSearchParams();
+    for (const [key, text] of Object.entries(filters)) {
+      if (!text) continue;
+      const name = ({ Agent: "agentId", ActivityQuery: "query" })[key] || key[0].toLowerCase() + key.slice(1);
+      params.set(name, name.startsWith("created") ? new Date(text).toISOString() : text);
+    }
+    let activity, searchError;
+    try {
+      const path = "/approvals/requests?" + params;
+      activity = await get(path);
+      if (activity.integrity?.reasonCodes?.includes("APPROVAL_ACTIVITY_INVENTORY_CHANGED")) activity = await get(path);
+    } catch { searchError = "AMC could not read these requests. Check the filters and try again."; }
+    if (!api.state.signedOut) api.draw({ activity, searchError, filters, searching: true, busy: false });
+  }
+};
+
+async function assignments(link) {
+  const seen = new Set();
+  let total = 0, after = "", unavailable = false;
+  do {
+    const page = await get("/api/v1/decision-reads/annotations" + (after ? "?after=" + after : ""));
+    if (!link.isConnected || !Array.isArray(page.items) || !Number.isInteger(page.unavailable)) return;
+    total += page.items.length;
+    unavailable ||= page.unavailable > 0;
+    after = page.next;
+    if (after === null) break;
+    if (!digest(after) || seen.has(after)) { unavailable = true; break; }
+    seen.add(after);
+  } while (link.isConnected);
+  if (!link.isConnected) return;
+  if (total) link.textContent = total + (total === 1 ? " recorded case waits" : " recorded cases wait") + " for your judgement.";
+  if (unavailable) link.textContent += " AMC could not check every assignment.";
+}
+
+export function mountList(main, api) {
+  const s = api.state;
+  if (!s.waiting) return;
+  const link = main.querySelector("[data-assignments]");
+  if (link && !admin(s.me) && !s.me.thisComputer) void assignments(link).catch(() => {});
+  const front = s.tab === "you" && queue(s).mine[0];
+  const preview = main.querySelector("[data-preview]");
+  if (front?.kind === "call" && front.id !== s.preview?.id && preview) {
+    void get(one(front.id)).then(({ call, request, status }) => {
+      if (!preview.isConnected || request?.approvalRequestId !== front.id || request.agentId !== front.agentId ||
+          status !== "PENDING" || call?.withheld || call?.unavailable || !Array.isArray(call?.lines)) return;
+      const text = call.lines.join("\n").slice(0, 450);
+      preview.textContent = text;
+      api.set({ preview: { id: front.id, text } });
+    }).catch(() => {});
+  }
+  const move = e => {
+    if (document.documentElement.dataset.depth !== "pro" || e.metaKey || e.altKey || e.ctrlKey ||
+        !/^[jk]$/i.test(e.key) || e.target.closest("input,textarea,select,dialog") || document.querySelector("dialog[open]")) return;
+    const list = [...main.querySelectorAll(".d-q")], i = list.indexOf(document.activeElement);
+    list[Math.max(0, Math.min(list.length - 1, i + (e.key.toLowerCase() === "j" ? 1 : -1)))]?.focus();
+  };
+  document.addEventListener("keydown", move);
+  return () => document.removeEventListener("keydown", move);
+}

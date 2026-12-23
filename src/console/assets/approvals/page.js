@@ -1,0 +1,100 @@
+import { readMemory } from "./memory.js";
+import { readGate } from "./gate.js";
+import { getCurrentUser } from "../api.js";
+import { decisionActs, message, mountDecision } from "./actions.js";
+import { listView } from "./list.js";
+import { get, listActs, mountList, one, readQueue } from "./read.js";
+import { decisionView } from "./decision.js";
+import { changed, safeId } from "./facts.js";
+
+export async function loadScreen(me, route) {
+  const { screen, id } = route;
+  if (!screen || me.userId === "local-demo") return readQueue(me, "you", route.agent);
+  if (screen === "memory") return readMemory(route, id ? await readQueue(me) : { me });
+  if (!safeId(id)) throw Object.assign(new Error(), { status: 404 });
+  if (screen === "gate") return readGate(route, await readQueue(me));
+  const [base, record] = await Promise.all([readQueue(me), get(one(id))]);
+  if (record?.request?.approvalRequestId !== id || !Array.isArray(record.decisions)) throw new Error();
+  const q = base.waiting?.items.find(item => item.id === id && item.agentId === record.request.agentId);
+  const copy = record.request.toolName === "audit.binder.export" && record.call?.approveHere === true ?
+    await get("/audit/binder/reviews/" + encodeURIComponent(id)).catch(() => null) : null;
+  return { ...base, ...route, q, record, copy };
+}
+
+export async function openPage(me, route) {
+  try {
+    const state = await loadScreen(me, route);
+    return getCurrentUser() ? state : { signedOut: true };
+  } catch (error) {
+    if (error.code === "ACCOUNT_NEEDED") throw error;
+    return { me, error: message(error), catalog: error.code === "CATALOG_RECOVERY_ONLY", signedOut: error.status === 401 };
+  }
+}
+
+async function refresh(main, api, route) {
+  const s = api.state;
+  const idle = () => !document.hidden && !api.state.busy && !api.state.signedOut && !api.state.step &&
+    !main.querySelector(".approval-sign, #approvalActivityFilters:focus-within, details[open]");
+  if (!idle() || s.refreshing || (!s.waiting && !s.result) || s.error) return;
+  api.set({ refreshing: true });
+  try {
+    if (s.screen && s.screen !== "call") {
+      if (s.result) return;
+      const next = await loadScreen(s.me, route);
+      if (!idle() || api.state.waiting !== s.waiting) return;
+      const same = s.screen === "gate" ? next.gate.bindingDigest === s.gate.bindingDigest :
+        next.item.itemSha256 === s.item.itemSha256;
+      api.draw(same ? next : { error: changed });
+    } else if (!s.screen) {
+      const next = await readQueue(s.me, s.tab, s.agent);
+      if (idle() && api.state.waiting === s.waiting) api.draw(next);
+    } else if (s.screen === "call") {
+      if (s.result && ["ran", "simulated", "ended"].includes(s.record.happened) && s.record.sentence) return;
+      const record = await get(one(s.id) + (s.result ? "" : "/view"));
+      if (!idle() || s.record !== api.state.record) return;
+      if (record.requestBindingDigestSha256 !== s.record.requestBindingDigestSha256) return api.draw({ error: changed });
+      if (s.result) {
+        if (record.happened !== s.record.happened || record.sentence !== s.record.sentence || record.status !== s.record.status || record.decisions.length !== s.record.decisions.length)
+          api.draw({ record, result: { ...s.result, detail: record.sentence || s.result.detail } });
+        return;
+      }
+      const next = await readQueue(s.me);
+      if (!idle() || s.record !== api.state.record) return;
+      const q = next.waiting.items.find(item => item.id === s.id && item.agentId === record.request.agentId);
+      if (record.status !== s.record.status || record.decisions.length !== s.record.decisions.length) {
+        const updated = await loadScreen(s.me, route);
+        if (idle() && s.record === api.state.record)
+          api.draw(updated.record.requestBindingDigestSha256 === s.record.requestBindingDigestSha256 ? updated : { error: changed });
+      } else api.draw({ ...next, q, record: { ...s.record, ...record } });
+    }
+  } catch (error) {
+    if (idle() && api.state.waiting === s.waiting && !api.state.result) api.draw({ error: message(error) });
+  } finally { api.set({ refreshing: false }); }
+}
+
+export function pageOptions(route) {
+  return {
+    load: ({ me }) => openPage(me, route),
+    render: s => s.screen ? decisionView(s) : listView(s),
+    acts: { ...listActs, ...decisionActs },
+    mount(main, api) {
+      if (api.state.signedOut) return;
+      const leave = api.state.screen ? mountDecision(main, api) : mountList(main, api);
+      const end = () => api.draw({ signedOut: true, waiting: null, screen: "", record: null });
+      const check = () => void refresh(main, api, route);
+      const timer = setInterval(check, 15000);
+      const first = api.state.result && api.state.screen === "call" ? setTimeout(check, 5500) : 0;
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("amc-session-ended", end);
+      window.addEventListener("amc-requests-changed", check);
+      return () => {
+        clearInterval(timer);
+        clearTimeout(first);
+        leave?.();
+        window.removeEventListener("amc-session-ended", end);
+        window.removeEventListener("amc-requests-changed", check);
+        document.removeEventListener("visibilitychange", check);
+      };
+    }
+  };
+}

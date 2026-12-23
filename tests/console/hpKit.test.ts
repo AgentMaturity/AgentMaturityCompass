@@ -41,6 +41,15 @@ describe("the seven HP-47 pages", () => {
   test("each page has its title and heading, loads its own module, and every page's menu links all seven", () => {
     for (const [page, title] of Object.entries(PAGES)) {
       const html = readFileSync(`src/console/pages/${page}.html`, "utf8");
+      if (page === "memory") {
+        expect(html).toContain('<body data-look="new" data-page="memory">');
+        expect(html).toContain("<title>Held memory · AMC</title>");
+        expect(html).toContain("<h2>Held memory</h2>");
+        expect(html).toContain('<script type="module" src="./assets/memory.js">');
+        const menu = readFileSync("src/console/assets/toolboxPages.js", "utf8");
+        for (const other of Object.keys(PAGES)) expect(menu).toContain('"' + other + '"');
+        continue;
+      }
       expect(html).toContain(`<title>${title} · Compass Console</title>`);
       expect(html).toContain(`<h2>${title}</h2>`);
       expect(html).toContain(`<script type="module" src="./assets/${page}.js?v=`);

@@ -1,0 +1,122 @@
+import { html } from "../look/html.js";
+import { btn, cmd } from "../look/kit.js";
+import { plainCode } from "../plainError.js";
+import { demo, planUrl, workspaceStop } from "../home/facts.js";
+import { offersApprove } from "../approvalCallView.js";
+import { activation, admin, changed, closed, digest, outcome, rowFacts, safeId } from "./facts.js";
+
+// Studio rejects invisible text in an approval name. Keep the same exclusions for a displayed decision.
+export const visible = text => typeof text === "string" &&
+  !/[\p{Cf}\p{Zl}\p{Zp}\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u.test(text.replaceAll(" ", "")) &&
+  !/\p{Cc}/u.test(text.replace(/[\n\t]/g, ""));
+const hasText = text => visible(text) && !!text.trim();
+const readable = value => {
+  if (typeof value === "string") return visible(value) && !value.includes(" more characters not shown)");
+  return value === null || typeof value !== "object" || Object.entries(value).every(([k,v]) => visible(k) && readable(v));
+};
+export { readable };
+
+function destination(s, r) {
+  const q = s.q;
+  if (activation(r) && (q?.kind === "step" || r.planReview === "project")) {
+    if (q?.projectId) return rowFacts(q, s.now, s.plans);
+    return { button: "Check the current plan in Agent projects", to: "./a4" };
+  }
+  if (q?.kind === "step" || /^(a4-|catalog-refresh-|resolve:)/.test(r.intentId))
+    return { button: "Open the project", to: q?.projectId ? planUrl(q) : "./a4" };
+  if (r.toolName === "audit.request.fulfill") return { button: "Open requests for evidence", to: "./auditRequests" };
+}
+
+function incomplete(call, copy, r, binding) {
+  if (!call) return "Your role sees the request, not what is in it.";
+  if (call.withheld) return "This looks like it contains a secret. AMC has withheld the call.";
+  if (call.unavailable) return call.unavailable;
+  const expected = r.authorizationIntent?.argumentsDigest ?? r.boundHashes?.intentHash;
+  if (!offersApprove({ call }) || call.complete !== true || !digest(call.digest) || (expected && expected !== call.digest)
+    || !hasText(call.title) || !hasText(call.folder) || !Array.isArray(call.lines) || !call.lines.some(hasText)
+    || !call.lines.every(visible) || !readable(call)) return "Part of this call is missing or unreadable. You cannot approve it here.";
+  if (r.toolName === "audit.binder.export" && (!copy || copy.requestDigestSha256 !== binding || !Array.isArray(copy.papers)
+    || !copy.papers.length || !copy.externalShare || !digest(copy.digest) || !readable(copy))) return "AMC cannot show the exact copy for sharing. Open the report to check it.";
+  return "";
+}
+
+function blocked(s, r) {
+  const { record, q, me, kill, now } = s;
+  if (record.requestIntegrity?.valid !== true || record.chainIntegrity?.valid !== true) return "AMC could not check this request and its answers.";
+  if (record.contextIntegrity?.valid !== true) return "The rules changed since this was asked. It must be asked again.";
+  if (record.status !== "PENDING") return closed[record.status] || "This request is closed.";
+  if (!(r.expiresTs > now)) return "Time is up. It must be asked again.";
+  if (!digest(record.requestBindingDigestSha256) || !q || q.id !== s.id || q.agentId !== r.agentId ||
+      q.status !== "PENDING" || q.createdTs !== r.createdTs || q.expiresTs !== r.expiresTs || r.approvalRequestId !== s.id) return changed;
+  if (!kill || !Array.isArray(kill.kills) || typeof kill.active !== "boolean") return "AMC could not check whether work is stopped.";
+  if (workspaceStop(kill) || q.stopped) return "Work is stopped. Answer after the agents run again.";
+  if (q.you === "terminal" || r.toolName === "amc.vault.dsar.erase") return "Decide this request in a terminal.";
+  if (demo(me) || me.thisComputer) return "Sign in to decide for real.";
+  if (!admin(me) && (!me.nativeCsrfToken || s.waiting?.person?.username !== me.username)) return "Sign in again and reopen this request.";
+  if (!["decide", "only_no", "decided"].includes(q.you) || (!admin(me) && !r.rolesAllowed?.some(role =>
+    ["APPROVER", "AUDITOR", "OWNER"].includes(role) && q.rolesAllowed?.includes(role) && me.roles.includes(role))))
+    return "Your role may not decide this kind of action.";
+  return "";
+}
+
+export function callFacts(s) {
+  const { record, q, me } = s;
+  const { request: r, call, requestBindingDigestSha256: binding } = record;
+  const link = destination(s, r);
+  const hold = blocked(s, r);
+  const mine = q?.askedBy?.you || [me.userId, me.username].includes(r.initiator?.replace(/^(LOCAL_USER|WORKSPACE_ROUTER):/, ""));
+  const canWithdraw = me.roles.includes("OWNER") || r.initiator === me.userId ||
+    r.initiator?.endsWith(":" + me.userId) || (q?.askedBy?.you && r.initiator?.startsWith("sha256-16:"));
+  const missing = incomplete(call, s.copy, r, binding);
+  const note = admin(me) ? "Sign in as a person to say yes." : mine ? "You started this work. Someone else must say yes."
+    : q?.you === "decided" ? "You already answered. Another reviewer needs to decide."
+    : q?.you !== "decide" ? "Someone else must say yes." : missing;
+  const no = !hold && !link;
+  const yes = no && !note && q?.you === "decide" && ["call", "other"].includes(q.kind);
+  const sign = no && !admin(me);
+  const signed = q?.needsSignature || r.esignRequirement?.decisions?.includes("APPROVE_EXECUTE");
+  return { title: call?.title || r.toolName || "One request", subject: q?.agentName || r.agentId,
+    requirement: call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
+      ? "A sent message cannot be taken back." : "",
+    question: "Allow this action?", warning: hold || note, missing, yes, no, sign, signed, link,
+    cancel: !link && record.status === "PENDING" && q?.id === s.id && !demo(me) && !me.thisComputer &&
+      (admin(me) || canWithdraw) && (admin(me) || me.nativeCsrfToken && s.waiting?.person?.username === me.username),
+    after: outcome(record.sentence || record.afterYes ? record : q), decisions: record.decisions, status: record.status,
+    required: record.quorum?.required, received: record.quorum?.received, created: r.createdTs, end: r.expiresTs };
+}
+
+function paper(p, i, all) {
+  const head = {
+    message: ["Message", p.to, p.subject], file: ["New file", p.path], change: ["Change to", p.path],
+    command: ["Command", p.folder], web: [p.method, p.address]
+  }[p.kind];
+  if (!head) return "";
+  return html`<article class="paper"><header class="d-to d-text"><span>${head[0]} ${i + 1} of ${all.length}</span>
+    <strong>${head[1]}</strong>${head[2]}</header>
+    ${p.kind === "change" ? html`<pre><del>${p.removed.join("\n")}</del></pre><pre><ins>${p.added.join("\n")}</ins></pre>`
+      : html`<div class="d-text">${p.line ?? p.text}</div>`}</article>`;
+}
+
+export function callPaper(s, facts) {
+  const { request: r, call } = s.record;
+  const shown = call && !call.withheld && !call.unavailable && Array.isArray(call.lines);
+  const papers = shown && call.paper ? [call.paper].flat() : [];
+  return html`<div class="approval-call d-letters">
+    ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
+    ${papers.map(paper)}
+    ${s.result?.step === "yes" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
+    <article class="paper"><header class="d-to"><h2>${r.toolName || "Requested action"}</h2>
+      <span>${plainCode(r.actionClass)} · ${r.riskTier || "Unknown"} risk</span></header>
+      ${shown && html`<p>Working folder <code class="approval-folder">${call.folder}</code></p>
+        ${call.adjusted && html`<p>${call.adjusted}</p>`}
+        <pre class="approval-call-lines"><code>${call.lines.join("\n")}</code></pre>`}
+      ${facts.missing && html`<p>${facts.missing}</p>`}
+    </article>
+    ${Array.isArray(s.copy?.papers) && s.copy.requestDigestSha256 === s.record.requestBindingDigestSha256 && html`<article class="paper"><h2>Copy for sharing</h2>
+      ${s.copy.papers.map(p => html`<pre>${JSON.stringify(p, null, 2)}</pre>`)}<p>Fingerprint ${s.copy.digest}</p></article>`}
+    ${facts.link && btn(facts.link.button, { to: facts.link.to, go: true })}
+    <div class="pro"><p>Request fingerprint ${s.record.requestBindingDigestSha256 || "unavailable"}</p>
+    ${call?.digest && html`<p>Arguments fingerprint ${call.digest}</p>`}
+    ${safeId(s.id) && safeId(r.agentId) && cmd("amc approvals show " + s.id + " --agent " + r.agentId, "Read the request in a terminal")}</div>
+    </div>`;
+}

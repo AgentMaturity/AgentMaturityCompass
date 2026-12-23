@@ -44,7 +44,7 @@ const views: [string, string, ...string[]][] = [
   ["equalizer", "Target levels", "What the sliders change", "Save target levels"],
   ["governor", "Governor", "What the agent may do here", "Show the reasons"],
   ["toolhub", "Tools (ToolHub)", "Allowed Tools", "Pending Intents"],
-  ["approvals", "Approvals", "Waiting", "All", "Search and filter", "Show decided requests"],
+  ["approvals", "Approvals", "For you", "You asked", "Decided", "Search and filter", "See what you decided"],
   ["evidence", "Records", "Signature limits", "Agent sessions", "Run the full score"],
   ["industrypacks", "Industry Packs", "Pick your field", "Open"],
   ["runtime", "Live runs", "What is running now", "Agent sessions"],

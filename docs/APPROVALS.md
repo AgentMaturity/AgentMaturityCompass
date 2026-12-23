@@ -229,11 +229,11 @@ Studio Approvals supports a direct authenticated review link:
 
 Hosted workspace notifications use the router-aware form `/w/<workspaceId>/console/approvals?approval=<requestId>`. AMC accepts only these relative same-origin path shapes; absolute or arbitrary review targets are rejected.
 
-The inbox refreshes on privacy-safe approval SSE events. It starts in pending mode, supports the same bounded search and filters as the CLI, and shows decision controls only for pending rows whose request, chain, and current context are trusted. The current Studio routes are:
+The inbox refreshes on privacy-safe approval SSE events. It opens **For you** and checks again every 15 seconds while visible, supports the same bounded search and filters as the CLI, and shows decision controls only for pending rows whose request, chain, and current context are trusted. The current Studio routes are:
 
 - `GET /approvals/requests?agentId=<id>&query=<requestId-fragment>&status=<status>&actionClass=<class>&riskTier=<tier>&effectiveMode=<mode>&createdAfter=<timestamp>&createdBefore=<timestamp>&order=<newest|oldest>&limit=<1-200>`
 - `GET /approvals/requests/:id`
-- `GET /approvals/requests/:id/view` (the same read without observing the expiry, so it writes nothing; the console's list uses it)
+- `GET /approvals/requests/:id/view` (the same read without observing the expiry, so it writes nothing; the open request uses it to check for changes)
 - `POST /approvals/requests/:id/decide` (an optional `esign` object signs the decision; see `docs/ELECTRONIC_SIGNATURES.md`)
 - `GET /api/approvals/:agentId/:approvalId/signing-statement?meaning=<id>` (the statement a signed-in user signs)
 - `POST /approvals/requests/:id/cancel`

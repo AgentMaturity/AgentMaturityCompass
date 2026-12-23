@@ -69,6 +69,13 @@ export function observeStops(read, url, draw, agentId) {
     else {
       stream = new EventSource(url, { withCredentials: true });
       for (const name of changes) stream.addEventListener(name, check);
+      // The decision pages share the frame's stream. No event payload leaves this listener.
+      if (["approvals", "memory"].includes(globalThis.document?.body?.dataset?.page)) {
+        const refresh = () => window.dispatchEvent(new Event("amc-requests-changed"));
+        for (const name of [...changes, "APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET",
+          "APPROVAL_DENIED", "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED", "AUDIT_EVIDENCE_REQUEST_UPDATED",
+          "ADVISORY_CREATED", "ADVISORY_ACKNOWLEDGED"]) stream.addEventListener(name, refresh);
+      }
     }
   } catch { /* Polling still works without an event stream. */ }
   void check();

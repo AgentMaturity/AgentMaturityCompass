@@ -85,7 +85,7 @@ export async function start({ page, title, place = page, load = async () => ({})
         startStopBand(frame.main, apiGet, withBase);
         watching = true;
       }
-      if (me?.thisComputer && ["profile", "users", "house-rules", "settings", "fleet", "agent"].includes(page)) {
+      if (me?.thisComputer && ["profile", "users", "house-rules", "fleet", "agent", "approvals", "memory"].includes(page)) {
         return accountPage();
       }
       if (me) return api.draw(await load(api));

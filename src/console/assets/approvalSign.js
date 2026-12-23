@@ -40,12 +40,14 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
   const step = el("div", { class: "row wrap", "data-sign-password": "" },
     el("label", {}, el("span", { class: "muted", text: "Your password (asked again for every signature)" }), password), submit);
   form.querySelector("[data-sign-password]")?.remove();
+  if (form.elements.reason.id === "d-sign-reason") password.id = "d-sign-password";
   status.before(step);
   password.focus();
   form.onsubmit = async (event) => {
     event.preventDefault();
+    if (submit.disabled || !form.isConnected) return;
     if (!password.value) { status.className = "status-bad"; status.textContent = "Type your password to sign. Nothing was sent."; password.focus(); return; }
-    submit.disabled = true;
+    form.querySelectorAll("input, select, button").forEach(control => { control.disabled = true; });
     status.className = "muted";
     status.textContent = "Signing…";
     const input = {
@@ -61,7 +63,7 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
     } catch (error) {
       status.className = "status-bad";
       status.textContent = `${refusalText(error)}${error?.status === 409 ? " Show the statement again before you sign." : ""}`;
-      submit.disabled = false;
+      form.querySelectorAll("input, select, button").forEach(control => { control.disabled = false; });
     } finally {
       input.esign.password = "";
       password.value = "";
@@ -125,6 +127,8 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
       if (typeof statement?.statement !== "string" || !/^[0-9a-f]{64}$/.test(statement.statementSha256 ?? "") || !/^[0-9a-f]{64}$/.test(statement.requestBindingDigest ?? "")) {
         throw new Error("Studio returned a statement this page cannot read. Nothing was signed.");
       }
+      if (anchor.hasAttribute("data-reviewed-binding") && reviewedDigest !== statement.requestBindingDigest)
+        throw Object.assign(new Error("It changed while you were reading. Open it again."), { status: 409 });
       if (projectVote && reviewedDigest !== statement.requestBindingDigest) throw new Error("The plan request changed. Open the current review before signing.");
       if (projectVote && !(await projectVote.pending(approvalId))) throw new Error("The review changed. Open the current plan before signing.");
       if (!form.isConnected) return;
@@ -143,6 +147,9 @@ function openSignForm(anchor, { approvalId, agentId, reviewedDigest, approveOffe
       show.disabled = false;
     }
   });
+  if (anchor.hasAttribute("data-reviewed-binding")) {
+    for (const field of form.querySelectorAll("[name]")) field.id = "d-sign-" + field.name;
+  }
   anchor.insertAdjacentElement("afterend", form);
   form.elements.reason.focus();
 }
