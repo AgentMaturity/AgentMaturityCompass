@@ -53,8 +53,7 @@ const SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
 export interface NativeTaskServiceOptions {
-  readonly workspace: string;
-  readonly onApproval?: ApprovalNotice;
+  readonly workspace: string; readonly onApproval?: ApprovalNotice;
   /** Operator configuration only. Never populated from HTTP input. */
   readonly validationConfig?: string; readonly credentialsHome?: string; readonly credentialsFile?: string;
   readonly environment?: NodeJS.ProcessEnv;
