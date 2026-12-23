@@ -8,7 +8,7 @@ The program runs with your computer rights. It may read files, run commands or g
 
 Each question starts a fresh read-only Codex run in an empty temporary folder. AMC gives it your home folder setting, the system command path and a language setting. AMC sends this chat’s questions and finished answers as text. It adds no folder, attachments, skills or notes about you. A changed program needs a new review. Other installed programs, including Claude Code, are off for chat.
 
-AMC records the program identity, the questions and the finished answers. It cannot see what Codex did in between. It refuses a reply that reports a tool action. When you stop a reply, AMC asks the local process group to exit and tries to end it by force after two seconds. A separate process that left that group may continue. Check your usage before asking again.
+AMC records the program identity, the questions and the finished answers. It cannot see what Codex did in between. It refuses a reply that reports a tool action. When you stop a reply, AMC asks the local process group to exit and tries to end it by force after two seconds. A separate process that left that group may continue. Check your usage before asking again. An answer ends two minutes after the last page that follows it is closed.
 
 The Studio API starts at `/api/v1/program-chats`. Review the program before checking its sign-in, opening sign-in or starting a chat. Each decision covers one action and lasts five minutes. Read the chat again after the answer ends. A stopped chat needs a new review to continue. After an interruption, check your usage and allow a minute for recovery. Closing seals the record.
 
