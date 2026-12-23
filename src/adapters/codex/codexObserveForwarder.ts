@@ -1,7 +1,7 @@
 /**
  * The command Codex runs for AMC's PostToolUse hook (P2-17, observe only): `node codexObserveForwarder.js <workspace>`.
  * It reads Codex's JSON from stdin (at most 256 KiB), posts it to the Bridge's Codex observation route with the
- * installation's observe lease (.amc/hooks/codex.json, read by piControlClient's reader), and exits 0 with nothing
+ * installation's observe lease (.amc/hooks/codex.json, verified by the installer), and exits 0 with nothing
  * on stdout when AMC recorded the report. When AMC did not record it (Studio is stopped, or it answered an error such as
  * HTTP 400), the forwarder says so on stderr, appends one line to `.amc/hooks/codex.lost.jsonl` (time and reason, never
  * the payload) and exits 1. Codex shows exit 1 as a failed hook and carries on: only exit 2 feeds text back to the model
@@ -12,7 +12,7 @@
 import { closeSync, constants, fstatSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
-import { postToBridge, readPiHookConfig } from "../pi/piControlClient.js";
+import { postToBridge } from "../pi/piControlClient.js";
 
 /** The Bridge's Codex observation route (codexObserveHttp.ts CODEX_OBSERVE_PATH), pinned by a test. */
 export const CODEX_FORWARD_PATH = "/bridge/hooks/codex/v1";
@@ -33,7 +33,8 @@ async function readStdin(): Promise<string> {
 
 /** Forward one Codex report; throws when AMC did not record it. */
 export async function forwardCodexObservation(workspace: string, body: string): Promise<void> {
-  const config = readPiHookConfig(workspace, "observe", "codex");
+  const { codexForwardConfig } = await import("../hookProviders/codex.js");
+  const config = codexForwardConfig(workspace);
   const answer = await postToBridge(config, CODEX_FORWARD_PATH, body, TIMEOUT_MS) as { observed?: unknown } | null;
   if (answer?.observed !== true) throw new Error("AMC's answer does not say it recorded the observation");
 }

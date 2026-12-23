@@ -102,7 +102,8 @@ export function registerHookIntegrationCommands(
     .option("--rpm <rpm>", "maximum observed hook requests per minute", "120")
     .option("--dry-run", "show exact files without writing or minting a lease", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string;
       provider: HookProvider;
       mode: HookMode;
       agent?: string;
@@ -112,6 +113,7 @@ export function registerHookIntegrationCommands(
       dryRun: boolean;
       json: boolean;
     }) => {
+      if (opts.workspace !== undefined) return (await import("./watchCommand.js")).runWatchCommand(opts.workspace, opts, false);
       const bridgeUrl = requireStudioBridgeBase(process.cwd(), opts.bridgeUrl); // refused before any passphrase is asked
       if (!opts.dryRun && !vaultStatusNow(process.cwd()).unlocked) {
         await unlockVaultInteractive(process.cwd());
@@ -157,14 +159,17 @@ export function registerHookIntegrationCommands(
     .description("Verify provider config ownership, mode, signed manifest, and hook lease")
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: HookProvider; json: boolean }) => {
-      const found = getHookIntegrationStatus({ workspace: process.cwd(), provider: opts.provider });
-      const bridgeIssues = hookBridgeIssues(process.cwd(), { manifestPath: found.files.manifest, manifestValid: found.manifestValid, provider: found.provider, mode: found.mode });
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: HookProvider; json: boolean }) => {
+      const root = opts.workspace ?? process.cwd();
+      if (opts.workspace !== undefined) await (await import("./watchChange.js")).liveWorkspace(root);
+      const found = getHookIntegrationStatus({ workspace: root, provider: opts.provider });
+      const bridgeIssues = hookBridgeIssues(root, { manifestPath: found.files.manifest, manifestValid: found.manifestValid, provider: found.provider, mode: found.mode });
       // A Claude Code that updated itself after the install: control denies its calls; say so and name observe mode.
       const onPath = found.provider === "claude-code" && found.mode === "control" ? claudeCodeOnPathIssue() : null;
       const status = { ...found, issues: [...found.issues, ...bridgeIssues, ...(onPath && !found.issues.includes(onPath) ? [onPath] : [])] };
       const control = status.provider === "claude-code" && status.mode === "control"
-        ? await verifyClaudeControl({ workspace: process.cwd() })
+        ? await verifyClaudeControl({ workspace: root })
         : null;
       if (opts.json) {
         console.log(JSON.stringify(control ? { ...status, control } : status, null, 2));
@@ -191,7 +196,10 @@ export function registerHookIntegrationCommands(
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--recover-latch", "owner only: first clear this workspace's hook audit latch (vault passphrase); the recovery is recorded", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: string; json: boolean; recoverLatch: boolean }) => {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: string; json: boolean; recoverLatch: boolean }) => {
+      const root = opts.workspace ?? process.cwd();
+      if (opts.workspace !== undefined) await (await import("./watchChange.js")).liveWorkspace(root);
       if (opts.provider !== "codex" && !isHookProvider(opts.provider)) {
         const message = "provider must be claude-code, gemini-cli, pi, dsh or codex";
         if (opts.json) console.log(JSON.stringify({ ok: false, error: message }, null, 2));
@@ -199,7 +207,7 @@ export function registerHookIntegrationCommands(
         process.exitCode = 2;
         return;
       }
-      const workspace = process.cwd();
+      const workspace = root;
       const passphrase = process.env.AMC_VAULT_PASSPHRASE;
       if (!vaultStatusNow(workspace).unlocked && passphrase) {
         try {
@@ -254,7 +262,9 @@ export function registerHookIntegrationCommands(
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--dry-run", "show exact files without changing provider config", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: HookProvider; dryRun: boolean; json: boolean }) => {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: HookProvider; dryRun: boolean; json: boolean }) => {
+      if (opts.workspace !== undefined) return (await import("./watchCommand.js")).runWatchCommand(opts.workspace, opts, true);
       if (!opts.dryRun && !vaultStatusNow(process.cwd()).unlocked) {
         await unlockVaultInteractive(process.cwd());
       }

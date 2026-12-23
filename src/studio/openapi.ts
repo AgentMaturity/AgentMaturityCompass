@@ -544,6 +544,17 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
+    "/api/v1/watch/hooks": { get: {
+      summary: "Check all four coding programs together", tags:["Studio","Watch","Hooks"],
+      security:[{adminToken:[]},{sessionCookie:[]}],
+      responses: { "200": jsonResponse("Health from the same snapshot", "#/components/schemas/HooksResponse"), "401": errJson("Unauthorized"), "403": errJson("Forbidden") }
+    } },
+    "/api/v1/mcp/servers": { get: {
+      summary: "List saved tool programs and their granted tools on this computer", tags:["Studio","MCP"],
+      security:[{sessionCookie:[]}], "x-amc-roles":["OWNER"],
+      responses: { "200": jsonResponse("Saved programs by scope", "#/components/schemas/McpServersResponse"),
+        "401": errJson("Unauthorized"), "403": errJson("Sign in directly as owner") }
+    } },
     "/api/v1/watch/hooks/{provider}/health": {
       get: {
         summary: "Inspect signed hook setup and the latest verified provider event",
@@ -1481,6 +1492,18 @@ function studioSchemas(): Record<string, unknown> {
       },
       required: ["ok", "data"],
     },
+    HooksResponse: { type:"object", required:["ok","data"], properties:{
+      ok:{type:"boolean",const:true}, data:{type:"object",required:["checkedTs","hooks"],properties:{
+        checkedTs:{type:"integer"}, hooks:{type:"array",items:{$ref:"#/components/schemas/HookHealthResponse/properties/data"}}}} } },
+    McpServersResponse: {type:"object",required:["ok","data"],properties:{
+      ok:{type:"boolean",const:true},data:{type:"object",required:["servers","problems"],properties:{
+        servers:{type:"array",items:{type:"object",required:["id","scope","transport","reviewed","signatureValid","tools","state"],properties:{
+          id:{type:"string"}, scope:{type:"string",enum:["user","project"]},transport:{type:"string",enum:["stdio","streamable-http"]},
+          reviewed:{type:"boolean"},signatureValid:{type:["boolean","null"]},tools:{type:"array",items:{type:"string"}},
+          state:{type:"string",enum:["unreviewed","changed","reviewed"]} }}},
+        problems:{type:"array",items:{type:"object",required:["id","scope","reasonCode"],properties:{
+          id:{type:["string","null"]},scope:{type:"string"},reasonCode:{type:"string"}}}}
+      }}} },
     HookHealthResponse: {
       type: "object",
       additionalProperties: false,

@@ -163,7 +163,7 @@ export function isA4MemberPath(pathname: string): boolean {
 
 /** P1-57: A4 owner actions (hold, members, gate policy, effects, adapt/activate completion, releases); P1-59: Aspire build. */
 export function isA4OwnerPath(pathname: string): boolean {
-  return A4_OWNER.test(pathname);
+  return pathname === "/api/v1/a4/connections/watch" || pathname === "/api/v1/a4/connections/channels" || A4_OWNER.test(pathname);
 }
 
 export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRolePolicy {
@@ -174,7 +174,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    if (pathname.startsWith("/api/v1/vault/secret/")) {
+    if (pathname === "/api/v1/mcp/servers" || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
     if (pathname === "/api/v1/config/logs") {

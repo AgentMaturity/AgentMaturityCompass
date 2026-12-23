@@ -1,3 +1,5 @@
+import { isConnectorSecretRef } from "./integrationSchema.js";
+import { reservedConnectionKey } from "./reservedConnectionKey.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -149,8 +151,8 @@ function defaultIntegrationsConfig(): IntegrationsConfig {
   });
 }
 
-export function resolveSecretRef(workspace: string, secretRef: string): string | null {
-  if (!secretRef.startsWith("vault:")) {
+export function resolveSecretRef(workspace: string, secretRef: string, connectorId?: string): string | null {
+  if ((connectorId ? !isConnectorSecretRef(connectorId, secretRef) : reservedConnectionKey(secretRef.slice(6))) || !secretRef.startsWith("vault:")) {
     return null;
   }
   ensureVaultUnlocked(workspace);
@@ -294,20 +296,33 @@ export function loadVerifiedIntegrationsConfig(workspace: string): IntegrationsC
 
 /** Sign the new configuration from the same verified pair the edit read. */
 export async function updateIntegrationsConfigAsync(workspace: string, update: (config: IntegrationsConfig) => IntegrationsConfig) {
-  const beforePublish = () => assertOwnerMode(workspace, "integrations sign");
-  beforePublish();
-  const { path, previous, digest, config } = readIntegrationsSnapshot(workspace);
-  const currentGeneration = config.integrations.connectorGeneration;
-  if (currentGeneration !== undefined || readHighWater(connectorGenerationKey(workspace)) !== null) {
-    // An add or remove should not silently reauthorize the other channels in a restored configuration.
-    assertConnectorConfigGeneration(workspace, currentGeneration, digest);
+  const prepared = prepareIntegrationEdit(workspace, config => {
+    if (!config) throw new Error("Signed integrations configuration is missing. Run `amc integrations init` first.");
+    return update(config);
+  });
+  return prepared.publish(() => {});
+}
+
+/** Preview and CLI publish exactly the same canonical YAML and generation under the existing pair lock. */
+export function prepareIntegrationEdit(workspace: string, update: (config: IntegrationsConfig | null) => IntegrationsConfig) {
+  assertOwnerMode(workspace, "integrations sign");
+  const path = integrationsConfigPath(workspace), sig = integrationsConfigSigPath(workspace);
+  const prior = pathExists(path) || pathExists(sig) ? readIntegrationsSnapshot(workspace) : null;
+  const previous = prior?.previous ?? captureOrgFiles([path, sig], workspace);
+  const high = readHighWater(connectorGenerationKey(workspace));
+  if (!prior && (high || previous.members.some(member => member.bytes !== null))) throw new Error("Missing signed configuration.");
+  if (prior && (prior.config.integrations.connectorGeneration !== undefined || high)) {
+    assertConnectorConfigGeneration(workspace, prior.config.integrations.connectorGeneration, prior.digest);
   }
-  const next = integrationsConfigSchema.parse(update(config));
+  const next = integrationsConfigSchema.parse(update(prior?.config ?? null));
   const body = Buffer.from(YAML.stringify(next)), generation = stageConnectorGeneration(workspace, body, next);
-  const pair = captureRawConfigPairForAsync(workspace, path, generation?.bytes ?? body, { previous, beforePublish: () => {
-    beforePublish(); generation?.assertCurrent();
-  } });
-  return publishIntegrationsConfigPair(pair, generation);
+  const bytes = generation?.bytes ?? body;
+  return { next, previous, digest: sha256Hex(bytes), publish(check: () => void) {
+    const pair = captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish: () => {
+      assertOwnerMode(workspace, "integrations sign"); check(); generation?.assertCurrent();
+    } });
+    return publishIntegrationsConfigPair(pair, generation);
+  } };
 }
 
 export function loadIntegrationsConfig(workspace: string): IntegrationsConfig {

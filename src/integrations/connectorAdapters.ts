@@ -6,7 +6,7 @@ export const connectorEventNames = [
   "APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET", "APPROVAL_DENIED",
   "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED",
   "INCIDENT_CREATED", "INCIDENT_CLOSED", "GUARD_DENIED", "PASSPORT_VERIFICATION_FAILED", "VERIFICATION_FAILED",
-  "UPDATE_POLICY_REFUSED", "INTEGRATION_TEST"
+  "UPDATE_POLICY_REFUSED", "PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET", "INTEGRATION_TEST"
 ] as const;
 
 export const CONNECTOR_RESOURCE_REQUIRED = "DELIVERY_CONNECTOR_RESOURCE_REQUIRED";
@@ -36,6 +36,7 @@ export const connectorMetadataSchema = z.object({
   digest: digest.nullable(),
   actionClass: actionClass.nullable(),
   status: status.nullable(),
+  sinceTs: timestamp.optional(), untilTs: timestamp.optional(), pendingCount: z.number().int().positive().optional(),
   severity: severity.nullable()
 }).strict();
 
@@ -85,7 +86,10 @@ export function connectorMetadata(event: {
     ? candidateAgentId : null;
   const result = connectorMetadataSchema.safeParse({
     eventName: event.eventName,
-    ts: event.eventName === "INTEGRATION_TEST" ? 0 : event.ts,
+    ts: event.ts,
+    ...(typeof details.sinceTs === "number" && { sinceTs: details.sinceTs }),
+    ...(typeof details.untilTs === "number" && { untilTs: details.untilTs }),
+    ...(typeof details.pendingCount === "number" && { pendingCount: details.pendingCount }),
     agentId: safeAgentId,
     eventId: validated(eventId, details.eventId) ?? validated(eventId, details.auditEventId),
     subjectId: eventSubject(event.eventName, details),
@@ -112,6 +116,9 @@ const titles: Record<ConnectorMetadata["eventName"], string> = {
   PASSPORT_VERIFICATION_FAILED: "AMC passport verification failed",
   VERIFICATION_FAILED: "AMC verification failed",
   UPDATE_POLICY_REFUSED: "AMC update policy refused an action",
+  PROJECT_WAITING: "A project needs a decision",
+  WORKSPACE_STOPPED: "AMC stopped all agents",
+  AGENT_QUIET: "An agent missed its expected record",
   INTEGRATION_TEST: "AMC integration test"
 };
 
@@ -130,7 +137,13 @@ function facts(event: ConnectorMetadata): Array<{ title: string; value: string }
     ["Event ID", event.eventId], ["Record ID", event.subjectId], ["SHA-256", event.digest], ["Action class", event.actionClass],
     ["Status", event.status], ["Severity", event.severity]
   ] as const;
-  return pairs.flatMap(([title, value]) => value === null ? [] : [{ title, value }]);
+  const fields: Array<{ title: string; value: string }> = pairs.flatMap(([title, value]) => value === null ? [] : [{ title, value }]);
+  if (event.sinceTs !== undefined) fields.push({ title: "Since (UTC)", value: new Date(event.sinceTs).toISOString() });
+  if (event.sinceTs !== undefined && event.untilTs !== undefined)
+    fields.push({ title: "Minutes waiting at dispatch", value: String(Math.max(0, Math.floor((event.ts - event.sinceTs) / 60_000))) });
+  if (event.untilTs !== undefined) fields.push({ title: "Until (UTC)", value: new Date(event.untilTs).toISOString() });
+  if (event.pendingCount && event.pendingCount > 1) fields.push({ title: "Waiting", value: String(event.pendingCount) });
+  return fields;
 }
 
 function jiraRequest(channel: Extract<ConnectorChannel, { type: "jira" }>, event: ConnectorMetadata, text: string, resourceId?: string, deliveryId?: string) {
@@ -170,9 +183,10 @@ function teamsCard(event: ConnectorMetadata, link: string) {
     version: "1.2",
     body: [
       { type: "TextBlock", text: titles[event.eventName], weight: "Bolder", wrap: true },
-      { type: "FactSet", facts: facts(event) }
+      { type: "FactSet", facts: facts(event) },
+      ...(!link ? [{ type: "TextBlock", text: "Open Approvals in AMC.", wrap: true }] : [])
     ],
-    actions: [{ type: "Action.OpenUrl", title: "Open AMC", url: link }]
+    actions: link ? [{ type: "Action.OpenUrl", title: "Open AMC", url: link }] : []
   } }] };
 }
 
@@ -182,7 +196,7 @@ export function buildConnectorRequest(channel: ConnectorChannel, event: Connecto
   body: string;
   headers: Record<string, string>;
 } {
-  const link = linkBack(channel.linkBaseUrl, event);
+  const link = channel.linkBaseUrl ? linkBack(channel.linkBaseUrl, event) : "";
   const details = { ...event, link };
   let url = new URL(channel.url).toString(), method: "POST" | "PATCH" = "POST", body: object;
   switch (channel.type) {

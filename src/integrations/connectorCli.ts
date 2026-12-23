@@ -3,7 +3,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { confirmRememberedUnlock } from "../vault/operatorContext.js";
 import { buildConnectorRequest, connectorEventNames, connectorMetadata, isConnectorChannel } from "./connectorAdapters.js";
-import { CONNECTOR_SECRET_REF_GUIDANCE, connectorChannelSchema } from "./integrationSchema.js";
+import { type IntegrationsConfig, type ConnectorChannel, CONNECTOR_SECRET_REF_GUIDANCE, connectorChannelSchema } from "./integrationSchema.js";
 import { loadVerifiedIntegrationsConfig, updateIntegrationsConfigAsync } from "./integrationStore.js";
 
 interface AddOptions {
@@ -30,15 +30,27 @@ async function addConnector(workspace: string, id: string, options: AddOptions):
     throw new Error(`Unknown connector event. Choose from ${allowed.join(", ")}.`);
   }
   await updateIntegrationsConfigAsync(workspace, config => {
-    const { channels, routing } = config.integrations;
-    if (channels.some(row => row.id === id)) throw new Error("A channel with that ID already exists.");
-    const additions = Object.fromEntries([...events].map(name => [name, [...(routing[name] ?? []), id]]));
-    return { integrations: { ...config.integrations, channels: [...channels, channel.data], routing: { ...routing, ...additions } } };
+    const next = withConnector(config, channel.data, [...events]);
+    const now = Date.now();
+    return { integrations: { ...next.integrations, noticeSince: { ...next.integrations.noticeSince,
+      [id]:Object.fromEntries([...events].map(name => [name, now])) } } };
   });
 }
 
+export function withConnector(config: IntegrationsConfig, channel: ConnectorChannel, events: string[]): IntegrationsConfig {
+    const { id } = channel;
+    if (config.integrations.retiredChannelIds?.includes(id)) throw new Error("Choose a new channel ID.");
+    const { channels, routing } = config.integrations;
+    if (channels.some(row => row.id === id)) throw new Error("A channel with that ID already exists.");
+    const additions = Object.fromEntries([...events].map(name => [name, [...(routing[name] ?? []), id]]));
+    return { integrations: { ...config.integrations, channels: [...channels, channel], routing: { ...routing, ...additions } } };
+}
+
 async function removeConnector(workspace: string, id: string): Promise<void> {
-  await updateIntegrationsConfigAsync(workspace, config => {
+  await updateIntegrationsConfigAsync(workspace, config => withoutConnector(config, id));
+}
+
+export function withoutConnector(config: IntegrationsConfig, id: string): IntegrationsConfig {
     const { channels, routing } = config.integrations;
     if (!channels.some(channel => isConnectorChannel(channel) && channel.id === id)) throw new Error("Connector not found. Use `amc integrations list` to see its ID.");
     if (channels.length === 1) throw new Error("Keep at least one configured integration channel. To stop this connector, disable it and run `amc integrations sign`.");
@@ -46,8 +58,8 @@ async function removeConnector(workspace: string, id: string): Promise<void> {
       const remaining = ids.filter(value => value !== id);
       return remaining.length > 0 || !ids.includes(id) ? [[name, remaining]] : [];
     }));
-    return { integrations: { ...config.integrations, channels: channels.filter(channel => channel.id !== id), routing: remainingRoutes } };
-  });
+    return { integrations: { ...config.integrations, channels: channels.filter(channel => channel.id !== id), routing: remainingRoutes,
+      retiredChannelIds: [...(config.integrations.retiredChannelIds ?? []), id] } };
 }
 
 function print(value: unknown): void {
@@ -59,7 +71,7 @@ export function printConnectorDryRun(workspace: string, channelId: string | unde
   const channel = loadVerifiedIntegrationsConfig(workspace).integrations.channels.find(row => row.id === channelId);
   if (!channel || !isConnectorChannel(channel) || !channel.enabled) throw new Error("Choose an enabled connector. Use `amc integrations list` to see the choices.");
   assertOwnerMode(workspace, "integrations sign");
-  const sample = connectorMetadata({ eventName: "INTEGRATION_TEST", ts: 0, agentId: "system" });
+  const sample = connectorMetadata({ eventName: "INTEGRATION_TEST", ts: Date.now(), agentId: "system" });
   if (sample === null) throw new Error("AMC could not prepare a connector test event.");
   const request = buildConnectorRequest(channel, sample, undefined, `int_iq_${"0".repeat(32)}`);
   print({ ...request, url: channel.type === "teams" ? `${new URL(request.url).origin}/[vault-webhook]` : request.url });

@@ -499,7 +499,7 @@ export async function apiPost(path, body) {
   const headers = { "content-type": "application/json" };
   // Case reviews and approval decisions share the authenticated browser boundary.
   // Bootstrap admin uses its explicit header; cookie actors need the session proof.
-  if (path === "/audit/binder/preview" || path === "/audit/binder/export" || /^\/approvals\/(?:[^/]+\/(?:approve|deny)|requests\/[^/]+\/(?:decide|cancel))$/.test(path)) {
+  if (path === "/integrations/test" || path === "/audit/binder/preview" || path === "/audit/binder/export" || /^\/approvals\/(?:[^/]+\/(?:approve|deny)|requests\/[^/]+\/(?:decide|cancel))$/.test(path)) {
     headers["x-amc-native-intent"] = "task-workspace-v1";
     if (!state.adminToken) {
       if (!state.me?.nativeCsrfToken) await whoami();

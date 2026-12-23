@@ -192,6 +192,10 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
   test("Connections covers every coding hook, including observe-only Codex, and every listed health route works", async () => {
     const workspace = newWorkspace();
     const { codingHookProviders } = await import("../src/watch/codingHookProviders.js");
+    const first = await callWatchRoute(workspace, "/api/v1/watch/hooks");
+    expect(first.body).toMatchObject({ ok: true, data: { checkedTs: expect.any(Number),
+      hooks: codingHookProviders.map(({ provider }) => ({ provider, status: "not_installed" })) } });
+    expect((await callWatchRoute(workspace, "/api/v1/watch/hooks")).body).toEqual(first.body);
     const excluded = ["acs", "dsh"]; // Protocol bridges, not coding agents.
     const coding = ["claude-code", "gemini-cli", "pi"];
     expect([...providerSchema.options].sort()).toEqual([...coding, ...excluded].sort());
@@ -202,6 +206,18 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
       expect(result.status).toBe(200);
       expect(result.body).toMatchObject({ ok: true, data: { provider: row.provider, status: "not_installed" } });
     }
+  });
+  test("the combined cache expires at ten seconds and is local to one workspace", async () => {
+    const { inspectAllHookHealth } = await import("../src/watch/hookHealthDiagnostics.js");
+    const one = newWorkspace(), two = newWorkspace();
+    const first = inspectAllHookHealth(one);
+    const now = vi.spyOn(Date, "now").mockReturnValue(first.checkedTs + 9999);
+    try {
+      expect(inspectAllHookHealth(one).checkedTs).toBe(first.checkedTs);
+      expect(inspectAllHookHealth(two).checkedTs).toBe(first.checkedTs + 9999);
+      now.mockReturnValue(first.checkedTs + 10000);
+      expect(inspectAllHookHealth(one).checkedTs).toBe(first.checkedTs + 10000);
+    } finally { now.mockRestore(); }
   });
   test("distinguishes not installed from an intact installation awaiting its first event without writing", () => {
     const workspace = newWorkspace();

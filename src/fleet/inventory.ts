@@ -125,7 +125,7 @@ function observed(events: Iterable<InventoryEvent>): Map<string, Seen> {
     if (event.event_type === "session/open" && event.session_id) owners.set(event.session_id, agentId);
     // AMC's own actions about an agent (a freeze, a kill switch) are not the agent being seen.
     // ponytail: a short deny list; tag operator rows with a common source if more kinds appear.
-    if (meta.source === "ops" || String(meta.auditType ?? "").startsWith("KILL_SWITCH")) continue;
+    if (meta.source === "ops" || meta.auditType === "INTEGRATION_DISPATCHED" || meta.auditType === "CONNECTION_CHANGED" || String(meta.auditType ?? "").startsWith("KILL_SWITCH")) continue;
     const row: Seen = seen.get(agentId) ?? { watched: new Set<string>(), lastSeenTs: 0, runtimes: new Set<string>(), versions: new Map() };
     row.lastSeenTs = Math.max(row.lastSeenTs, event.ts);
     if (event.runtime !== "unknown" && event.runtime !== "any") row.runtimes.add(event.runtime);

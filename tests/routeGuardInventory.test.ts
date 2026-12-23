@@ -12,6 +12,11 @@ import { concreteOperations } from "./helpers/routeOperations.js";
 import { bridgeNames, requestInventory, dispatchNames, reviewedAccess, publicPaths, publicPrefixes } from "./helpers/routeSources.js";
 
 describe("request inventory", () => {
+  test("only owners see saved tool programs or change connections", () => {
+    expect(resolveApiRolePolicy("/api/v1/mcp/servers", "GET").roles).toEqual(["OWNER"]);
+    for (const name of ["channels","watch"])
+      expect(resolveApiRolePolicy("/api/v1/a4/connections/" + name, "POST").roles).toEqual(["OWNER"]);
+  });
   const scan = (body: string) => scanDispatch("studio", "example.ts", `
     function dispatch(pathname: string, method: string) {
       const auth = authenticate(req, workspace, token);

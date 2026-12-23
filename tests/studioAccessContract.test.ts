@@ -80,7 +80,7 @@ it("delivers the CLI document to an authenticated Studio reader", async () => {
 }, 20_000);
 
 it("describes responses on standalone paths without an invented API prefix", async () => {
-  for (const path of ["/agents", "/agents/default/status", "/leases/status", "/assurance/runs", "/cgx/graph/latest", "/plugins/installed"]) {
+  for (const path of ["/agents", "/agents/default/status", "/leases", "/leases/status", "/assurance/runs", "/cgx/graph/latest", "/plugins/installed"]) {
     await fromContract(path);
   }
 }, 30_000);

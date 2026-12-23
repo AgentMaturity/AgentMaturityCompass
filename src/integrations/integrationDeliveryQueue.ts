@@ -37,6 +37,7 @@ export interface IntegrationQueueItemInput {
   eventName: string;
   agentId: string;
   payloadBody: string;
+  noticeKeys?: readonly string[];
   destinationUrl?: string | null;
   destinationRef?: string | null;
   secretRef?: string | null;
@@ -683,11 +684,17 @@ async function processChannelQueueAttempt(params: ChannelQueueInput, beforeCommi
           throw new Error("DELIVERY_QUEUE_BINDING_INVALID");
         }
         const connector = row.channel_type !== "webhook" && row.channel_type !== "slack_webhook";
+        const notices = connector ? await import("./connectionNotices.js") : null;
+        if (notices?.sendingStopped(workspace)) { blockedByOrdering = true; break; }
         const bound = connector ? captureIntegrationConfiguration(workspace) : undefined;
         const channel = bound?.config.integrations.channels.find(item => item.id === row.channel_id);
         const vendor = bound && channel && isConnectorChannel(channel) && channel.enabled && channel.type === row.channel_type
           ? prepareConnectorQueueRequest({ workspace, database: db, row, channel, now: readNow,
-              assertCurrent: () => { guard(); bound.assertConnectorCurrent(); } }) : undefined;
+              assertCurrent: () => {
+                guard();
+                bound.assertConnectorCurrent();
+                if (notices?.sendingStopped(workspace)) throw new Error("DELIVERY_WORKSPACE_STOPPED");
+              } }) : undefined;
         if (connector && !vendor) throw new Error("DELIVERY_CONFIGURATION_ERROR");
         const deliveryRequest = vendor ? { url: vendor.url, secret: vendor.secret, headers: {} } : buildLegacyDeliveryRequest({ workspace, row });
         const requestSnapshot = canonicalize(deliveryRequest);

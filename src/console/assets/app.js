@@ -2772,7 +2772,10 @@ async function renderIntegrations() {
         : !integrationReady ? "<p>Check the channel configuration with <code>amc integrations verify</code>.</p>"
         : !enabled ? "<p>Enable a channel in <code>.amc/integrations.yaml</code>, review the routing, then run <code>amc integrations sign</code>.</p>"
         : `<p class="muted">${enabled} enabled. Test events use the signed routing configuration.</p>
-          <button id="integrationTestBtn" data-roles="OWNER,OPERATOR">Send a test event</button>
+          <label>Channel <select id="integrationChannel"><option value="">Choose a channel</option>
+            ${integrationChannels.filter(row => row.enabled).map(row => `<option value="${htmlEscape(row.id)}">${htmlEscape(row.id)}</option>`).join("")}
+          </select></label>
+          <button id="integrationTestBtn" data-roles="OWNER">Send a test message</button>
           <pre id="integrationOut" class="scroll">No test event dispatched.</pre>`}
     `)}
     ${card("Provider Hook Health", `
@@ -2786,8 +2789,24 @@ async function renderIntegrations() {
     `)}
   `;
   onAction(document.getElementById("integrationTestBtn"), "click", async () => {
-    const out = await apiPost("/integrations/test", {});
-    showResult(document.getElementById("integrationOut"), out);
+    const channelId = document.getElementById("integrationChannel").value;
+    const output = document.getElementById("integrationOut");
+    const channel = integrationChannels.find(row => row.id === channelId);
+    if (!channel) { output.textContent = "Choose a channel first."; return; }
+    const name = channel.type === "teams" ? "Teams" : "The channel";
+    output.textContent = "Sending…";
+    try {
+      const out = await apiPost("/integrations/test", { channelId });
+      const queued = out.queued.find(row => row.channelId === channelId);
+      output.textContent = out.dispatched.some(row => row.channelId === channelId)
+        ? `${name} accepted the test. Look for it there.`
+        : queued ? `AMC will try again at ${new Date(queued.nextAttemptTs).toLocaleString()}.`
+        : out.skipped.some(reason => /dispatch-artifacts-missing|finalization|status-missing/.test(reason))
+          ? (channel.type === "teams" ? "Look in Teams before trying again." : "Check the channel before trying again.") : "AMC sent nothing.";
+    } catch (error) {
+      output.textContent = channel.type === "teams" ? "Look in Teams before trying again." : "Check the channel before trying again.";
+      throw error;
+    }
   });
 }
 

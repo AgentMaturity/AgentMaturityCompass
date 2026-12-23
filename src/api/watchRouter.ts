@@ -60,6 +60,12 @@ export async function handleWatchRoute(
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/watch')) return false;
 
+  if (pathname === '/api/v1/watch/hooks' && method === 'GET') {
+    const { inspectAllHookHealth } = await import('../watch/hookHealthDiagnostics.js');
+    if (!revalidateAuthority || revalidateAuthority()) apiSuccess(res, inspectAllHookHealth(workspace));
+    return true;
+  }
+
   const hookHealthMatch = pathname.match(/^\/api\/v1\/watch\/hooks\/([^/]+)\/health$/);
   if (hookHealthMatch) {
     if (method !== 'GET') {

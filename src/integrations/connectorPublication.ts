@@ -22,7 +22,7 @@ function configured(workspace: string): boolean {
 }
 
 /** Record in its own signed session. The original native turn or incident remains untouched. */
-async function recordEnqueueFailure(workspace: string, eventName: SourceEvent): Promise<void> {
+export async function recordEnqueueFailure(workspace: string, eventName: SourceEvent | "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET"): Promise<void> {
   try {
     const { openLedger } = await import("../ledger/ledger.js");
     if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed connector evidence is unavailable.");
@@ -42,11 +42,15 @@ async function recordEnqueueFailure(workspace: string, eventName: SourceEvent): 
   process.emitWarning(`Could not queue the connector notification for ${eventName}.`, "AmcConnectorPublicationWarning");
 }
 
-function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>): void {
+function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>, trigger?: string): void {
   if (process.env.AMC_NO_SIGN === "1" || !configured(workspace)) return;
   void import("./integrationDispatcher.js")
-    .then(({ enqueueConnectorIntegrationEvent }) => enqueueConnectorIntegrationEvent({ workspace, agentId, eventName,
-      summary: "AMC signed a source event.", details }))
+    .then(async ({ enqueueConnectorIntegrationEvent }) => {
+      const stopIncident = trigger?.startsWith("kill_switch:") &&
+        (await import("./connectionNotices.js")).isWorkspaceStopIncident(workspace, trigger);
+      return enqueueConnectorIntegrationEvent({ workspace, agentId, eventName, stopIncident: !!stopIncident,
+        summary: "AMC signed a source event.", details });
+    })
     .catch(() => recordEnqueueFailure(workspace, eventName));
 }
 
@@ -101,13 +105,13 @@ function incidentWorkspace(db: Database.Database): string | null {
 }
 
 function afterIncidentWrite(db: Database.Database, eventName: IncidentEvent,
-  build: (workspace: string) => { agentId: string; details: Record<string, unknown> } | null): void {
+  build: (workspace: string) => { agentId: string; trigger?: string; details: Record<string, unknown> } | null): void {
   let workspace: string | null = null;
   try {
     workspace = incidentWorkspace(db);
     if (workspace === null || !configured(workspace)) return;
     const metadata = build(workspace);
-    if (metadata !== null) publish(workspace, metadata.agentId, eventName, metadata.details);
+    if (metadata !== null) publish(workspace, metadata.agentId, eventName, metadata.details, metadata.trigger);
   } catch {
     if (workspace !== null) void recordEnqueueFailure(workspace, eventName);
     else process.emitWarning("Could not identify the signed incident store for its connector notification.", "AmcConnectorPublicationWarning");
@@ -137,7 +141,7 @@ export function withIncidentConnectorPublication(db: Database.Database, store: I
       afterIncidentWrite(db, "INCIDENT_CREATED", workspace => {
         const keys = getPurposeKeyHistory(workspace, "ledger-row");
         if (!authenticIncident(workspace, incident, hash, verify, keys)) throw new Error("Incident signature refused.");
-        return { agentId: incident.agentId, details: { incidentId: incident.incidentId, incidentHash: incident.incident_hash,
+        return { agentId: incident.agentId, trigger: incident.triggerId, details: { incidentId: incident.incidentId, incidentHash: incident.incident_hash,
           status: incident.state, severity: incident.severity } };
       });
     },

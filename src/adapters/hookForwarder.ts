@@ -696,9 +696,13 @@ async function observeClaudeSessionHook(opts: HookForwardOptions, readInput: () 
 /** The forwarder entry: the exact flags the installer writes, nothing else; bad flags block as a failed hook. */
 async function main(): Promise<void> {
   let opts: HookForwardOptions;
+  let workspace: string | undefined;
   try {
     const { values } = parseArgs({ strict: true, allowPositionals: false, options: { provider: { type: "string" }, mode: { type: "string" },
-      agent: { type: "string" }, "token-file": { type: "string" }, "bridge-url": { type: "string" }, event: { type: "string" } } });
+      workspace: { type: "string" }, agent: { type: "string" }, "token-file": { type: "string" }, "bridge-url": { type: "string" }, event: { type: "string" } } });
+    workspace = values.workspace;
+    if (workspace && (values.provider !== "claude-code" || values.mode !== "observe" ||
+        !(await import("./hookProviders/watchBinding.js")).signedBinding(workspace, "claude-code"))) throw new Error("invalid folder");
     if (!values.provider || !values.agent || !values["token-file"]) throw new Error("missing flag");
     opts = { provider: values.provider as HookProvider, mode: (values.mode ?? "observe") as HookMode, agent: values.agent,
       tokenFile: values["token-file"], bridgeUrl: values["bridge-url"] ?? "http://127.0.0.1:3212", ...(values.event ? { event: values.event } : {}) };
@@ -707,7 +711,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  const outcome = await runHookForward(opts, () => readStdinAll());
+  const outcome = await runHookForward(opts, () => readStdinAll(), workspace);
   stdin.destroy();
   if (outcome.stderr) process.stderr.write(outcome.stderr);
   process.stdout.write(outcome.stdout);

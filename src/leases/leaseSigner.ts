@@ -1,3 +1,4 @@
+import { issuanceBytes, saveIssuance } from "./leaseIssuance.js";
 import { inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { randomUUID, sign } from "node:crypto";
 import { getSigningKey } from "../crypto/keys.js";
@@ -89,7 +90,10 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
 export function issueLeaseToken(input: IssueLeaseInput): { token: string; payload: LeasePayload } {
   const payload = createLeasePayload(input);
   const payloadBytes = Buffer.from(canonicalize(payload), "utf8");
-  const signature = sign(null, payloadBytes, getSigningKey(input.workspace, "lease"));
+  const key = getSigningKey(input.workspace, "lease");
+  const signature = sign(null, payloadBytes, key);
+  const receipt = issuanceBytes(payload);
+  saveIssuance(input.workspace, receipt, sign(null, receipt, key));
   return {
     token: `${toBase64Url(payloadBytes)}.${toBase64Url(signature)}`,
     payload
@@ -161,7 +165,12 @@ export function captureLeaseTokenIssuance(input: IssueLeaseInput, options: { bef
         signed = await signWithPurposeKey(workspace, "lease", payloadBytes, { beforeSign: actor });
         actor();
         const result = { token: `${toBase64Url(payloadBytes)}.${toBase64Url(signed.signature)}`, payload: structuredClone(payload) };
-        actor(); completed = true; return result;
+        const receipt = issuanceBytes(payload);
+        const proof = await signWithPurposeKey(workspace, "lease", receipt, { beforeSign: actor });
+        actor();
+        assertPurposePublicationCurrent(workspace, captured, proof);
+        saveIssuance(workspace, receipt, proof.signature);
+        completed = true; return result;
       } catch (error) {
         // A provider/native failure stays sticky, but is not relabelled an observed actor refusal.
         if (!failed) { failed = true; failure = error; }

@@ -97,5 +97,7 @@ export async function requestGateAsync(store: A4Store, projectId: string, input:
   input = structuredClone(input);
   const actual = requestPlan(store, projectId, input, evaluateForAsyncRecord, Date.now);
   beforePublish();
-  return governedAsync(store, projectId, actual.principal, input, actual.plan, beforePublish);
+  const result = await governedAsync(store, projectId, actual.principal, input, actual.plan, beforePublish);
+  void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(store.workspace, "projects")).catch(() => {});
+  return result;
 }

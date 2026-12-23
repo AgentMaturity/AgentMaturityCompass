@@ -81,7 +81,17 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
     "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
+  const connection = (body: string, summary: string) => {
+    const post = operation(summary, "A4Response", {write:true, body,
+      localOwnerResponse:"Local owner only. Review the changed files, warnings and digest. Apply once within five minutes.",
+      conflict:"REVIEW_CHANGED, UNTRUSTED, LAST_CHANNEL or UNSUPPORTED_MODE."});
+    post.responses = { ...post.responses, "429": json("Too many open reviews.",ref("A4Error")),
+      "503": json("WRITE_INCOMPLETE. Check the saved settings.",ref("A4Error")) };
+    return {post};
+  };
   const paths: Record<string, Record<string, OpenApiOperation>> = {
+    "/api/v1/a4/connections/channels": connection("A4Channels","Review or apply a Teams channel change"),
+    "/api/v1/a4/connections/watch": connection("A4Watch","Print a command, review or apply a hook change"),
     [`${p}/mechanic/attach`]: { post: attach },
     "/api/v1/a4/connections/keys": { post: keys },
     "/api/v1/a4/connections/practice": { post: operation("Review a model connection, approve it, run a practice check or withdraw approval",
@@ -343,6 +353,18 @@ export function a4Schemas(): Record<string, unknown> {
         authorizeUrl: string, revoked: { type: "boolean" }, notice: string }, ["state"])
     ] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
+    A4Channels: { oneOf: [
+      practiceAction("apply",{reviewId,digest}),
+      practiceAction("preview",{change:{oneOf:[
+        object({op:{const:"add"},id:string,address:{type:"string",writeOnly:true},events:{type:"array",items:string},test:{type:"boolean"},linkBaseUrl:string},
+          ["op","id","address","events","test"]),
+        object({op:{const:"event"},id:string,event:string,on:{type:"boolean"}}),
+        object({op:{enum:["disable","remove"]},id:string}) ]}})] },
+    A4Watch: { oneOf: [
+      practiceAction("apply",{reviewId,digest}),
+      practiceAction("command",{provider:{enum:["claude-code","codex"]},agentId:string,mode:{enum:["observe","control"]}}),
+      practiceAction("preview",{change:object({op:{enum:["install","renew","mode","remove"]},provider:{enum:["claude-code","codex"]},
+        agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),
       object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true } }, ["action", "provider", "key"]),

@@ -416,7 +416,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
 
       const raw = captured[0]!.body;
       const parsed = JSON.parse(raw) as { agentId: string; summary: string; details: Record<string, unknown> };
-      expect(parsed.agentId).toBe("approval");
+      expect(parsed.agentId).toBe("default");
       expect(parsed.summary).toBe("Approval review required");
       expect(parsed.details).toEqual(envelope);
       expect(envelope).toEqual(expect.objectContaining({

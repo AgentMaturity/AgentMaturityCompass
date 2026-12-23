@@ -1,3 +1,4 @@
+import { hookPublication, boundConfig, checkBinding, verifyInstalledFile, watchBinding, type WatchReview } from "./hookProviders/watchBinding.js";
 import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,7 +133,8 @@ const manifestV2Schema = manifestCommonSchema.extend({
   }).strict(),
 }).strict();
 
-const manifestSchema = z.discriminatedUnion("v", [manifestV1Schema, manifestV2Schema]);
+const manifestSchema = z.discriminatedUnion("v", [manifestV1Schema, manifestV2Schema,
+  manifestV2Schema.extend({ v: z.literal(3), binding: watchBinding })]);
 
 type HookManifest = z.infer<typeof manifestSchema>;
 type NativeHookEventName = z.infer<typeof nativeHookEventNameSchema>;
@@ -193,6 +195,8 @@ export interface InstallHookIntegrationOptions {
   /** Claude Code control mode: the `claude` binary sessions must run (the CLI finds it on PATH), or its measurement. */
   claudeCodeBinary?: string;
   claudeCodeInstall?: ClaudeCodeInstall;
+  review?: WatchReview;
+  previewFiles?: (config: Buffer, ignore: Buffer) => void;
 }
 
 export interface RemoveHookIntegrationOptions {
@@ -274,8 +278,8 @@ function providerControlOutcomes(_provider: ConfigHookProvider): HookControlDeci
 function managedPaths(workspaceInput: string, provider: ConfigHookProvider): ManagedPaths {
   const workspace = resolve(workspaceInput);
   const config = provider === "claude-code"
-    ? join(workspace, ".claude", "settings.local.json")
-    : join(workspace, ".gemini", "settings.json");
+    ? boundConfig(workspace, provider, ".claude/settings.local.json")
+    : boundConfig(workspace, provider, ".gemini/settings.json");
   const base = join(workspace, ".amc", "hooks", provider);
   return {
     config,
@@ -334,11 +338,13 @@ function forwardArgs(input: {
   agentId: string;
   bridgeBase: string;
   tokenPath: string;
+  separate?: boolean;
 }): string[] {
   return [
     "connect",
     "hooks",
     "forward",
+    ...(input.separate ? ["--workspace", input.workspace] : []),
     "--provider",
     input.provider,
     "--mode",
@@ -368,6 +374,7 @@ function expectedHandler(input: {
   agentId: string;
   bridgeBase: string;
   tokenPath: string;
+  separate?: boolean;
   /** Claude Code: the event this handler is installed for; the forwarder refuses a payload naming another. */
   eventName?: NativeHookEventName;
 }): JsonObject {
@@ -570,6 +577,10 @@ function loadSignedManifest(workspace: string, paths: ManagedPaths): HookManifes
 }
 
 function validateManifestPaths(workspace: string, provider: ConfigHookProvider, paths: ManagedPaths, manifest: HookManifest): void {
+  if (manifest.v === 3) {
+    checkBinding(workspace, manifest.binding);
+    if (manifest.mode === "control" && workspace !== manifest.binding.programDir) throw new Error("Control requires one folder.");
+  }
   const expectedSource = manifest.v === 1 ? LEGACY_HOOK_SOURCES[provider] : providerSource(provider);
   const expectedControl = manifest.mode === "control";
   const lifecycleBindingValid = manifest.v === 1
@@ -586,7 +597,7 @@ function validateManifestPaths(workspace: string, provider: ConfigHookProvider, 
     manifest.installationId !== integrationId(manifest.mode) ||
     manifest.provider !== provider ||
     canonicalize(manifest.source) !== canonicalize(expectedSource) ||
-    manifest.configPath !== relativePortable(workspace, paths.config) ||
+    manifest.configPath !== relativePortable(manifest.v === 3 ? manifest.binding.programDir : workspace, paths.config) ||
     manifest.ignorePath !== relativePortable(workspace, paths.ignore) ||
     manifest.tokenPath !== relativePortable(workspace, paths.token) ||
     manifest.ignoreBlockSha256 !== ignoreBlockHash() ||
@@ -656,7 +667,7 @@ function claudeCodeBinding(options: InstallHookIntegrationOptions, forwarderPath
 
 /** Claude Code control: drift of the bound forwarder and Claude Code (an issue each), and the sessions' governance. */
 function claudeControlStatus(workspace: string, manifest: HookManifest, issues: string[], readonly = false): { drifted: boolean; governance: ClaudeCodeGovernance } {
-  const binding = manifest.v === 2 ? manifest.claudeCode : undefined;
+  const binding = manifest.v !== 1 ? manifest.claudeCode : undefined;
   const drift = [
     !binding ? "the control installation binds no AMC hook forwarder; reinstall" : null,
     binding && cachedFileSha256(binding.forwarder.path) !== binding.forwarder.sha256 ? "AMC's hook forwarder changed after installation; reinstall to bind it" : null,
@@ -682,7 +693,14 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
   const provider = parseProvider(options.provider);
   const { mode, workspace, agentId, bridgeBase, ttl, rpm } = parseInstallOptions(options);
   const paths = managedPaths(workspace, provider);
-  assertAllPathsSafe(workspace, Object.values(paths));
+  const program = options.review?.binding.programDir ?? workspace;
+  if (options.review) {
+    checkBinding(workspace, options.review.binding);
+    if (provider !== "claude-code" || (mode === "control" && program !== workspace)) throw new Error("Unsupported hook mode.");
+    paths.config = join(program, ".claude", "settings.local.json");
+  }
+  assertAllPathsSafe(program, [paths.config]);
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
 
   const execute = (): HookMutationResult => {
     const config = loadConfig(paths.config);
@@ -691,6 +709,8 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     const desiredIgnoreText = addManagedIgnoreBlock(ignoreRaw);
     const desiredIgnoreBytes = Buffer.from(desiredIgnoreText, "utf8");
     const existingManifest = loadSignedManifest(workspace, paths);
+    if (existingManifest?.v === 3 && (!options.review || existingManifest.binding.programDir !== program))
+      throw new Error("Use Connections to change this installation.");
     if (existingManifest) validateManifestPaths(workspace, provider, paths, existingManifest);
     const owned = locateOwnedHandlers(config.value, provider);
     if (!existingManifest && owned.length > 0) {
@@ -705,7 +725,7 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
 
     // Claude Code: one handler per event, each naming its event, so a payload of another event is refused.
     const handlerFor = (eventName: NativeHookEventName) => expectedHandler({ workspace, provider, mode, agentId, bridgeBase, tokenPath: paths.token,
-      ...(provider === "claude-code" ? { eventName } : {}) });
+      ...(provider === "claude-code" ? { eventName, separate: program !== workspace } : {}) });
     const claudeCode = provider === "claude-code" && mode === "control" ? claudeCodeBinding(options, String((handlerFor("PreToolUse").args as string[])[0])) : undefined;
     const desiredHandlers = providerHookSpecs(provider, mode).map((spec) => {
       const handler = handlerFor(spec.eventName);
@@ -720,7 +740,7 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     const currentConfigSha = config.raw === null ? null : sha256Hex(Buffer.from(config.raw, "utf8"));
     if (
       existingManifest &&
-      existingManifest.v === 2 &&
+      !options.review && existingManifest.v === 2 &&
       existingManifest.mode === mode &&
       existingManifest.agentId === agentId &&
       existingManifest.bridgeBase === bridgeBase &&
@@ -748,6 +768,7 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
     }
     const configText = serializeConfig(config.value);
     const configBytes = Buffer.from(configText, "utf8");
+    options.previewFiles?.(configBytes, desiredIgnoreBytes);
 
     if (options.dryRun) {
       const files = [
@@ -790,18 +811,19 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
       };
     }
 
+    options.review?.beforeWrite(configBytes, desiredIgnoreBytes);
     const { token, payload: leasePayload, issued: issuedNewLease } = obtainHookLease({
-      workspace, agentId, mode, ttl, rpm, tokenPath: paths.token, existing: existingLease,
+      workspace, agentId, mode, ttl, rpm, tokenPath: paths.token, existing: options.review?.rotate ? { ...existingLease, valid: false } : existingLease,
     });
 
     const now = Date.now();
     const manifest = manifestSchema.parse({
-      v: 2,
+      ...(options.review ? { v: 3, binding: options.review.binding } : { v: 2 }),
       installationId: integrationId(mode),
       mode,
       provider,
       source: providerSource(provider),
-      configPath: relativePortable(workspace, paths.config),
+      configPath: relativePortable(program, paths.config),
       ignorePath: relativePortable(workspace, paths.ignore),
       tokenPath: relativePortable(workspace, paths.token),
       agentId,
@@ -844,16 +866,17 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
       signature: snapshot(paths.signature),
     };
     let savedPolicy = false;
+    const publication = hookPublication(options.review);
     try {
       if (mode === "control" && !approvalBefore.existed) {
         createFirstApprovalPolicySync(workspace);
         savedPolicy = true;
       }
-      writeFileAtomic(paths.ignore, desiredIgnoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);
-      writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE);
-      writeFileAtomic(paths.config, configBytes, config.existed ? config.mode : provider === "claude-code" ? 0o600 : 0o644);
-      writeFileAtomic(paths.manifest, manifestBytes, 0o644);
-      signFileWithAuditor(workspace, paths.manifest);
+      publication.write(paths.ignore, () => writeFileAtomic(paths.ignore, desiredIgnoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644));
+      publication.write(paths.token, () => writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE));
+      publication.write(paths.config, () => writeFileAtomic(paths.config, configBytes, config.existed ? config.mode : provider === "claude-code" ? 0o600 : 0o644));
+      publication.write(paths.manifest, () => writeFileAtomic(paths.manifest, manifestBytes, 0o644));
+      publication.write(paths.signature, () => { signFileWithAuditor(workspace, paths.manifest, manifestBytes); });
       if (issuedNewLease && existingManifest && existingManifest.leaseId !== leasePayload.leaseId) {
         revokeLeaseForCli({
           workspace,
@@ -862,11 +885,11 @@ export function installHookIntegration(options: InstallHookIntegrationOptions): 
         });
       }
     } catch (error) {
-      restore(paths.config, before.config);
-      restore(paths.ignore, ignoreBefore);
-      restore(paths.token, before.token);
-      restore(paths.manifest, before.manifest);
-      restore(paths.signature, before.signature);
+      publication.undo(paths.config, before.config);
+      publication.undo(paths.ignore, ignoreBefore);
+      publication.undo(paths.token, before.token);
+      publication.undo(paths.manifest, before.manifest);
+      publication.undo(paths.signature, before.signature);
       // Signed workspace rules have a permanent log entry. They survive a failed hook installation.
       if (issuedNewLease) {
         try { revokeLeaseForCli({ workspace, leaseId: leasePayload.leaseId, reason: "AMC hook installation rolled back" }); } catch { /* preserve original error */ }
@@ -925,7 +948,7 @@ export function getHookIntegrationStatus(input: { workspace: string; provider: H
     manifest: paths.manifest,
     signature: paths.signature
   };
-  assertAllPathsSafe(workspace, Object.values(paths));
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
   const issues: string[] = [];
   const anyArtifact = [paths.token, paths.manifest, paths.signature].some((path) => existsSync(path));
   let config: ReturnType<typeof loadConfig>;
@@ -1036,7 +1059,7 @@ export function removeHookIntegration(options: RemoveHookIntegrationOptions): Ho
   const provider = parseProvider(options.provider);
   const workspace = resolve(options.workspace);
   const paths = managedPaths(workspace, provider);
-  assertAllPathsSafe(workspace, Object.values(paths));
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
   const execute = (): HookMutationResult => {
     const manifest = loadSignedManifest(workspace, paths);
     if (!manifest) {
@@ -1063,6 +1086,7 @@ export function removeHookIntegration(options: RemoveHookIntegrationOptions): Ho
         limitations: limitations(provider, "observe")
       };
     }
+    if (manifest.v === 3) throw new Error("Use Connections or --workspace to remove this installation.");
     validateManifestPaths(workspace, provider, paths, manifest);
     const config = loadConfig(paths.config);
     const ignoreBefore = snapshot(paths.ignore);
@@ -1326,7 +1350,7 @@ export function authorizeForwardInvocation(input: {
   tokenFile: string;
 }): { bridgeBase: string; tokenPath: string; token: string; claudeCodeVersion: string | null } {
   const paths = managedPaths(input.workspace, input.provider);
-  assertAllPathsSafe(input.workspace, Object.values(paths));
+  assertAllPathsSafe(input.workspace, Object.values(paths).filter(path => path !== paths.config));
   const tokenPath = resolveTokenPath(input.workspace, input.tokenFile);
   if (tokenPath !== resolve(paths.token)) {
     throw new HookIntegrationError("HOOK_TOKEN_INVALID", "hook forwarder accepts only the signed installation lease path");
@@ -1337,6 +1361,10 @@ export function authorizeForwardInvocation(input: {
     throw new HookIntegrationError("HOOK_MANIFEST_INVALID", "signed hook installation manifest is required before forwarding");
   }
   validateManifestPaths(input.workspace, input.provider, paths, manifest);
+  if (manifest.v === 3) {
+    checkBinding(input.workspace, manifest.binding, true);
+    verifyInstalledFile(paths.config, manifest.configSha256);
+  }
   if (manifest.mode !== input.mode || manifest.agentId !== input.agentId || manifest.bridgeBase !== input.bridgeBase) {
     throw new HookIntegrationError("HOOK_MANIFEST_INVALID", "hook forwarder agent or Bridge origin differs from the signed installation manifest");
   }
@@ -1364,6 +1392,6 @@ export function authorizeForwardInvocation(input: {
     tokenPath,
     token: readFileSync(tokenPath, "utf8").trim(),
     // The Claude Code release this installation bound: its payload schemas are the only ones the forwarder accepts.
-    claudeCodeVersion: manifest.v === 2 ? manifest.claudeCode?.install?.version ?? null : null,
+    claudeCodeVersion: manifest.v !== 1 ? manifest.claudeCode?.install?.version ?? null : null,
   };
 }

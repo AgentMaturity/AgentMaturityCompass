@@ -13,7 +13,7 @@ Tickets and cards are notifications. A recipient follows the link to review and 
 Run these steps from the AMC workspace in owner mode with the vault available.
 
 1. If the workspace has no integration configuration, run `amc integrations init`. This command writes a template, so skip it when the workspace already has integrations.
-2. Store the credential under a vault key such as `integrations/ops-jira/credential`. The key must start with `integrations/<channel-id>/`. Store a JSON string with exactly two fields. Use `origin` for the destination's HTTPS origin without a trailing slash. Put the provider credential in `value`. For example, the top-level vault value for Jira holds `{"origin":"https://company.atlassian.net","value":"<base64 credential>"}`. An authorized Studio API client can use `POST /api/v1/vault/secret/set` with the vault `key` and the encoded JSON string as `value`. Keep the credential out of shell arguments and logs.
+2. Store the credential under a vault key such as `integrations/ops-jira/credential`. The key must start with `integrations/<channel-id>/`. Store a JSON string with exactly two fields. Use `origin` for the destination's HTTPS origin without a trailing slash. Put the provider credential in `value`. For example, the top-level vault value for Jira holds `{"origin":"https://company.atlassian.net","value":"<base64 credential>"}`. Studio reserves these keys for Connections. Its generic secret routes refuse reads and writes under the channel namespace. Keep the credential out of shell arguments and logs.
 3. Use `amc integrations add` with the destination, a vault reference under that channel's namespace, and the HTTPS address of AMC that reviewers use. Add `--event <name>` for each event to send. With no event options, AMC routes all supported connector events. HTTPS uses port 443 unless the URL and signed `--port` specify the same alternative port.
 4. The signed connector destination admits the public host when the workspace has no active compiled egress policy or applicable callback residency rule. An active compiled policy requires a matching egress allowlist entry. An applicable callback residency rule also requires an allowed, registered destination and path. AMC refuses non-public IP addresses and DNS answers even when an allowlist contains them. The egress kill switch can also block delivery.
 5. In owner mode, inspect the request with `amc integrations test --channel <id> --dry-run`. The preview shows the method, body, application headers, and destination with credentials omitted. Ticket previews use a sample delivery ID. Teams shows the signed origin with a placeholder for the credential-bearing path and query. The preview sends nothing and needs no access to the vault credential.
@@ -40,6 +40,16 @@ amc integrations add ops-snow --type servicenow --url https://company.service-no
 ```
 
 ### Microsoft Teams
+
+To connect from Studio, sign in as the owner directly on the computer running AMC. Unlock the vault. Send a preview to `POST /api/v1/a4/connections/channels` with `action` set to `preview` and a `change` object. For `op` set to `add`, give the channel a new `id`, supply the workflow `address`, choose `events`, and set `test` to true or false. An empty list subscribes to nothing. An optional `linkBaseUrl` adds an HTTPS link to AMC. Studio accepts public Microsoft workflow addresses under `logic.azure.com` and `environment.api.powerplatform.com`. Send the address only in the preview body.
+
+Check the files and warnings. Send `action` set to `apply` with the returned `reviewId` and `digest` within five minutes. A review works once. If the preview says `recover`, it covers an earlier interrupted save. Finish that review and start the new change again. A failed test leaves the channel saved. Acceptance means the destination accepted the request. Check Teams for the card.
+
+Use `event` with an event name and `on` to change one subscription. Disabling or removing a channel cancels waiting deliveries and detaches its dedicated credential. Reconnect with a new ID. Disable the last channel to stop deliveries.
+
+Studio checks for pending requests, project decisions, workspace stops and missed agent records on startup and every minute. Choose `APPROVAL_REQUEST_CREATED`, `PROJECT_WAITING`, `WORKSPACE_STOPPED` or `AGENT_QUIET`. Teams hears about a stop when AMC may send again. Times and counts may appear alongside the event. The person still decides inside AMC.
+
+For a manually configured channel, use the terminal steps below.
 
 Create a Teams workflow that receives webhook requests and posts an Adaptive Card to the chosen channel. Store the entire webhook URL in the vault envelope's `value` field, including any query parameters. Give AMC the URL origin in the signed configuration. It must match the scheme, hostname, and port of the vault URL.
 

@@ -171,3 +171,11 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 - Phone/tablet/desktop access is supported.
 - Keep the default local address unless you intend to share Studio on your network.
 - The pairing address contains no admin token. Open it on the other device and enter the pairing code separately.
+
+## Check connections
+
+A direct local owner session can list saved MCP servers and their granted tool names with `GET /api/v1/mcp/servers`. This check starts no server. `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
+
+`GET /leases` lists unexpired passes with issuance evidence and reports revocations. AMC cannot list every older pass. Check the permissions and expiry separately before relying on a pass.
+
+Choose one enabled channel to test from Studio. The test requires the local owner. Check `lastDeliveredTs` in `GET /integrations/status` for the last successful delivery. A blank time means AMC found no success. See [connector setup](CONNECTORS.md) for the review steps.

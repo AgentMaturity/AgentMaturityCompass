@@ -62,7 +62,7 @@ export function nativeAllowedBrowserOrigins(host: string, port: number, extra: r
 
 /** Native task routes, since P1-56 A4 Forge routes, and a person's own page: all carry a human principal through native admission. */
 export function isNativeStudioPath(pathname: string): boolean {
-  return pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
+  return pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/");
 }
@@ -90,7 +90,7 @@ export function isOwnerSetupWrite(pathname: string, method: string): boolean {
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
-  return isSignedObservation(pathname, method) || isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
+  return pathname === "/integrations/test" || isSignedObservation(pathname, method) || isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
     || isOwnerSetupWrite(pathname, method)
     || (pathname === "/api/v1/memory" && method.toUpperCase() === "DELETE");
 }

@@ -88,18 +88,20 @@ const unavailable = (): HookApprovalResolution => ({ phase: "blocked", reason: "
 
 function prepareHookApproval(input: HookApprovalInput): HookApprovalResolution {
   try {
-    return withControlFileLock({ ...approvalLock(input), operation: () => {
+    const result = withControlFileLock({ ...approvalLock(input), operation: () => {
       const flow = approvalResolution(input);
       let step = flow.next();
       while (!step.done) step = flow.next(createApprovalForIntent(step.value));
       return step.value;
     } });
+    if (result.phase === "pending") void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(input.workspace, "requests")).catch(() => {});
+    return result;
   } catch { return unavailable(); }
 }
 
 async function prepareHookApprovalAsync(input: HookApprovalInput): Promise<HookApprovalResolution> {
   try {
-    return await withControlFileLockAsync({ ...approvalLock(input), operation: async () => {
+    const result = await withControlFileLockAsync({ ...approvalLock(input), operation: async () => {
       const flow = approvalResolution(input);
       let step = flow.next();
       while (!step.done) {
@@ -109,6 +111,8 @@ async function prepareHookApprovalAsync(input: HookApprovalInput): Promise<HookA
       }
       return step.value;
     } });
+    if (result.phase === "pending") void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(input.workspace, "requests")).catch(() => {});
+    return result;
   } catch { return unavailable(); }
 }
 

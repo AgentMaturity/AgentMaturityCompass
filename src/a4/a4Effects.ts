@@ -304,7 +304,7 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
   const requestDigestSha256 = approvalRequestBindingDigest(openedRequest);
   const intentHash = sha256Hex(canonicalize(intentPayload));
   if (openedRequest.boundHashes.intentHash !== intentHash) throw fail(409, "A4_GATE_STALE", "The approval request differs from the settings reviewed.");
-  return governed(store, projectId, principal, { ...input, expectedHeadSeq: input.expectedHeadSeq + swept }, (_ts, load) => {
+  const published = governed(store, projectId, principal, { ...input, expectedHeadSeq: input.expectedHeadSeq + swept }, (_ts, load) => {
     const state = load(now);
     const row = gateRowOf(state, input.gateId);
     const { readiness, query } = assertEffectOpenable(store, state, principal, input, row, def, now);
@@ -312,6 +312,7 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
     return { readiness, specs: { kind: "EFFECT_GATE_OPENED", stage: row.stage, revisionNo: row.revision_no,
       payload: { gateId: row.gate_id, effect: def.id, approvalRequestId, requestDigestSha256, intentHash } } };
   });
+  void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(store.workspace, "projects")).catch(() => {}); return published;
 }
 
 /**

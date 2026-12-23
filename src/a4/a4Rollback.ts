@@ -173,6 +173,7 @@ export function previewRollback(store: A4Store, projectId: string, releaseId: st
   const result = store.transition(projectId, principal, () => ({ kind: "EFFECT_GATE_OPENED", stage: state.project.stage, revisionNo: gate.revision_no,
     payload: { gateId: gate.gate_id, effect: ROLLBACK_EFFECT_ID, approvalRequestId, requestDigestSha256, intentHash: sha256Hex(canonicalize(intent)), intent, preview } }),
   { expectedHeadSeq: input.body.expectedHeadSeq, request: input.request, response: { approvalRequestId, requestDigestSha256 } });
+  void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(store.workspace, "projects")).catch(() => {});
   return { result, preview, approvalRequestId };
 }
 

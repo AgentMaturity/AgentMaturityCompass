@@ -1,3 +1,4 @@
+import { reservedConnectionKey } from "../integrations/reservedConnectionKey.js";
 import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
@@ -423,6 +424,7 @@ export function shouldRequireNotaryForKind(workspace: string, kind: SignKind): b
 }
 
 export function resolveNotaryAuthSecret(workspace: string, secretRef: string): string {
+  if (reservedConnectionKey(secretRef.replace(/^vault:/, ""))) throw new Error("Choose a separate credential.");
   if (!secretRef.startsWith("vault:")) {
     throw new Error(`unsupported notary auth secretRef: ${secretRef}`);
   }

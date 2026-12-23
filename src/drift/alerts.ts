@@ -1,3 +1,4 @@
+import { reservedConnectionKey } from "../integrations/reservedConnectionKey.js";
 import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -288,6 +289,7 @@ export function verifyAlertsConfigSignature(workspace: string): { valid: boolean
 }
 
 function secretKeyFromRef(ref: string): string {
+  if (reservedConnectionKey(ref.replace(/^vault:/, ""))) throw new Error("Choose a separate credential.");
   if (!ref.startsWith("vault:")) {
     throw new Error(`Unsupported secret ref: ${ref}`);
   }

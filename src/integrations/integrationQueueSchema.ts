@@ -33,6 +33,7 @@ export const SCRUB_MIGRATION_VERSION = 1;
 
 export function ensureSchema(db: Database.Database): boolean {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS integration_notice_keys (notice_key TEXT PRIMARY KEY, queue_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS integration_delivery_queue (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       queue_id TEXT NOT NULL UNIQUE,

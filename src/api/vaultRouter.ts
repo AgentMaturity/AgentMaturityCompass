@@ -1,3 +1,4 @@
+import { reservedConnectionKey } from "../integrations/reservedConnectionKey.js";
 /**
  * vaultRouter.ts — Vault API routes.
  * Full parity with: amc vault *, amc key *
@@ -93,6 +94,7 @@ export async function handleVaultRoute(
     try {
       const body = await bodyJson<{ key: string; value: string }>(req);
       if (!body.key || !body.value) { apiError(res, 400, 'key and value required'); return true; }
+      if (typeof body.key !== "string" || reservedConnectionKey(body.key)) { apiError(res, 403, "Use Connections to change this setting."); return true; }
       const { setVaultSecret } = await import('../vault/vault.js');
       setVaultSecret(workspace, body.key, body.value);
       apiSuccess(res, { set: true, key: body.key });
@@ -107,6 +109,7 @@ export async function handleVaultRoute(
     try {
       const key = pathname.replace('/api/v1/vault/secret/', '');
       if (!key) { apiError(res, 400, 'key required'); return true; }
+      if (reservedConnectionKey(key)) { apiError(res, 403, "This setting is private."); return true; }
       const { getVaultSecret } = await import('../vault/vault.js');
       const value = getVaultSecret(workspace, key);
       if (value === null) { apiError(res, 404, 'Secret not found'); return true; }

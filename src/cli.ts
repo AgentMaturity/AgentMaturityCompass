@@ -2148,19 +2148,25 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
-  if (path.length > 0) assertOwnerMode(process.cwd(), path);
-  if (path === "chat" && interactiveOperator({workspace: process.cwd()}).ok && !isWorkspaceInitialized(process.cwd()))
-    ensureInstantWorkspace(process.cwd(), "default");
+  const explicit = /^connect hooks (install|remove|status|health)$/.test(path) ? actionCommand.opts<{workspace?: string}>().workspace : undefined;
+  const commandRoot = explicit ?? process.cwd();
+  if (explicit !== undefined) {
+    const { liveWorkspace } = await import("./adapters/watchChange.js");
+    await liveWorkspace(explicit);
+  }
+  if (path.length > 0) assertOwnerMode(commandRoot, path);
+  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
+    ensureInstantWorkspace(commandRoot, "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
-  if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(process.cwd());
+  if (!/^(up|mcp serve|connect hooks forward|bootstrap|host bootstrap|studio start|doctor)( |$)/.test(path)) unlockWithPassphraseFile(commandRoot);
   // B2: `amc up` reads it itself (--no-remember); the agent host's MCP server and hook forwarder never hold the vault.
   // LIVE-VAULT-01: the unlock is for an interactive operator only, and a governance command then confirms it.
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(process.cwd()); await confirmRememberedUnlock(process.cwd(), path); }
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(commandRoot); await confirmRememberedUnlock(commandRoot, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(process.cwd(), path);
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(commandRoot, path);
 });
 installClaimLabelHooks(program);
 

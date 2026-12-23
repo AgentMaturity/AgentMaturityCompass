@@ -228,7 +228,7 @@ import { federateExportCli, federateImportCli, federatePeerListCli, federateVeri
 import { integrationsStatusCli, integrationsVerifyCli } from "../integrations/integrationsCli.js";
 import { verifyOpsReceiptForEvent } from "../integrations/opsReceipt.js";
 import {
-  dispatchIntegrationEventWithAuthority, dispatchIntegrationTestWithAuthority,
+  dispatchIntegrationEventWithAuthority,
   drainDueIntegrationDeliveriesWithAuthority
 } from "../integrations/integrationDispatcher.js";
 import { resolveSecretRef } from "../integrations/integrationStore.js";
@@ -1182,9 +1182,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   let shuttingDown = false; const outcomeOrgWork = createStudioOutcomeOrgWork();
   const integrationQueueWork = new Set<Promise<void>>();
   const drainIntegrationQueue = (): void => {
-    const work = drainDueIntegrationDeliveriesWithAuthority({ workspace: options.workspace }, () => {
+    const work = import("../integrations/connectionNotices.js").then(async ({ reconcileNotices }) => {
+      await reconcileNotices(options.workspace);
+      return drainDueIntegrationDeliveriesWithAuthority({ workspace: options.workspace }, () => {
       if (shuttingDown) throw new Error("integration queue worker stopped");
-    }).then(() => undefined, () => undefined); // Durable queue state remains available for a later tick.
+    }); }).then(() => undefined, () => undefined); // Durable queue state remains available for a later tick.
     integrationQueueWork.add(work); void work.then(() => integrationQueueWork.delete(work));
   };
 
@@ -5246,6 +5248,17 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (pathname === "/leases" && req.method === "GET") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "AUDITOR", "OWNER"])) return;
+        res.setHeader("Cache-Control", "no-store");
+        try {
+          json(res, 200, (await import("../leases/issuedLeases.js")).issuedLeases(options.workspace));
+        } catch {
+          json(res, 409, { code: "UNTRUSTED", error: "AMC cannot check these passes. Ask an owner to repair them." });
+        }
+        return;
+      }
+
       if (pathname === "/leases/status" && req.method === "GET") {
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "AUDITOR", "OWNER"])) {
           return;
@@ -7659,22 +7672,21 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, 200, {
           codingHookProviders: (await import("../watch/codingHookProviders.js")).codingHookProviders,
           signature: integrationsVerifyCli(options.workspace),
+          placesOpen: false, placesReason: "AMC cannot ask first for this place yet.",
+          noticeWarning: (await import("../integrations/connectionNotices.js")).noticeWarning(options.workspace),
           status: integrationsStatusCli(options.workspace)
         });
         return;
       }
 
       if (pathname === "/integrations/test" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER", "OPERATOR"])) {
-          return;
-        }
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { channelId?: string }) : {};
-        const out = await dispatchIntegrationTestWithAuthority({
-          workspace: options.workspace,
-          channelId: parsed.channelId
-        }, signingAuthority(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent) return null; throw error; });
-        if (out !== null) json(res, 200, out);
+        if (!requireRouteRoles(["OWNER"])) return;
+        res.setHeader("cache-control", "no-store");
+        const { sendChannelTest } = await import("./sendChannelTest.js");
+        await sendChannelTest({ req, res, workspace: options.workspace, json,
+          read: () => readBody(req, options.maxRequestBytes ?? 1_048_576),
+          current: () => authenticate(req, options.workspace, options.token),
+          authority: assurancePublication(["OWNER"], true, true).beforePublish });
         return;
       }
 

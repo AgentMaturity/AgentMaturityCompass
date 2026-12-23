@@ -375,9 +375,10 @@ export function managedLeaseStatus(workspace: string, tokenPath: string,
 /** A provider's signed installation manifest, or null when neither it nor its signature exists; anything else throws. */
 export function loadSignedHookManifest<T>(workspace: string, paths: { manifest: string; signature: string }, schema: z.ZodType<T>, label: string): T | null {
   if (!existsSync(paths.manifest) && !existsSync(paths.signature)) return null;
-  const verification = existsSync(paths.manifest) && existsSync(paths.signature) ? verifySignedFileWithAuditor(workspace, paths.manifest) : null;
+  const bytes = existsSync(paths.manifest) ? readFileSync(paths.manifest) : null;
+  const verification = bytes && existsSync(paths.signature) ? verifySignedFileWithAuditor(workspace, paths.manifest, bytes) : null;
   if (!verification?.valid) throw new HookIntegrationError("HOOK_MANIFEST_INVALID", `${label} hook installation manifest or its signature is missing or invalid`);
-  const parsed = schema.safeParse(JSON.parse(readFileSync(paths.manifest, "utf8")) as unknown);
+  const parsed = schema.safeParse(JSON.parse(bytes!.toString("utf8")) as unknown);
   if (!parsed.success) throw new HookIntegrationError("HOOK_MANIFEST_INVALID", `${label} hook installation manifest does not match schema`);
   return parsed.data;
 }

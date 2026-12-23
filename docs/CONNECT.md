@@ -16,6 +16,21 @@ Ask the tool to read a fictional sample file. Look for that action in AMC. Check
 amc connect hooks status --provider codex
 ```
 
+### Watch a different folder
+
+Start Studio in the AMC workspace. Open a terminal in the folder where the coding program works. Replace the sample path with the absolute path to the running AMC workspace. Use `claude-code` or `codex` for the provider.
+
+```sh
+amc connect hooks install --provider claude-code --mode observe --agent default --workspace '/absolute/path/to/AMC'
+amc connect hooks status --provider claude-code --workspace '/absolute/path/to/AMC'
+amc connect hooks health --provider claude-code --workspace '/absolute/path/to/AMC'
+amc connect hooks remove --provider claude-code --workspace '/absolute/path/to/AMC'
+```
+
+Review both folders, the files and the seven-day pass before typing `yes`. Repeating install renews the pass. Each provider can watch one folder per AMC workspace. Codex can only observe. Claude Code control requires a supported release and the same trusted folder for AMC and Claude Code. Remove an older installation before switching it to this workflow.
+
+Removal restores the original settings when they still match AMC’s installation. If the program edited them, AMC cancels the pass and keeps your changes. Check the listed files by hand and remove the AMC handlers. Leave other program settings intact.
+
 ## Route another runtime through the gateway
 
 Choose **Another agent** or specify an adapter. If AMC finds no supported signed-in tool, it skips the watch menu. Replace the values in angle brackets with your agent and adapter names.

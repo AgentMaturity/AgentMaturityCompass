@@ -246,6 +246,9 @@ describe("unchanged public admission and other owned routes", () => {
     expect((await parity("/api/v1/export/policy", "POST", {})).status).toBe(400);
     expect((await parity("/api/v1/export/policy", "POST", "{")).status).toBe(500);
   });
+  test("viewers can read hook health together", async () => {
+    expect((await call(ports[1], "/api/v1/watch/hooks", "GET", undefined, { cookie: viewerCookie })).status).toBe(200);
+  });
   test("watch invalid identifiers remain refused", async () => {
     expect((await parity("/api/v1/watch/hook-actions/bad%2Fid", "GET")).status).toBe(400);
     expect((await parity("/api/v1/watch/hooks/%ZZ/health", "GET")).status).toBe(400);

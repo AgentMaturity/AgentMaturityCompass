@@ -73,6 +73,7 @@ describe("amc integrations connector commands", () => {
     const dry = await cli(root, "test", "--channel", "operations", "--dry-run");
     expect(JSON.parse(dry)).toMatchObject({ method: "POST", url: "https://teams.example.com/[vault-webhook]",
       headers: { "content-type": "application/json" } });
+    expect(dry).toContain(new Date().toISOString().slice(0, 10));
     expect(dry).toContain("application/vnd.microsoft.card.adaptive");
     expect(dry).not.toContain("vault:integrations/operations");
     expect(fetch).not.toHaveBeenCalled();

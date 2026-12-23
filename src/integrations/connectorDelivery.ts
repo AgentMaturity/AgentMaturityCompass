@@ -102,7 +102,7 @@ export function prepareConnectorQueueRequest(input: {
   let secret: string | null = null;
   if (!isConnectorSecretRef(channel.id, channel.secretRef)) throw new Error("DELIVERY_CONNECTOR_CREDENTIAL_REFUSED");
   if (request) {
-    try { secret = resolveSecretRef(workspace, channel.secretRef); }
+    try { secret = resolveSecretRef(workspace, channel.secretRef, channel.id); }
     catch { secret = null; } // The attempt records a scrubbed credential refusal and follows the normal backoff.
   }
   const checkCurrent = () => {

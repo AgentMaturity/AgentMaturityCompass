@@ -161,6 +161,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
 
   const approvalRequestId = raised.request.approvalRequestId;
   input.onRaised?.(approvalRequestId);
+  void import("../../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "requests")).catch(() => {});
   const deadline = raised.request.expiresTs;
   let delay = schedule.firstDelayMs;
 

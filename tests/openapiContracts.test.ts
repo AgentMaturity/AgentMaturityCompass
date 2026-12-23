@@ -264,10 +264,10 @@ describe("full OpenAPI contract", () => {
   test("standalone Studio paths are explicit and host aliases declare the workspace base", () => {
     const { paths } = generateFullOpenApiSpec();
     for (const path of ["/agents", "/agents/{agentId}/status", "/assurance/runs", "/forecast/latest", "/readyz",
-      "/cgx/graph/latest", "/plugins/installed", "/leases/status"]) {
+      "/cgx/graph/latest", "/plugins/installed", "/leases", "/leases/status", "/api/v1/watch/hooks", "/api/v1/mcp/servers"]) {
       expect(paths[path], path).toHaveProperty("get");
     }
-    for (const path of ["/assurance/run", "/cgx/build", "/diagnostic/run", "/leases/issue", "/leases/revoke", "/agents/{agentId}/lease"]) {
+    for (const path of ["/assurance/run", "/cgx/build", "/diagnostic/run", "/leases/issue", "/leases/revoke", "/agents/{agentId}/lease", "/api/v1/a4/connections/watch", "/api/v1/a4/connections/channels"]) {
       expect(paths[path], path).toHaveProperty("post");
     }
     expect(paths["/api/leases/status"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }], security: [{ sessionCookie: [] }] } });

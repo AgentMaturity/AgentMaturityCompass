@@ -7,7 +7,7 @@ import type { OpenApiOperation } from "./openapiTypes.js";
 // the signing-statement handler already include their own literal /api.
 const legacy = [
   "/agents", "/agents/{agentId}/status", "/diagnostic/run", "/assurance/run", "/assurance/runs",
-  "/cgx/build", "/leases/status", "/leases/issue", "/leases/revoke", "/forecast/latest", "/readyz"
+  "/cgx/build", "/leases", "/leases/status", "/leases/issue", "/leases/revoke", "/forecast/latest", "/readyz"
 ];
 
 type Paths = Record<string, Record<string, unknown>>;
@@ -124,6 +124,19 @@ export function studioLeaseEndpoints(): Record<string, Record<string, OpenApiOpe
       responses: {
         "200": { description: "Revoked lease ID", content: json({ $ref: "#/components/schemas/LeaseRevocationResponse" }) },
         "400": { description: "Invalid revocation request" }, "401": unauthorized, "403": forbidden, "423": { description: "Unlock the signing vault." }
+      }
+    } },
+    "/leases": { get: {
+      summary: "List unexpired issued passes and whether each ID was revoked",
+      "x-amc-roles": ["VIEWER", "OPERATOR", "AUDITOR", "OWNER"], tags: ["Studio","Leases"], security,
+      description: "Earlier issuance records can be incomplete. Listing a pass does not establish current access.",
+      responses: {
+        "200": { description: "Signed issuance records", content: json({ type: "object", required: ["leases","asOf","complete"],
+          properties: { asOf: {type:"integer"}, complete:{type:"boolean"}, message:{type:"string"}, warning:{type:"string"},
+            leases:{type:"array",items:{type:"object",required:["leaseId","agentId","scopes","expiresTs","revoked"],properties:{
+              leaseId:{type:"string"},agentId:{type:"string"},scopes:{type:"array",items:{type:"string",enum:leaseScopeSchema.options}},
+              expiresTs:{type:"integer"},revoked:{type:"boolean"} }}} } }) },
+        "401": unauthorized, "403": forbidden, "409": {description:"AMC could not verify the revocation list."}
       }
     } },
     "/leases/status": { get: {

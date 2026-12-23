@@ -145,6 +145,7 @@ function act(route: A4Route, input: Input) {
       leaseConstraints: { scopes: [], routeAllowlist: [], modelAllowlist: [] },
       quorumFloor: { requiredApprovals: view.required, requireDistinctUsers: true }
     });
+    void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "requests")).catch(() => {});
   } else {
     if (!request || input.approvalRequestId !== view.approvalRequestId || input.requestDigest !== view.requestDigest) throw stale();
     const approvalId = request.approvalRequestId;
