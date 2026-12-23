@@ -206,8 +206,8 @@ test("rendered code controls preserve the AMC identity and announce copy outcome
   expect(initialLayout?.documentWidth).toBe(initialLayout?.viewportWidth);
   expect(initialLayout?.buttonAppearance).toBe("none");
   expect(initialLayout?.buttonPosition).toBe("absolute");
-  expect(initialLayout?.buttonFont).toContain("Space Mono");
-  expect(initialLayout?.buttonBorder).toBe("rgba(74, 239, 121, 0.2)");
+  expect(initialLayout?.buttonFont).toContain("JetBrains Mono");
+  expect(initialLayout?.buttonBorder).toBe("rgb(107, 120, 113)");
   expect(initialLayout?.buttonLeft).toBeGreaterThanOrEqual(initialLayout?.wrapperLeft ?? 0);
   expect(initialLayout?.buttonRight).toBeLessThanOrEqual(initialLayout?.wrapperRight ?? 0);
   expect(initialLayout?.preContainsButton).toBe(false);

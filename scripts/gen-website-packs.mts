@@ -3,6 +3,7 @@
 //
 // Usage: npx tsx scripts/gen-website-packs.mts [--check]
 //   --check  exit 1 when a file differs from a fresh render (drift), 0 when all are equal
+import { frame } from "./site/frame.mjs";
 import { transformSync } from "esbuild";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -49,7 +50,7 @@ export function renderWebsiteFiles(): Map<string, string> {
   const generated = transformSync(search, { format: "iife", globalName: "amcPackFinder", target: "es2020" });
   files.set("starter-search.js", "// Generated from industrySearch.js by gen-website-packs.mts.\n" + generated.code);
   for (const station of stations.filter((s) => s.packs.length > 0)) {
-    files.set(`station-${station.id}.html`, renderStationPage(station, stations));
+    files.set(`station-${station.id}.html`, renderStationPage(station, stations, frame(`station-${station.id}.html`)));
   }
   return files;
 }

@@ -182,6 +182,14 @@ describe("public Docs Pages artifact", () => {
     expect(existsSync(resolve(root, "website/docs/content"))).toBe(false);
     expect(existsSync(resolve(root, "website/docs/vendor"))).toBe(false);
 
+    const checked = spawnSync(process.execPath, ["scripts/check-website.mjs", first], { cwd: root, encoding: "utf8" });
+    expect(checked.status, checked.stderr).toBe(0);
+    expect(existsSync(resolve(first, "look/later.md"))).toBe(false);
+    const sitemap = readFileSync(resolve(first, "sitemap.xml"), "utf8");
+    for (const id of publicDocs) {
+      expect(sitemap).toContain("/docs/read/" + id + ".html</loc>");
+      expect(existsSync(resolve(first, "docs/read/" + id + ".html"))).toBe(true);
+    }
     const builtHtml = readFileSync(resolve(first, "docs/index.html"), "utf8");
     const builtScript = readFileSync(resolve(first, "docs/docs.js"), "utf8");
     expect(builtHtml).not.toContain("cdn.jsdelivr.net");
@@ -282,7 +290,7 @@ describe("public Docs Pages artifact", () => {
 
   test("keeps manifest-bound Docs assets network-first through the root service worker", () => {
     const worker = readFileSync(resolve(root, "website/sw.js"), "utf8");
-    expect(worker).toContain("const CACHE_NAME = 'amc-v12'");
+    expect(worker).toContain("const CACHE_NAME = 'amc-v13'");
     expect(worker).toContain("url.pathname === '/docs/content-manifest.json'");
     expect(worker).toContain("url.pathname.startsWith('/docs/content/')");
     expect(worker).toContain("url.pathname.startsWith('/docs/vendor/')");

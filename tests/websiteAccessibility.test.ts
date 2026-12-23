@@ -34,6 +34,8 @@ function linkedLocalCss(html: string, file: string): string[] {
   return links
     .map(([, href]) => href.split("?")[0])
     .filter((href) => href && !href.startsWith("http") && !href.startsWith("//") && !href.startsWith("data:"))
+    // The build copies Swagger from this exact package.
+    .map(href => href === "look/swagger/swagger-ui.css" ? "../node_modules/swagger-ui-dist/swagger-ui.css" : href)
     // A root-absolute href (the 404 page's) is served from the website root.
     .map((href) => href.startsWith("/") ? join(process.cwd(), "website", href) : resolve(dirname(file), href));
 }
@@ -258,19 +260,15 @@ describe("website accessibility", () => {
 describe("website phone navigation", () => {
   const website = join(process.cwd(), "website");
   const pages = readdirSync(website).filter((file) => file.endsWith(".html"));
-  const plain = pages.filter((file) => readFileSync(join(website, file), "utf8").includes('class="nav-links"'));
-
-  test("every page with the plain nav links has the menu button, the menu and script.js", () => {
-    expect(plain.length).toBeGreaterThanOrEqual(11);
-    for (const file of plain) {
+  test("every shared frame has identical links in its full and collapsed navigation", () => {
+    for (const file of pages) {
       const html = readFileSync(join(website, file), "utf8");
-      expect(html, file).toContain('class="nav-hamburger"');
-      expect(html, file).toMatch(/<div class="nav-mobile" id="navMobile"[^>]*>/);
-      expect(html, file).toMatch(/<script src="script\.js(?:\?v=[\w.]+)?"><\/script>/);
-      const desktop = new Set([...html.slice(html.indexOf('class="nav-links"'), html.indexOf("</ul>", html.indexOf('class="nav-links"'))).matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
-      const menu = html.slice(html.indexOf('class="nav-mobile"'), html.indexOf("</div>", html.indexOf('class="nav-mobile"')));
-      for (const href of desktop) expect(menu, `${file} menu lacks ${href}`).toContain(`href="${href}"`);
+      expect(html, file).toContain('<summary class="btn o-menu">Menu</summary>');
+      const links = (name: string) => [...(html.match(new RegExp(`<nav class="${name}"[^>]*>(.*?)</nav>`))?.[1] ?? "").matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+      expect(links("o-nav").length).toBeGreaterThanOrEqual(4);
+      expect(links("pane")).toEqual(links("o-nav"));
     }
+    expect(readFileSync(join(website,"look/site.js"),"utf8")).toContain('e.key === "Escape"');
   });
 
   test("the menu opens: .open changes display, and script.js announces and closes it", () => {

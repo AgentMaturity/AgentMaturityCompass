@@ -23,10 +23,10 @@ describe("AMC public changelog identity", () => {
     const css = read("website/changelog.css");
 
     expect(html).toContain('href="changelog.css?v=1"');
-    expect(html).toContain('class="editorial-topbar"');
-    expect(html).toContain('class="editorial-wordmark"');
-    expect(html).toContain('class="editorial-tagline">Evidence over claims.</span>');
-    expect(html).toContain('amc<span class="brand-cursor">_</span><span class="editorial-surface">releases</span>');
+    expect(html).toContain('class="o-top"');
+    expect(html).toContain('class="o-home"');
+    expect(html).toContain('Evidence over claims.');
+    expect(html).toContain('role="img" aria-label="AMC"');
     expect(css).toContain('@import url("./blog/editorial.css")');
     for (const token of ["var(--amc-bg)", "var(--amc-text)", "var(--amc-muted)", "var(--amc-accent)", "var(--amc-font-sans)", "var(--amc-font-mono)"]) {
       expect(css).toContain(token);
@@ -37,7 +37,7 @@ describe("AMC public changelog identity", () => {
     const html = read("website/changelog.html");
     const css = read("website/changelog.css");
 
-    expect(html).not.toMatch(/<script\b/i);
+    for (const tag of html.matchAll(/<script[^>]*>/g)) expect(tag[0]).toMatch(/src="look\/(theme|site)\.js"/);
     expect(html).not.toMatch(/<[^>]+\b(?:src|href)\s*=\s*["'][^"']*\bmarked(?:[.@/]|["'])/i);
     expect(html).not.toContain("raw.githubusercontent.com");
     expect(html).not.toContain("innerHTML");
@@ -67,9 +67,9 @@ describe("AMC public changelog identity", () => {
     const css = read("website/changelog.css");
 
     expect(html).toContain('<a href="#main-content" class="skip-link">Skip to content</a>');
-    expect(html).toContain('<nav class="editorial-topbar" aria-label="Primary">');
+    expect(html).toContain('<nav class="o-nav"');
     expect(html).toContain('<main id="main-content" tabindex="-1">');
-    expect(html).toContain('<footer class="editorial-footer">');
+    expect(html).toContain('<footer class="o-foot"');
     expect(html).toContain('href="changelog.html" aria-current="page"');
     expect(html).toMatch(/target="_blank" rel="noopener"/);
     expect(css).toContain("overflow-wrap: anywhere");

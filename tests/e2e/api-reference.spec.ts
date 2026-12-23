@@ -16,10 +16,12 @@ test("API reference updates local examples without sending a request or forwardi
         .replace("- url: http://127.0.0.1:3212", '- url: "http://127.0.0.1:3212"');
       return route.fulfill({ contentType: "text/yaml", body: yaml });
     }
+    if (address.startsWith(origin + "/look/swagger/")) return route.abort();
+    if (address.startsWith(origin + "/look/")) return route.fulfill({ path: "website" + new URL(address).pathname });
     if (["/api.html", "/brand.css", "/tokens.css"].some(path => address === origin + path)) {
       return route.fulfill({ path: "website" + new URL(address).pathname });
     }
-    if (!address.startsWith("https://cdn.jsdelivr.net/") && route.request().resourceType() !== "font") unexpected.push(new URL(address).origin);
+    if (route.request().resourceType() !== "font") unexpected.push(new URL(address).origin);
     return route.abort();
   });
   // Capture the exact Swagger input. CI has no CDN dependency and sends no API request.
@@ -83,10 +85,11 @@ test("the pinned renderer opens nested examples by keyboard on a phone without c
     if (url.origin === origin && /^\/(api\.html|openapi\.yaml|brand\.css|tokens\.css|favicon[\w.-]*|manifest\.json|apple-touch-icon\.png)$/.test(url.pathname)) {
       return route.fulfill({ path: "website" + url.pathname });
     }
-    const asset = /^\/npm\/swagger-ui-dist@5\.34\.0\/(swagger-ui-bundle\.js|swagger-ui\.css)$/.exec(url.pathname);
-    if (asset && url.origin === "https://cdn.jsdelivr.net") {
+    const asset = /^\/look\/swagger\/(swagger-ui-bundle\.js|swagger-ui\.css)$/.exec(url.pathname);
+    if (asset && url.origin === origin) {
       return route.fulfill({ path: resolveAsset("swagger-ui-dist/" + asset[1]), headers: { "Access-Control-Allow-Origin": "*" } });
     }
+    if (url.origin === origin && url.pathname.startsWith("/look/")) return route.fulfill({ path: "website" + url.pathname });
     unexpected.push(url.origin + url.pathname);
     return route.abort();
   });

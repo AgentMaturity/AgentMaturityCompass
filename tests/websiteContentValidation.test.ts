@@ -25,7 +25,7 @@ describe("website content validation", () => {
     expect(changelog).toContain("supported Node.js 24 action versions");
     expect(changelog).toContain("Complete changelog");
     // The notes are static: the only scripts are the site's own nav scripts, none of them fetches the notes.
-    for (const tag of changelog.matchAll(/<script\b[^>]*>/g)) expect(tag[0]).toMatch(/^<script src="(?:script|home|pages)\.js\?v=\d+">$/);
+    for (const tag of changelog.matchAll(/<script\b[^>]*>/g)) expect(tag[0]).toMatch(/^<script (?:defer )?src="look\/(?:site|theme)\.js">$/);
     expect(changelog).not.toContain("raw.githubusercontent.com");
     expect(changelog).not.toContain("content of those pages not audited for staleness");
   });
@@ -87,7 +87,7 @@ describe("website content validation", () => {
 // person's own workspace (Keychain-kept vault passphrase, owner sign-in) and keeps the view-only demo one menu item away.
 describe("website hero truth", () => {
   test("the macOS app section says the app sets up your own workspace and keeps the demo one menu item away", () => {
-    const desktop = read("website/index.html").match(/<(article|section) id="desktop"[\s\S]*?<\/\1>/)?.[0] ?? "";
+    const desktop = read("website/get.html").match(/<(article|section) id="desktop"[\s\S]*?<\/\1>/)?.[0] ?? "";
     expect(desktop).not.toBe("");
     expect(desktop).toContain("On first launch the macOS app asks whether to set up your own workspace or try the demo.");
     expect(desktop).toContain("Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back.");
@@ -100,10 +100,10 @@ describe("website hero truth", () => {
 
   test("the hero's Get AMC route is the README's source build and every menu line the page names is a real front-door label", () => {
     const page = read("website/index.html");
-    const hero = page.match(/<section class="hero">[\s\S]*?<\/section>/)?.[0] ?? "";
+    const hero = page.match(/<section class="o-hero"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
     expect(hero).not.toMatch(/No terminal|Free forever|Download 1\.1\.1/);
-    expect(hero).toContain('href="#install"');
-    const install = page.match(/<section id="install"[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(hero).toContain('href="get.html"');
+    const install = read("website/get.html");
     expect(read("README.md")).toContain("curl -fsSL https://agentmaturity.co/install-source.sh | sh");
     expect(install).toContain("curl -fsSL https://agentmaturity.co/install-source.sh | sh");
     // The three limits: a by-hand build if the address is not found, install.sh is 1.1.1, Windows is untested.
@@ -113,14 +113,16 @@ describe("website hero truth", () => {
     expect(install).toContain("so you can type <code>amc</code> in any folder");
     expect(install).toContain("installs the published 1.1.1");
     expect(install).toContain("has not been tested on a real Windows machine");
-    // Every "choose: <line>" and "choose <line>." the page prints must be a line the amc menu really shows.
-    const named = [...page.matchAll(/then choose: ([^<\n]+)/g), ...page.matchAll(/menu, choose ([^.<]+)\./g)].map((m) => m[1].trim());
-    expect(named).toEqual(expect.arrayContaining(["Try a demo chat", "Just show my score", "Build an agent for my industry"]));
-    const frontDoor = read("src/setup/frontDoor.ts");
-    for (const label of [...named, "Open the console in my browser"]) {
-      // The watch lines are built per agent: `Watch ${agent.name} as it works (signed in)`.
-      expect(frontDoor, label).toContain(label.replace(/^Watch (Claude Code|Codex) /, (_, name) => (frontDoor.includes(`name: "${name}"`) ? "Watch ${agent.name} " : `Watch ${name} `)));
-      expect(page, label).toContain(label);
+    for (const label of ["Chat with an AI in my browser", "Try a demo chat (no account or key needed)",
+      "Build an agent for my industry (A4 Forge preview)", "Open the console in my browser", "Just show my score (empty for now)"]) {
+      expect(read("src/setup/frontDoor.ts")).toContain(label);
+      expect(install).toContain(label);
+    }
+    for (const os of ["mac", "win", "linux"]) expect(install).toContain(`id="${os}"`);
+    for (const [file, line] of [["sh", "curl -fsSL https://agentmaturity.co/install-source.sh | sh"],
+      ["ps1", "irm https://agentmaturity.co/install-source.ps1 | iex"]] as const) {
+      expect(read(`website/install-source.${file}`)).toContain(line);
+      expect(install).toContain(`>${line}</code>`);
     }
   });
 

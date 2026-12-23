@@ -1,6 +1,10 @@
 # Agent Maturity Compass (AMC)
 
-> See what your AI agent really does. AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record. Free and open source (MIT); no AMC account.
+> Put AI agents to work. Keep the evidence. AMC is free, open-source software that runs on your computer. It records the agent actions it sees. A signature checks the signer and record integrity. It cannot establish correctness, safety or legal compliance.
+
+- [Get AMC for Mac, Windows or Linux](https://agentmaturity.co/get.html)
+- [Source code and limits](https://agentmaturity.co/open.html)
+- [Check a signed bundle](https://agentmaturity.co/verify.html)
 
 ## Docs
 - [Getting Started](https://agentmaturity.co/docs/#GETTING_STARTED)

@@ -1,62 +1,16 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=1200, initial-scale=1.0">
-  <meta name="description" content="Build an AI agent for work that gets audited. Build, run and check AI agents for regulated work. Evidence over claims.">
-  <title>Agent Maturity Compass</title>
-  <!-- The social card (website/og-card.png, 1200x630), in the home page's design. Render it with `npm run brand:render`.
-       Fonts come from the installed @fontsource packages, so the picture is the same on every machine. -->
-  <style>
-    @font-face { font-family: "Inter"; src: url("../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
-    @font-face { font-family: "Inter"; src: url("../../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
-    @font-face { font-family: "Space Mono"; src: url("../../node_modules/@fontsource/space-mono/files/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
-    @font-face { font-family: "Space Mono"; src: url("../../node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 1200px; height: 630px; overflow: hidden; }
-    body {
-      background: #0a0a0a radial-gradient(60% 70% at 88% 8%, rgba(74, 239, 121, 0.13), transparent 70%);
-      color: #c9cac5;
-      font-family: "Inter", system-ui, sans-serif;
-    }
-    .frame { position: relative; height: 100%; padding: 52px 64px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 410px; gap: 48px; }
-    .mono { font-family: "Space Mono", ui-monospace, monospace; }
-    .wordmark { font-size: 34px; font-weight: 700; color: #fff; }
-    .accent { color: #4AEF79; }
-    .copy { display: flex; flex-direction: column; }
-    h1 { margin-top: auto; font-size: 66px; line-height: 1.04; font-weight: 700; color: #fff; letter-spacing: 0; }
-    .line { margin-top: 26px; font-size: 25px; line-height: 1.4; max-width: 30em; }
-    .foot { margin-top: 34px; display: flex; gap: 28px; font-size: 16px; color: #8d8e89; }
-    .foot strong { color: #4AEF79; font-weight: 700; }
-    .sheet { align-self: center; position: relative; background: #f1f2ec; color: #12140e; border-radius: 4px; padding: 24px 22px 18px; box-shadow: 0 40px 100px rgba(0, 0, 0, 0.6); }
-    .sheet::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 8px; background: radial-gradient(circle at 6px 0, transparent 5px, #f1f2ec 5.5px) 0 0 / 12px 8px repeat-x; }
-    .sheet-title { font-weight: 700; font-size: 16px; }
-    .sheet-note { margin: 4px 0 12px; font-size: 13px; color: #595d50; }
-    ol { list-style: none; counter-reset: entry; border-top: 1px dashed rgba(18, 20, 14, 0.16); }
-    li { counter-increment: entry; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px dashed rgba(18, 20, 14, 0.16); font-size: 13px; }
-    li::before { content: counter(entry, decimal-leading-zero); color: #595d50; }
-    li em { font-style: normal; color: #595d50; }
-    li b::after { content: "signed off"; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background: #1d7a3c; color: #fff; font-weight: 400; font-size: 11px; white-space: nowrap; }
-  </style>
-</head>
-<body>
-  <div class="frame">
-    <section class="copy">
-      <div class="wordmark mono">amc<span class="accent">_</span></div>
-      <h1>Build an AI agent for work that gets audited<span class="accent">_</span></h1>
-      <p class="line">Build, run and check AI agents for regulated work.</p>
-      <p class="foot mono"><strong>Evidence over claims.</strong><span>agentmaturity.co</span></p>
-    </section>
-    <aside class="sheet mono" aria-label="An example project record">
-      <p class="sheet-title">Project record</p>
-      <p class="sheet-note">An example</p>
-      <ol>
-        <li><span><b>Brief approved</b></span><em>approver</em></li>
-        <li><span><b>Build approved</b></span><em>2 people</em></li>
-        <li><span><b>Controls approved</b></span><em>2 people</em></li>
-        <li><span><b>Release approved</b></span><em>2 people</em></li>
-      </ol>
-    </aside>
-  </div>
-</body>
-</html>
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<title>Agent Maturity Compass</title>
+<link rel="stylesheet" href="../../website/look/tokens.css">
+<link rel="stylesheet" href="../../website/look/base.css">
+<link rel="stylesheet" href="../../website/look/outside.css">
+<style>
+body{width:1200px;height:630px;padding:54px 62px;overflow:hidden;background:radial-gradient(680px 480px at 76% 76%,var(--light-1),var(--rise-2) 45%,transparent),var(--ground)}
+h1{position:relative;z-index:4;font:500 88px/1 var(--font);letter-spacing:-.05em;margin-top:42px}
+.o-hall{--hh:404px;--hs:.94;position:absolute;bottom:0;left:50%;width:460px}
+footer{position:absolute;bottom:54px;font:500 23px var(--mono);color:var(--lume)}
+</style></head><body class="o-world">
+<span class="word" style="--h:36px" role="img" aria-label="AMC"><svg width="33.8" height="36" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span><h1>Put AI agents to work.<br>Keep the evidence.</h1>
+<div class="hall o-hall" data-lamp="1.7" aria-hidden="true"><div class="hall-in"><span class="plate past" style="--i:-16;--a:16"><i></i></span><span class="plate past" style="--i:-15;--a:15"><i></i></span><span class="plate past" style="--i:-14;--a:14"><i></i></span><span class="plate past" style="--i:-13;--a:13"><i></i></span><span class="plate past" style="--i:-12;--a:12"><i></i></span><span class="plate past" style="--i:-11;--a:11"><i></i></span><span class="plate past" style="--i:-10;--a:10"><i></i></span><span class="plate past" style="--i:-9;--a:9"><i></i></span><span class="plate past" style="--i:-8;--a:8"><i></i></span><span class="plate past" style="--i:-7;--a:7"><i></i></span><span class="plate past" style="--i:-6;--a:6"><i></i></span><span class="plate past" style="--i:-5;--a:5"><i></i></span><span class="plate past" style="--i:-4;--a:4"><i></i></span><span class="plate past" style="--i:-3;--a:3"><i></i></span><span class="plate past" style="--i:-2;--a:2"><i></i></span><span class="plate later" style="--i:8;--a:8"></span><span class="plate later" style="--i:7;--a:7"></span><span class="plate later" style="--i:6;--a:6"></span><span class="plate later" style="--i:5;--a:5"></span><span class="plate later" style="--i:4;--a:4"></span><span class="plate later" style="--i:3;--a:3"></span><span class="plate later" style="--i:2;--a:2"></span><span class="plate later" style="--i:1;--a:1"></span><span class="plate rule" style="--i:-1;--a:1"><b>Asks first</b></span><div class="hall-paper paper"><p>Dear Anna Berg,</p><p>This is a reminder of your visit on Monday, 4 January, at 10:00.</p><p>Bring your insurance card.</p><p>North Clinic</p></div><div class="hall-pane pane"><div class="o-ask"><span class="clock"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><circle class="left" cx="32" cy="32" r="26" stroke-dasharray="130.7 163.4"/></svg><b>12</b><small>min</small></span><p><strong>Send these 3 letters?</strong><span class="small soft">Fictional example. Nothing is sent.</span></p></div><span class="o-yn"><b><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.6 4.6 4.6L19 7.4"/></svg>Yes, send them</b><i>No</i></span></div></div></div>
+<footer>agentmaturity.co</footer>
+</body></html>

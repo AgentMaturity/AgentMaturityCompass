@@ -90,3 +90,16 @@ describe("the home page's figures", () => {
     expect((model.aPin - model.a0) / sweep).toBeGreaterThan(0.35);
   });
 });
+
+test("the editable agent name belongs to a signed run and changes are detected, including spaces", async () => {
+  const { verifyRunManifest } = await import("../src/attest/runManifestVerification.js");
+  const file = JSON.parse(read("website/look/example.json"));
+  const run = verifyRunManifest(file, file.envelope.signatures[0].keyid);
+  const demo = await import("../website/look/seal.js");
+  const { sealModule } = await import("../scripts/site/seal.mjs");
+  expect(read("website/look/seal.js")).toBe(sealModule());
+  expect(demo.name).toBe(run.identity.agentId);
+  expect(read("website/index.html")).toContain(`>${demo.name}</textarea>`);
+  for (const name of [demo.name, "Letter-Reader", demo.name + " ", "<b>", "", demo.name])
+    expect(await demo.intact(name)).toBe(name === demo.name);
+});

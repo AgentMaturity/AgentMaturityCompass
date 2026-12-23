@@ -11,8 +11,8 @@ test.describe("AMC comparison brand and evidence boundary", () => {
 
   test("renders the canonical decision guide and provenance ledger", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await expect(page.locator(".comparison-wordmark")).toHaveText(/amc_compare/);
-    await expect(page.locator(".comparison-tagline")).toHaveText("Evidence over claims.");
+    await expect(page.locator(".o-home .word")).toHaveAttribute("aria-label", "AMC");
+    await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
     await expect(page.getByRole("heading", { name: "Pick the evidence that fits your decision." })).toBeVisible();
     await expect(page.locator(".decision-card")).toHaveCount(7);
     await expect(page.locator(".source-item")).toHaveCount(8);
@@ -34,26 +34,21 @@ test.describe("AMC comparison brand and evidence boundary", () => {
   });
 
   test("persists an accessible canonical light theme", async ({ page }) => {
-    const toggle = page.locator("#themeToggle");
-    await expect(toggle).toHaveAttribute("aria-label", "Switch to light theme");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-
-    await toggle.click();
+    const toggle = page.getByRole("combobox", { name: "Appearance" });
+    await expect(toggle).toHaveValue("auto");
+    await toggle.selectOption("light");
     await expect(page.locator("body")).toHaveClass(/clean-theme/);
-    await expect(toggle).toHaveAttribute("aria-label", "Switch to dark theme");
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("amc-theme"))).toBe("clean");
-
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("amc-theme"))).toBe("light");
     await page.reload();
     await expect(page.locator("body")).toHaveClass(/clean-theme/);
-    await expect(page.locator("#themeToggle")).toHaveAttribute("aria-label", "Switch to dark theme");
+    await expect(toggle).toHaveValue("light");
   });
 
   test("is accessible and bounded at 390px in both themes, and says its table scrolls", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".table-region")).toHaveAttribute("tabindex", "0");
     for (const theme of ["dark", "light"] as const) {
-      if (theme === "light") await page.locator("#themeToggle").click();
+      await page.locator("#o-theme").selectOption(theme);
       await expect(page.locator(".scroll-hint")).toBeVisible();
 
       const layout = await page.evaluate(() => {

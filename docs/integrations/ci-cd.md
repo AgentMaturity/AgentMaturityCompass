@@ -57,7 +57,7 @@ Add the `amc-action` step to a workflow of your own. It scores every pull reques
     target-level: '3'
 ```
 
-The [action's guide](../../amc-action/README.md#score-maturity-on-pull-requests) has the complete workflow file with the permissions it needs.
+The [action's guide](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/amc-action/README.md#score-maturity-on-pull-requests) has the complete workflow file with the permissions it needs.
 
 ## pytest Integration
 

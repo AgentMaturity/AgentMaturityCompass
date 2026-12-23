@@ -6,7 +6,6 @@ test.describe('Accessibility', () => {
   test('index.html passes axe-core checks', async ({ page }) => {
     await page.goto(INDEX_URL);
     const results = await new AxeBuilder({ page })
-      .disableRules(['color-contrast']) // We handle contrast manually via WCAG fixes
       .analyze();
     expect(results.violations).toEqual([]);
   });
@@ -20,7 +19,6 @@ test.describe('Accessibility', () => {
   test('lite.html passes axe-core checks', async ({ page }) => {
     await page.goto(LITE_URL);
     const results = await new AxeBuilder({ page })
-      .disableRules(['color-contrast'])
       .analyze();
     expect(results.violations).toEqual([]);
   });

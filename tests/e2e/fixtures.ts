@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, test as base } from "@playwright/test";
 
 const fontSources = new Map([
+  ["jbmono-latin.woff2", resolve(process.cwd(), "website/look/fonts/jbmono-latin.woff2")],
   ["inter-latin-400-normal.woff2", resolve(process.cwd(), "node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2")],
   ["inter-latin-500-normal.woff2", resolve(process.cwd(), "node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2")],
   ["inter-latin-600-normal.woff2", resolve(process.cwd(), "node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2")],

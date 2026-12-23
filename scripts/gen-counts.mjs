@@ -191,6 +191,7 @@ const SECTOR_COUNT_SURFACES = new Set([
   ...["education", "environment", "governance", "health", "mobility", "technology", "wealth"].map((s) => `website/station-${s}.html`)
 ]);
 const PUBLIC_SURFACES = new Set([
+  "website/open.html",
   "README.md",
   "CONTRIBUTING.md",
   "qa/README.md",
@@ -253,6 +254,10 @@ function sectorTemplates(rel, text) {
  * `id="domain-<id>">` … `<span>9 packs</span> <span>161 questions</span>`. A card never borrows the next card's counts.
  */
 function stationCards(rel, text) {
+  if (rel === "website/index.html" && counts.sectorStations) {
+    text = text.replace(/<h2>\d+ stations\. \d+ packs\.<\/h2>/,
+      `<h2>${Object.keys(counts.sectorStations).length} stations. ${counts.sectorPacks} packs.</h2>`);
+  }
   const station = (id, whole, render) => {
     const s = counts.sectorStations?.[id];
     if (!s) failures.push(`${rel}: no built pack counts for station ${id}; cannot verify its card (run the build).`);
@@ -271,6 +276,7 @@ const fileCount = counts.testFiles.toLocaleString("en-US");
 const encodedFileCount = fileCount.replace(/,/g, "%2C");
 
 for (const rel of PUBLIC_SURFACES) {
+  if (process.argv.includes("--website") && !rel.startsWith("website/")) continue;
   const path = join(root, rel);
   if (!existsSync(path)) continue;
   const original = readFileSync(path, "utf8");

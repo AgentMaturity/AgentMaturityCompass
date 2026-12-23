@@ -1,3 +1,4 @@
+import { word } from "./site/mark.mjs";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +19,7 @@ const body = checker.replace(/<!-- online-start -->[\s\S]*?<!-- online-end -->/,
 const brand = readFileSync("website/brand.css", "utf8").match(/:root\s*\{[^}]*\}/)?.[0];
 const accent = readFileSync("website/tokens.css", "utf8").match(/--compass-dark-accent:\s*#[a-f0-9]{6};/i)?.[0];
 if (!brand || !accent || /url\(/i.test(brand)) throw Error("Cannot inline local brand tokens");
+const local = readFileSync("website/look/tokens.css","utf8").replace(/@import[^;]*;|@font-face[^}]+}/g, "");
 const css = `*{box-sizing:border-box}
 ${brand}
 :root{${accent}--bg:var(--amc-bg);--bg-alt:var(--amc-panel);--text:var(--amc-text);--text-muted:var(--amc-muted);--accent:var(--amc-accent);--sans:var(--amc-font-sans);--mono:var(--amc-font-mono)}
@@ -30,6 +32,9 @@ body{background:var(--bg);font:16px/1.6 var(--sans);color:var(--text);margin:0}
 h1{font-size:clamp(2.1rem,5vw,3.4rem);line-height:1.1;margin:0}
 p{margin:0}
 ${style.trim()}
+${local}
+body{--bg:var(--ground);--bg-alt:var(--solid);--text:var(--ink);--text-muted:var(--ink-2);--accent:var(--lit);--sans:var(--font)}
+.o-top{padding:22px 5vw}.word{display:inline-flex;align-items:end;font-size:30px;line-height:.8}
 main.plain-page{padding:clamp(2rem,6vw,5rem) 0}
 .plain-page .label{color:var(--accent)}`;
 const pin = bytes => "'sha256-" + createHash("sha256").update(bytes).digest("base64") + "'";
@@ -41,6 +46,7 @@ const offline = `<!doctype html>
 <title>Check a signed record offline | AMC</title>
 <style>${css}</style></head>
 <body><a href="#main-content" class="skip-link">Skip to the checker</a>
+<header class="o-top">${word(23).replace(' style="--h:23px"', "")}</header>
 <main class="plain-page" id="main-content" tabindex="-1"><div class="container">${body}</div></main>
 <script>${code}</script></body></html>
 `;

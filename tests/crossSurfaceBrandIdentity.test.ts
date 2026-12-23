@@ -105,7 +105,7 @@ describe("cross-surface AMC brand identity", () => {
   test("standalone Docs pages use the AMC wordmark and dark surfaces", () => {
     for (const path of standaloneDocs) {
       const html = read(path);
-      expect(html).toContain('amc<span class="brand-cursor">_</span> docs');
+      expect(html).toContain('role="img" aria-label="AMC"');
       expect(html).not.toContain('<span class="logo-icon">A</span>');
       expect(html).not.toMatch(/background:\s*#fff\b/i);
       expect(html).not.toContain("%230D6E6E");
