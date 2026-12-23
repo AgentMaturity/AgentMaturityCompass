@@ -1,0 +1,61 @@
+import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { rolesOf } from "../self/facts.js";
+import { close } from "../self/parts.js";
+import { where } from "./facts.js";
+
+const submit = text => html`<div class="actions"><button type="submit" class="btn go">${text}</button>${close("Not now")}</div>`;
+const warning = html`<p>Adding another person ends approval of your own work on projects for good. Open requests will be asked again. This cannot be undone.</p>`;
+
+export function invite() {
+  return html`<form class="y-invite" data-act="create">
+    <h2>Invite someone</h2><label>First and last name (optional)
+    <input id="yName" name="display" autocomplete="off" maxlength="128" autofocus></label>
+    <small>AMC uses this to suggest a sign-in name. Only the sign-in name is saved.</small>
+    <label>Name for signing in<input id="yLogin" name="username" autocomplete="off" maxlength="64"></label>
+    <fieldset><legend>What may this person do?</legend>
+    <label class="y-pick"><input type="radio" id="approver" name="role" value="one" checked><span><strong>Approver</strong>
+    <small>Says yes or no to plans and changes.</small></span></label>
+    <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
+    <small>Can also check the rules.</small></span></label></fieldset>${warning}
+    ${submit("Make the first password")}</form>`;
+}
+
+export function instructions(host, address) {
+  if (host === undefined) return html`<p>Checking the address…</p>`;
+  return html`<p>${where(host)}</p>${host && !["127.0.0.1","localhost","::1"].includes(host) &&
+    html`<p>${address}</p>${btn("Copy the address", { act: "amc-copy", val: address, icon: "copy" })}`}`;
+}
+
+export function ticket(result, host, address) {
+  const name = result.user.username;
+  return html`<div class="y-invite"><h2>${name} can sign in now</h2><div class="paper y-ticket"><small>Signs in as</small>
+    <strong>${name}</strong><small>First password</small><strong class="mono">${result.firstPassword}</strong></div>
+    <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now.</p>
+    <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
+    ${result.notes.map(note => html`<p>${note}</p>`)}<div class="actions">${close("I wrote it down")}</div></div>`;
+}
+
+export function reset(name) {
+  return html`<form class="y-invite" data-act="savePassword" data-val="${name}">
+    <h2>A new password for ${name}?</h2><p>The old one stops working at once. AMC signs ${name} out everywhere.</p>
+    <label>New password for ${name} (at least 12 characters)
+    <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="12" required autofocus></label>
+    <p>AMC has suggested a password. Copy it now or type another one. Give it in person once it is saved.</p>
+    <div class="actions">${btn("Show", { act: "reveal" })}${btn("Copy", { act: "copyPassword" })}</div>
+    <label hidden id="phoneStep">The next six-digit code from your own authenticator
+    <input id="phoneCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"></label>
+    ${submit("Next")}</form>`;
+}
+
+export function editRoles(user) {
+  return html`<form class="y-invite" data-act="saveRoles" data-val="${user?.username ?? ""}">
+    <h2>${user ? `Set roles for ${user.username}` : "Add a person"}</h2>
+    ${!user && html`<label>Name for signing in<input id="addName" name="username" maxlength="64" required autocomplete="off"></label>
+    <label>Password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>${warning}`}
+    <fieldset><legend>Choose all the roles this person will have</legend>
+    ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">
+    <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>
+    <p>An owner can change rules and accounts. A second owner needs a step in the terminal to link a phone.</p>
+    ${submit("Review")}</form>`;
+}

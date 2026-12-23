@@ -1,0 +1,155 @@
+import { apiGet, apiNativeRequest, apiPost } from "../api.js";
+import { btn } from "../look/kit.js";
+import { fill, html } from "../look/html.js";
+import { passwordSavedText } from "../ownerNotices.js";
+import { owner, rolesOf } from "../self/facts.js";
+import { close } from "../self/parts.js";
+import { issue, policy, stale, workspace } from "../self/reads.js";
+import { password, signInName } from "./facts.js";
+import { editRoles, instructions, invite, reset, ticket } from "./forms.js";
+
+const show = (api, label, content) => api.show(content, { label, look: "ask" });
+const person = (api, name) => api.state.users.find(p => p.username === name);
+const tried = new WeakMap();
+
+export async function refresh(api) {
+  const see = api.me.roles.includes("OWNER");
+  const [response, settings, report] = await Promise.all([
+    see ? apiGet("/users").catch(() => null) : null, workspace(), policy()
+  ]);
+  if (see && !response && api.state.users) return api.draw({ stale: stale(api.state.at), readOnly: true, problem: "Open this page again before making changes." });
+  api.draw({ loading: false, at: Date.now(), users: response?.users ?? null, count: settings?.start?.people,
+    disabled: settings?.unavailable, policy: report, readOnly: Boolean(settings?.readOnly || settings?.denied),
+    problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "", stale: "" });
+}
+
+function explain(error) {
+  if (error.code === "A4_USER_DISABLED") return "This name was used before and cannot be used again. Choose another one.";
+  if (error.code === "INPUT_INVALID") return "Use 2 to 64 letters, digits, dots, dashes or underscores. Start with a letter or digit.";
+  if (/no active OWNER/.test(error.message)) return "This is the last owner. Make another owner first.";
+  if ([400,409].includes(error.status) || /did not accept that code/.test(error.message)) return error.message;
+  return issue(error);
+}
+
+async function create(_, form, api) {
+  const fields = new FormData(form);
+  const username = fields.get("username").trim();
+  if (!username) return api.toast("Type the name first.");
+  if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(username)) return api.toast(explain({ code: "INPUT_INVALID" }));
+  const workspaceRoles = fields.get("role") === "both" ? ["APPROVER","AUDITOR"] : ["APPROVER"];
+  const signature = JSON.stringify([username, workspaceRoles]);
+  const again = tried.get(form)?.signature === signature;
+  const clientRequestId = again ? tried.get(form).clientRequestId : crypto.getRandomValues(new Uint8Array(16)).join("-");
+  tried.set(form, { signature, clientRequestId });
+  const result = await apiNativeRequest("/api/v1/a4/people", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
+    body: { username, workspaceRoles, clientRequestId } });
+  if (!result.firstPassword) {
+    await refresh(api);
+    return api.toast(again ? "The account is there but its first password did not reach this page. Set a new one on this page."
+      : `There is already someone called ${username}.`, { stay: true });
+  }
+  const address = new URL("./login", location.href).href;
+  show(api, "The first password", ticket(result, undefined, address));
+  const locationBox = document.getElementById("inviteAddress");
+  void api.state.addressCheck.then(host => {
+    if (locationBox?.isConnected) fill(locationBox, instructions(host, address));
+  });
+  api.set({ selected: username, message: `${username} is invited. Add ${username} to a job for plans and sign-offs.` });
+  await refresh(api);
+}
+
+async function savePassword(name, form, api) {
+  const step = form.querySelector("#phoneStep"), field = form.querySelector("#newPassword"), code = form.querySelector("#phoneCode");
+  if (field.value.length < 12) return api.toast("Use at least 12 characters.");
+  if (step.hidden) {
+    step.hidden = false;
+    field.type = "password";
+    form.querySelector('[data-act="reveal"]').textContent = "Show";
+    form.querySelector('[type="submit"]').textContent = "Save the new password";
+    return code.focus();
+  }
+  const oneTimeCode = code.value.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(oneTimeCode)) return api.toast("Type the six numbers from your phone.");
+  const body = { username: name, password: field.value, oneTimeCode };
+  field.value = code.value = "";
+  await apiPost("/users/password", body);
+  api.shut();
+  api.draw({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+}
+
+async function saveRoles(name, form, api) {
+  const fields = new FormData(form), roles = fields.getAll("roles");
+  const username = name || fields.get("username").trim();
+  if (!/^[\p{L}\p{N}._@-]{1,64}$/u.test(username)) return api.toast("Use 1 to 64 letters, digits, dots, dashes, underscores or @.");
+  if (!roles.length) return api.toast("Choose at least one role.");
+  if (!name && api.state.users.some(row => row.username.toLowerCase() === username.toLowerCase())) return api.toast("That name is taken. Choose another.");
+  const key = JSON.stringify([username, roles]);
+  if (form.dataset.review !== key) {
+    form.dataset.review = key;
+    form.querySelector('[type="submit"]').textContent = `${name ? "Replace roles for" : "Add"} ${username} with ${rolesOf(roles)}${name ? " and end all their sign-ins" : ""}`;
+    api.say(form.querySelector('[type="submit"]').textContent);
+    return;
+  }
+  const body = name ? { username, roles } : { username, roles, password: fields.get("password") };
+  if (!name) form.querySelector("#addPass").value = "";
+  await apiPost(name ? "/users/roles" : "/users/add", body);
+  api.shut();
+  api.set({ message: `${username} now has these roles. ${rolesOf(roles)}.`, selected: username });
+  await refresh(api);
+}
+
+const write = action => async (name, form, api) => {
+  if (!owner(api.me) || api.state.readOnly || api.state.saving) return;
+  api.set({ saving: true });
+  try {
+    await action(name, form, api);
+  } catch (error) {
+    if (error.code === "REQUEST_CONFLICT") tried.delete(form);
+    api.toast(explain(error), { stay: true });
+    if (!error.status || error.status >= 500 || [403,409].includes(error.status)) await refresh(api);
+  } finally {
+    api.set({ saving: false });
+  }
+};
+
+export const acts = {
+  who(name, _, api) {
+    api.draw({ selected: name, message: "" });
+    api.say(`${name}. ${rolesOf(person(api, name).roles)}`);
+  },
+  invite(_, button, api) {
+    show(api, "Invite someone", invite());
+    const login = document.getElementById("yLogin");
+    let edited = false;
+    login.addEventListener("input", () => { edited = Boolean(login.value); });
+    document.getElementById("yName").addEventListener("input", e => {
+      if (!edited) login.value = signInName(e.target.value).slice(0, 64);
+    });
+    api.set({ addressCheck: apiGet("/status").then(v => v.studio?.host ?? null, () => null) });
+  },
+  create: write(create),
+  add: (_, button, api) => show(api, "Add a person", editRoles()),
+  roles: (name, _, api) => show(api, "Set roles", editRoles(person(api, name))),
+  saveRoles: write(saveRoles),
+  reset(name, _, api) {
+    show(api, "New password", reset(name));
+    document.getElementById("newPassword").value = password();
+  },
+  reveal(_, button) {
+    const field = document.getElementById("newPassword");
+    field.type = field.type === "text" ? "password" : "text";
+    button.textContent = field.type === "text" ? "Hide" : "Show";
+  },
+  copyPassword: (_, button, api) => api.copy(document.getElementById("newPassword").value),
+  savePassword: write(savePassword),
+  revoke(name, _, api) {
+    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.`,
+      html`${btn(`Take ${name} out`, { act: "remove", val: name })}${close(`Keep ${name}`)}`);
+  },
+  remove: write(async (name, _, api) => {
+    await apiPost("/users/revoke", { username: name });
+    api.shut();
+    api.set({ message: `${name} is out.`, selected: api.me.username });
+    await refresh(api);
+  })
+};

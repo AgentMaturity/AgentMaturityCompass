@@ -19,9 +19,11 @@ export function openPersonMenu(me) {
     me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
     ${choice("Look", "amc-look", root.theme ?? "auto", LOOKS)}
     ${choice("Detail", "amc-detail", root.depth ?? "simple", DETAILS)}
+    ${line("person", "Your profile", { to: "./profile" })}
     ${line("people", "People and roles", { to: "./users" })}
-    ${line("sliders", "Workspace settings", { to: "./settings" })}
-    ${line("toolbox", "All tools", { act: "amc-tools" })}
+    ${line("list", "House rules", { to: "./house-rules" })}
+    ${line("sliders", "Preferences", { to: "./settings" })}
+    ${line("toolbox", "All tools", { to: "./toolbox" })}
     ${freeze(me)}
     ${signedIn ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
   { label: "You", look: "menu" });

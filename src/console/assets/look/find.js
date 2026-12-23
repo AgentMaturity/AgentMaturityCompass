@@ -9,11 +9,11 @@ const MOST = 8;
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The pages that have every typed word at the start of one of their own words. A match in the name comes first. */
-export function search(typed, pages) {
+export function search(typed, pages, limit = MOST) {
   const wanted = wordsOf(typed);
   const has = (text) => { const own = wordsOf(text); return wanted.every((word) => own.some((mine) => mine.startsWith(word))); };
   const hits = pages.filter((page) => has(`${page.name} ${page.text ?? ""} ${page.words ?? ""}`));
-  return [...hits.filter((page) => has(page.name)), ...hits.filter((page) => !has(page.name))].slice(0, MOST);
+  return [...hits.filter((page) => has(page.name)), ...hits.filter((page) => !has(page.name))].slice(0, limit);
 }
 
 const row = (page) => html`<a role="option" aria-selected="false" tabindex="-1" id="hit-${page.to.slice(2)}" href="${address(page.to)}">${

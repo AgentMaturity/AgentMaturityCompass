@@ -486,3 +486,16 @@ button {
     grid-row: 2;
   }
 }
+
+/* Preferences can also reduce movement and transparency on this browser. */
+[data-solid] :is(.glass, .pane, .pop-in, .y-badge, .y-find) {
+  background: var(--solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-calm] *, [data-calm] *::before, [data-calm] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

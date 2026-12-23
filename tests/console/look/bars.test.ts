@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
       expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "People and roles", "Workspace settings", "All tools", "Stop every agent", "Sign out"]);
+        "Detail", "Simple", "Pro", "Your profile", "People and roles", "House rules", "Preferences", "All tools", "Stop every agent", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -125,9 +125,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await look.page.keyboard.type("who can sign");
     expect(await box.getByRole("option").first().innerText()).toContain("Users");
     await field.fill("cost");
+    expect(await box.getByRole("option").count()).toBeGreaterThan(0);
+    await field.fill("nomatchword");
     const options = box.getByRole("option");
     expect(await options.count()).toBe(0);
-    expect(await box.innerText()).toContain("No page of AMC has the words “cost”.");
+    expect(await box.innerText()).toContain("No page of AMC has the words “nomatchword”.");
     await field.fill("a");
     expect(await options.count()).toBe(8);
     const marked = async () => [await box.locator("[aria-selected=true]").getAttribute("id"), await field.getAttribute("aria-activedescendant")];
@@ -148,10 +150,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
 
   test("All tools shows every page by section", () => open(async (look) => {
     await press(look, "You and your settings");
-    await press(look, "All tools");
-    const box = look.page.getByRole("dialog", { name: "All tools" });
-    expect(await box.getByRole("option").count()).toBe(sections().flatMap(([, own]) => own).length);
-    expect(await box.getByRole("group").first().getAttribute("aria-label")).toBe("Places");
+    await look.page.getByRole("link", { name: "All tools" }).click();
+    await look.page.waitForURL(/\/console\/toolbox$/);
+    await look.page.locator("#yFind").waitFor();
+    expect(await look.page.locator(".y-all tbody tr").count()).toBe(sections().flatMap(([, own]) => own).length);
+    expect(await look.page.getByRole("group", { name: "Parts" }).getByRole("button").count()).toBeGreaterThan(1);
     await still(look);
     await picture(look.page, "tools-1440-light");
   }, { colorScheme: "light" }));

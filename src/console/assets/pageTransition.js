@@ -4,6 +4,8 @@
 (() => {
   try {
     const root = document.documentElement;
+    if (localStorage.getItem("amc-glass") === "off") root.dataset.solid = "";
+    if (localStorage.getItem("amc-motion") === "off") root.dataset.calm = "";
     const theme = localStorage.getItem("amc-theme");
     if (theme === "light" || theme === "dark") root.dataset.theme = theme;
     if (localStorage.getItem("amc-rail") === "collapsed") root.dataset.rail = "collapsed";
@@ -31,7 +33,7 @@
   };
   themeBar();
   globalThis.amcThemeBar = themeBar;
-  const quiet = () => document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const quiet = () => document.documentElement?.dataset?.calm !== undefined || document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   // A transition that is skipped rejects ready, finished and updateCallbackDone; a hidden page or reduced motion skips it.
   const settle = (transition) => {
     if (!transition) return;
