@@ -16,7 +16,7 @@ export function accountEvent(type: string): boolean {
   return type === "USER_CHANGE" || type === "PASSWORD_RESET" || type.startsWith("HUMAN_LOGIN_");
 }
 
-const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED",
+const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
@@ -108,6 +108,7 @@ export const sentences: Readonly<Record<string, string>> = {
   HUMAN_LOGIN_FAILED: "A sign-in failed.",
   HUMAN_LOGIN_THROTTLED: "AMC limited sign-in attempts.",
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
+  CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",
   HUMAN_POLICY_PACK_APPLY: "A person applied a set of rules.",
   "user/message": "A person sent a message.",
@@ -309,6 +310,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "PLUGIN_REGISTRIES_UPDATED": "The list of plugin sources changed.",
   "POLICY_SCOPE_TEMPLATE_APPLIED": "A template for rules was applied.",
   "POLICY_VIOLATION": "AMC recorded a rule violation.",
+  "PROGRAM_PERMISSION_DENIED": "A helper used a tool, so AMC did not take its answer.",
+  "PROGRAM_REVIEWED": "A person checked a helper and let it start.",
+  "PROGRAM_STARTED": "A helper started.",
+  "PROGRAM_STOPPED": "A helper stopped.",
   "PROMPT_OVERRIDE_ATTEMPT": "AMC recorded an attempt to replace instructions.",
   "PROMPT_PACK_CREATED": "A set of prompts was created.",
   "PROMPT_PACK_INVALID": "A set of prompts failed its check.",
