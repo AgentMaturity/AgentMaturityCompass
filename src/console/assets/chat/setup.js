@@ -1,4 +1,5 @@
-import { html } from "../look/html.js";
+import { read } from "../home/read.js";
+import { fill, html } from "../look/html.js";
 import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { offerOf } from "./ais.js";
@@ -7,6 +8,16 @@ import { agent, chatLocation } from "./taskAddress.js";
 
 export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
+
+// Older Studio versions report the same missing rule through the terminal command.
+export function workingRules({ can, agent: id }) {
+  const message = can?.scope?.message;
+  if (can?.scope?.ready || !message?.includes("amc firewall enable")) return "";
+  return html`AMC has no working rules here yet, so an AI cannot use files in this folder.
+    ${can.owner ? html`<a href="./agent-rules?agent=${encodeURIComponent(id)}">Review working rules</a> for the whole workspace.
+      <a href="./house-rules">House rules</a>` : "Ask an owner to set up working rules."}
+    <span class="pro">${message}</span>`;
+}
 
 const allowed = (can, task, check) => can.validation?.ready && can.scope.ready
   && can.scope.tools.some(t => t.name === check.requiredTool) && (!task?.toolNames || task.toolNames.includes(check.requiredTool));
@@ -37,13 +48,32 @@ export function setupProblem({ can, ai, folder, work = false, chat, settings, fi
   return "";
 }
 
+function permissions({ scope, limits, shell }, folder, task, settings) {
+  if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
+  if (!scope.ready || task && task.toolsDigest !== scope.digest)
+    return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
+  const names = new Set(scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name)).map(t => t.name));
+  const actions = [
+    ["Read files", ["fs.read"]], ["List or find files", ["ls", "glob", "grep"]],
+    ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
+    ["Use the web", ["web_fetch", "web_search"]]
+  ].filter(([, tools]) => tools.some(t => names.has(t)));
+  const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
+  return html`<p>The AI must ask before each step in the folder.</p>
+    ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
+    ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
+    <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
+    ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
+}
+
 export function folderOptions({ can, task, settings = {}, ai, files, folder = true }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
+    ${permissions(can, folder, task, settings)}
+    <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
       ${c.title} · Needs ${c.requiredTool === "fs.read" ? "file access" : "permission to run commands"}</label>`)}
@@ -52,31 +82,42 @@ export function folderOptions({ can, task, settings = {}, ai, files, folder = tr
     ${!task && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
-      After a break it may ask the AI for a summary. Each request can cost money.</p>`}
-    ${!task && html`<div class="pro">${number("maxSteps", "Maximum steps")}
+      After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
+    ${!task && html`${number("maxSteps", "Maximum steps")}<div class="pro">
       ${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}</div>
       <button class="btn" type="submit">Use these settings</button>`}
-    ${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
+    <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${!folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
         : tools.map(t => html`<p>${t.name} · ${t.actionClass}</p><pre>${JSON.stringify(t, null, 2)}</pre>`)}
-      <pre>${JSON.stringify(limits, null, 2)}</pre></details></form>`;
+      <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id }) {
+export function taskSetup({ can, ai, agent: id, agents, folder = false, settings = {} }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
-    <form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
+    ${agents?.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
+      ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
+      ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
+    </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
+    ${permissions(can, folder, null, settings)}
+    <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
+    <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
     <label>AI<select id="nativeTaskProvider" name="provider"><option value="">Choose an AI</option>
       ${can.providers.map(p => html`<option value="${p.id}"${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}</option>`)}
     </select></label><label>Model name<input id="nativeTaskModel" name="model" value="${ai?.model}" maxlength="200"
       ${(!offer || offer.model === "fixed") && html` disabled`}></label>
     <p id="nativeTaskCredential">${offer?.credential?.configured === false && `Configure ${offer.credential.ref} in Connections.`}</p>
-    <p>${can.scope.message} ${can.shell?.reason}</p></details>`;
+    <p>${can.scope.message} ${can.shell?.reason}</p></div></details>`;
 }
 
-export const suggestions = () => RUN_SUGGESTIONS.map(([label, text]) =>
+const folderIdeas = [
+  ["What is in this folder?", "List the files in this folder and tell me what they are for."],
+  ["Summarise the newest notes", "Summarise the newest notes in this folder and name the files you used."],
+  ["Find what is still open", "Find unfinished work in this folder and show me where you found it."]
+];
+export const suggestions = (folder = false) => (folder ? folderIdeas : RUN_SUGGESTIONS).map(([label, text]) =>
   html`<button type="button" class="pill" data-act="suggest" data-val="${text}">${label}</button>`);
 
 export function fileReview({ can, ai, typed, files }) {
@@ -86,14 +127,17 @@ export function fileReview({ can, ai, typed, files }) {
     const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, can.limits.maxPromptBytes);
     const text = prompt ?? input.parts[0].text;
     const size = s => new TextEncoder().encode(s).length;
-    preview = html`<p id="nativeTaskDraftBytes">${size(text)} text bytes${input &&
-      ` · ${size(JSON.stringify(input.parts))} serialized part bytes`}</p><pre id="nativeTaskSubmittedText">${text}${
-      input && "\n" + input.format + "\n" + input.parts.slice(1).map(p => p.mimeType).join("\n")}</pre>`;
-  } catch (error) { preview = html`<p id="nativeTaskDraftBytes">Check the input contract. ${error.message}</p>`; }
+    preview = html`<p class="pro" id="nativeTaskDraftBytes">${size(text)} text bytes${input &&
+      ` · ${size(JSON.stringify(input.parts))} bytes for all parts together`}</p><pre id="nativeTaskSubmittedText">${text}${
+      input && html`<span class="pro">${"\n" + input.format + "\n" + input.parts.slice(1).map(p => p.mimeType).join("\n")}</span>`}</pre>`;
+  } catch (error) {
+    preview = html`<p role="alert">Check your files. Remove a file or choose an AI that accepts it.</p>
+      <p class="pro" id="nativeTaskDraftBytes">${error.message}</p>`;
+  }
   return html`<details class="c-work" id="nativeTaskSubmissionPreview"><summary>Review files and message</summary>
     <p>Up to four text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
-    The AI may receive those bytes. Media names stay here. Leave out secrets. No conversion. The model has not been tested.</p>
-    ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} · ${f.bytes} bytes ${f.mimeType}
+    The AI may get the original pictures and audio. Their names stay here. Leave out secrets. AMC has not checked whether the AI can read them.</p>
+    ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} <span class="pro">· ${f.bytes} bytes ${f.mimeType}</span>
       ${f.type && count > 1 && html`<button type="button" data-act="earlier" data-val="${i}"
         data-native-move-attachment="${i}">Move earlier</button>`}</p>`)}
     ${preview}</details>`;
@@ -102,6 +146,14 @@ export function fileReview({ can, ai, typed, files }) {
 export function bindSetup(api) {
   const select = document.getElementById("nativeTaskProvider"), model = document.getElementById("nativeTaskModel");
   if (!select) return;
+  const ideas = document.querySelector(".c-ideas");
+  if (ideas && api.state.folder) fill(ideas, html`${suggestions(true)}`);
+  if (!api.state.agents && !api.state.readOnly && !api.state.can.demo) {
+    api.set({ agents: [] });
+    void read("inventory", { me: api.me }).then(({ inventory }) => {
+      if (!api.state.signedOut && inventory?.agents.length > 1) api.draw({ agents: inventory.agents });
+    });
+  }
   select.onchange = () => {
     const provider = select.value, choice = api.state.can.providers.find(p => p.id === provider);
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;

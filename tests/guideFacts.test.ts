@@ -38,7 +38,7 @@ const views: [string, string, ...string[]][] = [
   ["home", "Home", "See an agent at work", "Check my agent", "Workspace setup and score"],
   ["chat", "Chat", "What do you need?", "Plan my week"],
   ["a4", "Build an agent", "Choose who approves actions", "Save these approval rules"],
-  ["native-tasks", "Run a task", "What do you need?", "Task settings", "Check setup", "Say hello"],
+  ["native-tasks", "Run a task", "What do you need?", "Task settings", "Check setup", "Choose folder access and limits"],
   ["agent", "My agent", "Run the full score", "All agents"],
   ["integrations", "Connections", "Programs AMC can watch", "Messages to people"],
   ["connect", "Connect something", "What do you want to connect?", "An AI"],
