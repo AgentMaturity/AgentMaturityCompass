@@ -117,6 +117,8 @@ export interface NativeTaskEvent {
   /** Raw source sequence when NativeTaskPoll.page is present; legacy projected-update position otherwise. */
   readonly cursor: number; readonly kind: "user" | "assistant" | "tool" | "tool-update" | "plan";
   readonly recordId?: string;
+  /** Who wrote this answer, and when. A copied answer keeps the AI that wrote it. Absent when the record does not say. */
+  readonly provider?: string; readonly model?: string; readonly at?: number;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;

@@ -4127,6 +4127,15 @@ components:
           type: string
         recordId:
           type: string
+        provider:
+          type: string
+          description: Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy.
+        model:
+          type: string
+        at:
+          type: integer
+          minimum: 0
+          description: When this answer was written.
         toolCallId:
           type: string
         status:

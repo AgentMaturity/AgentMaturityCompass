@@ -1,6 +1,7 @@
 /** A fork snapshots the verified surface; it never replays parent side effects. */
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import type { AnswerWriter } from "./answerWriters.js";
 import { readEventPayload } from "./eventPayload.js";
 import { historyRefuse } from "./sessionHistoryReader.js";
 import type { SessionService, SessionEventRef } from "./sessionService.js";
@@ -135,7 +136,8 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
   return parts;
 }
 
-export function copyForkConversation(session: SessionService, parts: readonly ForkPart[]): void {
+/** `writers`: who wrote the answers of the old chat. The new chat has another AI, so its record names them again. */
+export function copyForkConversation(session: SessionService, parts: readonly ForkPart[], writers: ReadonlyMap<string, AnswerWriter>): void {
   for (const part of parts) {
     const copied = part.copy(session);
     if (copied.payloadSha256 !== part.source.payload_sha256) {
@@ -143,7 +145,7 @@ export function copyForkConversation(session: SessionService, parts: readonly Fo
     }
     const forkSource = { sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
       turn: extractEnvelope(part.source.meta_json)!.turn };
-    session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ copiedEventId: copied.eventId, forkSource }),
-      meta: { copiedEventId: copied.eventId, forkSource } });
+    const writer = writers.get(part.source.id), facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }) };
+    session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(facts), meta: facts });
   }
 }

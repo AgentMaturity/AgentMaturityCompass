@@ -54,6 +54,7 @@ import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "./s
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
 import { prepareForkWords, type ForkWords } from "./forkWords.js";
+import { answerWriters } from "./answerWriters.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
@@ -430,7 +431,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         const closed = closedTools(workspace, carried);
         // Even a lineage-only fork or rewind cannot give a web chat new tools.
         const web = !closed.includes("amc:web-only") && closedTools(workspace, all, carried.length === 0).includes("amc:web-only");
-        return { parent, parts, tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
+        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(
@@ -450,7 +451,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       const row = closedToolsRow(prepared.parent.sessionId, opening.sessionId, prepared.closed);
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
     }
-    copyForkConversation(redactingSessionFor(service), prepared.parts);
+    copyForkConversation(redactingSessionFor(service), prepared.parts, prepared.writers);
     if (params.handoffNote !== undefined) {
       if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
       recordHandoffNote(redactingSessionFor(service), params.handoffNote, prepared.parent.sessionId);

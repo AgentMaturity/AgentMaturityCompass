@@ -28,6 +28,14 @@ async function numbers(id: string): Promise<(number | undefined)[]> {
 /** What the page shows of a chat. */
 const shown = async (id: string): Promise<string[]> => (await f.poll(id)).events.map(event => `${event.kind}: ${event.text}`);
 
+/** Who wrote each answer, and when, in both ways to read a chat. */
+async function writers(id: string): Promise<{ provider?: string; model?: string; at?: number }[]> {
+  const [all, page] = [await f.poll(id), (await f.request(`${f.taskPath(id)}&limit=256`)).body.data as NativeTaskPoll]
+    .map(({ events }) => events.filter(event => event.kind === "assistant").map(({ provider, model, at }) => ({ provider, model, at })));
+  expect(page).toEqual(all);
+  return all!;
+}
+
 async function say(id: string, expectedRevision: number, prompt: string, answer?: string): Promise<ModelRequest | undefined> {
   const asked = answer === undefined ? undefined : model.next();
   const sent = await f.request(f.taskPath(id, "turn"), { body: { clientRequestId: randomUUID(), expectedRevision, prompt } });
@@ -54,16 +62,21 @@ async function goOn(id: string, expectedRevision: number, more: object): Promise
 
 describe("a chat goes on", () => {
   test("with another AI, which reads the conversation so far, and then with the first one again", async () => {
-    const old = await chat("How do I water tomatoes?", "And in winter?"), words = await shown(old);
+    const old = await chat("How do I water tomatoes?", "And in winter?"), words = await shown(old), first = await writers(old);
+    expect(first).toEqual([1, 2].map(() => ({ provider: "stub", model: expect.any(String), at: expect.any(Number) })));
     expect(words.map(line => line.split(":")[0])).toEqual(["user", "assistant", "user", "assistant"]);
     const next = await goOn(old, 2, lmStudio);
     expect(next).toMatchObject({ ...lmStudio, title: "How do I water tomatoes?", tools: "none" });
     expect(await shown(next.taskId)).toEqual(words);
+    expect(await writers(next.taskId)).toEqual(first);
     const request = await say(next.taskId, 1, "Go on, please.", "Water less in winter.");
+    const both = await writers(next.taskId);
+    expect(both).toEqual([...first, { ...lmStudio, at: expect.any(Number) }]);
     expect(heard(request!)).toEqual([...words, "user: Go on, please."]);
     const back = await goOn(next.taskId, 2, { provider: "stub" });
     expect(back).toMatchObject({ provider: "stub", model: null });
     expect((await shown(back.taskId)).slice(-2)).toEqual(["user: Go on, please.", "assistant: Water less in winter."]);
+    expect(await writers(back.taskId)).toEqual(both);
     await say(back.taskId, 1, "Thank you.");
 
     // The record of each new chat names the one before it, and all three check out.

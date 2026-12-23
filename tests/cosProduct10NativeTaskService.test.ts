@@ -76,7 +76,7 @@ beforeEach(() => {
   const { requestReports: _reports, issues, ...usage } = projectNativeRunUsage([], "p10-synthetic-session");
   current = { plans: [], usage: { ...usage, issueCount: issues.length }, history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64), eventCount: 1,
       message: "Synthetic unit-test projection, not evidence acceptance" }, storeHeadEventHash: "a".repeat(64),
-    validation: { status: "not-requested", turn: null, configSha256: null, checks: [] }, validationOutputs: [], events: [], messages: new Map(),
+    validation: { status: "not-requested", turn: null, configSha256: null, checks: [] }, validationOutputs: [], events: [], messages: new Map(), writers: new Map(),
     nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, endingTurn: null, lastCheck: undefined, closed: false, approvals: [], approvalError: null };
   vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => current);
   vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => {
