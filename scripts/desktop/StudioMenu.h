@@ -47,7 +47,7 @@
   [alert addButtonWithTitle:@"Stop every agent"];
   if ([alert runModal] != NSAlertSecondButtonReturn || epoch != self.workspaceEpoch) return;
   NSString *value = [reason.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-  if (!value.length || value.length > 500) {
+  if (!value.length || value.length > 500 || [value rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) {
     [self tell:@"Give a reason" detail:@"Use one line of up to 500 characters. Leave out passwords and keys."];
     return;
   }
@@ -92,7 +92,7 @@
   NSString *summary = !working ? @"AMC could not check what is running" : working.integerValue == 0 ?
     @"No agent is working" : working.integerValue == 1 ? @"1 agent is working" :
     [NSString stringWithFormat:@"%@ agents are working",working];
-  if (stopped) summary = @"Everything is stopped";
+  if (stopped) summary = [@"Everything is stopped · " stringByAppendingString:summary];
   if (!ready) summary = [self.mode isEqual:@"demo"] ? @"Demo workspace" : self.heading.stringValue;
   [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
   self.stopLabel.hidden = !stopped;

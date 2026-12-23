@@ -15,6 +15,19 @@ int main(void) {
     assert(!AMCBrowserLink([NSURL URLWithString:@"file:///anything"]));
     assert(!AMCBrowserLink([NSURL URLWithString:@"https://example.com/#owner=redacted"]));
     assert(AMCBrowserLink([NSURL URLWithString:@"https://example.com/"]));
+    for (NSString *link in @[@"https://example.com/#page&start=test", @"https://example.com/?owner=test",
+                             @"https://example.com/#%73tart=test", @"https://user@example.com/"])
+      assert(!AMCBrowserLink([NSURL URLWithString:link]));
+    assert(AMCAskBeforeQuit(1, nil));
+    assert(AMCAskBeforeQuit(1, @1));
+    assert(AMCAskBeforeQuit(0, @0));
+    assert(!AMCAskBeforeQuit(1, @0));
+    assert(!AMCAskBeforeQuit(2, nil));
+    assert(AMCFollowLink(YES, YES, @"GET", NO));
+    assert(!AMCFollowLink(NO, YES, @"GET", NO));
+    assert(!AMCFollowLink(YES, NO, @"GET", NO));
+    assert(!AMCFollowLink(YES, YES, @"POST", NO));
+    assert(!AMCFollowLink(YES, YES, @"GET", YES));
     NSString *base = @"http://127.0.0.1:46523/console/";
     NSString *link = [base stringByAppendingFormat:@"chat#start=%@", [@"x" stringByPaddingToLength:32 withString:@"a" startingAtIndex:0]];
     NSURL *root = AMCStartBase(link);

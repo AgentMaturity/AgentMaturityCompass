@@ -18,7 +18,7 @@ async function run(data, stop = null, actual = origin) {
       calls.push({url,...options});
       const name = url.split("/").pop();
       return {ok:true,status:options.method === "POST" ? 201 : 200,
-        json:async () => name === "me" ? data.me ?? {roles:["OWNER"],nativeCsrfToken:"present"} : {ok:true,data:data[name]}};
+        json:async () => name === "me" ? data.me ?? {username:"owner",roles:["OWNER"],nativeCsrfToken:"present"} : {ok:true,data:data[name]}};
     }
   });
   return {calls,result};
@@ -53,11 +53,27 @@ test("stop uses one owner request, never follows redirects and never crosses ori
   assert.equal((await run({}, "Stop", "https://example.com")).calls.length,0);
 });
 test("a limited chat never asks for owner data or posts a stop",async () => {
-  const limited = {me:{thisComputer:true}};
+  const limited = {me:{thisComputer:true,roles:["OPERATOR"],username:"this-computer"}};
   const poll = await run(limited);
   assert.equal(poll.result,null);
   assert.equal(poll.calls.length,1);
   const stop = await run(limited,"Check the records");
   assert.equal(stop.result,403);
   assert.equal(stop.calls.length,1);
+});
+test("a stop requires an owner role list and a session proof",async () => {
+  for (const me of [{roles:["OPERATOR"],nativeCsrfToken:"present"},{roles:["OWNER"]},{roles:["OWNER"],nativeCsrfToken:""},
+      {roles:"OWNER",nativeCsrfToken:"present"},{roles:["OWNER"],nativeCsrfToken:true}]) {
+    const {calls,result} = await run({me},"Check the records");
+    assert.equal(calls.length,1);
+    assert.equal(result,403);
+  }
+});
+test("only the current person's complete report supplies a badge",async () => {
+  for (const patch of [{person:{username:"someone-else"}},{items:[{you:"unknown"}]},
+      {items:[{you:"unexpected"}]},{items:[{you:"decide",expiresTs:"later"}]}]) {
+    const {result} = await run({waiting:{...waiting,...patch}});
+    assert.equal(result.count,null);
+    assert.equal(result.rows.length,0);
+  }
 });

@@ -409,3 +409,15 @@ test.skipIf(process.platform === "win32")("Linux shows the check, start and actu
   expect(opened.stdout).toContain("Starting AMC\nChecking AMC on this computer\nStarting the record book\nAMC is running.\nOpen  " + url);
   expect(readFileSync(join(b.dir,"opened"),"utf8")).toBe(url);
 });
+
+test.skipIf(process.platform === "win32")("Linux refuses a line break before writing the menu entry", () => {
+  const b = box("linux");
+  const app = join(b.dir,"雪\nFolder");
+  mkdirSync(app);
+  const wrapper = join(app,"amc-studio.sh");
+  writeFileSync(wrapper,desktopFile("amc-studio-linux.sh",{}));
+  const result = spawnSync("/bin/sh",[wrapper,"--add-to-menu"],{env:{HOME:b.dir,PATH:"/usr/bin:/bin"},encoding:"utf8"});
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/folder/i);
+  expect(existsSync(join(b.dir,".local","share","icons"))).toBe(false);
+});

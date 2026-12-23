@@ -7,9 +7,9 @@ async function desktopMenu(origin, reason) {
   const me = await fetch("/auth/me", options);
   if (!me.ok) return reason === null ? null : me.status;
   const person = await me.json();
-  if (person.thisComputer) return reason === null ? null : 403;
+  if (!person || person.thisComputer || !Array.isArray(person.roles)) return reason === null ? null : 403;
   if (reason !== null) {
-    if (!person.roles?.includes("OWNER") || !person.nativeCsrfToken) return 403;
+    if (!person.roles.includes("OWNER") || typeof person.nativeCsrfToken !== "string" || !person.nativeCsrfToken) return 403;
     const response = await fetch("/api/v1/runtime/kill-switch", {...options, method:"POST",
       headers:{"content-type":"application/json", "x-amc-native-intent":"task-workspace-v1",
         "x-amc-native-csrf":person.nativeCsrfToken},
@@ -29,9 +29,12 @@ async function desktopMenu(origin, reason) {
       typeof k.signature === "string" && !!k.signature && k.signature !== "unsigned");
   const result = {count:null,rows:[],working:null,stopped:!!globalStop};
   if (globalStop && typeof globalStop.reason === "string") result.reason = globalStop.reason.slice(0,500);
-  if (waiting?.person?.username && !waiting.truncated && Array.isArray(waiting.items) &&
+  if (typeof person.username === "string" && person.username && waiting?.person?.username === person.username &&
+      !waiting.truncated && Array.isArray(waiting.items) &&
       ["approvals","projects","memory","evidence"].every(k => ["ok","off","not_allowed"].includes(waiting.sources?.[k])) &&
-      waiting.items.every(i => typeof i?.you === "string" && (i.expiresTs == null || i.expiresTs > Date.now()))) {
+      waiting.items.every(i => ["decide","only_no","decided","no_role","terminal","blocked"].includes(i?.you) &&
+        (i.stopped === undefined || typeof i.stopped === "boolean") &&
+        (i.expiresTs == null || (Number.isSafeInteger(i.expiresTs) && i.expiresTs > Date.now())))) {
     const pending = waiting.items.filter(i => i.you === "decide" && !i.stopped);
     result.count = pending.length;
     result.rows = pending.slice(0,5).map(i => {
@@ -45,8 +48,8 @@ async function desktopMenu(origin, reason) {
     });
   }
   if (now?.complete === true && now.unknownEnds === 0 && Array.isArray(now.tasks) && Array.isArray(now.actions) &&
-      now.tasks.every(t => t?.agentId && (["idle","released"].includes(t.state) || (t.state === "running" && t.alive === true))) &&
-      now.actions.every(a => a?.agentId && a.state === "started")) {
+      now.tasks.every(t => typeof t?.agentId === "string" && t.agentId && (["idle","released"].includes(t.state) || (t.state === "running" && t.alive === true))) &&
+      now.actions.every(a => typeof a?.agentId === "string" && a.agentId && a.state === "started")) {
     const running = now.tasks.filter(t => t.state === "running");
     result.working = new Set([...running,...now.actions].map(row => row.agentId)).size;
   }

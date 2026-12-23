@@ -5,6 +5,9 @@
 # Built and unit-tested on macOS only; not yet run on a Linux desktop (docs/DESKTOP_PACKAGES.md).
 set -eu
 
+case "$0${HOME:-}${XDG_DATA_HOME:-}" in
+  *[[:cntrl:]]*) echo "Choose a folder without line breaks or control characters." >&2; exit 1 ;;
+esac
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
   echo "AMC could not find your home folder. Sign in to this computer again."
@@ -91,7 +94,7 @@ if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] || [ "$URL" != "http://127.0.0.1:$
 fi
 echo "AMC is running."
 echo "Open  $URL"
-echo "AMC keeps running after you close this window. To stop it: sh \"$HERE/amc-studio.sh\" --stop"
+echo "AMC keeps running after you close this window. To stop it, open a terminal in the app folder and run sh ./amc-studio.sh --stop"
 if command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$URL" >/dev/null 2>&1 || echo "Open that address in your browser."
 else

@@ -51,6 +51,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (assign) BOOL createNewWorkspace;
 @property (copy) NSString *recorder;
 @property (assign) BOOL startedStudio;
+@property (copy) NSString *startedInstance;
 @property (assign) BOOL retryStop;
 @property (assign) BOOL terminating;
 @property (assign) BOOL terminateReplied;
@@ -83,7 +84,9 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [NSApp activateIgnoringOtherApps:YES];
   [self showProgress:@"Checking AMC on this computer"];
   NSMutableDictionary<NSString *, NSString *> *info = [NSMutableDictionary dictionary];
+  self.busy = YES;
   [self runLauncher:@"info" onLine:^(NSString *key, NSString *value) { info[key] = value; } done:^(int status) {
+    self.busy = NO;
     if (status != 0) {
       [self showProblem:info[@"AMC_ERROR"] ?: @"AMC could not check this app. Open an intact copy." action:@"Retry"];
       return;
@@ -94,8 +97,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }];
 }
 
-// ---- Launcher -------------------------------------------------------------------------------------------------------
-
 - (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *key, NSString *value))onLine done:(void (^)(int status))done {
   NSString *script = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"launch-studio.sh"];
   NSMutableDictionary<NSString *, NSString *> *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
@@ -105,6 +106,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     @"USER": NSUserName(), @"TMPDIR": NSTemporaryDirectory(), @"LANG": @"en_US.UTF-8"} mutableCopy];
   if (self.createNewWorkspace && [mode isEqualToString:@"workspace"]) env[@"AMC_PREVIEW_NEW_WORKSPACE"] = @"1";
 #endif
+  env[@"AMC_TRACK_INSTANCE"] = @"1";
+  [env removeObjectForKey:@"AMC_STOP_INSTANCE"];
+  if (self.terminating && [mode isEqual:@"stop"] && self.startedInstance)
+    env[@"AMC_STOP_INSTANCE"] = self.startedInstance;
   if ([[[NSBundle mainBundle] bundleIdentifier] hasSuffix:@".dev"] && env[@"AMC_STUDIO_SUPPORT_DIR"] == nil) {
     env[@"AMC_STUDIO_SUPPORT_DIR"] = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Agent Maturity Compass Dev"];
   }
@@ -126,12 +131,16 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       task.environment = env;
       task.standardInput = [NSFileHandle fileHandleWithNullDevice];
       task.standardOutput = pipe;
-      NSError *error = nil;
       BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"];
-      if (starts) self.launcherTask = task;
-      if (![task launchAndReturnError:&error]) {
+      __block BOOL launched = NO;
+      dispatch_sync(dispatch_get_main_queue(), ^{
+        if (starts && self.terminating) return;
+        launched = [task launchAndReturnError:nil];
+        if (starts && launched) self.launcherTask = task;
+      });
+      if (!launched) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          onLine(@"AMC_ERROR", [NSString stringWithFormat:@"Could not run the AMC launcher: %@", error.localizedDescription]);
+          onLine(@"AMC_ERROR", @"Could not run the AMC launcher.");
           done(1);
         });
         return;
@@ -147,8 +156,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       }
       [task waitUntilExit];
       int status = task.terminationStatus;
-      if (starts && self.launcherTask == task) self.launcherTask = nil;
-      dispatch_async(dispatch_get_main_queue(), ^{ done(status); });
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.launcherTask == task) self.launcherTask = nil;
+        done(status);
+      });
     }
   });
 }
@@ -167,15 +178,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }
 }
 
-// ---- Starting, switching and stopping --------------------------------------------------------------------------------
-
 - (void)showFirstRun {
   self.createNewWorkspace = !self.setupDone;
   [self start:@"workspace"];
 }
 
 - (void)keepMyWork:(id)sender {
-  if (self.accountItem.hidden || self.busy || self.window.attachedSheet || ![self.mode isEqual:@"workspace"] ||
+  if (self.terminating || self.accountItem.hidden || self.busy || self.window.attachedSheet || ![self.mode isEqual:@"workspace"] ||
       ![self isConsoleURL:self.webView.URL] || !self.overlay.hidden) return;
   NSUInteger epoch = self.workspaceEpoch;
   NSAlert *alert = [NSAlert new];
@@ -189,7 +198,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)start:(NSString *)mode {
-  if (self.busy) return;
+  if (self.busy || self.terminating) return;
   self.busy = YES;
   self.retryStop = NO;
   self.mode = [mode isEqual:@"account"] ? @"workspace" : mode;
@@ -200,13 +209,18 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     if ([key isEqualToString:@"AMC_STATUS"]) [self showProgress:value];
     else out[key] = value;
   } done:^(int status) {
-    self.busy = NO;
-    if ([out[@"AMC_STARTED"] isEqualToString:@"1"]) self.startedStudio = YES;
+    if (self.terminating) return;
+    if (out[@"AMC_STARTED"]) {
+      NSString *instance = out[@"AMC_INSTANCE"] ? [self.mode stringByAppendingFormat:@":%@",out[@"AMC_INSTANCE"]] : nil;
+      self.startedStudio = instance && ([out[@"AMC_STARTED"] isEqual:@"1"] || [instance isEqual:self.startedInstance]);
+      self.startedInstance = self.startedStudio ? instance : nil;
+    }
     NSString *address = out[@"AMC_STUDIO_URL"];
     NSURL *chat = [mode isEqual:@"workspace"] ? AMCStartBase(address) : nil;
     NSURL *url = chat ?: [self consoleURL:address];
     if (chat && out[@"AMC_SESSION"]) url = nil;
     if (status != 0 || url == nil) {
+      self.busy = NO;
       [self showProblem:out[@"AMC_ERROR"] ?: [NSString stringWithFormat:@"AMC could not start. Details are in %@.", [self logPath]] action:@"Retry"];
       return;
     }
@@ -229,8 +243,9 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
           NSString *page = pairing ? @"login?next=home" : @"";
           NSURL *startURL = page.length ? [NSURL URLWithString:page relativeToURL:url].absoluteURL : url;
           if (chat) startURL = [NSURL URLWithString:address];
+          weakSelf.busy = NO;
+          if (weakSelf.terminating) return;
           [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:startURL]];
-          if (out[@"AMC_NOTICE"].length > 0) [weakSelf showNotice:out[@"AMC_NOTICE"]];
         }];
       }];
     }];
@@ -251,7 +266,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)switchWorkspace:(id)sender {
-  if (self.busy) return;
+  if (self.busy || self.terminating) return;
   if ([self.mode isEqualToString:@"demo"] || self.mode == nil) {
     [self showFirstRun];
   } else {
@@ -260,7 +275,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)stopStudio:(id)sender {
-  if (self.busy) return;
+  if (self.busy || self.terminating) return;
   self.busy = YES;
   [self showProgress:@"Stopping the local server"];
   __block NSString *failure = nil;
@@ -270,7 +285,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     self.busy = NO;
     self.studioURL = nil;
     self.retryStop = status != 0;
-    if (!self.retryStop) self.startedStudio = NO;
+    if (!self.retryStop) { self.startedStudio = NO; self.startedInstance = nil; }
     [self.webView loadHTMLString:@"" baseURL:nil];
     [self forgetSessionCookieThen:^{}];
     NSString *message = status == 0
@@ -280,7 +295,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }];
 }
 
-// ---- Web data ------------------------------------------------------------------------------------------------------
 
 // A new AMC version: service workers and caches from the old one would serve old scripts under the new pages, so they go
 // before the first load. Cookies and local storage stay.
@@ -305,7 +319,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [self.webView.configuration.websiteDataStore.httpCookieStore setCookie:cookie completionHandler:next];
 }
 
-// ---- Navigation: the console stays in the window, every other site opens in the default browser -----------------------
 
 // Cookies are not scoped to a port, so the owner session would go to any other program listening on this Mac's
 // loopback. Only the exact origin the launcher printed is the console; another 127.0.0.1 port opens outside the app.
@@ -366,25 +379,35 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
   NSURL *url = action.request.URL;
+  BOOL source = webView == self.webView && action.sourceFrame.isMainFrame &&
+    [self isConsoleURL:action.sourceFrame.request.URL] && [self isConsoleURL:webView.URL];
+  BOOL link = AMCFollowLink(source, action.navigationType == WKNavigationTypeLinkActivated,
+                            action.request.HTTPMethod, action.shouldPerformDownload);
   if (AMCAccountLink(url, [NSURL URLWithString:self.studioURL ?: @""])) {
-    BOOL allowed = webView == self.webView && action.sourceFrame.isMainFrame && action.targetFrame.isMainFrame &&
-      [self isConsoleURL:action.sourceFrame.request.URL] && action.navigationType == WKNavigationTypeLinkActivated &&
-      [action.request.HTTPMethod isEqual:@"GET"] && !action.shouldPerformDownload;
     decisionHandler(WKNavigationActionPolicyCancel);
-    if (allowed) [self keepMyWork:nil];
+    if (link && action.targetFrame.isMainFrame) [self keepMyWork:nil];
     return;
   }
   if (action.shouldPerformDownload) {
-    BOOL accepted = action.sourceFrame.isMainFrame && [self isConsoleURL:webView.URL] && [self isEvidenceURL:url];
+    BOOL accepted = source && [self isEvidenceURL:url] && [action.request.HTTPMethod isEqual:@"GET"];
     decisionHandler(accepted ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyCancel);
     return;
   }
-  if ([self isConsoleURL:url] || [url.absoluteString isEqual:@"about:blank"]) {
+  BOOL local = [self isConsoleURL:url];
+  if (action.targetFrame && (local || [url.absoluteString isEqual:@"about:blank"])) {
     decisionHandler(WKNavigationActionPolicyAllow);
     return;
   }
-  if ((action.targetFrame.isMainFrame || !action.targetFrame) && action.navigationType == WKNavigationTypeLinkActivated) [self openOutside:url];
   decisionHandler(WKNavigationActionPolicyCancel);
+  if (!link || (action.targetFrame && !action.targetFrame.isMainFrame)) return;
+  if (local) [webView loadRequest:action.request];
+  else [self openOutside:url];
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+  NSURL *url = response.response.URL;
+  BOOL local = [self isConsoleURL:url] || [url.absoluteString isEqual:@"about:blank"];
+  decide(webView == self.webView && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
 // Saving is always a user choice. Only a local Studio export or AMC's offline checker can prompt for a destination.
@@ -392,7 +415,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if ([url.scheme isEqualToString:@"blob"]) {
     return [self isConsoleURL:[NSURL URLWithString:[url.absoluteString substringFromIndex:5]]];
   }
-  return [self isConsoleURL:url] && [url.path isEqualToString:@"/console/assets/check-evidence.html"];
+  return [self isConsoleURL:url] && !url.query && !url.fragment && [url.path isEqualToString:@"/console/assets/check-evidence.html"];
 }
 
 - (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
@@ -429,12 +452,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (error.code != NSURLErrorCancelled) [self tell:@"Could not save the file" detail:@"Try again in a folder where you can save new files."];
 }
 
-- (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
-  if ([self isConsoleURL:action.request.URL]) [webView loadRequest:action.request];
-  else [self openOutside:action.request.URL];
-  return nil;
-}
-
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
   [self clearStatus];
 }
@@ -462,9 +479,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [self showProblem:@"AMC could not open this page. Try again." action:@"Retry"];
 }
 
-// ---- Menu actions --------------------------------------------------------------------------------------------------
-
 - (void)reload:(id)sender {
+  if (self.busy || self.terminating) return;
   if (self.studioURL == nil) [self retry:sender];
   else if (self.webView.URL != nil && [self isConsoleURL:self.webView.URL]) [self.webView reload];
   else [self.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:self.studioURL]]];
@@ -515,8 +531,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   return self.info[@"AMC_WORKSPACE_DIR"] ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Agent Maturity Compass/workspace"];
 }
 
-// ---- Quitting: offer to stop Studio, and stop it by default when this app started it --------------------------------
-
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
   return NO;
 }
@@ -527,7 +541,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-  if (self.terminating) return NSTerminateNow;
+  if (self.terminating) return NSTerminateLater;
   NSTask *starting = self.launcherTask;
   if (starting != nil && starting.isRunning) {
     // Quitting during a start: on SIGTERM the launcher stops what it began (npm and its children, a Studio it was
@@ -542,29 +556,30 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self replyTerminate]; });
     return NSTerminateLater;
   }
-  if (self.studioURL == nil && !self.startedStudio && !self.retryStop) return NSTerminateNow;
+  if (!self.startedStudio || !self.startedInstance) return NSTerminateNow;
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   NSInteger choice = [defaults integerForKey:AMCQuitChoiceKey];
-  if (choice == 0 || self.working.integerValue > 0) {
+  if (AMCAskBeforeQuit(choice, self.working)) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Stop AMC when you quit?";
-    alert.informativeText = self.startedStudio
-      ? @"This app started AMC. Stopping it closes the local console and frees its ports. Your records stay on this Mac."
-      : @"AMC was already running when this app opened. Stopping it closes the local console. Your records stay on this Mac.";
+    alert.informativeText = self.working == nil
+      ? @"AMC could not check what is running. Stopping the local server may interrupt work."
+      : @"Stopping the local server may interrupt work. Your records stay on this Mac.";
     if (self.working.integerValue > 0) {
       NSString *activity = self.working.integerValue == 1 ? @"1 agent is working." :
         [NSString stringWithFormat:@"%@ agents are working.", self.working];
       alert.informativeText = [NSString stringWithFormat:@"%@ %@", activity, alert.informativeText];
     }
     NSString *stop = @"Stop AMC and Quit", *keep = @"Keep It Running and Quit";
-    [alert addButtonWithTitle:self.startedStudio ? stop : keep];
-    [alert addButtonWithTitle:self.startedStudio ? keep : stop];
+    BOOL keepFirst = !self.working || self.working.integerValue > 0;
+    [alert addButtonWithTitle:keepFirst ? keep : stop];
+    [alert addButtonWithTitle:keepFirst ? stop : keep];
     [alert addButtonWithTitle:@"Cancel"];
     alert.showsSuppressionButton = YES;
     alert.suppressionButton.title = @"Do not ask again";
     NSModalResponse response = [alert runModal];
     if (response == NSAlertThirdButtonReturn) return NSTerminateCancel;
-    BOOL stopChosen = (response == NSAlertFirstButtonReturn) == self.startedStudio;
+    BOOL stopChosen = response == (keepFirst ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn);
     choice = stopChosen ? 1 : 2;
     if (alert.suppressionButton.state == NSControlStateValueOn) [defaults setInteger:choice forKey:AMCQuitChoiceKey];
   }
@@ -572,7 +587,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   self.terminating = YES;
   [self showProgress:@"Stopping the local server"];
   [self runLauncher:@"stop" onLine:^(NSString *key, NSString *value) {} done:^(int status) {
-    [self replyTerminate];
+    if (status == 0) { [self replyTerminate]; return; }
+    self.terminating = NO;
+    self.startedInstance = nil;
+    self.startedStudio = NO;
+    [NSApp replyToApplicationShouldTerminate:NO];
+    [self openAMC:nil];
+    [self showProblem:@"AMC could not confirm the stop. Check the running copy before trying again." action:@"Retry"];
   }];
   return NSTerminateLater;
 }
@@ -582,8 +603,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   self.terminateReplied = YES;
   [NSApp replyToApplicationShouldTerminate:YES];
 }
-
-// ---- Window, progress and problems ----------------------------------------------------------------------------------
 
 - (void)buildWindow {
   NSSize visible = NSScreen.mainScreen.visibleFrame.size;
@@ -607,7 +626,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
   // Choose a text worksheet in this window. The download policy still checks every file independently.
   configuration.applicationNameForUserAgent = @"AMCStudio/1";
-  configuration.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+  configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
   self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
   [self.webView setNavigationDelegate:self];
   [self.webView setUIDelegate:self];
@@ -686,15 +705,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   } else [self retry:button];
 }
 
-// Something the launcher changed that the person should know about (AMC_NOTICE), shown over the console once.
-- (void)showNotice:(NSString *)text {
-  NSAlert *alert = [[NSAlert alloc] init];
-  alert.messageText = @"AMC changed your console password";
-  alert.informativeText = text;
-  [alert addButtonWithTitle:@"OK"];
-  [alert beginSheetModalForWindow:self.window completionHandler:nil];
-}
-
 - (void)showProblem:(NSString *)text action:(NSString *)actionTitle {
   self.window.backgroundColor = AMCGround();
   self.overlay.hidden = NO;
@@ -710,8 +720,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [self clearStatus];
   if (self.statusLabel) NSAccessibilityPostNotification(self.statusLabel, NSAccessibilityValueChangedNotification);
 }
-
-// ---- Menu bar ------------------------------------------------------------------------------------------------------
 
 - (NSMenuItem *)addItem:(NSString *)title action:(SEL)action key:(NSString *)key to:(NSMenu *)menu {
   NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:key];

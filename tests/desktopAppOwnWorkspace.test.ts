@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -57,6 +57,12 @@ function sandbox() {
 echo "security $*" >>"${calls}"
 if [ "$1" = -i ]; then
   read -r cmd u a account s service w secret
+  if [ "$u" = "-a" ]; then
+    secret=$w
+    service=$s
+    account=$a
+    [ ! -f "${keychain}/$service.$account" ] || exit 45
+  fi
   printf '%s' "$secret" > "${keychain}/$service.$account"
   exit 0
 fi
@@ -69,7 +75,9 @@ cp "${stubs}/amc-stub" "$3/node_modules/.bin/amc"
 `, { mode: 0o755 });
   // amc up writes the state Studio writes, with the console port; user init records the password it read from its file.
   writeFileSync(join(stubs, "amc-stub"), `#!/bin/sh
-echo "amc $* vault=\${AMC_VAULT_PASSPHRASE:-unset}" >>"${calls}"
+vault=unset
+[ -z "$AMC_VAULT_PASSPHRASE" ] || vault=set
+echo "amc $* vault=$vault" >>"${calls}"
 if [ "$1" = up ]; then mkdir -p .amc/studio; printf '{"pid":1,"apiPort":%s}' "$CONSOLE_PORT" > .amc/studio/state.json; fi
 if [ "$1 $2" = "user init" ]; then printf '%s' "$(cat "$6")" > "${dir}/user-init-password"; mkdir -p .amc; echo users > .amc/users.yaml; fi
 if [ "$1 $2" = "user password" ]; then printf '%s' "$(cat "$5")" > "${dir}/server-password"; fi
@@ -143,7 +151,7 @@ test.skipIf(process.platform === "win32")("first launch opens a limited chat and
   expect(calls.includes(code!)).toBe(false);
   expect(readFileSync(join(box.support, "Logs", "studio-launcher.log"), "utf8").includes(code!)).toBe(false);
   // amc up got the new passphrase in its environment; the owner account was made for this OS user, from stdin.
-  expect(calls).toContain(`amc up --no-open vault=${vault}`);
+  expect(calls).toContain("amc up --no-open vault=set");
   expect(calls).toMatch(/amc user init --username [A-Za-z0-9._-]+ --password-file \/dev\/stdin vault=/);
   // No secret reached a process argument, the launcher log or a file in the support folder.
   const argv = calls.split("\n").filter((line) => line.startsWith("security"));
@@ -239,4 +247,89 @@ test("the app keeps the owner session to the console's own port and drops it on 
   expect(isConsole).toContain("studio != nil");
   expect(source).toContain("- (void)forgetSessionCookieThen:");
   expect(source.match(/forgetSessionCookieThen:\^/g)?.length).toBeGreaterThanOrEqual(2);
+});
+
+test.skipIf(process.platform === "win32")("the launcher keeps paths and the local account on one line", async () => {
+  const box = sandbox();
+  const support = join(box.dir, "Test '雪' \"office\"");
+  expect((await box.run("info", { AMC_STUDIO_SUPPORT_DIR: support })).lines).toContain("AMC_WORKSPACE_DIR=" + join(support,"workspace"));
+  const invalid = await box.run("info", { AMC_STUDIO_SUPPORT_DIR: support + "\nAMC_STATUS=other" });
+  expect(invalid.status).toBe(1);
+  expect(invalid.lines.length).toBe(1);
+  mkdirSync(box.support);
+  writeFileSync(join(box.support, "console-user"), "local\nAMC_STATUS=other\n");
+  const info = await box.run("info");
+  expect(info.status).toBe(1);
+  expect(info.lines.includes("AMC_STATUS=other")).toBe(false);
+});
+
+test.skipIf(process.platform === "win32")("the launcher leaves linked state and log destinations untouched", async () => {
+  const box = sandbox();
+  const target = join(box.dir, "other");
+  writeFileSync(target, "unchanged");
+  mkdirSync(join(box.support,"Logs"), {recursive:true});
+  symlinkSync(target, join(box.support,"Logs","studio-launcher.log"));
+  expect((await box.run("info")).status).toBe(1);
+  expect(readFileSync(target,"utf8")).toBe("unchanged");
+  const other = sandbox();
+  const studio = join(other.support,"workspace",".amc","studio");
+  mkdirSync(studio, {recursive:true});
+  symlinkSync(target, join(studio,"state.json"));
+  expect((await other.run("stop")).status).toBe(1);
+  expect(existsSync(join(studio,"state.json"))).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("a second launch waits outside setup and a stale launch lock permits restart", async () => {
+  const box = sandbox();
+  const stub = join(box.dir, "stubs", "npm");
+  writeFileSync(stub, '#!/bin/sh\ntouch "$HOME.ready"\nsleep 1\nexit 1\n');
+  const first = box.run("workspace");
+  for (let i=0; i<100 && !existsSync(join(box.dir,"home.ready")); i++) await new Promise(done => setTimeout(done,20));
+  expect(existsSync(join(box.dir,"home.ready"))).toBe(true);
+  const second = await box.run("workspace");
+  await first;
+  expect(second.lines.at(-1)).toMatch(/^AMC_ERROR=.*another launch/i);
+  writeFileSync(join(box.support, ".launcher.lock"), "99999999\n");
+  expect((await box.run("stop")).status).toBe(0);
+}, 15000);
+
+test.skipIf(process.platform === "win32")("a failed account save leaves the first chat available for another confirmation", async () => {
+  const box = sandbox();
+  const server = await consoleServer(() => box.secret("amc-console"));
+  const env = { CONSOLE_PORT:String(server.port) };
+  expect((await box.run("workspace", env)).status).toBe(0);
+  const bin = join(box.support,"runtime","node_modules",".bin","amc");
+  const original = readFileSync(bin,"utf8");
+  writeFileSync(bin, '#!/bin/sh\nif [ "$1" = user ]; then cat; exit 1; fi\n' + original);
+  expect((await box.run("account",env)).status).toBe(1);
+  const saved = box.secret("amc-console");
+  expect(readFileSync(join(box.support,"Logs","studio-launcher.log"),"utf8").includes(saved)).toBe(false);
+  writeFileSync(bin,original);
+  expect((await box.run("workspace",env)).status).toBe(0);
+  expect((await box.run("account",env)).status).toBe(0);
+  expect(box.secret("amc-console") === saved).toBe(true);
+}, 20000);
+
+test.skipIf(process.platform === "win32")("Quit checks the started instance and leaves the other workspace alone", async () => {
+  const box = sandbox();
+  const state = (name:string) => join(box.support,name,".amc","studio","state.json");
+  for (const name of ["workspace","studio-workspace"]) {
+    mkdirSync(dirname(state(name)),{recursive:true});
+    writeFileSync(state(name),JSON.stringify({pid:99999999,startedTs:500}));
+  }
+  expect((await box.run("stop",{AMC_STOP_INSTANCE:"workspace:99999999:499"})).status).toBe(1);
+  expect(existsSync(state("workspace"))).toBe(true);
+  expect((await box.run("stop",{AMC_STOP_INSTANCE:"workspace:99999999:500"})).status).toBe(0);
+  expect(existsSync(state("studio-workspace"))).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("Stop preserves unreadable Studio state and reports uncertainty", async () => {
+  const box = sandbox();
+  const state = join(box.support,"workspace",".amc","studio","state.json");
+  mkdirSync(dirname(state),{recursive:true});
+  writeFileSync(state,"not-json");
+  const result = await box.run("stop");
+  expect(result.status).toBe(1);
+  expect(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*check whether Studio stopped/);
+  expect(readFileSync(state,"utf8")).toBe("not-json");
 });

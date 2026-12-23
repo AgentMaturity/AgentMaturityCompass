@@ -59,7 +59,11 @@ func (s screen) content(now time.Time) page {
 		if body == "" {
 			body = "Keep the AMC Preview folder intact and try opening AMC again. Contact support if this keeps happening."
 		}
-		return page{title: "AMC is stopped", body: body}
+		title := "AMC is stopped"
+		if s.current.Phase == "close" || s.current.Phase == "lock" {
+			title = "Check the running copy of AMC"
+		}
+		return page{title: title, body: body}
 	}
 	if s.closing {
 		return page{title: "Stopping AMC", body: "Wait while AMC finishes saving your workspace."}

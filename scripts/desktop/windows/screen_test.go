@@ -94,7 +94,17 @@ func TestStartWordsFollowTheLauncher(t *testing.T) {
 	for phase := range failureText {
 		failed := screen{}
 		failed.receive(event{Kind: "finished", Phase: phase})
-		if p := failed.page(now); p.title != "AMC is stopped" || p.open || p.body == "" || strings.Contains(p.body, "Studio") {
+		if p := failed.page(now); (p.title != "AMC is stopped" && phase != "close" && phase != "lock") || p.open || p.body == "" || strings.Contains(p.body, "Studio") {
+			t.Fatal(phase)
+		}
+	}
+}
+
+func TestFailureNeverClaimsShutdown(t *testing.T) {
+	for _, phase := range []string{"close", "lock"} {
+		s := screen{}
+		s.receive(event{Kind: "finished", Phase: phase})
+		if s.page(time.Now()).title == "AMC is stopped" {
 			t.Fatal(phase)
 		}
 	}

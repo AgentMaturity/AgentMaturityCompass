@@ -1,7 +1,7 @@
 #!/bin/sh
 # Agent Maturity Compass Studio launcher: launch-studio.sh [info|workspace|account|demo|stop] (default demo).
 # The macOS app runs it and reads the KEY=value lines it prints on stdout; on Linux amc-studio.sh runs it in a terminal.
-# Lines: AMC_STATUS (progress), AMC_ERROR (why it stopped), AMC_NOTICE (a change the person must know about),
+# Lines: AMC_STATUS (progress), AMC_ERROR (why it stopped), AMC_INSTANCE (pid and start time for Quit),
 # AMC_STUDIO_URL, AMC_SESSION (the owner's console session cookie, macOS only), AMC_TITLE, AMC_STARTED,
 # AMC_PACKAGE_DIGEST, AMC_NODE (the Node.js it uses) and the info paths.
 # No secret goes to the log, to a file or into a process's arguments: secrets move through pipes, the environment of
@@ -9,6 +9,11 @@
 # Every network step has a time limit, and a signal (the app quitting) stops what this run started before it exits.
 # The packager fills the __AMC_…__ values (scripts/desktop/files.mjs).
 set -eu
+umask 077
+ulimit -c 0
+case "$0${HOME:-}${AMC_STUDIO_SUPPORT_DIR:-}${XDG_DATA_HOME:-}$PATH" in
+  *[[:cntrl:]]*) echo "AMC_ERROR=Choose a folder without line breaks or control characters."; exit 1 ;;
+esac
 
 if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
   echo "AMC_ERROR=AMC could not find your home folder. Sign in to this computer again."
@@ -25,7 +30,6 @@ PREVIEW=0
 if [ "$STUDIO_OS" = macpreview ]; then
   STUDIO_OS=mac
   PREVIEW=1
-  umask 077
   export PATH="$APP_RESOURCES_DIR/runtime/bin:$PATH"
   export AMC_LAUNCHER_FALLBACK_PATH=""
   export AMC_STUDIO_PORT="${AMC_STUDIO_PORT:-33232}" AMC_HOST_PORT="${AMC_HOST_PORT:-33232}"
@@ -81,14 +85,60 @@ export AMC_PROXY_PORT="${AMC_PROXY_PORT:-3231}" AMC_DASHBOARD_PORT="${AMC_DASHBO
 # AMC_LAUNCHER_FALLBACK_PATH (it starts with a colon; set and empty, none are added).
 export PATH="$PATH${AMC_LAUNCHER_FALLBACK_PATH-:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin}"
 
-if ! mkdir -p "$LOG_DIR" || ! printf '%s\n' "Starting the AMC launcher." >>"$LOG_FILE"; then
+for PORT_VALUE in "$AMC_STUDIO_PORT" "$AMC_HOST_PORT" "$AMC_GATEWAY_PORT" "$AMC_PROXY_PORT" "$AMC_DASHBOARD_PORT" "$AMC_METRICS_PORT"; do
+  case "$PORT_VALUE" in 0*|*[!0-9]*|??????*) PORT_VALUE=0 ;; esac
+  if [ "$PORT_VALUE" -lt 1 ] || [ "$PORT_VALUE" -gt 65535 ]; then
+    echo "AMC_ERROR=Choose local ports between 1 and 65535 and start AMC again."
+    exit 1
+  fi
+done
+
+refuse_link() {
+  for ENTRY do
+    if [ -L "$ENTRY" ]; then
+      echo "AMC_ERROR=AMC found a link in its saved files. Restore the original folders before trying again."
+      exit 1
+    fi
+  done
+}
+LOCK="$SUPPORT_DIR/.launcher.lock"
+PENDING_USER="$USER_FILE.pending"
+refuse_link "$SUPPORT_DIR" "$LOG_DIR" "$LOG_FILE" "$LOCK" "$USER_FILE" "$PENDING_USER" "$RUNTIME_DIR" "$DIGEST_FILE" "$SUPPORT_DIR/preview.sha256"
+for ROOT in "$WORKSPACE_DIR" "$DEMO_DIR"; do
+  refuse_link "$ROOT" "$ROOT/.amc" "$ROOT/.amc/studio" "$ROOT/.amc/studio/state.json" "$ROOT/.amc/users.yaml" "$ROOT/.amc/users.yaml.sig"
+done
+if { [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; } || ! mkdir -p "$LOG_DIR" || ! printf '%s\n' "Starting the AMC launcher." >>"$LOG_FILE"; then
   echo "AMC_ERROR=AMC cannot write to your home folder. Check free space and folder permissions."
   exit 1
 fi
 
+WRITE_ERROR="AMC could not save its files. Check free space and folder permissions."
 say() { printf '%s\n' "$1"; }
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$LOG_FILE"; }
-fail() { log "$1"; say "AMC_ERROR=$1"; exit 1; }
+fail() { log "$1" || true; say "AMC_ERROR=$1"; exit 1; }
+
+if [ "$MODE" != info ]; then
+  BUSY="AMC could not start another launch. Wait for the other window to finish, then try again. Check free space if this continues."
+  if [ -x /usr/bin/shlock ]; then
+    if ! /usr/bin/shlock -p "$$" -f "$LOCK"; then
+      # shlock defers recovery of a dead lock written in the current second.
+      [ -f "$LOCK" ] && ! /usr/bin/shlock -f "$LOCK" || fail "$BUSY"
+      sleep 1
+      /usr/bin/shlock -p "$$" -f "$LOCK" || fail "$BUSY"
+    fi
+    trap 'rm -f "$LOCK"' EXIT
+  elif command -v flock >/dev/null 2>&1; then
+    exec 9>>"$LOCK"
+    flock -n 9 || fail "$BUSY"
+  fi
+fi
+
+read_console_user() {
+  [ -f "$USER_FILE" ] && [ ! -L "$USER_FILE" ] || return 1
+  CONSOLE_USER=$(head -c 66 "$USER_FILE") || return 1
+  case "$CONSOLE_USER" in ''|*[!a-zA-Z0-9._@-]*) return 1 ;; esac
+  [ "${#CONSOLE_USER}" -le 64 ] && [ "$(wc -c < "$USER_FILE")" -le 65 ]
+}
 
 # ---- Processes: time limits, and nothing left running when this script is stopped ----------------------------------
 
@@ -130,9 +180,9 @@ run_limited() {
   LIMIT=$1
   shift
   rm -f "$TIMEOUT_MARK"
-  "$@" &
+  "$@" 9>&- &
   CHILD=$!
-  /bin/sh -c 'sleep "$1" && : >"$2" && kill -USR1 "$3"' sh "$LIMIT" "$TIMEOUT_MARK" "$$" </dev/null >/dev/null 2>&1 &
+  /bin/sh -c 'sleep "$1" && { : >"$2" || true; kill -USR1 "$3"; }' sh "$LIMIT" "$TIMEOUT_MARK" "$$" </dev/null >/dev/null 2>&1 &
   WATCHDOG=$!
   # wait returns early when a trapped signal arrives; the child may still be stopping, so wait for it again.
   STATUS=0
@@ -158,7 +208,7 @@ in_dir() {
 }
 
 sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | awk '{print $1}'; else shasum -a 256 < "$1" | awk '{print $1}'; fi
 }
 
 # ---- Node.js and the runtime ----------------------------------------------------------------------------------------
@@ -219,12 +269,12 @@ ensure_runtime() {
   # Check for a live Studio even when the previous runtime is incomplete.
   stop_studio "$WORKSPACE_DIR"
   stop_studio "$DEMO_DIR"
-  mkdir -p "$RUNTIME_DIR"
+  mkdir -p "$RUNTIME_DIR" || fail "$WRITE_ERROR"
   log "Installing $PACKAGE into $RUNTIME_DIR (time limit $INSTALL_LIMIT s)"
   # npm downloads AMC's dependencies: 30 s per request and two retries, and INSTALL_LIMIT for the whole install.
   if run_limited "$INSTALL_LIMIT" npm install --prefix "$RUNTIME_DIR" --no-audit --no-fund "$PACKAGE" \
     --fetch-timeout=30000 --fetch-retries=2 --fetch-retry-maxtimeout=10000 >>"$LOG_FILE" 2>&1; then
-    printf '%s\n' "$PACKAGE_DIGEST" > "$DIGEST_FILE"
+    printf '%s\n' "$PACKAGE_DIGEST" > "$DIGEST_FILE" || fail "$WRITE_ERROR"
     return 0
   else
     STATUS=$?
@@ -255,13 +305,30 @@ studio_process() {
     unreadable_process "$2"
     return 1
   fi
-  printf '%s\n' "$DAEMON_COMMAND" | grep -q '_studio-daemon'
+  case "$DAEMON_COMMAND" in
+    *" _studio-daemon --workspace "*)
+      EXPECTED_DIR=$(cd "$1" && pwd -P) || return 1
+      case "$DAEMON_COMMAND " in
+        *" _studio-daemon --workspace $EXPECTED_DIR "|*" _studio-daemon --workspace $EXPECTED_DIR --"*) return 0 ;;
+        *) fail "AMC found another workspace running. Check the original workspace before trying again." ;;
+      esac ;;
+  esac
+  printf '%s\n' "$DAEMON_COMMAND" | grep -Eq '(^|[[:space:]])_studio-daemon([[:space:]]|$)'
+}
+
+# Bind Quit to one launch, including its start time in case the system reuses the pid.
+studio_instance() {
+  node -e 'try {
+    const {pid,startedTs} = JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
+    if ([pid,startedTs].every(n => Number.isSafeInteger(n) && n > 0)) process.stdout.write(pid + ":" + startedTs);
+  } catch {}' "$1/.amc/studio/state.json" 2>/dev/null
 }
 
 # Only state.json identifies a daemon for down. A stale pid can now be another program's.
 daemon_from_state() {
+  DAEMON_PID=""
   [ -f "$1/.amc/studio/state.json" ] || return 1
-  DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null) \
+  DAEMON_PID=$(node -e 'try { const pid = JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null) \
     || fail "AMC could not check whether Studio is running. Check that Node.js is available and try again."
   studio_process "$1" "$DAEMON_PID"
 }
@@ -304,6 +371,9 @@ stop_studio() {
         fail "AMC could not track Studio shutdown. Check the workspace and try again."
       fi
     fi
+    if [ -n "${AMC_STOP_INSTANCE:-}" ]; then
+      [ "$(studio_instance "$1")" = "$EXPECTED_INSTANCE" ] && [ "$DAEMON_PID" = "${EXPECTED_INSTANCE%%:*}" ] || fail "$CHANGED"
+    fi
     run_limited "$STOP_LIMIT" in_dir "$1" env AMC_NO_AUTO_REBUILD=1 "$AMC_BIN" down >>"$LOG_FILE" 2>&1 || true
     WAITED=0
     while kill -0 "$DAEMON_PID" 2>/dev/null; do
@@ -318,8 +388,11 @@ stop_studio() {
     done
     rmdir "$STOPPING" 2>/dev/null || true
   else
-    # No Studio daemon runs under that pid, so the state file is stale; the runtime must not trust it.
-    rm -f "$1/.amc/studio/state.json"
+    STATE_FILE="$1/.amc/studio/state.json"
+    if [ -e "$STATE_FILE" ]; then
+      [ -n "$DAEMON_PID" ] || fail "AMC could not check whether Studio stopped. Keep the workspace intact and check the launcher log."
+      rm -f "$STATE_FILE"
+    fi
   fi
 }
 
@@ -359,10 +432,14 @@ start_studio() {
   DIR=$1
   shift
   say "AMC_STATUS=Starting the record book"
-  mkdir -p "$DIR"
+  mkdir -p "$DIR" || fail "$WRITE_ERROR"
   if live_daemon "$DIR"; then STARTED=0; else STARTED=1; STARTING_DIR=$DIR; fi
   if run_limited "$START_LIMIT" in_dir "$DIR" "$AMC_BIN" up --no-open "$@" >>"$LOG_FILE" 2>&1; then
     say "AMC_STARTED=$STARTED"
+    if [ "${AMC_TRACK_INSTANCE:-}" = 1 ]; then
+      INSTANCE=$(studio_instance "$DIR")
+      [ -z "$INSTANCE" ] || say "AMC_INSTANCE=$INSTANCE"
+    fi
     return 0
   else
     STATUS=$?
@@ -449,9 +526,13 @@ first_run_setup() {
   VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
   if [ -z "$VAULT_PASSPHRASE" ]; then
     if [ -f "$WORKSPACE_DIR/.amc/vault.amcvault" ]; then
-      fail "Your workspace has a vault, but its passphrase is not in your macOS Keychain, so AMC cannot open it. If you know the passphrase: open Terminal, type cd \"$WORKSPACE_DIR\" && \"$AMC_BIN\" up and press Return, enter the passphrase when asked, and say yes when AMC offers to remember it. Then click Retry."
+      SAFE_WORKSPACE=$(printf '%s' "$WORKSPACE_DIR" | sed 's/[$`"\]/\\&/g')
+      SAFE_BIN=$(printf '%s' "$AMC_BIN" | sed 's/[$`"\]/\\&/g')
+      fail "Your workspace has a vault, but its passphrase is not in your macOS Keychain, so AMC cannot open it. If you know the passphrase: open Terminal, type cd \"$SAFE_WORKSPACE\" && \"$SAFE_BIN\" up and press Return, enter the passphrase when asked, and say yes when AMC offers to remember it. Then click Retry."
     fi
+    preview_require_empty amc-vault
     VAULT_PASSPHRASE=$(new_secret)
+    [ "${#VAULT_PASSPHRASE}" = 32 ] || fail "AMC could not make a password. Start AMC again."
     keychain_write amc-vault "$KEY" "$VAULT_PASSPHRASE" \
       || fail "AMC could not save a vault passphrase in your macOS Keychain, so it did not create the vault. Unlock your login keychain, then click Retry."
   fi
@@ -462,20 +543,42 @@ first_run_setup() {
   unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE
 }
 
+# A failed save can be retried after confirmation. Keep only a fingerprint of the random
+# password here. Never adopt an unrelated Keychain entry or replace a saved password.
+owner_mark() {
+  printf '%s' "$KEY:$CONSOLE_USER:$CONSOLE_PASSWORD" | node -e '
+    const hash = require("node:crypto").createHash("sha256");
+    process.stdin.on("data", chunk => hash.update(chunk)).on("end", () => process.stdout.write(hash.digest("hex")))'
+}
+
+resume_owner() {
+  [ -f "$PENDING_USER" ] && [ ! -L "$PENDING_USER" ] || return 1
+  CONSOLE_USER=$(console_user_name)
+  CONSOLE_PASSWORD=$(keychain_read amc-console "$KEY") || return 1
+  MARK=$(owner_mark) || return 1
+  [ "${#MARK}" = 64 ] && [ "${#CONSOLE_PASSWORD}" = 32 ] && [ "$(head -c 66 "$PENDING_USER")" = "$MARK" ]
+}
+
+save_owner_name() {
+  (set -C; printf '%s\n' "$CONSOLE_USER" > "$USER_FILE.$$") && mv "$USER_FILE.$$" "$USER_FILE" ||
+    fail "AMC could not save your account. Check free space and open AMC again."
+  rm -f "$PENDING_USER"
+}
+
 create_console_owner() {
   say "AMC_STATUS=Creating your owner account."
-  CONSOLE_USER=$(console_user_name)
-  CONSOLE_PASSWORD=$(new_secret)
-  if [ "$PREVIEW" = 1 ]; then
+  if ! resume_owner; then
+    preview_require_empty amc-console
+    CONSOLE_USER=$(console_user_name)
+    CONSOLE_PASSWORD=$(new_secret)
+    [ "${#CONSOLE_PASSWORD}" = 32 ] && owner_mark > "$PENDING_USER" || fail "$WRITE_ERROR"
     preview_create_secret amc-console "$CONSOLE_PASSWORD" || fail "AMC could not create your console password in Keychain. Check your original entries."
-  else
-    keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD" || fail "AMC could not save your console password in your macOS Keychain. Unlock your login keychain, then click Retry."
   fi
-  if ! printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER" --password-file /dev/stdin) >>"$LOG_FILE" 2>&1; then
-    fail "AMC could not create your owner account. Details are in $LOG_FILE."
+  if ! printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER" --password-file /dev/stdin) >/dev/null 2>&1; then
+    fail "AMC could not save your account. Check free space, open Chat and choose Keep my work again."
   fi
   unset CONSOLE_PASSWORD
-  printf '%s\n' "$CONSOLE_USER" > "$USER_FILE"
+  save_owner_name
 }
 
 # Signs the owner in through the console's own POST /auth/login (15 s at most). The password goes from the Keychain to
@@ -506,14 +609,13 @@ process.stdin.on("data", (chunk) => { password += chunk; }).on("end", async () =
     const cookie = response.ok && response.headers.getSetCookie().map((line) => pattern.exec(line)?.[1]).find(Boolean);
     if (!cookie) { console.error("Console sign-in refused: HTTP " + response.status); process.exit(response.status === 401 || response.status === 403 ? 3 : 1); }
     console.log(cookie);
-  } catch (error) { console.error("Console sign-in did not answer: " + error.message); process.exit(1); }
+  } catch { console.error("Console sign-in did not answer."); process.exit(1); }
 });' "$1" "$CONSOLE_USER" "$WORKSPACE_DIR" 2>>"$LOG_FILE"
 }
 
 # A missing Keychain item never grants permission to replace an existing account.
 sign_in() {
-  CONSOLE_USER=$(cat "$USER_FILE" 2>/dev/null || true)
-  [ -n "$CONSOLE_USER" ] || return 0
+  read_console_user || fail "AMC could not read your account. Restore the original workspace."
   STATUS=0
   SESSION=$(console_session "$1") || STATUS=$?
   if [ "$STATUS" = 3 ]; then
@@ -554,6 +656,7 @@ preview_workspace() {
     preview_require_empty amc-console
     say "AMC_STATUS=Making your workspace"
     VAULT_PASSPHRASE=$(new_secret)
+    [ "${#VAULT_PASSPHRASE}" = 32 ] || fail "AMC could not make a password. Start AMC again."
     preview_create_secret amc-vault "$VAULT_PASSPHRASE" || fail "Unlock your login keychain, then click Retry."
     export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
     run_limited "$START_LIMIT" in_dir "$WORKSPACE_DIR" "$AMC_BIN" init --minimal >>"$LOG_FILE" 2>&1 \
@@ -590,9 +693,7 @@ run_workspace() {
   if [ "$MODE" = account ] && [ ! -s "$WORKSPACE_DIR/.amc/users.yaml" ]; then
     fail "AMC could not find your chat. Open the app again."
   fi
-  [ ! -L "$WORKSPACE_DIR" ] || fail "The workspace folder is a link. Restore your original workspace to continue."
-  mkdir -p "$WORKSPACE_DIR"
-  chmod 700 "$WORKSPACE_DIR"
+  mkdir -p "$WORKSPACE_DIR" && chmod 700 "$WORKSPACE_DIR" || fail "$WRITE_ERROR"
   if [ "$STUDIO_OS" = mac ]; then
     KEY=$(workspace_key)
     if [ "$PREVIEW" = 1 ]; then preview_workspace
@@ -609,7 +710,6 @@ run_workspace() {
     if [ "$STATE" = first ] && [ ! -e "$USER_FILE" ] && [ ! -L "$USER_FILE" ]; then
       if [ "$MODE" = account ]; then
         person verify || fail "AMC could not confirm which program opened your workspace. Open AMC again."
-        preview_require_empty amc-console
         AMC_VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
         [ -n "$AMC_VAULT_PASSPHRASE" ] || fail "Unlock your login keychain, then click Retry."
         export AMC_VAULT_PASSPHRASE
@@ -621,6 +721,9 @@ run_workspace() {
         [ "${#CODE}" = 32 ] || fail "AMC could not open your chat. Open AMC again."
         PAGE="chat#start=$CODE"
       fi
+    elif [ "$STATE" = owner ] && [ ! -e "$USER_FILE" ] && resume_owner; then
+      unset CONSOLE_PASSWORD
+      save_owner_name
     elif [ "$STATE" != owner ] || [ ! -s "$USER_FILE" ] || [ -L "$USER_FILE" ]; then
       fail "AMC could not identify the owner of this workspace. Restore your account information before continuing."
     fi
@@ -654,15 +757,29 @@ case "$MODE" in
     say "AMC_LOG_FILE=$LOG_FILE"
     say "AMC_RUNTIME_DIR=$RUNTIME_DIR"
     say "AMC_WORKSPACE_DIR=$WORKSPACE_DIR"
-    say "AMC_CONSOLE_USER=$(cat "$USER_FILE" 2>/dev/null || true)"
+    CONSOLE_USER=""
+    if [ -e "$USER_FILE" ]; then read_console_user || fail "AMC could not read your account. Restore the original workspace."; fi
+    say "AMC_CONSOLE_USER=$CONSOLE_USER"
     if command -v node >/dev/null 2>&1; then say "AMC_NODE=Node.js $(node --version 2>/dev/null | LC_ALL=C tr -cd 'A-Za-z0-9.+-' | cut -c1-40) ($(command -v node))"; fi
     if [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then say "AMC_SETUP_DONE=1"; else say "AMC_SETUP_DONE=0"; fi
     ;;
   workspace|account) run_workspace ;;
   demo) run_demo ;;
   stop)
-    stop_studio "$WORKSPACE_DIR"
-    stop_studio "$DEMO_DIR"
+    if [ -n "${AMC_STOP_INSTANCE:-}" ]; then
+      CHANGED="AMC changed while you were using it. Check the running copy before stopping it."
+      case "$AMC_STOP_INSTANCE" in
+        workspace:*) TARGET="$WORKSPACE_DIR" ;;
+        demo:*) TARGET="$DEMO_DIR" ;;
+        *) fail "$CHANGED" ;;
+      esac
+      EXPECTED_INSTANCE=${AMC_STOP_INSTANCE#*:}
+      [ -n "$EXPECTED_INSTANCE" ] && [ "$(studio_instance "$TARGET")" = "$EXPECTED_INSTANCE" ] || fail "$CHANGED"
+      stop_studio "$TARGET"
+    else
+      stop_studio "$WORKSPACE_DIR"
+      stop_studio "$DEMO_DIR"
+    fi
     ;;
   *) fail "Unknown launcher mode: $MODE" ;;
 esac
