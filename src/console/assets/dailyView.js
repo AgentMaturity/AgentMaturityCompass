@@ -127,7 +127,7 @@ export function approvalSubHtml(row, detail = null) {
   const request = detail?.request ?? row ?? {};
   const risk = row?.riskTier ? `Approval risk: ${row.riskTier}` : "";
   const ts = Number(row?.createdTs ?? request.createdTs);
-  const asked = ts > 0 ? `Asked ${new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.` : "";
+  const asked = ts > 0 ? `Asked ${new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.` : "";
   const tool = request.toolName ? `<code>${esc(request.toolName)}</code>. ` : "";
   return `<span class="appr-sub"${request.intentId ? ` title="${esc(`Intent ${request.intentId}`)}"` : ""}>${tool}${esc(asked)} `
     + `${esc([risk, row?.agentId ? `agent ${row.agentId}` : ""].filter(Boolean).join(", "))}</span>`;

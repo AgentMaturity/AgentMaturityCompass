@@ -180,7 +180,7 @@ const local = (sheet) => html`${ALL}${box(html`<div class="u-fan" role="group" a
 
 /* ---- a yes on the page of a company ---- */
 
-const until = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString([], { day: "numeric", month: "long" });
+const until = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 const card = ({ limit, days }) => html`<div class="u-pay" aria-hidden="true"><b>OpenRouter</b><strong>$${limit}</strong>
   <span>at most<br>until ${until(days)}</span></div>`;
 const page = ([, at, title]) => html`<div class="paper u-page" aria-hidden="true"><p>${ico("lock", 16)}<span>${at}</span></p>

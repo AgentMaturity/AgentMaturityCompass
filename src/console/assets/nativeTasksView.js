@@ -3,11 +3,11 @@ import { plainErrorText } from "./plainError.js";
 import { routeTrack, noticeChip } from "./pageKit.js";
 
 const esc = value => String(value ?? "unknown").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-const labels = { starting: "Starting", idle: "Ready for another turn", running: "Running", "cancel-requested": "Stop requested", releasing: "Releasing writer…", released: "Released", failed: "Task failed", verifying: "Verifying recorded evidence…", closed: "Closed" };
+const labels = { starting: "Starting", idle: "Ready for another turn", running: "Running", "cancel-requested": "Stop requested", releasing: "Finishing…", released: "Ready to continue", failed: "Task failed", verifying: "Verifying recorded evidence…", closed: "Closed" };
 export const providerLabel = id => ({ ondevice: "Built-in Qwen3 4B", codex: "Codex · ChatGPT plan", chatgpt: "ChatGPT plan", stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server",
   lmstudio: "LM Studio · local", vllm: "vLLM · local", llamacpp: "llama.cpp · local", groq: "Groq", mistral: "Mistral",
   xai: "xAI", openrouter: "OpenRouter", together: "Together", fireworks: "Fireworks" })[id] || id;
-const time = value => Number.isFinite(value) ? new Date(value).toLocaleString() : "unknown";
+const time = value => Number.isFinite(value) ? new Date(value).toLocaleString("en-GB") : "unknown";
 
 /** Words for the stand-in model chip and the "not checked for correctness" chip on a task's result. */
 export const STAND_IN_NOTICE = "This answer came from AMC's stand-in model, which gives canned replies. It is not a real AI model, so it says nothing about how a real agent would do.";

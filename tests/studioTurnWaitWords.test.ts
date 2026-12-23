@@ -13,14 +13,14 @@ describe("a turn that waits on a person", () => {
     expect(taskStateLabel({ state: "running", approvals: [] })).toBe("Running");
     const expiresTs = new Date(2026, 10, 26, 3, 12, 24).getTime();
     expect(approvalWaitWords({ rolesAllowed: ["APPROVER", "OWNER"], expiresTs }, null))
-      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString()}.`);
+      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`);
   });
 
   test("when the runtime's lifetime ends first, the card says so", () => {
     const expiresTs = 2_000_000_000_000, stops = expiresTs - 60_000;
-    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString()}.`
-      + ` This task's runtime stops at ${new Date(stops).toLocaleString()} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
-    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString()}.`);
+    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`
+      + ` This task's runtime stops at ${new Date(stops).toLocaleString("en-GB")} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
+    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`);
   });
 });
 
@@ -53,6 +53,6 @@ describe("turn failures in Studio's words", () => {
   });
 
   test("any other failure keeps the general sentence", () => {
-    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent.");
+    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("AMC could not finish this answer. Check the chat record before sending your message again.");
   });
 });

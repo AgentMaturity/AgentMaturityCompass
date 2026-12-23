@@ -12,7 +12,7 @@ const labels = { "manual-only": "Check by hand", unobserved: "No reading", basel
   error: "Couldn’t read", unchanged: "Unchanged", changed: "Feed changed" };
 
 function time(value) {
-  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
 function link(title, address, feed) {

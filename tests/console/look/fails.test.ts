@@ -31,7 +31,7 @@ describe("what a person reads when no answer came", () => {
 
   test("when the company says when it goes on, the time stands there", () => {
     const soon = new Date().setHours(23, 59, 0, 0);
-    const clock = new Date(soon).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const clock = new Date(soon).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     expect(read({ kind: "plan", ai: { ...CLAUDE, provider: "chatgpt" }, returnsAt: soon })).toContain(clock);
     expect(read({ kind: "fault", returnsAt: soon + 3 * 86_400_000 })).toMatch(new RegExp(`\\d+ \\w+, ${clock}|\\w+ \\d+, ${clock}`));
   });

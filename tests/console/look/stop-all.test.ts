@@ -53,6 +53,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ pag
   await halt(page);
   await page.locator("#ended").fill("Checked");
   await page.locator('form[data-act="open"] button').click();
-  await page.getByRole("status").filter({ hasText: /Agents may work again/ }).waitFor();
+  await page.locator("[data-result]").filter({ hasText: /Agents may work again/ }).waitFor();
+  await page.locator("#live").filter({ hasText: /Agents may work again/ }).waitFor({ state: "attached" });
   expect(writes.map(p => p.split("/").pop())).toEqual(["kill-switch","oversight","release","i"]);
 }, halt);

@@ -11,7 +11,7 @@ const element = (tag, text, style) => {
   return node;
 };
 const note = text => element("p", text, "muted");
-const expiry = time => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const expiry = time => new Date(time).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const choices = { returned: "The reviewer asked for changes.", kept: "The reviewer would keep this draft.",
   withdrawn: "The creator withdrew the request." };
 const boundary = "Feedback only. This cannot approve a release or give the agent permission to act.";

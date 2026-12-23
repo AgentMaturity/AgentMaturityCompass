@@ -11,7 +11,7 @@ const shown = (value) => {
   return esc(text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}...` : text);
 };
 const usd = (value) => `$${Number(value || 0).toFixed(2)}`;
-const when = (ts, known = true) => (known === false ? "not known" : typeof ts === "number" && ts > 0 ? new Date(ts).toLocaleString() : "never");
+const when = (ts, known = true) => (known === false ? "not known" : typeof ts === "number" && ts > 0 ? new Date(ts).toLocaleString("en-GB") : "never");
 const list = (value) => (Array.isArray(value) ? value : []);
 
 function runtimeText(row) {

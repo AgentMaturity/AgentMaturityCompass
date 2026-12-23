@@ -37,7 +37,7 @@ test("earlier runs with the same timestamp keep distinct names and point back to
     const link = html.split("&amp;task=" + row.taskId + '"')[1]?.split("</a>")[0];
     expect(link).toContain("Run " + row.taskId.slice(0, 8));
     expect(link).toContain("Sample reply");
-    expect(link).toContain(new Date(row.createdAt).toLocaleString());
+    expect(link).toContain(new Date(row.createdAt).toLocaleString("en-GB"));
   }
   expect(html.split('id="trialResult"')[1]).toContain("Run eeeeeeee");
   expect(html.split('id="trialResult"')[1]).not.toContain("Run aaaaaaaa");

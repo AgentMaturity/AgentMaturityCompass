@@ -346,7 +346,7 @@ function reportHtml(row, comparison, project, canRun) {
     : weak ? "Review the evidence gap and check which actions AMC could verify. Use an authorized task to test another capability, then assess again. Repeating the same task may add no new evidence."
     : row.nextStep;
   const origin = row.claimKind === "observed" ? "Observed" : "Independently reviewed";
-  const date = stamp => Number.isFinite(stamp) ? esc(new Date(stamp).toLocaleString()) : "Unknown date";
+  const date = stamp => Number.isFinite(stamp) ? esc(new Date(stamp).toLocaleString("en-GB")) : "Unknown date";
   const suggestions = Array.isArray(row.suggestions) ? row.suggestions.slice(0, 3) : [];
   return `<div class="a4-assessed">
     <div><span class="muted">Last assessment · ${date(row.ts)}</span>

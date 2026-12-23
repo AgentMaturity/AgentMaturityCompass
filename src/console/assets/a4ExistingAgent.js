@@ -6,7 +6,7 @@ const button = (action, text, secondary = false) =>
   `<button type="button" data-action="${action}"${secondary ? ' class="secondary"' : ""}>${esc(text)}</button>`;
 const back = button("back", "All connections", true);
 const revoke = button("revoke", "Revoke access", true);
-const dateLabel = time => new Date(time).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+const dateLabel = time => new Date(time).toLocaleDateString("en-GB", { month: "long", day: "numeric", year: "numeric" });
 
 /** Existing signed routes only. The owner can review and withdraw an approval without sending a prompt. */
 export function mountExistingAgent(panel, post) {

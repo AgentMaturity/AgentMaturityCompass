@@ -35,7 +35,7 @@ export function runTag({ taskId }, fullId = false) {
 export function runLink(project, task, expanded, model = "") {
   const fullId = expanded.has(task.taskId);
   const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
-  const parts = [runTag(task, fullId), esc(model), esc(new Date(task.createdAt).toLocaleString())];
+  const parts = [runTag(task, fullId), esc(model), esc(new Date(task.createdAt).toLocaleString("en-GB"))];
   return `<a href="${link}${fullId ? "&amp;fullId=1" : ""}">${parts.filter(Boolean).join(" · ")}</a>`;
 }
 

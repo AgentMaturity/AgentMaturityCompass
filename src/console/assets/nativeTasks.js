@@ -249,7 +249,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : task ? ACTIVE.has(task.state) ? "Watching committed updates. No provisional model tokens are displayed."
         : "Latest status read received. Recorded activity is not proof of answer correctness."
       : config ? "Setup available. This page has not submitted the current draft." : "Task setup unavailable. Check setup before submitting.";
-    el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString()}. Task changes and provider activity may occur between reads.`;
+    el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString("en-GB")}. Task changes and provider activity may occur between reads.`;
     el("nativeTaskActionHelp").textContent = stale ? "Current controls are withheld until Refresh status succeeds. Disconnecting does not cancel server work."
       : task?.pendingExampleStart ? "This approved example has no attached session yet. Cancel its start here if the project changed or startup was interrupted."
       : stoppedExample(task) ? "Startup stopped. No session is attached to this request. Find this request again under Show archived tasks. A new run needs a new review."

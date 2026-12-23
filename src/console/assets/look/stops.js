@@ -7,8 +7,8 @@ const unknown = "AMC could not check whether everything is stopped.";
 const unknownAgent = "AMC could not check whether this agent is stopped.";
 const when = ts => {
   const day = new Date(ts), clock = { hour: "2-digit", minute: "2-digit" };
-  return day.toDateString() === new Date().toDateString() ? `at ${day.toLocaleTimeString([], clock)}`
-    : `on ${day.toLocaleString([], { day: "numeric", month: "long", ...clock })}`;
+  return day.toDateString() === new Date().toDateString() ? `at ${day.toLocaleTimeString("en-GB", clock)}`
+    : `on ${day.toLocaleString("en-GB", { day: "numeric", month: "long", ...clock })}`;
 };
 const notice = (what, person, ts, reason) => `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
 

@@ -60,7 +60,7 @@ export function mountDrafts(element, owner, load) {
       }
       list.innerHTML = `<p>Open a draft to use its saved setup or choose a model.</p>
         <ul>${drafts.slice(0, 8).map(row => `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(row.projectId)}">${esc(row.name)}</a>
-          <small> · ${esc(new Date(row.updatedTs).toLocaleString())}</small></li>`).join("")}</ul>
+          <small> · ${esc(new Date(row.updatedTs).toLocaleString("en-GB"))}</small></li>`).join("")}</ul>
         ${drafts.length > 8 ? '<a href="./a4">See all projects</a>' : ""}`;
     } catch {
       list.textContent = "Couldn’t open your drafts. Check Agent projects for details.";
