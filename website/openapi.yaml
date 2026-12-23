@@ -8,7 +8,7 @@ info:
     Bridge hook routes override the Studio server and auth defaults with their own Bridge server roots and lease scope.
     On a multi-workspace host, /api and the /api/, /console and /events/ prefixes redirect to the configured workspace with HTTP 307.
     The destination checks access. Use the host operations below for liveness, readiness and updates.
-  version: 1.2.0
+  version: 2.0.0
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
