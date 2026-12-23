@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { initIntegrationsConfig } from "../src/integrations/integrationStore.js";
@@ -23,5 +23,11 @@ test("only a direct owner can test a single enabled destination and read the act
     writeFileSync(integrationDeliveryJournalPath(workspace), JSON.stringify({ v: 1, updatedTs: 123, sequenceByChannel: {}, receipts, deadLetters: [] }));
     const response = await f.request("/integrations/status");
     expect((response.body as { status?: unknown }).status).toMatchObject({ channels: [{ lastDeliveredTs: 1, example: true }, { lastDeliveredTs: null, example: false }] });
+    const queue = join(workspace, ".amc", "integration-delivery.sqlite");
+    if (existsSync(queue)) renameSync(queue, queue + ".saved");
+    writeFileSync(queue, "damaged");
+    const damaged = await f.request("/integrations/status");
+    expect(damaged.status).toBe(503);
+    expect(damaged.body.error).toContain("Approvals");
   } finally { await f.close(); }
 }, 300_000);

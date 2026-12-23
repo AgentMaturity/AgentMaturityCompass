@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { requestUsesHttps } from "./clientAddress.js";
+
 interface StudioCorsOptions {
   readonly host: string;
   readonly port: number;
@@ -7,9 +9,9 @@ interface StudioCorsOptions {
 }
 
 /** Existing Studio CORS transport behavior; native spending has a separate stricter admission gate. */
-export function allowStudioCors(req: IncomingMessage, res: ServerResponse, options: StudioCorsOptions): boolean {
+export function allowStudioCors(req: IncomingMessage, res: ServerResponse, options: StudioCorsOptions, trustForwarded = false): boolean {
   const origin = req.headers.origin;
-  if (!origin || typeof origin !== "string") {
+  if (origin === undefined) {
     return true;
   }
   const allowed = new Set([`http://${options.host}:${options.port}`, ...(options.corsAllowedOrigins ?? [])]);
@@ -20,7 +22,10 @@ export function allowStudioCors(req: IncomingMessage, res: ServerResponse, optio
   } catch {
     hostMatches = false;
   }
-  if (!hostMatches && !allowed.has(origin)) {
+  const path = new URL(req.url ?? "/", "http://studio.invalid").pathname;
+  const connectionRead = req.method === "GET" && (path === "/leases" || path === "/api/v1/watch/hooks");
+  const expected = (requestUsesHttps(req, trustForwarded) ? "https://" : "http://") + req.headers.host;
+  if (connectionRead ? origin !== expected : !hostMatches && !allowed.has(origin)) {
     res.statusCode = 403;
     res.end("CORS origin denied");
     return false;

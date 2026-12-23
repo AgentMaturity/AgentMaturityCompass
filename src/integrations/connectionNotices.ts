@@ -142,8 +142,13 @@ async function send(workspace: string, notices: Notice[]): Promise<void> {
           const firstKey = key("first:" + bucket);
           if (!first.until) { await publish(first, [key(first.id)], 1); continue; }
           if (!seen.get(firstKey)) { await publish(first, [firstKey,key(first.id)], 1); items.shift(); }
-          if (items.length && Number(bucket) < Math.floor(Date.now() / 60000))
-            await publish(items[0]!, [key("count:" + bucket), ...items.map(item => key(item.id))], items.length);
+          const minute = Math.floor(Date.now() / 60000);
+          if (items.length && Number(bucket) < minute) {
+            // A clock correction can put a new signed request in an already summarized minute.
+            const summary = key("count:" + bucket);
+            const batch = seen.get(summary) ? key("late:" + bucket + ":" + minute) : summary;
+            if (!seen.get(batch)) await publish(items[0]!, [batch, ...items.map(item => key(item.id))], items.length);
+          }
         }
       }
     }

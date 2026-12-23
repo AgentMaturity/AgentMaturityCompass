@@ -2762,6 +2762,7 @@ async function renderIntegrations() {
   const missing = status.signature?.reason === "integrations config missing";
   root.innerHTML = `
     ${card("Connections", `
+      ${status.noticeWarning ? `<p role="alert">${htmlEscape(status.noticeWarning)}</p>` : ""}
       <p>Signature: <strong>${plainCodeHtml(integrationReady ? "VALID" : missing ? "NOT_CONFIGURED" : "INVALID")}</strong></p>
       <div class="row wrap">
         <span class="pill">${integrationChannels.length} channels</span>

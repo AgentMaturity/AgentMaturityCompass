@@ -225,7 +225,6 @@ import { complianceChoices, complianceQuery } from "../compliance/reportSelectio
 import { generateComplianceReport, verifyComplianceMapsSignature } from "../compliance/complianceEngine.js";
 import { complianceFleetReportCli } from "../compliance/complianceCli.js";
 import { federateExportCli, federateImportCli, federatePeerListCli, federateVerifyCli } from "../federation/federationCli.js";
-import { integrationsStatusCli, integrationsVerifyCli } from "../integrations/integrationsCli.js";
 import { verifyOpsReceiptForEvent } from "../integrations/opsReceipt.js";
 import {
   dispatchIntegrationEventWithAuthority,
@@ -1302,7 +1301,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (req.method === "POST" && req.url?.split("?")[0] === "/auth/start" && req.headers.origin !== "http://" + req.headers.host) {
         json(res, 403, linkDone); return;
       }
-      if (!allowCors(req, res, options)) {
+      if (!allowCors(req, res, options, trustForwarded)) {
         return;
       }
       if (!allowByIp(clientIp)) {
@@ -7669,13 +7668,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, {
-          codingHookProviders: (await import("../watch/codingHookProviders.js")).codingHookProviders,
-          signature: integrationsVerifyCli(options.workspace),
-          placesOpen: false, placesReason: "AMC cannot ask first for this place yet.",
-          noticeWarning: (await import("../integrations/connectionNotices.js")).noticeWarning(options.workspace),
-          status: integrationsStatusCli(options.workspace)
-        });
+        const { sendChannelStatus } = await import("./sendChannelTest.js");
+        await sendChannelStatus(options.workspace, res, json);
         return;
       }
 

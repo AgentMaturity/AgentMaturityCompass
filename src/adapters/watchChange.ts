@@ -29,7 +29,7 @@ export const watchChange = z.strictObject({
 });
 type Watch = z.infer<typeof watchChange>;
 const saved = z.strictObject({ bytes: z.string().nullable(), mode: z.number().int() });
-const backup = z.strictObject({ config: saved, ignore: saved, manifest: saved, signature: saved });
+const backup = z.strictObject({ config: saved, ignore: saved, sharedOriginal: saved.optional(), manifest: saved, signature: saved });
 type Saved = z.infer<typeof saved>;
 function capture(path: string): Saved {
   const before = snapshot(path);
@@ -52,7 +52,7 @@ export async function liveWorkspace(workspace: string): Promise<string> {
   if ((await verifiedStudio(workspace))?.base !== bridge) throw new Error("Open AMC directly on this computer and try again.");
   const state = readStudioState(workspace);
   if (!state || typeof process.getuid !== "function" || !Number.isSafeInteger(state.pid) || state.pid <= 0 ||
-      execFileSync("/bin/ps", ["-o", "uid=", "-p", String(state.pid)], { encoding:"utf8", timeout:2000 }).trim() !== String(process.getuid()))
+      (state.pid !== process.pid && execFileSync("/bin/ps", ["-o", "uid=", "-p", String(state.pid)], { encoding:"utf8", timeout:2000 }).trim() !== String(process.getuid())))
     throw new Error("Use a Studio started by this user.");
   return bridge;
 }
@@ -100,8 +100,18 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
   const claudeCodeInstall = binary ? measureClaudeCode(binary) : null;
   if (mode === "control" && !removing && (!claudeCodeInstall || !qualifiedReleases("claude-code").includes(claudeCodeInstall.version))) return unsupported();
   const previous = { config: capture(config), ignore: capture(ignore), manifest: capture(manifest), signature: capture(signature) };
-  const initial = prior ? backup.parse(original(workspace, prior.backupId, prior.backupSha256)) : previous;
+  const initial = prior ? backup.parse(original(workspace, prior.backupId, prior.backupSha256)) : { ...previous, sharedOriginal: undefined };
+  const originalIgnore = initial.sharedOriginal ?? initial.ignore;
   const hash = (file: Saved) => file.bytes === null ? null : sha256Hex(Buffer.from(file.bytes, "base64"));
+  // Both installers share one managed block. Preserve its first preimage across either removal order.
+  const peer = !installed && op === "install" && hasManagedIgnoreBlock(previous.ignore.bytes ? Buffer.from(previous.ignore.bytes, "base64").toString() : null)
+    ? signedBinding(workspace, provider === "codex" ? "claude-code" : "codex") : null;
+  const peerBackup = peer && peer.ignoreSha256 === hash(previous.ignore)
+    ? backup.parse(original(workspace, peer.backupId, peer.backupSha256)) : null;
+  const sharedOriginal = peerBackup?.sharedOriginal ?? peerBackup?.ignore;
+  const otherInstalled = () => ["claude-code", "codex", "pi", "gemini-cli", "dsh"].some(name =>
+    name !== provider && existsSync(join(workspace, ".amc", "hooks", name + ".json")));
+  const keepIgnore = removing && otherInstalled();
   const manifestHash = installed?.configSha256 ?? null;
   if (installed && !prior && !removing)
     throw a4Fail(409,"LEGACY_HOOK","Remove this older hook before installing it with a backup.");
@@ -129,7 +139,7 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
       warnings.push("This older installation has no backup. AMC can remove only its own entries.");
     }
     file(config, "Remove AMC hooks and keep your settings.", hash(previous.config), prior ? hash(initial.config) : null, "restore");
-    file(ignore, "Keep the protection while another hook uses it.", hash(previous.ignore), prior ? hash(initial.ignore) : null, "restore");
+    if (!keepIgnore) file(ignore, "Restore the original ignore file.", hash(previous.ignore), prior ? hash(originalIgnore) : null, "restore");
   } else {
     const result = installHookIntegration({ ...options, dryRun: true, review: { binding, rotate: true, beforeWrite: changed },
       previewFiles(configBytes, ignoreBytes) { expected.config = sha256Hex(configBytes); expected.ignore = sha256Hex(ignoreBytes);
@@ -154,7 +164,7 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
   file(join(workspace, ".amc", "connection-history", id, "original"), "Keep encrypted originals without the pass.", null, null, "create");
   const assertCurrent = () => {
     try {
-      if (canonicalize(roots()) !== canonicalize([workspaceId, programId]) || canonicalize(states()) !== canonicalize(identities)) changed();
+      if ((removing && keepIgnore !== otherInstalled()) || canonicalize(roots()) !== canonicalize([workspaceId, programId]) || canonicalize(states()) !== canonicalize(identities)) changed();
     } catch { changed(); }
   };
   assertCurrent();
@@ -164,7 +174,7 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
     async publish(check) {
       check();
       assertCurrent();
-      const backupSha256 = archive(workspace, id, previous);
+      const backupSha256 = archive(workspace, id, { ...previous, sharedOriginal });
       check();
       assertCurrent();
       if (removing) {
@@ -181,8 +191,7 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
           assertCurrent();
           check();
           restoreSaved(config, initial.config);
-          const other = ["claude-code", "codex", "pi", "gemini-cli", "dsh"].some(name => name !== provider && existsSync(join(workspace, ".amc", "hooks", name + ".json")));
-          if (!other && !hasManagedIgnoreBlock(initial.ignore.bytes ? Buffer.from(initial.ignore.bytes,"base64").toString() : null)) restoreSaved(ignore, initial.ignore);
+          if (!keepIgnore) restoreSaved(ignore, originalIgnore);
           for (const suffix of [".lease",".json.sig",".json"]) removeContained(workspace, ".amc/hooks/" + provider + suffix);
           });
         });

@@ -117,13 +117,21 @@ const titles: Record<ConnectorMetadata["eventName"], string> = {
   VERIFICATION_FAILED: "AMC verification failed",
   UPDATE_POLICY_REFUSED: "AMC update policy refused an action",
   PROJECT_WAITING: "A project needs a decision",
-  WORKSPACE_STOPPED: "AMC stopped all agents",
+  WORKSPACE_STOPPED: "Work through AMC was stopped",
   AGENT_QUIET: "An agent missed its expected record",
   INTEGRATION_TEST: "AMC integration test"
 };
 
+const noticePages: Partial<Record<ConnectorMetadata["eventName"], { path: string; label: string }>> = {
+  WORKSPACE_STOPPED: { path: "home", label: "Home" },
+  AGENT_QUIET: { path: "fleet", label: "Agents" },
+  PROJECT_WAITING: { path: "approvals", label: "Approvals" }
+};
+
 function linkBack(baseUrl: string, event: ConnectorMetadata): string {
   const link = new URL(baseUrl);
+  const page = noticePages[event.eventName];
+  if (page) link.pathname = link.pathname.replace(/\/$/, "") + "/console/" + page.path;
   if (event.eventName.startsWith("APPROVAL_") && event.subjectId?.startsWith("apprreq_")) {
     link.pathname = `${link.pathname.replace(/\/$/, "")}/console/approvals`;
     link.searchParams.set("approval", event.subjectId);
@@ -184,7 +192,7 @@ function teamsCard(event: ConnectorMetadata, link: string) {
     body: [
       { type: "TextBlock", text: titles[event.eventName], weight: "Bolder", wrap: true },
       { type: "FactSet", facts: facts(event) },
-      ...(!link ? [{ type: "TextBlock", text: "Open Approvals in AMC.", wrap: true }] : [])
+      ...(!link ? [{ type: "TextBlock", text: "Open " + (noticePages[event.eventName]?.label ?? (event.eventName.startsWith("APPROVAL_") ? "Approvals" : "Home")) + " in AMC.", wrap: true }] : [])
     ],
     actions: link ? [{ type: "Action.OpenUrl", title: "Open AMC", url: link }] : []
   } }] };

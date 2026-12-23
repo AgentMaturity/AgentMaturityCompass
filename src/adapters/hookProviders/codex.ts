@@ -242,6 +242,7 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
     manifest = loadManifest(workspace, paths);
     if (manifest?.v === 2) checkBinding(workspace, manifest.binding);
   } catch (error) {
+    manifest = null;
     issues.push(error instanceof Error ? error.message : String(error));
   }
   const configOwned = manifest !== null && fileSha(paths.config) === manifest.configSha256;
@@ -255,7 +256,8 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
   const ignoreProtected = hasManagedIgnoreBlock(existsSync(paths.ignore) ? readFileSync(paths.ignore, "utf8") : null);
   if (manifest && !ignoreProtected) issues.push(".amc/hooks/ is not protected by .gitignore");
   const lease = managedLeaseStatus(workspace, paths.token, manifest, issues);
-  const state: HookIntegrationStatus["state"] = !manifest || (!lease.valid && !lease.expired) || !ignoreProtected ? "invalid"
+  const matches = manifest !== null && lease.payload?.leaseId === manifest.leaseId;
+  const state: HookIntegrationStatus["state"] = !matches || (!lease.valid && !lease.expired) || !ignoreProtected ? "invalid"
     : lease.expired ? "expired" : !configOwned || forwarderMissing ? "drifted" : "installed";
   const lost = lostObservations(workspace);
   if (lost) {
@@ -264,7 +266,7 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
       + "Those calls ran in Codex but are missing from AMC's records. Check that AMC Studio is running (amc up) and that AMC is up to date.");
   }
   return { ...base, agentId: manifest?.agentId ?? null, mode: manifest ? "observe" : null, state, configOwned, manifestValid: manifest !== null,
-    leaseValid: lease.valid, leaseId: lease.payload?.leaseId ?? manifest?.leaseId ?? null, expiresTs: lease.payload?.expiresTs ?? manifest?.leaseExpiresTs ?? null, issues,
+    leaseValid: matches && lease.valid, leaseId: manifest?.leaseId ?? null, expiresTs: manifest?.leaseExpiresTs ?? null, issues,
     ...(lost ? { lostObservations: lost } : {}) };
 }
 

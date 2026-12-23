@@ -59,8 +59,10 @@ export function planChannel(workspace: string, input: unknown, reviewId: string)
       host = url.hostname;
       if (url.protocol !== "https:" || url.port || url.username || url.password || !/^(?:[a-z0-9-]+\.)+(?:logic\.azure\.com|environment\.api\.powerplatform\.com)$/.test(host)
         || !/^(?:\/powerautomate\/automations\/direct)?\/workflows\/[a-zA-Z0-9-]+\/triggers\/[^/]+\/paths\/invoke\/?$/.test(url.pathname) || !url.searchParams.get("sig")) return invalid();
-      if (change.linkBaseUrl && (change.linkBaseUrl.includes("/workflows/") ||
-        change.linkBaseUrl.includes(url.searchParams.get("sig")!))) return invalid();
+      const signatures = url.searchParams.getAll("sig");
+      const signature = signatures[0]!;
+      if (signatures.length !== 1 || name.includes(signature) || host.includes(signature.toLowerCase()) ||
+          change.linkBaseUrl?.includes("/workflows/") || change.linkBaseUrl?.includes(signature)) return invalid();
       const channel = connectorChannelSchema.parse({ id: name, type: "teams", enabled: true, url: url.origin,
         secretRef: "vault:" + slot, ...(change.linkBaseUrl !== undefined && { linkBaseUrl: change.linkBaseUrl }) });
       credential = JSON.stringify({ origin: url.origin, value: change.address });

@@ -1,11 +1,27 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { dispatchIntegrationTestWithAuthority } from "../integrations/integrationDispatcher.js";
+import { integrationsStatusCli } from "../integrations/integrationsCli.js";
 import { loadVerifiedIntegrationsConfig } from "../integrations/integrationStore.js";
 import { getMode } from "../mode/mode.js";
 import { isDirectPerson } from "./directPerson.js";
 import { assertNativeBrowserAdmission } from "./nativeAdmission.js";
 import type { AuthContext } from "./toolhubIntentAuthority.js";
+
+export async function sendChannelStatus(workspace: string, res: ServerResponse,
+  json: (res: ServerResponse, status: number, body: unknown) => void): Promise<void> {
+  const { codingHookProviders } = await import("../watch/codingHookProviders.js");
+  const { noticeWarning } = await import("../integrations/connectionNotices.js");
+  let status: ReturnType<typeof integrationsStatusCli>;
+  try { status = integrationsStatusCli(workspace); }
+  catch {
+    json(res, 503, { code: "DELIVERY_STATUS_UNAVAILABLE",
+      error: "AMC could not check message delivery. Open Approvals and check the agents. Ask an owner to check the channel settings and queue." });
+    return;
+  }
+  json(res, 200, { codingHookProviders, signature: status.signature, status, noticeWarning: noticeWarning(workspace),
+    placesOpen: false, placesReason: "AMC cannot ask first for this place yet." });
+}
 
 export async function sendChannelTest(input: {
   req: IncomingMessage; res: ServerResponse; workspace: string; read: () => Promise<string>;

@@ -47,7 +47,7 @@ Check the files and warnings. Send `action` set to `apply` with the returned `re
 
 Use `event` with an event name and `on` to change one subscription. Disabling or removing a channel cancels waiting deliveries and detaches its dedicated credential. Reconnect with a new ID. Disable the last channel to stop deliveries.
 
-Studio checks for pending requests, project decisions, workspace stops and missed agent records on startup and every minute. Choose `APPROVAL_REQUEST_CREATED`, `PROJECT_WAITING`, `WORKSPACE_STOPPED` or `AGENT_QUIET`. Teams hears about a stop when AMC may send again. Times and counts may appear alongside the event. The person still decides inside AMC.
+Studio checks for pending requests, project decisions, workspace stops and missed agent records on startup and every minute. Choose `APPROVAL_REQUEST_CREATED`, `PROJECT_WAITING`, `WORKSPACE_STOPPED` or `AGENT_QUIET`. Teams hears about a stop when AMC may send again. AMC sends the first waiting request for an agent and groups further requests from the same minute. If AMC cannot check delivery, open Approvals and check the agents. Ask an owner to check the channel settings and queue. The person still decides inside AMC.
 
 For a manually configured channel, use the terminal steps below.
 
@@ -80,7 +80,7 @@ Connector channels receive automatic notifications only from events AMC derives 
 
 The existing approval notification path supplies requested and decided events for callers that use it. Cancellation, expiry and consumption follow the same ticket as the initial request. Route both the initial and follow-up notifications to the connector so AMC can find that ticket.
 
-Incident open and close transitions, native guard denials, failed native verification checks and native update-policy refusals enqueue notifications when the corresponding signed source event is committed. Direct native approval creation paths outside the existing notification flow still need a producer hook. Studio passport verification and the explicit `amc incidents alert` command remain available.
+Incident open and close transitions, native guard denials, failed native verification checks and native update-policy refusals enqueue notifications when the corresponding signed source event is committed. Studio passport verification and the explicit `amc incidents alert` command remain available.
 
 Manual dispatch and test of a connector require owner mode. The existing generic and Slack webhooks keep their command and signed configuration behavior. Studio drains pending connector deliveries and retries failures. Keep Studio running to send queued source notifications.
 

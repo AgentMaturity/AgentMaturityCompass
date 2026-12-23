@@ -63,6 +63,20 @@ describe("connector request shapes", () => {
     expect({ ...request, body: JSON.parse(request.body) as unknown }).toEqual(golden[fixture]);
   });
 
+  it.each([
+    ["WORKSPACE_STOPPED", "Home", "home"],
+    ["AGENT_QUIET", "Agents", "fleet"],
+    ["PROJECT_WAITING", "Approvals", "approvals"]
+  ])("directs a Teams reader to the right page for %s", (name, label, path) => {
+    const event = metadata(name, { sinceTs: ts - 60000, text: prompt }, "@everyone");
+    const teams = { ...common, type: "teams" as const, url: "https://teams.example" };
+    const plain = buildConnectorRequest({ ...teams, linkBaseUrl: undefined }, event);
+    expect(plain.body).toContain("Open " + label + " in AMC.");
+    expect(plain.body).not.toContain("@everyone");
+    expect(plain.body).not.toContain(prompt);
+    expect(buildConnectorRequest(teams, event).body).toContain(common.linkBaseUrl + "/console/" + path);
+  });
+
   it.each(Object.values(channels))("omits secrets and prompt text in $type", channel => {
     const event = metadata("APPROVAL_REQUEST_CREATED", {
       ...approval, reviewPath: `https://elsewhere.example/${prompt}`, eventId: prompt,

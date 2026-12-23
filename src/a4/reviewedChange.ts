@@ -20,7 +20,7 @@ export interface ChangePlan {
   publish: (check: () => void) => Promise<unknown>;
 }
 interface Owner { workspace: string; actorId: string; session: string; kind: "watch" | "channels"; check: () => void }
-interface Pending { plan: ChangePlan; digest: string; expiresTs: number; scope: string; timer: NodeJS.Timeout }
+interface Pending { workspaceId: string; plan: ChangePlan; digest: string; expiresTs: number; scope: string; timer: NodeJS.Timeout }
 const reviews = new Map<string, Pending>();
 const busy = new Set<string>();
 const scope = (owner: Owner) => sha256Hex(canonicalize([owner.workspace, owner.actorId, owner.session, owner.kind]));
@@ -35,15 +35,17 @@ export function checkOwnerMode(workspace: string): void {
 export async function preview(owner: Owner, prepare: (id: string) => Promise<ChangePlan>): Promise<Record<string, unknown>> {
   owner.check();
   if (reviews.size >= 64) throw a4Fail(429, "SLOW_DOWN", "Wait a few minutes before trying again.");
+  const workspaceId = directoryId(owner.workspace);
   const reviewId = randomUUID();
   const plan = await prepare(reviewId);
   owner.check();
+  if (directoryId(owner.workspace) !== workspaceId) changed();
   const expiresTs = Date.now() + 300_000;
   const view = { reviewId, expiresTs, ...plan.display };
   const digest = sha256Hex(canonicalize([view, plan.identities, scope(owner)]));
   const timer = setTimeout(() => reviews.delete(reviewId), 300_000);
   timer.unref();
-  reviews.set(reviewId, { plan, digest, expiresTs, scope: scope(owner), timer });
+  reviews.set(reviewId, { workspaceId, plan, digest, expiresTs, scope: scope(owner), timer });
   return { ...view, digest };
 }
 
@@ -53,7 +55,12 @@ export async function applyReview(owner: Owner, request: z.infer<typeof applyReq
   if (!pending || pending.scope !== scope(owner)) return changed();
   clearTimeout(pending.timer);
   reviews.delete(reviewId);
+  const checkWorkspace = () => {
+    try { if (directoryId(owner.workspace) !== pending.workspaceId) changed(); }
+    catch { changed(); }
+  };
   const check = () => {
+    checkWorkspace();
     owner.check();
     if (pending.digest !== digest || pending.expiresTs <= Date.now()) changed();
   };
@@ -68,6 +75,7 @@ export async function applyReview(owner: Owner, request: z.infer<typeof applyReq
     return value;
   } finally {
     busy.delete(root);
+    checkWorkspace();
     try {
       writeStudioAuditEvent({ workspace: root, auditType: "CONNECTION_CHANGED",
         payload: { reviewId, digest, kind: owner.kind, actorId: owner.actorId, at: Date.now(), result } });

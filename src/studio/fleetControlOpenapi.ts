@@ -33,6 +33,7 @@ const connections: Control[] = [
   { method: "POST", path: "/federation/import", access: operators, summary: "Import a federation package from disk",
     body: object({ path: requiredText }, ["path"]), data: object({ sourceOrgId: text, importedPath: text, ...counts }), responses: invalid },
   { method: "GET", path: "/integrations/status", access: readers, summary: "Read delivery queues, channel status and coding connections",
+    responses: { "503": { description: "AMC could not check message delivery." } },
     data: object({ placesOpen: flag, placesReason: text, noticeWarning: maybe(text), codingHookProviders: rows(object({ provider: text, label: text, control: flag, qualifiedVersions: stringList })), signature,
       status: object({ signature, deliveryJournalPath: text, queueStats: document, queueDeadLetters: docs, recentDeliveries: docs,
         unresolvedDeadLetters: docs, channels: rows(object({id:text, type:text, enabled:flag, routedEvents:stringList, lastDeliveredTs:maybe(integer),example:flag})) }) }) },

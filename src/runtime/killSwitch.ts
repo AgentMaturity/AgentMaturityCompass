@@ -419,8 +419,12 @@ export async function activateKillSwitch(input: ActivateKillSwitchInput): Promis
   ledgerAudit(input.workspace, "KILL_SWITCH_ACTIVATED", record.issuedTs,
     { killId: record.killId, scope: record.scope, mode: record.mode, incidentId: record.incidentId, issuedBy: record.issuedBy,
       agentId: record.scope.kind === "agent" ? record.scope.id : "workspace", ...(noSign ? { unsigned: true } : {}) });
-  if (!noSign && record.scope.kind === "workspace" && record.mode === "stop_all")
-    await import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(input.workspace, "stops")).catch(() => {});
+  if (!noSign && record.scope.kind === "workspace" && record.mode === "stop_all") {
+    const workspace = input.workspace;
+    setImmediate(() => {
+      void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "stops")).catch(() => {});
+    });
+  }
   if (record.scope.kind === "agent" && record.mode === "stop_all") await suspendKilledAgent(input.workspace, record);
   return record;
 }

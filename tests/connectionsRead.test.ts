@@ -10,8 +10,18 @@ test("read signed issuance metadata without credentials, and restrict saved tool
   const f = await publicTaskHttpFixture("success", "sqlite", { otherAsOperator: true });
   try {
     const workspace = join(f.root,"workspace");
-    const input = { workspace, agentId:"default", ttlMs:600000, scopes:["hook:observe" as const], routeAllowlist:[], modelAllowlist:[],
+    const input = { workspace, agentId:"default", ttlMs:600000, scopes:["hook:observe" as const], routeAllowlist:["/hooks"], modelAllowlist:["*"],
       maxTokensPerMinute:10, maxRequestsPerMinute:1, maxCostUsdPerDay:null };
+    for (const path of ["/leases", "/api/v1/watch/hooks", "/api/v1/mcp/servers"]) {
+      const url = f.base + path;
+      expect((await fetch(url)).status).toBe(401);
+      for (const origin of ["https://elsewhere.invalid", f.base.replace("http:", "https:")]) {
+        const response = await fetch(url, { headers: { origin, cookie: f.identities.owner!.cookie } });
+        expect(response.status).toBe(403);
+      }
+    }
+    expect((await f.request("/leases", { identity: "ada" })).status).toBe(403);
+    expect((await f.request("/api/v1/watch/hooks", { identity: "ada" })).status).toBe(200);
     const first = issueLeaseToken(input);
     const other = await captureLeaseTokenIssuance(input).issue();
     const file = join(workspace,issuedDirectory,first.payload.leaseId + ".json");
