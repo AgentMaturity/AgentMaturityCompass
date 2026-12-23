@@ -1,12 +1,15 @@
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
+import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
-import { STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const string = { type: "string" };
 const nullableString = { type: ["string", "null"] };
 const integer = { type: "integer", minimum: 0 };
+/** A task's revision is the number of its latest message. */
+const revision = { type: "integer", minimum: 1, maximum: NATIVE_TASK_MAX_MESSAGES };
 const bool = { type: "boolean" };
 const strings = { type: "array", items: string };
 const uuid = { type: "string", format: "uuid" };
@@ -58,6 +61,17 @@ function operation(summary: string, responseSchema: string, write = false, reque
   };
 }
 
+/** The one route here that answers with an event stream; what it refuses, it refuses as JSON before the stream begins. */
+function liveWords(): OpenApiOperation {
+  const { responses, ...rest } = operation("Follow the words of an answer while it is written", "NativeTaskError", false, undefined, "200", [taskParameter, agentParameter]);
+  return { ...rest,
+    description: "Server-sent events. idle {}: nothing is being written. words {turn, from, text}: a new piece of the answer to message turn, after the first from characters; from 0 replaces everything. again {turn}: the words so far do not count. held {turn}: more than 400 characters wait, because they may be part of a secret; the next event ends that. end {turn, matches}: the answer is over, so read the task once. The words are provisional; the task's record holds the answer. The stream stays open for the next message and ends when the caller may no longer read the task.",
+    responses: { ...responses,
+      "200": { description: "The event stream; a comment line every 15 seconds keeps it open.", content: { "text/event-stream": { schema: string } } },
+      "409": json("A reviewed example or a background task does not show its answer word by word. Read the task.", ref("NativeTaskError")),
+      "503": json("Too many open streams, or the task service is unavailable. Read the task.", ref("NativeTaskError")) } };
+}
+
 export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const prefix = "/api/v1/native-tasks";
   const paths: Record<string, Record<string, OpenApiOperation>> = {
@@ -75,6 +89,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     } },
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
       "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/live`]: { get: liveWords() },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -117,10 +132,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
-      maxTokens: { type: "integer", minimum: 1, maximum: 1024 }
+      maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       description: "Supply exactly one of prompt or ordered input. Workspace tools require the reviewed toolsDigest; no-tools requests must omit it. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
-    NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: { type: "integer", minimum: 1, maximum: 32 }, prompt,
+    NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt,
       input: ref("NativeTaskStructuredInput") }, ["clientRequestId", "expectedRevision"]),
       oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }] },
     NativeTaskStructuredInput: { ...object({ format: { type: "string", enum: ["amc-image-input@2", "amc-audio-input@1"] },
@@ -130,10 +145,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: 260096, contentEncoding: "base64" } })
       ] } } }),
       description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
-    NativeTaskControl: object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
-    NativeTaskRelease: object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 },
+    NativeTaskControl: object({ expectedRevision: revision }),
+    NativeTaskRelease: object({ expectedRevision: revision,
       intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
-    NativeTaskSteer: { ...object({ expectedRevision: { type: "integer", minimum: 1, maximum: 32 }, text: prompt }),
+    NativeTaskSteer: { ...object({ expectedRevision: revision, text: prompt }),
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
     NativeTaskSteerResponse: envelope({ oneOf: [
       object({ status: { type: "string", const: "consumed" }, turn: { ...integer, minimum: 1 }, requestEventId: string }),
@@ -141,7 +156,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       { ...object({ status: { type: "string", const: "pending" }, turn: { type: ["integer", "null"], enum: [null] }, reason: string }),
         description: "Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an approval wait). The session record shows when it is read." }
     ] }),
-    NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: { type: "integer", minimum: 1, maximum: 32 } }),
+    NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: revision }),
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The child keeps the parent's pinned provider, model, tools digest, checks and limits, with its own lease; it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { captureNativeSubmission, nativeSubmissionAcknowledged, nativeSubmissionScopeMatches,
+import { captureNativeSubmission, chosenMaxTokens, nativeSubmissionAcknowledged, nativeSubmissionScopeMatches,
   definiteNativeSubmissionRefusal } from "../src/console/assets/nativeTaskSubmission.js";
+import { nativeTasksShell } from "../src/console/assets/nativeTasksView.js";
 
 const scope = { agentId: "reviewer", workspaceScope: "https://studio.example/w/review",
   csrfToken: "fixture-session-csrf", adminToken: null };
@@ -19,6 +20,13 @@ test("an explicit retry retains original body, nested choices, route and revisio
   expect(pending.body).toEqual({ clientRequestId: "original-request", prompt: "original task", expectedRevision: 4,
     validation: { configSha256: "original-checks", checkIds: ["unit"] } });
   expect(Object.isFrozen(pending)).toBe(true); expect(Object.isFrozen(pending.body.validation!.checkIds)).toBe(true);
+});
+
+test("an empty token field sends no number, so AMC picks one that fits the model", () => {
+  expect(chosenMaxTokens("")).toEqual({});
+  expect(chosenMaxTokens("  ")).toEqual({});
+  expect(chosenMaxTokens("4096")).toEqual({ maxTokens: 4096 });
+  expect(nativeTasksShell("default")).toMatch(/id="nativeTaskMaxTokens"[^>]*placeholder="AMC chooses"/);
 });
 
 describe("retry scope", () => {

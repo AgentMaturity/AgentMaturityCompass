@@ -1,4 +1,4 @@
-import { assertNativeTaskData, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
+import { assertNativeTaskData, messageNumber, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -6,6 +6,7 @@ import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService } 
 import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissionActor } from "../studio/nativeAdmission.js";
 import { apiError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
@@ -19,7 +20,7 @@ export interface NativeTaskApiContext {
 }
 
 const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
-const controlSchema = z.object({ expectedRevision: z.number().int().min(1).max(32) }).strict();
+const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
 const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
 const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
@@ -114,7 +115,7 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start(actor, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|timeline))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|timeline|live))?$/);
     if (!match) { apiError(res, 404, "Native task route not found."); return true; }
     const taskId = match[1]!;
     const action = match[2];
@@ -134,6 +135,11 @@ export async function handleNativeTasksRoute(
           apiSuccess(res, { taskId, ...timeline });
         } catch { apiError(res, 409, "Cannot authenticate the task history. Refresh after restoring the original evidence."); }
       }
+      return true;
+    }
+    if (action === "live") {
+      if (method !== "GET") { apiError(res, 405, "The live words of a chat can only be read."); return true; }
+      streamLiveWords(res, reader => native.service.live(actor, taskId, reader), context.revalidateAuthority ?? (() => true));
       return true;
     }
     if (action === undefined && method === "GET") {

@@ -15,7 +15,7 @@ import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { nativeSdkLaunch, studioPersonWaitCheck } from "./nativeSdkLaunch.js";
+import { nativeSdkLaunch, studioCapabilities, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
 import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
@@ -191,6 +191,7 @@ export class AMCNativeClient {
   /** Whether the runtime agreed at initialize to send person-wait notices; none is admitted otherwise (review M1-1). */
   private personWaits = false;
   private readonly personWaitCheck: ((sessionId: string, wait: PersonWait) => boolean) | undefined;
+  private readonly studio: StudioTurn;
   private readonly loading = new Map<string, { updates: AMCNativeUpdate[]; bytes: number }>();
   private readonly releasing = new Set<string>();
   private nextId = 1;
@@ -232,7 +233,7 @@ export class AMCNativeClient {
     // The child reports its physical process.cwd(). Pin that same directory,
     // so an authorized symlink alias is not mistaken for a second root.
     this.workspace = realpathSync(resolve(options.workspace));
-    this.personWaitCheck = studioPersonWaitCheck(options);
+    this.personWaitCheck = studioPersonWaitCheck(options); this.studio = studioTurn(options);
     this.timeout = options.timeoutMs ?? 120_000;
     if (!Number.isSafeInteger(this.timeout) || this.timeout <= 0 || this.timeout > 2_147_483_647) {
       throw new AMCNativeInputError("timeoutMs must be a positive integer no greater than 2147483647");
@@ -315,7 +316,7 @@ export class AMCNativeClient {
       signal?.addEventListener("abort", abort, { once: true });
       const result = await client.request("initialize", { protocolVersion: 1,
         clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true,
-          personWaits: { format: PERSON_WAIT_FORMAT, heartbeatMs: personWaitHeartbeatMs(client.timeout) } } } } })
+          personWaits: { format: PERSON_WAIT_FORMAT, heartbeatMs: personWaitHeartbeatMs(client.timeout) }, ...studioCapabilities(client.studio) } } } })
         .catch((error: unknown) => { throw asStartupRefusal(error); });
       if (result.protocolVersion !== 1 || !object(result.agentInfo) || result.agentInfo.name !== "agent-maturity-compass"
         || !object(result.agentCapabilities)) throw new AMCNativeProtocolError("unsupported native agent identity or protocol");
@@ -504,7 +505,8 @@ export class AMCNativeClient {
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
     // The total deadline leaves out time the turn waited on a person (the clock stops for it).
-    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout), personWaitCeilingMs(this.workspace)), deadline = performance.now() + this.timeout;
+    const turnTimeout = this.studio.turnTimeoutMs ?? this.timeout, deadline = performance.now() + turnTimeout;
+    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout), personWaitCeilingMs(this.workspace));
     let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
@@ -543,7 +545,7 @@ export class AMCNativeClient {
     }, cursor === undefined ? {} : { cursor });
     const dispatch = (): Promise<JsonObject> => {
       if (signal?.aborted || turn.state === "cancel-requested") return Promise.reject(new AMCNativeCancelledError("Prompt was cancelled before submission"));
-      const timeoutMs = this.resyncOnOverflow ? budget(true) : this.timeout;
+      const timeoutMs = this.resyncOnOverflow ? budget(true) : turnTimeout;
       promptId = this.nextId; this.clocks.set(sessionId, clock);
       return this.request("session/prompt", { sessionId, prompt,
         ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs, clock);
@@ -693,6 +695,7 @@ export class AMCNativeClient {
           if (clock !== undefined) clock.notice(notice!.wait, notice!.wait === null || notice!.wait === "invalid" || (this.personWaitCheck?.(notice!.sessionId, notice!.wait) ?? true));
           continue;
         }
+        if (takeLiveText(this.studio, frame)) continue;
         if (typeof frame.id !== "number" || !Number.isSafeInteger(frame.id) || frame.method !== undefined) throw new Error("unsolicited frame");
         const pending = this.pending.get(frame.id);
         if (!pending || (frame.result === undefined) === (frame.error === undefined)) throw new Error("uncorrelated reply");

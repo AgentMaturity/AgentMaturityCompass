@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -10,6 +10,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { signHexDigest } from "../src/crypto/keys.js";
 import { trialContext, trialReview } from "../src/studio/nativeTrial.js";
 import { bindAcpSteering } from "../src/acp/acpSteering.js";
+import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
 
 let root: string, prior: string | undefined, store: NativeTaskDescriptors;
 beforeEach(() => {
@@ -115,6 +116,35 @@ test("signed descriptor cannot be selected through a symlink or unbounded input"
   expect(() => store.read(d.taskId)).toThrow("did not verify");
   rmSync(file); writeFileSync(file, " ".repeat(32 * 1024 + 1));
   expect(() => store.read(d.taskId)).toThrow("did not verify");
+});
+
+test("the signed record of a chat with 100 messages fits in 32 KiB, with everything else a chat can carry", () => {
+  const clientRequestId = randomUUID(), principalId = "p".repeat(256), hex = (digit: string) => digit.repeat(64);
+  const messages = (count: number) => Array.from({ length: count }, (_, index) =>
+    ({ clientRequestId: index === 0 ? clientRequestId : randomUUID(), bodyHash: hex("a"), revision: index + 1 }));
+  const full: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId: nativeTaskId(principalId, clientRequestId), principalId,
+    agentId: "a".repeat(128), demo: false, sessionId: "s".repeat(200), provider: "openai", model: "m".repeat(200), tools: "workspace", toolsDigest: hex("b"),
+    // Every tool AMC has. Studio offers fewer.
+    toolNames: [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].map(tool => tool.name),
+    validation: { configSha256: hex("c"), checkIds: Array.from({ length: 8 }, (_, index) => String(index).repeat(64)) },
+    maxSteps: 8, maxTokens: 16_384, createdAt: 1_800_000_000_000, updatedAt: 1_800_000_000_000, archivedAt: 1_800_000_000_000,
+    revision: 100, pendingTurn: false, closed: true, leaseId: `lease_${"1".repeat(32)}`,
+    retiringLeaseIds: ["2", "3"].map(digit => `lease_${digit.repeat(32)}`), forkedFrom: { taskId: hex("d"), sessionId: "f".repeat(200) },
+    lastFailure: { kind: "unresponsive", revision: 100, during: "person-wait-limit", limitMs: 2_147_483_647,
+      withdrawn: Array.from({ length: 32 }, () => `apprreq_${"e".repeat(32)}`) },
+    submissions: messages(100) };
+  store.lock(() => store.write(full));
+  const file = join(store.directory, `${full.taskId}.json`), { size } = statSync(file);
+  expect(size).toBeLessThan(24 * 1024);
+  expect(new NativeTaskDescriptors(root).read(full.taskId)).toEqual(full);
+  expect(() => store.lock(() => store.write({ ...full, revision: 101, submissions: messages(101) }))).toThrow();
+
+  // A record this store would refuse to open again is not written, so the chat stays usable.
+  const tooBig = { ...full, toolNames: Array.from({ length: 64 }, (_, index) => `t${String(index).padStart(3, "0")}${"x".repeat(124)}`),
+    lastFailure: { ...full.lastFailure!, withdrawn: Array.from({ length: 32 }, () => "w".repeat(256)) } } as NativeTaskDescriptor;
+  expect(() => store.lock(() => store.write(tooBig))).toThrow("This chat's record is full. Start a new chat to go on.");
+  expect(statSync(file).size).toBe(size);
+  expect(store.read(full.taskId)).toEqual(full);
 });
 
 test("archival is optional signed metadata and retains every submission across restart", () => {

@@ -79,15 +79,18 @@ export function delegatedMethods(): Map<string, string[]> {
   add("lifecycle/agents/{}/transition", life[1]);
   const tasks = api("nativeTasks");
   const gates = checks(after(tasks, "const action = match[2];"));
-  const timeline = /if \(action === "([^"]+)"\) \{\s*if \(method !==/.exec(tasks);
-  if (!timeline || gates.length !== 3 || !gates[0]!.rejected || !gates[1]!.condition.startsWith("action === undefined && ") ||
-      gates[1]!.rejected || !gates[2]!.rejected || !gates[2]!.condition.endsWith(" || action === undefined")) throw new Error("Check task methods");
-  add("native-tasks/{}", gates[1]);
-  add("native-tasks/{}/" + timeline[1], gates[0]);
-  for (const match of after(tasks, gates[2]!.condition).matchAll(/action === "([^"]+)"/g)) {
-    add("native-tasks/{}/" + match[1], gates[2]);
+  // The actions that only read, each with its own gate; then the task itself, and one gate for the actions that change it.
+  const reads = [...tasks.matchAll(/if \(action === "([^"]+)"\) \{\s*if \(method !==/g)].map(match => match[1]!);
+  const task = gates[reads.length], change = gates[reads.length + 1];
+  if (!reads.length || gates.length !== reads.length + 2 || !gates.slice(0, reads.length).every(gate => gate.rejected) ||
+      !task!.condition.startsWith("action === undefined && ") || task!.rejected ||
+      !change!.rejected || !change!.condition.endsWith(" || action === undefined")) throw new Error("Check task methods");
+  add("native-tasks/{}", task);
+  for (const [at, action] of reads.entries()) add("native-tasks/{}/" + action, gates[at]);
+  for (const match of after(tasks, change!.condition).matchAll(/action === "([^"]+)"/g)) {
+    add("native-tasks/{}/" + match[1], change);
   }
   if (!tasks.includes(": await native.service.verify(actor, taskId, expectedRevision)")) throw new Error("Check task fallback");
-  add("native-tasks/{}/verify", gates[2]);
+  add("native-tasks/{}/verify", change);
   return result;
 }

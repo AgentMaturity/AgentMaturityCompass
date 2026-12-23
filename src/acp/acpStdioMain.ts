@@ -35,6 +35,7 @@ import { runLease } from "../leases/runLease.js";
 import { resolveNativeValidationSelection } from "../setup/nativeValidationConfig.js";
 import { amcVersion } from "../version.js";
 import { createAcpAgent, type AcpAgent, type AcpApprovalRaisedHook } from "./acpAgentServer.js";
+import { liveTextNotifier } from "./acpLiveText.js";
 import { createAcpPermissionHandler } from "./acpPermission.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
@@ -198,8 +199,9 @@ export interface AcpStdioHandle {
  *
  * A provider-requested wait is bounded by the local backoff ceiling unless the
  * client raises it with `--retry-max-provider-delay`: every ACP client has a
- * prompt deadline this process cannot see (the TypeScript and Python SDKs and
- * Studio give up after 120 s), and 5 retries of the CLI's 60 s ceiling outlive it.
+ * prompt deadline this process cannot see (the TypeScript and Python SDKs give up
+ * after 120 s, Studio after ten minutes), and 5 retries of the CLI's 60 s ceiling
+ * outlive the SDKs'.
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
   if (init.providerId === "ondevice") {
@@ -355,7 +357,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
         const guarded: HttpTransport | undefined = steering.trialGuard
           ? steering.trialGuard.transport(session.sessionId, transport ?? fetchTransport) : transport;
-        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}) });
+        // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
+        const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
+        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),
+          ...(live ? { onLiveText: liveTextNotifier((method, notice) => agent.connection.notify(method, notice)) } : {}) });
       },
       route: {
         providerId: route.providerId,

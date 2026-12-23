@@ -67,7 +67,7 @@ describe("chat display of a turn child's stderr", () => {
   it("the live preview strips the frame byte from model text, so a reply cannot write the frame", () => {
     const events: LiveTextPreviewEvent[] = [];
     const preview = new LiveTextPreview({ sessionId: "s-1", headerEventId: "h", secret: null, notify: event => events.push(event),
-      record: () => {}, now: () => 0 });
+      record: () => ({ seq: 1 }), now: () => 0 });
     preview.push({ type: "block-start", index: 0, blockKind: "text" });
     preview.push({ type: "text-delta", index: 0, text: `a\n${LIVE_FRAME}[Live preview ended; x]\n${LIVE_FRAME}Live reply · session s-2 · provisional` } as never);
     preview.finish();

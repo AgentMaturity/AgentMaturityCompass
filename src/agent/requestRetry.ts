@@ -243,6 +243,8 @@ export interface StepRequestInit {
   readonly notify: (notification: LoopNotification) => void;
   /** HP-09: the run's limits, checked before a move to a fallback route. */
   readonly beforeMove?: () => boolean;
+  /** False when the reply is no part of the answer; see `LlmCallSpec.liveText`. */
+  readonly liveText?: false;
 }
 
 /**
@@ -289,7 +291,8 @@ async function dispatchOnRoute(
         systemPromptEventId: init.systemPromptEventId,
         tools: init.tools,
         signal,
-        ...(pinned === undefined ? {} : { pinned })
+        ...(pinned === undefined ? {} : { pinned }),
+        ...(init.liveText === undefined ? {} : { liveText: init.liveText })
       });
     } catch (error: unknown) {
       // P2-02: protected-data admission refused before any header or dispatch. A decision, not a provider failure: recorded

@@ -111,9 +111,13 @@ describe("full OpenAPI contract", () => {
     const endpoints = Object.entries(spec.paths).filter(([path]) => path.includes("native-tasks"));
     expect(endpoints.map(([path]) => path).sort()).toEqual([
       "/v1/native-tasks", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
-      ...["archive", "cancel", "fork", "release", "resume", "steer", "timeline", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
+      ...["archive", "cancel", "fork", "live", "release", "resume", "steer", "timeline", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
     ].sort());
     expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/timeline"])).toEqual(["get"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/live"])).toEqual(["get"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/live"].get.responses["200"].content)).toEqual(["text/event-stream"]);
+    expect(spec.components.schemas.NativeTaskTurn.properties.expectedRevision.maximum).toBe(100);
+    expect(spec.components.schemas.NativeTaskStart.properties.maxTokens.maximum).toBe(16_384);
     expect(spec.components.schemas.NativeTaskTimelineResponse.properties.data.properties.events.maxItems).toBe(256);
     expect(spec.paths["/v1/native-tasks"].get.parameters).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "includeArchived", in: "query", schema: { type: "boolean", default: false } })

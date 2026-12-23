@@ -30,6 +30,9 @@ export function captureNativeSubmission({ url, body, agentId, taskId, workspaceS
     agentId, taskId, kind: taskId ? "turn" : "create", workspaceScope, csrfToken, adminToken });
 }
 
+/** An empty field sends no number: AMC then picks one that fits the chosen model. @param {string} value */
+export const chosenMaxTokens = value => value.trim() === "" ? {} : { maxTokens: Number(value) };
+
 /**
  * Clearing an acknowledged submission must not discard a subsequently edited draft.
  * @param {{draftPrompt: string | undefined, draftAttachments: ReadonlyArray<NativeTaskAttachment>}} submission

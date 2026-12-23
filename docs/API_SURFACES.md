@@ -536,6 +536,7 @@ SSE reconnect contract:
 - Org realtime updates are available at `GET /events/org` and documented in `docs/REALTIME.md`.
 - The org stream sends `retry: 15000`, emits events with `id: <summaryHash>`, and uses named event types such as `ORG_SCORECARD_UPDATED`.
 - `/events/org` is a live-update stream, not a replay log. `Last-Event-ID` may be sent by clients for their own continuity logging, but missed org events are not replayed from that header today; reconnecting clients should refresh current state from a snapshot/read route.
+- `GET /api/v1/native-tasks/{taskId}/live` sends the words of a task's answer while they are written ([Studio tasks](NATIVE_STUDIO_TASKS.md#live-words-of-an-answer)). It sends `retry: 3000` and no event IDs. A client that comes back gets everything so far in one `words` event with `from: 0`.
 
 ### Reported activity
 

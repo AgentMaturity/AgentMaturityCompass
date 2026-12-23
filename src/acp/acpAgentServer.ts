@@ -28,6 +28,7 @@ import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
 import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js";
+import { LIVE_TEXT_FORMAT } from "./acpLiveText.js";
 
 /**
  * An ACP agent, over one connection (plan P7.1a).
@@ -135,6 +136,8 @@ interface Registered {
 
 export interface AcpAgent {
   readonly connection: AcpConnection;
+  /** Whether the client asked for the words of an answer while it is written (src/acp/acpLiveText.ts). */
+  readonly liveText: boolean;
   close(): Promise<void>;
 }
 
@@ -149,7 +152,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const cleanupPending = new Set<AgentSession>();
   let initialized = false;
   let currentPlanUpdates = false;
-  let steeringPromptIds = false;
+  let steeringPromptIds = false, liveText = false;
   /** The client's person-wait heartbeat (amc-person-wait-v1), or null when it did not opt in: then no notice is sent. */
   let personWaitBeatMs: number | null = null;
   // Generic ACP clients get the standard set; a client that identifies itself as an AMC SDK/Studio gets each only when it opted in.
@@ -181,6 +184,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
 
   return {
     connection,
+    get liveText() { return liveText; },
     close
   };
 
@@ -331,6 +335,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const amcClient = extension !== null && typeof extension === "object" && !Array.isArray(extension) ? extension as Record<string, unknown> : null;
       currentPlanUpdates = amcClient?.currentPlanUpdates === "amc-current-plan-v1";
       steeringPromptIds = amcClient?.steerPromptId === true;
+      liveText = amcClient?.liveText === LIVE_TEXT_FORMAT;
       personWaitBeatMs = negotiatedPersonWaitBeatMs(amcClient);
       thoughtUpdates = amcClient === null || amcClient.thoughtUpdates === ACP_THOUGHT_UPDATES_CONTRACT;
       availableCommands = init.availableCommands !== undefined && (amcClient === null || amcClient.availableCommands === ACP_AVAILABLE_COMMANDS_CONTRACT);

@@ -13,7 +13,8 @@ import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
-import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
+import { bindStudioSteeringLaunch, bindStudioTurn } from "../sdk/nativeSdkLaunch.js";
+import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -32,12 +33,15 @@ import { completionForTask, readNativeTaskProjection, unavailableTaskHistory, pr
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
+import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { isTrialOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
+import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
-const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
+const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: CHAT_MAX_TOKENS, turnTimeoutMs: 10 * 60_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
+/** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
+const REQUEST_TIMEOUT_MS = 120_000;
 const SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
@@ -72,7 +76,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
   const { describeProviders, childEnvironment } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
-  const entries = new Map<string, Entry>();
+  const entries = new Map<string, Entry>(), openLive = liveDoor();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
   function assertActor(actor: NativeTaskActor): void {
     if (!actor.principalId || actor.principalId.length > 256 || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(actor.agentId))
@@ -89,7 +93,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!entry) {
       entry = { descriptor: d, state: d.closed ? "closed" : d.sessionId ? "released" : "failed",
         error: restingError(d),
-        projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified" };
+        projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() };
       entries.set(d.taskId, entry);
     } else if (taskBodyHash(entry.descriptor) !== taskBodyHash(d)) {
       if (entry.client || entry.session || entry.preparation || entry.turn || entry.work || entry.finishing
@@ -285,7 +289,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // This provisional ID is recoverable before the child can receive a token. The old writer
     // stays current until the session is ours. A competing Studio cannot create its own lease.
     if (lease) persist(entry, { retiringLeaseIds: [lease.payload.leaseId] });
-    entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
+    entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
       ...(d.detached ? { [NATIVE_DETACHED_TASK_ENV]: d.taskId } : {}),
@@ -299,7 +303,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.toolNames ? { toolNames: d.toolNames } : {}),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: amcHome, credentialsFile: file,
-      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: LIMITS.turnTimeoutMs, startupSignal: entry.startupAbort.signal }, d.taskId), () => ({ workspace, ...entry.descriptor })));
+      maxSteps: d.maxSteps, maxTokens: d.maxTokens, timeoutMs: REQUEST_TIMEOUT_MS, startupSignal: entry.startupAbort.signal }, d.taskId),
+      { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : LIMITS.turnTimeoutMs,
+        ...(d.trial || d.detached ? {} : { onLiveText: notice => { if (notice.sessionId === entry.descriptor.sessionId) entry.live.take(notice); } }) }), () => ({ workspace, ...entry.descriptor })));
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     const abortSetup = () => { void entry.client?.close(); };
@@ -394,8 +400,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const precedingEndingId = entry.projection.endingId;
     entry.validationPriorTurn = entry.projection.validation.turn;
     entry.state = "running"; entry.error = null; entry.verification = "not-verified"; entry.touchedAt = Date.now(); entry.withdrawal = undefined;
+    entry.live.begin(revision);
     try { entry.turn = dispatchNativeTaskInput(entry.session, input); }
-    catch { entry.state = "failed"; entry.error = "Prompt submission was not confirmed. It was not automatically retried."; void stop(entry); return; }
+    catch { entry.state = "failed"; entry.error = "Prompt submission was not confirmed. It was not automatically retried."; void stop(entry); entry.live.end(false); return; }
     const turn = entry.turn;
     entry.work = (async () => {
       try {
@@ -425,7 +432,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           if (entry.descriptor.trial && entry.client && !entry.finishing && !shuttingDown) await verifyEntry(entry);
         } catch {
           entry.state = "failed"; entry.error = "Could not close and verify this example. Check the recorded task.";
-        } finally { if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.work = undefined; }
+        } finally { if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.work = undefined; entry.live.end(entry.state === "idle"); }
       }
     })();
   }
@@ -511,7 +518,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
+          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);
@@ -582,6 +589,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (!entry.client) { entry.projection = undefined; entry.projectionAt = 0; }
       return { task, events, truncated: task.history.status === "unavailable" || task.droppedEvents > 0 || (cursor as number) + 1 < task.firstCursor };
     },
+    live(actor, taskId, reader) { return openLive(actor, owned(actor, taskId), reader); },
     async turn(actor, taskId, input) {
       const entry = owned(actor, taskId);
       assertContinuable(entry.descriptor);
@@ -601,7 +609,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           d.archivedAt !== undefined ? "TASK_ARCHIVED" : "TURN_BUSY", 409,
           d.archivedAt !== undefined ? "Archived tasks retain their evidence and cannot accept new turns. Create a new task." : "Wait for the active turn, or explicitly resume the released task.");
         if (input.expectedRevision !== d.revision || d.revision !== entry.descriptor.revision) throw new NativeTaskServiceError("STALE_REVISION", 409, "The task revision changed. Refresh before submitting.");
-        if (d.revision >= 32) throw new NativeTaskServiceError("TURN_LIMIT", 409, "This task reached its 32-submission limit. Release it and create a new task.");
+        if (d.revision >= NATIVE_TASK_MAX_MESSAGES) throw new NativeTaskServiceError("TURN_LIMIT", 409, `This chat has ${NATIVE_TASK_MAX_MESSAGES} messages, and it cannot take more. Start a new chat to go on.`);
         assertToolPin(d);
         if (!entry.client) throw new NativeTaskServiceError("NOT_ACTIVE", 409, "Explicitly resume the native runtime before a new turn.");
         preparedInput = prepareNativeTaskInput(input, d.provider);
@@ -756,7 +764,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         // closed child must not make Studio impossible to restart for recovery.
         if (results.some(result => result.status === "rejected") || active.some(entry => !entry.processCleanupConfirmed))
           throw new Error("Native task shutdown could not cleanly release every owned writer; inspect its signed session before recovery.");
-      });
+      }).finally(() => { for (const entry of entries.values()) entry.live.close(); });
       return shutdown;
     }
   };

@@ -37,6 +37,7 @@ function fakeService() {
     start: vi.fn<NativeTaskService["start"]>(async () => view), turn: vi.fn<NativeTaskService["turn"]>(async () => view),
     steer: vi.fn<NativeTaskService["steer"]>(async () => ({ status: "not-consumed", turn: null, reason: "No live turn." })),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),
+    live: vi.fn<NativeTaskService["live"]>(() => ({ read: () => [], release: () => {} })),
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view), release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view), verify: vi.fn<NativeTaskService["verify"]>(async () => view),
     archive: vi.fn<NativeTaskService["archive"]>(() => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),

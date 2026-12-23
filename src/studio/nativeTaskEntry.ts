@@ -1,6 +1,7 @@
 import type { sessionReceipts } from "../execution/executionStatus.js";
 import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
+import type { LiveWords } from "./nativeTaskLive.js";
 import type { Withdrawal } from "./nativeResidency.js";
 import type { NativeTaskProjection } from "./nativeTaskProjection.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -24,6 +25,8 @@ export interface Entry {
   verificationStoreHead?: string;
   pinOnlyMessage?: string;
   verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
+  /** The words of the answer that is being written, for the chat's open pages. */
+  readonly live: LiveWords;
   /** Process closure is distinct from a successful signed session handover. */
   processCleanupConfirmed?: boolean;
   /** P2-13: verified receipt states read with the projection, and whether a start or fork was refused before any session. */

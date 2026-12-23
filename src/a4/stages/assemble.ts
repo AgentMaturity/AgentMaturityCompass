@@ -108,6 +108,8 @@ function workflowVisibility(policy: ActiveCompiledPolicy) {
     controlIds: policy.controls.filter((control) => control.compiledPoints.includes("tool_pipeline")).map((control) => control.controlId).slice(0, 32) };
 }
 
+/** A build turn stays this short on purpose (the "limits" explanation), however long an answer a chat may ask for. */
+const BUILD_TURN_TOKENS = 1024;
 /** Understand's facts: compact values for the spec (read by readiness and Propose) and one self_reported output each. */
 async function understandFacts(ctx: A4ProducerContext) {
   const { workspace } = ctx;
@@ -131,7 +133,7 @@ async function understandFacts(ctx: A4ProducerContext) {
       configured: provider.credential === null || provider.credential.configured, credentialRef: provider.credential?.ref ?? null })),
     scope: { ready: configuration.scope.ready, digest: configuration.scope.digest, message: configuration.scope.message.slice(0, 300),
       tools: configuration.scope.tools.map((tool) => ({ name: tool.name, actionClass: tool.actionClass })) },
-    limits: configuration.limits,
+    limits: { ...configuration.limits, maxTokens: Math.min(configuration.limits.maxTokens, BUILD_TURN_TOKENS) },
     validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map(check => check.id) },
     shellOptIn: ctx.native?.service.shellOptIn ?? null
   };

@@ -732,9 +732,10 @@ framework through a scaffold, connect instructions and a trace import.
   unsupported (`NOT_IN_VALIDATION_CONFIG`, `VALIDATION_SCOPE_REQUIRED`), and builds the prompt from the capabilities with
   control characters removed, cut by code point.
   With the `stub` provider and autonomy `act_with_approval`, the stub calls the first tool it is offered; when that
-  call needs approval, Studio's native task service cancels the turn at its 120-second turn limit unless the approvals
-  arrive first (the call can need two), so the session closes `cancelled` and Review still records it.
-  Decide the pending approval within two minutes, or build with autonomy `advise` (no tools).
+  call needs approval, the turn waits for it (the call can need two). That wait does not count against the turn's ten
+  minutes; it ends when the approval request expires, so decide the pending approval before then, or build with
+  autonomy `advise` (no tools). A build session keeps eight steps and 1,024 output tokens per model request, however
+  long an answer an ordinary chat may ask for.
 - **External path.** After Build and before Review, an owner can write the path's scaffold, the bridge contract tests
   and the agent's policy pack into a new workspace directory outside `.amc/` (the record binds a manifest of every
   file's sha256; the files are written after it commits), get connect instructions (the lease token is shown once and

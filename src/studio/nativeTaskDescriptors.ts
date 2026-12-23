@@ -7,13 +7,16 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
 const id = z.string().uuid();
 const runtimeLeaseId = z.string().regex(/^lease_[a-f0-9]{32}$/);
+const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
+const MAX_RECORD_BYTES = 32 * 1024;
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
   principalId: z.string().min(1).max(256), agentId: z.string().min(1).max(128), demo: z.boolean(),
@@ -27,9 +30,9 @@ export const taskDescriptorSchema = z.object({
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
   detached: z.literal(true).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
-  maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(1024),
+  maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
-  revision: z.number().int().min(1).max(32), pendingTurn: z.boolean(), closed: z.boolean(),
+  revision, pendingTurn: z.boolean(), closed: z.boolean(),
   // As with validation, omission must preserve the body of existing signed descriptors.
   archivedAt: z.number().int().nonnegative().optional(),
   // P1-67: the id (never the token) of the lease minted for the latest runtime under a compiled plan; omitted likewise.
@@ -41,7 +44,7 @@ export const taskDescriptorSchema = z.object({
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
   lastFailure: turnFailureSchema.optional(),
-  submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision: z.number().int().min(1).max(32) }).strict()).min(1).max(32)
+  submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict()).min(1).max(NATIVE_TASK_MAX_MESSAGES)
 }).strict().superRefine((value, ctx) => {
   if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
     || new Set(value.retiringLeaseIds).size !== value.retiringLeaseIds.length))
@@ -89,7 +92,7 @@ export class NativeTaskDescriptors {
     if (!this.assertDirectory()) return null;
     try {
       const info = lstatSync(path);
-      if (!info.isFile() || info.isSymbolicLink() || info.size > 32 * 1024) throw new Error();
+      if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_RECORD_BYTES) throw new Error();
       const envelope = z.object({ descriptor: taskDescriptorSchema, signature: z.string().max(1024) }).strict().parse(JSON.parse(readFileSync(path, "utf8")));
       if (envelope.descriptor.taskId !== taskId || !verifyHexDigestAny(taskBodyHash(envelope.descriptor), envelope.signature,
         getPublicKeyHistory(this.workspace, "auditor"))) throw new Error();
@@ -149,6 +152,9 @@ export class NativeTaskDescriptors {
   write(descriptor: NativeTaskDescriptor): void {
     const checked = taskDescriptorSchema.parse(descriptor);
     const signature = signHexDigest(taskBodyHash(checked), getSigningKey(this.workspace, "artifact-seal"));
-    writeFileAtomic(this.path(checked.taskId), JSON.stringify({ descriptor: checked, signature }), 0o600);
+    const record = JSON.stringify({ descriptor: checked, signature });
+    // `read` refuses a longer file, which would lock the chat for good. The record before this one stays in place.
+    if (Buffer.byteLength(record) > MAX_RECORD_BYTES) throw new NativeTaskServiceError("TASK_RECORD_FULL", 409, "This chat's record is full. Start a new chat to go on.");
+    writeFileAtomic(this.path(checked.taskId), record, 0o600);
   }
 }

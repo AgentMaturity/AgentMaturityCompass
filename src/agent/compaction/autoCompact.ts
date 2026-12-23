@@ -283,7 +283,7 @@ export class AutoCompactor {
     try {
       session.recordUserMessage(summaryPrompt(turns, previous !== undefined));
       settled = await dispatchStepRequest({ session, llm: this.init.llm, route: this.init.route, systemPromptEventId: this.init.systemPromptEventId,
-        tools: null, retry: this.init.retryRuntime, notify: this.init.notify, ...(this.init.beforeMove === undefined ? {} : { beforeMove: this.init.beforeMove }) },
+        tools: null, liveText: false, retry: this.init.retryRuntime, notify: this.init.notify, ...(this.init.beforeMove === undefined ? {} : { beforeMove: this.init.beforeMove }) },
         turn, opened.step, signal);
       usage = stepUsage(settled.assembly.usage);
       stopReason = settled.assembly.finishReason?.kind ?? "aborted";

@@ -4,7 +4,7 @@ import { completionWords, nativeTasksShell, providerLabel, renderTaskScope, rend
   renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, queueActive, queueWords, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
   renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords, submitButtonLabel } from "./nativeTasksView.js";
-import { captureNativeSubmission, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
+import { captureNativeSubmission, chosenMaxTokens, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
   definiteNativeSubmissionRefusal, nativeSubmissionDraftMatches, readNativeTextAttachment,
   composeNativeTaskInput, nativeTaskMediaCapabilities, readNativeMediaAttachment,
   assertNativeTaskRequestSize, NATIVE_TEXT_ATTACHMENT_LIMIT } from "./nativeTaskSubmission.js";
@@ -513,7 +513,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (task) { el("nativeTaskModel").value=task.model || ""; el("nativeTaskTools").value=task.tools; }
     if (!task && (config.demo || !config.scope.ready)) el("nativeTaskTools").value="none";
     for (const [name,key] of [["MaxSteps","maxSteps"],["MaxTokens","maxTokens"]]) {
-      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || config.limits[key]);
+      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits[key]));
     }
     el("nativeTaskPrompt").maxLength=config.limits.maxPromptBytes;
     el("nativeTaskLimits").textContent=`Task lifetime: ${Math.round(config.limits.lifetimeMs/60000)} minutes. Idle timeout: ${Math.round(config.limits.idleTimeoutMs/60000)} minutes. These limits do not grant additional tools or budget.`;
@@ -583,7 +583,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, config.limits.maxPromptBytes); }
     catch (error) { showError(error); return; }
     const id=crypto.randomUUID();
-    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {...(el("nativeTaskDetached").checked ? {detached:true} : {}),agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),maxTokens:Number(el("nativeTaskMaxTokens").value)};
+    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {...(el("nativeTaskDetached").checked ? {detached:true} : {}),agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),...chosenMaxTokens(el("nativeTaskMaxTokens").value)};
     try { assertNativeTaskRequestSize(body); } catch (error) { showError(error); return; }
     pending=captureNativeSubmission({ url:task?endpoint(task.taskId,"/turn"):API,body,agentId:selectedAgent,
       taskId:task?.taskId || null,...submissionScope(), draftPrompt, attachments });
@@ -695,7 +695,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   listen(el("nativeTaskNewMessages"),"click",()=>{el("nativeTaskTranscript").lastElementChild?.scrollIntoView({block:"nearest"});el("nativeTaskNewMessages").hidden=true;});
   listen(el("nativeTaskNew"),"click",()=>{
     if(pending||mutation||inspecting||reconciling||stale||readPaused||ACTIVE.has(task?.state))return;
-    abortRead(); task=null; readFailed=false; selectedChecks=[]; selectedChecksDigest=config?.validation.configSha256 ?? null;
+    abortRead(); task=null; readFailed=false; selectedChecks=[]; selectedChecksDigest=config?.validation.configSha256 ?? null; el("nativeTaskMaxTokens").value="";
     stale=false;readPaused=false;clearActivity("Your next task will appear here after you choose Run task.");
     updateUrl(null);project();tell("Choose the next task. Your unsent draft is preserved; previous tasks remain available in Your tasks.");
   });

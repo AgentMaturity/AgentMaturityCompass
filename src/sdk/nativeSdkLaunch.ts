@@ -2,6 +2,7 @@ import type { ChildProcess, StdioOptions } from "node:child_process";
 import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
 import type { PersonWait } from "../acp/acpRuntimeContracts.js";
+import { admitLiveText, LIVE_TEXT_FORMAT, LIVE_TEXT_METHOD, type LiveTextNotice } from "../acp/acpLiveText.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import type { AMCNativeClientOptions } from "./nativeAgentClient.js";
@@ -22,6 +23,30 @@ export function bindStudioPersonWaitCheck(options: AMCNativeClientOptions, check
 
 /** The check Studio bound to these options, or undefined for every other SDK caller. */
 export const studioPersonWaitCheck = (options: AMCNativeClientOptions): PersonWaitCheck | undefined => studioPersonWaitChecks.get(options);
+
+/** What only Studio sets for the answers of its chats. Public SDK option properties cannot populate it. */
+export interface StudioTurn {
+  /** One answer's own clock. Every other request (a start, a load, a release) keeps the client's `timeoutMs`. */
+  readonly turnTimeoutMs?: number;
+  /** Receives the words of an answer while it is written (src/acp/acpLiveText.ts). Without it the client does not ask for them. */
+  readonly onLiveText?: (notice: LiveTextNotice) => void;
+}
+const studioTurns = new WeakMap<AMCNativeClientOptions, StudioTurn>();
+export function bindStudioTurn(options: AMCNativeClientOptions, turn: StudioTurn): AMCNativeClientOptions {
+  studioTurns.set(options, turn);
+  return options;
+}
+/** What Studio bound to these options; nothing for every other SDK caller. */
+export const studioTurn = (options: AMCNativeClientOptions): StudioTurn => studioTurns.get(options) ?? {};
+/** What the client asks the runtime for on Studio's behalf at initialize. */
+export const studioCapabilities = (turn: StudioTurn): { readonly liveText?: string } => turn.onLiveText === undefined ? {} : { liveText: LIVE_TEXT_FORMAT };
+/** Hands one frame's live words to Studio; false when the frame holds none or Studio did not ask for them. */
+export function takeLiveText(turn: StudioTurn, frame: Readonly<Record<string, unknown>>): boolean {
+  if (turn.onLiveText === undefined || frame.method !== LIVE_TEXT_METHOD || frame.id !== undefined) return false;
+  const notice = admitLiveText(frame.params);
+  try { if (notice !== null) turn.onLiveText(notice); } catch { /* what shows an answer cannot end it */ }
+  return true;
+}
 
 /** Internal Studio launcher binding. Public SDK option properties cannot populate it. */
 export function bindStudioSteeringLaunch(options: AMCNativeClientOptions, taskId: string): AMCNativeClientOptions {

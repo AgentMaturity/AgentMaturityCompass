@@ -10,9 +10,11 @@ import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
 import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
 import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
-import { nativeSdkLaunch, studioPersonWaitCheck } from "../src/sdk/nativeSdkLaunch.js";
+import { nativeSdkLaunch, studioPersonWaitCheck, studioTurn } from "../src/sdk/nativeSdkLaunch.js";
 import { NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../src/acp/acpRuntimeContracts.js";
+import { chatDefaults } from "../src/setup/nativeChatDefaults.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
+import { trialContext, trialReview } from "../src/studio/nativeTrial.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import * as projection from "../src/studio/nativeTaskProjection.js";
 import * as approvalEngine from "../src/approvals/approvalEngine.js";
@@ -454,5 +456,101 @@ describe("P10 native task media lifecycle", () => {
     const anthropic = await s.start(actor, text("anthropic"));
     expect(anthropic).toMatchObject({ state: "failed", error: "The selected provider's operator credential reference is not configured." });
     expect(vi.mocked(AMCNativeClient.start).mock.calls).toHaveLength(calls);
+  });
+
+  // One answer stopped at 1,024 tokens and after two minutes, whatever model the person had chosen.
+  test("a chat may ask for 16,384 tokens and ten minutes, and without a number it gets what the terminal gives the same model", async () => {
+    const s = service();
+    const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
+      ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000 });
+    await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_385 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_384 }))).maxTokens).toBe(16_384);
+    for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
+      const task = await s.start(actor, ask(provider, model === undefined ? {} : { model }));
+      expect(task).toMatchObject({ state: "running", maxTokens: Number(chatDefaults(root, provider, model ?? null).maxTokens) });
+      expect(new NativeTaskDescriptors(root).read(task.taskId)?.maxTokens).toBe(task.maxTokens);
+      const options = vi.mocked(AMCNativeClient.start).mock.calls.at(-1)![0];
+      expect(options.maxTokens).toBe(task.maxTokens);
+      // Ten minutes are for the answer alone. A start or a release that hangs is still given up after two.
+      expect(options.timeoutMs).toBe(120_000);
+      expect(studioTurn(options).turnTimeoutMs).toBe(600_000);
+    }
+  });
+
+  test("a chat takes 100 messages, and the next one says to start a new chat", async () => {
+    const s = service(), { taskId } = await s.start(actor, input());
+    const say = (expectedRevision: number) => s.turn(actor, taskId, { clientRequestId: randomUUID(), expectedRevision, prompt: "Go on." });
+    const answered = async () => { await finish(); await vi.waitFor(() => { expect(s.poll(actor, taskId).task.state).toBe("idle"); }); };
+    await answered();
+    for (let message = 2; message <= 100; message += 1) { expect((await say(message - 1)).revision).toBe(message); await answered(); }
+    await expect(say(100)).rejects.toMatchObject({ code: "NATIVE_TURN_LIMIT",
+      message: "This chat has 100 messages, and it cannot take more. Start a new chat to go on." });
+    expect(s.poll(actor, taskId).task).toMatchObject({ state: "idle", revision: 100 });
+  }, 60_000);
+
+  test("a reviewed example keeps its one step, 1,024 tokens and two minutes", async () => {
+    const who: NativeTaskActor = { principalId: "session:LOCAL_USER:test", agentId: "default", demo: false }, s = service();
+    const request = { clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "none", prompt: "Fictional input", maxSteps: 1, maxTokens: 1024 } as const;
+    const { contextDigest } = trialContext(root, who.agentId, "stub");
+    const bind = (changed: { maxTokens?: number } = {}) => ({ assertCurrent: vi.fn(), binding: trialReview(who, { ...request, ...changed }, { contextDigest,
+      projectId: `a4p_${"a".repeat(32)}`, headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" }) });
+    await expect(s.start(who, { ...request, maxTokens: 2048 }, bind({ maxTokens: 2048 }))).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+    expect(await s.start(who, request, bind())).toMatchObject({ state: "running", maxSteps: 1, maxTokens: 1024 });
+    const options = vi.mocked(AMCNativeClient.start).mock.calls.at(-1)![0];
+    expect(options).toMatchObject({ maxSteps: 1, maxTokens: 1024, timeoutMs: 120_000 });
+    expect(studioTurn(options)).toEqual({ turnTimeoutMs: 120_000 }); // and it is not shown word by word
+  });
+});
+
+describe("live words of a chat", () => {
+  /** What the chat's process says while the AI writes: a piece of the answer, and that this request to the AI is over. */
+  const notice = (said: { text: string } | { end: { truncated: boolean } }, sessionId = "p10-synthetic-session"): void => {
+    studioTurn(vi.mocked(AMCNativeClient.start).mock.calls.at(-1)![0]).onLiveText!({ sessionId, headerEventId: "request-1", ...said });
+  };
+  const say = (text: string): void => { notice({ text }); }, said = (): void => { notice({ end: { truncated: false } }); };
+  /** An open page: the events it was told, with the chat's state at that moment. */
+  function page(s: NativeTaskService, taskId: string, who = actor) {
+    const told: unknown[] = [], closed = vi.fn();
+    const read = () => { for (const { event, data } of stream.read()) told.push([event, data, s.poll(actor, taskId).task.state]); };
+    const stream = s.live(who, taskId, { changed: read, close: closed });
+    read();
+    return { told, closed, stream };
+  }
+
+  test("reach its open pages, and `end` comes when the answer stands in the record", async () => {
+    const s = service(), { taskId } = await s.start(actor, input()), { told } = page(s, taskId);
+    say("Two "); notice({ text: "words of an agent's helper" }, "another-session"); say("words."); said();
+    await finish();
+    await vi.waitFor(() => expect(told).toHaveLength(4));
+    expect(told).toEqual([["words", { turn: 1, from: 0, text: "" }, "running"], ["words", { turn: 1, from: 0, text: "Two " }, "running"],
+      ["words", { turn: 1, from: 4, text: "words." }, "running"], ["end", { turn: 1, matches: true }, "idle"]]);
+    expect(page(s, taskId).told).toEqual([["idle", {}, "idle"]]);
+    await s.turn(actor, taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." });
+    say("More.");
+    expect(told.at(-1)).toEqual(["words", { turn: 2, from: 0, text: "More." }, "running"]);
+  });
+
+  test("end for an answer that failed or never went out, too, and then they claim nothing", async () => {
+    const s = service(), { taskId } = await s.start(actor, input()), { told } = page(s, taskId);
+    say("It broke");
+    await finish(new Error("the native runtime process exited"));
+    await vi.waitFor(() => expect(told.at(-1)).toEqual(["end", { turn: 1, matches: false }, "failed"]));
+
+    const second = service(), next = await second.start(actor, input()), other = page(second, next.taskId);
+    await finish(); await vi.waitFor(() => expect(other.told.at(-1)).toEqual(["end", { turn: 1, matches: true }, "idle"]));
+    clients.at(-1)!.session.prompt.mockImplementationOnce(() => { throw new Error("the pipe is gone"); });
+    await second.turn(actor, next.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." });
+    expect(other.told.at(-1)).toEqual(["end", { turn: 2, matches: false }, "releasing"]);
+  });
+
+  test("are for the chat's own person and agent, and end when Studio closes", async () => {
+    const s = service(), { taskId } = await s.start(actor, input()), { closed } = page(s, taskId), reader = { changed: () => {}, close: () => {} };
+    for (const who of [{ ...actor, principalId: "other-user" }, { ...actor, agentId: "other-agent" }]) {
+      expect(() => s.live(who, taskId, reader)).toThrow(expect.objectContaining({ code: "NATIVE_TASK_NOT_FOUND" }));
+    }
+    await finish();
+    await s.close();
+    expect(closed).toHaveBeenCalledOnce();
   });
 });

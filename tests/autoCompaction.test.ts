@@ -654,6 +654,22 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
     });
   });
 
+  it("does not show the summary as live text: it is no part of the answer", async () => {
+    const summary = "Synthetic work summary: the open task remains.", live: string[] = [];
+    const outputs = { old: "a".repeat(5000), middle: "b".repeat(6000), "new-1": "c".repeat(8000), "new-2": "d".repeat(8000) };
+    await withFixture({ scripts: [toolStep("old", "fixture", '{"id":"old"}', { inputTokens: 7000 }), toolStep("middle", "fixture", '{"id":"middle"}', { inputTokens: 7000 }),
+      textStep("Synthetic prior work, long enough to be worth summarizing. ".repeat(150), { inputTokens: 7000 }), toolStep("new-1", "fixture", '{"id":"new-1"}', { inputTokens: 8500 }),
+      toolStep("new-2", "fixture", '{"id":"new-2"}', { inputTokens: 8500 }), textStep(summary, { inputTokens: 2000 }), textStep("Final answer, distinct from summary.", { inputTokens: 3000 })],
+      tools: syntheticTools(outputs), config: { compaction: compaction({ summarize: true }) }, onLiveText: event => { if (event.kind === "text") live.push(event.text); } }, async f => {
+      await turn(f, "First turn.");
+      await turn(f, "Second turn.");
+      const [row] = compactRows(f.h.events()).filter(item => compactionReceipt(item).mode === "summarize");
+      expect(payload(f.h, row!).toString("utf8")).toContain(summary);
+      expect(live.join("")).toContain("Final answer, distinct from summary.");
+      expect(live.join("")).not.toContain(summary);
+    });
+  });
+
   it("P2-02: a protected-data refusal of the summary request skips the summary, is recorded, and the turn continues", async () => {
     const longAnswer = "Synthetic prior work, long enough to be worth summarizing. ".repeat(150);
     const outputs = { old: "a".repeat(5000), middle: "b".repeat(6000), "new-1": "c".repeat(8000), "new-2": "d".repeat(8000) };

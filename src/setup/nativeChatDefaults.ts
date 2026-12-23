@@ -1,23 +1,21 @@
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
-import { lookupModelPrice } from "../product/modelPricing.js";
+import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 /**
  * Chat defaults: the workspace tools when this workspace is ready for them (signed allowlist, firewall, a verifying
- * Action Policy), else the echo demo (stub) or none; the model's own output limit from the catalog, at most
- * CHAT_MAX_TOKENS_CAP, else CHAT_MAX_TOKENS_FALLBACK; and whether the signed Action Policy runs effects on approval.
+ * Action Policy), else the echo demo (stub) or none; the output limit Studio's chats share (`chatMaxTokens`); and whether
+ * the signed Action Policy runs effects on approval.
  */
-const CHAT_MAX_TOKENS_FALLBACK = 8192, CHAT_MAX_TOKENS_CAP = 16384;
 export function chatDefaults(workspace: string, provider: string, model: string | null):
   { readonly tools: string; readonly maxTokens: string; readonly asksBeforeEffects: boolean } {
   // Workspace tools by default only under a signed Action Policy: "not configured" passes readiness but governs nothing.
   let ready = false;
   try { ready = actionPolicyState(workspace) === "signed" && checkToolsetReadiness(workspace).ready; } catch { ready = false; }
-  const catalog = provider === "stub" || model === null ? null : lookupModelPrice(model)?.maxOutputTokens ?? null;
   return {
     tools: ready ? "workspace" : provider === "stub" ? "echo" : "none",
-    maxTokens: provider === "stub" ? "512" : String(Math.min(catalog ?? CHAT_MAX_TOKENS_FALLBACK, CHAT_MAX_TOKENS_CAP)),
+    maxTokens: String(chatMaxTokens(provider, model)),
     asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
   };
 }

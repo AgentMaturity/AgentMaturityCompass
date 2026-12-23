@@ -7,7 +7,7 @@ import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
-import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
 
 /**
@@ -54,12 +54,13 @@ const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED"] as c
  */
 const withdrawal = { withdrawn: z.array(z.string().min(1).max(256)).max(32).optional(), withdrawalUnread: z.literal(true).optional() };
 export type Withdrawal = { withdrawn?: string[]; withdrawalUnread?: true };
+const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 export const turnFailureSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("budget"), revision: z.number().int().min(1).max(32), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("hook"), revision: z.number().int().min(1).max(32), code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("unresponsive"), revision: z.number().int().min(1).max(32), during: z.enum(["work", "person-wait", "person-wait-limit"]),
+  z.object({ kind: z.literal("budget"), revision, ...withdrawal }).strict(),
+  z.object({ kind: z.literal("hook"), revision, code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
+  z.object({ kind: z.literal("unresponsive"), revision, during: z.enum(["work", "person-wait", "person-wait-limit"]),
     limitMs: z.number().int().min(1).max(2_147_483_647), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("residency"), revision: z.number().int().min(1).max(32), channel: z.enum(EGRESS_CHANNELS),
+  z.object({ kind: z.literal("residency"), revision, channel: z.enum(EGRESS_CHANNELS),
     reason: z.string().regex(FIXED), detail: z.string().regex(FIXED), ...withdrawal }).strict()
 ]);
 

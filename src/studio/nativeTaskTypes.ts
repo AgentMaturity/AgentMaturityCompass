@@ -7,11 +7,14 @@ import type { ExecutionStatus } from "../execution/executionContract.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import type { TrialBinding, TrialLaunch } from "./nativeTrial.js";
 import type { SteeringResult } from "../agent/steering.js";
+import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
 export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
   "CANCELLING", "CANCELLED", "FAILED", "DEAD_LETTER", "VERIFIED", "NOT_VERIFIED", "NOT_CHECKABLE"] as const;
+/** The most messages one chat takes. Its signed record then stays well under the 32 KiB that AMC reads back. */
+export const NATIVE_TASK_MAX_MESSAGES = 100;
 export type NativeTaskProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
 export class NativeTaskServiceError extends Error {
   readonly code: string;
@@ -192,6 +195,8 @@ export interface NativeTaskService {
   list(actor: NativeTaskActor, includeArchived?: boolean): readonly NativeTaskView[];
   start(actor: NativeTaskActor, input: NativeTaskStartRequest, trial?: TrialLaunch): Promise<NativeTaskView>;
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;
+  /** The words of an answer while it is written, for one open page (src/studio/nativeTaskLive.ts). */
+  live(actor: NativeTaskActor, taskId: string, reader: LiveReader): LiveStream;
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;

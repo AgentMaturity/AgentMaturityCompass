@@ -92,6 +92,8 @@ export interface LlmCallSpec {
    * emptied during a retry backoff does not change the adapter a step sends on. Must name this spec's provider and model.
    */
   readonly pinned?: PinnedRoute;
+  /** False when the reply is no part of the answer (an automatic summary): it is never shown as live text. */
+  readonly liveText?: false;
 }
 
 /** How the runtime is wired. */
@@ -426,9 +428,9 @@ export class LlmRuntime {
       // exits: a clean finish, a throw, and the consumer walking away mid-stream.
       let recorded = false;
       const preview = new LiveTextPreview({ sessionId: this.init.session.sessionId, headerEventId: prepared.headerEventId,
-        secret, notify: this.init.onLiveText, now: this.now,
+        secret, notify: spec.liveText === false ? undefined : this.init.onLiveText, now: this.now,
         // HP-27: the signed commitment each release waits for; an audit row, so it never enters model history.
-        record: meta => { this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }); } });
+        record: meta => this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }) });
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
       try {

@@ -10,9 +10,10 @@ import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudi
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
+import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
+import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
 export { NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
@@ -46,7 +47,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: z.number().int().min(1).max(1024).optional()
+  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS).optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
@@ -57,9 +58,11 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   if (value.acceptanceChecks && (!value.detached || value.validation)) context.addIssue({ code: "custom", message: "Choose one signed set of checks for a detached task." });
   if (value.detached && (value.input || isTrialOnlyProvider(value.provider))) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
-export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: z.number().int().min(1).max(32) }).strict();
+/** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
+export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
+export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber }).strict();
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
-  expectedRevision: z.number().int().min(1).max(32), ...payload
+  expectedRevision: messageNumber, ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
 
 /** Inspect data descriptors before a schema can invoke caller accessors or erase unknown authority fields. */

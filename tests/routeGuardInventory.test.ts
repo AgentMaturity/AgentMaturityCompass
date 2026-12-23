@@ -209,7 +209,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       "GET /api/v1/marketplace/packs/{}/ratings", "POST /api/v1/marketplace/packs/{}/ratings",
       "GET /api/v1/crypto/receipts-chain/{}", "GET /api/v1/vault/secret/{}",
       "GET /api/v1/lifecycle/agents/{}", "POST /api/v1/lifecycle/agents/{}/transition",
-      "GET /api/v1/incidents/{}", "PATCH /api/v1/incidents/{}", "GET /api/v1/native-tasks/{}/timeline",
+      "GET /api/v1/incidents/{}", "PATCH /api/v1/incidents/{}", "GET /api/v1/native-tasks/{}/timeline", "GET /api/v1/native-tasks/{}/live",
       "POST /api/v1/native-tasks/{}/turn", "GET /api/v1/agents/{}/timeline", "GET /api/v1/observe/timeline"
     ]));
     expect(routes).toContain("POST /api/v1/triggers/{}");
