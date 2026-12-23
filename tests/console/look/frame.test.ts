@@ -36,7 +36,7 @@ start({
   render(state) {
     log.push("render " + state.count);
     return html\`<h1>Probe</h1><p id="count">\${state.count}</p>\${state.told && html\`<p data-result>\${state.told}</p>\`}
-      <input id="name"><textarea id="long" rows="4"></textarea>
+      <input id="name"><textarea id="long" rows="4"></textarea><details id="part"><summary>A part</summary>Its words</details>
       \${btn("One more", { act: "more", val: "a" })}\${btn("One more", { act: "more", val: "b" })}
       \${btn("Ask", { act: "ask" })}\${btn("Break", { act: "break" })}\${btn("Slow", { act: "slow" })}\${btn("Read", { act: "read" })}
       <form data-act="keep" data-val="7"><input aria-label="Word"><button>Keep</button></form><div style="height:1600px"></div>\`;
@@ -109,18 +109,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     expect(await log(look)).toEqual(["load for owner", "render 1", "mount in MAIN"]);
   }));
 
-  test("a drawing keeps typed words, the caret, the focus and the place on the page, and cleans up first", () => probe(async (look) => {
+  test("a drawing keeps typed words, the caret, opened parts, the focus and the place on the page, and cleans up first", () => probe(async (look) => {
     await look.page.locator("#name").fill("Lena <b>");
     await look.page.locator("#long").fill("One\\nTwo");
     await look.page.evaluate(() => { (document.getElementById("long") as HTMLTextAreaElement).setSelectionRange(1, 3); });
+    await look.page.locator("#part summary").click();
     await button(look, "One more").nth(1).focus();
     await look.page.evaluate(() => scrollTo(0, 300));
     await look.page.keyboard.press("Enter");
     expect(await log(look)).toEqual(["load for owner", "render 1", "mount in MAIN", "more b BUTTON", "clean up", "render 2", "mount in MAIN"]);
     expect(await look.page.evaluate(() => {
       const long = document.getElementById("long") as HTMLTextAreaElement;
-      return [(document.getElementById("name") as HTMLInputElement).value, long.value, long.selectionStart, long.selectionEnd, (document.activeElement as HTMLElement).dataset.val, scrollY];
-    })).toEqual(["Lena <b>", "One\\nTwo", 1, 3, "b", 300]);
+      return [(document.getElementById("name") as HTMLInputElement).value, long.value, long.selectionStart, long.selectionEnd, (document.activeElement as HTMLElement).dataset.val, scrollY,
+        (document.getElementById("part") as HTMLDetailsElement).open];
+    })).toEqual(["Lena <b>", "One\\nTwo", 1, 3, "b", 300, true]);
   }));
 
   test("one part can change alone: the field in which a person writes stays the same field", () => probe(async (look) => {

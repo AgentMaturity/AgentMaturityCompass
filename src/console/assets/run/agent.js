@@ -71,7 +71,5 @@ export function tab(s, title, body) {
 
 export function update(api, patch) {
   if (api.state.signedOut || api.state.writing) return;
-  const open = [...document.querySelectorAll("main details[id][open]")].map(d => d.id);
   api.draw(patch);
-  for (const id of open) document.getElementById(id)?.setAttribute("open", "");
 }

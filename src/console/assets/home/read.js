@@ -137,12 +137,6 @@ function occupied() {
     document.activeElement?.closest("main form, main select, main input, main textarea");
 }
 
-function draw(api, patch) {
-  const open = [...document.querySelectorAll("main details[open][id]")].map(d => d.id);
-  api.draw(patch);
-  for (const id of open) document.getElementById(id)?.setAttribute("open", "");
-}
-
 // Do not let a read from before a write replace the new result.
 export async function refresh(api, keys) {
   const ticket = {};
@@ -157,10 +151,10 @@ export async function refresh(api, keys) {
     if (api.state.ticket !== ticket || api.state.writing) return;
     if (patch.signedOut) {
       if (document.querySelector("dialog[open]")) api.shut();
-      return draw(api, patch);
+      return api.draw(patch);
     }
     if (patch.offline) {
-      draw(api, { ...patch, pendingDraw: false });
+      api.draw({ ...patch, pendingDraw: false });
       return;
     }
     if (!Object.keys(patch).length) continue;
@@ -181,13 +175,13 @@ export async function refresh(api, keys) {
     const now = Date.now() + (patch.offset ?? s.offset ?? 0);
     api.set({ ...patch, now, offline: false, busy });
     if (!occupied() && Date.now() - painted > 250) {
-      draw(api, { pendingDraw: false });
+      api.draw({ pendingDraw: false });
       painted = Date.now();
     }
   }
   if (queue.length && api.state.ticket === ticket) {
     if (occupied()) api.set({ pendingDraw: true });
-    else draw(api, { pendingDraw: false });
+    else api.draw({ pendingDraw: false });
   }
 }
 
@@ -202,7 +196,7 @@ export function watch(api, more, regular) {
     void refresh(api, [...new Set(keys)]);
   };
   const flush = () => queueMicrotask(() => {
-    if (api.state.pendingDraw && !occupied() && !api.state.writing && !api.state.signedOut) draw(api, { pendingDraw: false });
+    if (api.state.pendingDraw && !occupied() && !api.state.writing && !api.state.signedOut) api.draw({ pendingDraw: false });
   });
   const timer = setInterval(tick, 30000);
   document.addEventListener("visibilitychange", tick);

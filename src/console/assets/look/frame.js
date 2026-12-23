@@ -197,11 +197,13 @@ function redraw(page, content) {
   const first = Boolean(page.querySelector(".wait-note"));
   const focused = page.contains(document.activeElement) ? bookmark(document.activeElement) : undefined;
   const typed = typedWords(page);
+  const opened = [...page.querySelectorAll("details[id][open]")].map(({ id }) => id);
   const told = page.querySelector("[data-result]")?.textContent;
   const at = scrollY;
   fill(page, content);
   page.classList.toggle("arrives", first);
   typed.forEach(putBack);
+  for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
   if (result && result.textContent !== told) {
