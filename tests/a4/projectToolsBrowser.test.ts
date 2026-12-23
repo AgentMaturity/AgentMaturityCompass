@@ -96,7 +96,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await go("home");
     await page.locator("#homeOptions > summary").click();
     await page.locator("#homeTrial").click();
+    await page.locator('[data-trial-station="health"]').click();
     await page.locator("#trialPack").selectOption("digital-health-record");
+    await page.getByRole("button", { name: "Use this example", exact: true }).click();
     const job = await page.locator("#trialJob").inputValue();
     await page.getByRole("button", { name: "Save and choose a model", exact: true }).click();
     await page.locator("#trialProvider").waitFor();
@@ -147,7 +149,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     page.on("request", recordWrites);
     for (const button of ["Test", "Tune", "Deploy", "Score"]) {
       const target = "./" + projectUrl + "&tool=" + button.toLowerCase();
-      await page.keyboard.press("Control+k");
+      // Cmd K belongs to the Find of the new frame, so the finder for agents opens by its button.
+      await page.locator("#a4FindButton").click();
       const search = page.locator("#a4FindInput");
       await search.fill(button + " " + agentId);
       await check(page.locator("#a4FindOptions a").first()).toHaveAttribute("href", target, { timeout: 5000 });
@@ -164,7 +167,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await shot("before-build");
     await approveDirection(fixture, id!);
     await go(projectUrl);
-    const build = page.locator("[data-a4-press]").filter({ hasText: /^Build$/ });
+    const build = page.locator(".a4-step-panel").getByRole("button", { name: "Carry out the plan", exact: true });
     await check(build).toBeEnabled();
     const [response] = await Promise.all([
       page.waitForResponse(reply => reply.request().method() === "POST" &&
@@ -174,7 +177,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     expect(response.status()).toBe(201);
     const built = await fixture.request("/api/v1/a4/projects/" + id);
     expect(built.body.data).toMatchObject({ agentId, step: "built" });
-    await check(page.locator("[data-a4-press]").filter({ hasText: /^Review$/ })).toBeVisible();
+    await check(page.locator(".a4-step-panel").getByRole("button", { name: "Ask for the sign-off", exact: true })).toBeVisible();
     await tool("Score").click();
     await check(panel).toContainText("No assessment yet");
     const history = "**/agents/" + agentId + "/status?view=assessment";

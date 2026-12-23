@@ -2,6 +2,7 @@ import { existsSync, readFileSync, appendFileSync, renameSync } from "node:fs";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 import { approvalPolicyPath, verifyApprovalPolicySignature, initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { fixtureLogin } from "../helpers/ownerFactor.js";
+import { fiveQuestions } from "../helpers/fiveQuestions.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { complianceFrameworkFamilies } from "../../src/compliance/frameworks.js";
@@ -161,14 +162,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(await framework.locator("option:not([disabled])").count()).toBe(complianceFrameworkFamilies.length);
       expect(await station.locator("option").count()).toBe(8);
       await page.goto(base + "/console/a4?new=1&pack=digital-health-record");
-      const form = page.locator("#a4CreateForm");
-      await form.waitFor({ timeout: 10000 });
-      const project = form.locator('input[name="name"]');
-      for (let step = 0; step < 3 && !(await project.isVisible()); step += 1)
-        await form.locator("[data-a4-q-next]").click({ timeout: 4000 });
-      await project.fill("Clinic records");
+      await page.locator("textarea", { hasText: "consent reference" }).waitFor({ timeout: 10000 });
+      await fiveQuestions(page, "Clinic records");
       const created = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/a4/projects"), { timeout: 12000 });
-      await form.getByRole("button", { name: "Start an agent project" }).click();
+      await page.getByRole("button", { name: "Write the plan" }).click();
       const reply = await created;
       expect(reply.status(), reply.ok() ? "" : (await reply.text()).slice(0, 320)).toBe(201);
       const details = page.locator('[data-a4-open="pack:more"]');

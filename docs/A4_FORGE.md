@@ -295,15 +295,19 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    ```
 
 3. **Start a project and run Aspire.** Sign in to AMC at the address `amc up` prints.
-   On **Home**, choose **Give an agent a job**. As an owner or operator, choose the industry, name the project and
-   press **Start an agent project**. The API accepts `POST /api/v1/a4/projects` with `name` and `expertise`.
-   See [Using the API directly](#using-the-api-directly). Find existing projects with **View agent projects**
-   or `amc a4 list`. On the start form,
-   **More options** holds the existing agent id, how much detail you want in explanations and **Use an example**, which
-   fills a sample project marked `(sample)` in its name so the records show it is sample data.
+   On **Home**, choose **Give an agent a job**. You need the role of an owner or an operator. The API accepts
+   `POST /api/v1/a4/projects` with `name` and `expertise`. See [Using the API directly](#using-the-api-directly).
+   Find existing projects with **View agent projects** or `amc a4 list`.
 
-   The console names the four stages in plain words, with the A4 name beside them: 1 Say what it is for (Aspire), 2 Build
-   it (Assemble), 3 Fit it to your rules (Adapt), 4 Release it (Activate).
+   That page asks five questions, one after the other: what the agent should do, what it may read, who gets its answers,
+   what it must never do, and when an answer is good. Each answer becomes a sheet of paper in a folder, and you can change
+   it with a press. **I do not know yet** puts a question off; the plan then says that it is open. At the end you give the
+   agent a name and, unless you took one of AMC's ideas, say how much could go wrong. **More choices** holds the id of an
+   agent that exists already, how much detail you want in explanations, and practice alone. **Write the plan** creates the
+   project, saves the answers and shows what AMC understood.
+
+   The project page calls the four stages Job (Aspire), Setup (Assemble), Rules (Adapt) and Go live (Activate). The
+   sections below the plan keep the longer names: Say what it is for, Build it, Fit it to your rules, Release it.
 
    In **Ask**, use the checkboxes to choose the sectors this agent touches. Menus show the choices AMC accepts.
    If a question takes a list, write one answer per line. **Use an example** fills empty fields. Check every answer
@@ -315,8 +319,8 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    If something is missing from a list, ask a qualified reviewer how to proceed. A choice on this screen records what
    you told AMC. It does not establish which laws apply. Only answers you edit are submitted when you save.
 
-   **Starting from an Industry Pack.** The start form has an optional **Your industry** list with every Industry Pack,
-   grouped by station. Pick the pack closest to what the agent will do (or press **Build an agent with this pack** on a
+   **Starting from an Industry Pack.** The first question has three ideas and **All ideas**, a list of every Industry Pack
+   grouped by its field. Pick the idea closest to what the agent will do (or press **Build an agent with this pack** on a
    pack in the Industry Packs page). When the project opens, AMC fills four empty Aspire answers from the pack: the
    station, a risk appetite taken from the pack's risk tier (critical stays critical, very-high and high become high,
    elevated becomes med), the governance that tier takes (regulated for high or critical), and one constraint per
@@ -334,11 +338,18 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    while an approval is under way. Every other section of the stage, Members included, is under "Everything else in this
    stage", unchanged; who the project is and its version are under "About this project".
 
-   Each project page opens with the project's name, its notices as small chips (practice, preview, self-reported), the
-   four stages drawn as a route (done, current, waiting for a person, later), and a **What to do now** panel: the stage's
-   eight steps as a smaller route, one sentence that says what is needed now, the people an open approval waits for
-   (initials, and whether each has decided), and one primary button. What a project is and "part 1 of 8" sit under a
-   small "What is a project?" fold.
+   Each project page opens with one sentence on where the agent stands, the four stages, and the plan as a sheet of paper:
+   who said what, and what AMC works with. Beside the plan stands one question or one next step, with one green button.
+   For a new job the page first asks about three marked words of the plan: the risk, who approves, and the country. These
+   three checks are kept on the page only; the record holds one confirmation of the whole answer. **Ask for approval**
+   then makes up to four signed records, one after the other: your confirmation, the explanation, the proposal and the
+   request. If one of them is refused, the next press goes on from there. A person who may decide finds the reason field
+   and the yes and no beside the plan.
+
+   At Go live the page draws the way to live work: ready, the test place, live. A place counts as reached only when the
+   records say so. AMC never starts the agent itself. On a computer that is no server, the page says so and offers the
+   steps for a server.
+
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
    step is not yours to take (an approver at Build, say), the panel says so instead. Errors are shown as sentences with
    the next step, and the code in small print.
@@ -398,8 +409,8 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 6. **Where it stops.** Activate asks for the target (`compose` or `helm`), the destination host, lease scopes, routes,
    models and caps, and Propose records the release draft. Activate has no example to fill (its required answers are
    all checked values), so its fields show examples only. Unless this Studio itself runs under Compose or Helm, the
-   What to do now panel then stops with no button and says, in plain words, that this is where the A4 preview stops
-   today on this Studio: v1 deploys only by restarting the Compose or Helm-hosted Studio that built the agent, so no
+   panel beside the way then says **Stopped here**. It offers the steps for a server, to copy or to read, and nothing that
+   could be sent for approval on this Studio: v1 deploys only by restarting the Compose or Helm-hosted Studio that built the agent, so no
    release can be requested here. What you have are the signed records of Aspire, Assemble and Adapt, and your Activate
    answers. Through the API or the command line, requesting the release approval is refused with
    `409 A4_NOT_READY: not ready: deployment.same_host`. Installing a package into another workspace is P2-40.
@@ -567,7 +578,7 @@ person can sign in, the risk level governs again and nobody approves their own w
 The project view reports `practice` (opened as practice), `practiceActive` and `regulated`. Do not use a practice
 project for real work. Self-approval counts once, so with the default policy one person alone gets as far as building in
 Assemble (Aspire's two approvals and Assemble's direction approval): Assemble's completion and every later gate need two
-approvers, and the What to do now panel then says how many people the approval needs and offers Add a person right there.
+approvers, and the panel beside the plan then says how many people the approval needs and offers Add a person right there.
 
 **Adding the second person.** A signed-in workspace OWNER adds a person in one call: `POST /api/v1/a4/people`
 (`{ username, workspaceRoles: ["APPROVER"] or ["APPROVER", "AUDITOR"] }`) creates the account with a first password AMC

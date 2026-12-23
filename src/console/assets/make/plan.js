@@ -1,0 +1,250 @@
+// The plan of an agent as a paper with one question beside it. a4.js reads, sends and draws again. It calls `dress` with
+// what it knows, and puts the result in place of its own first panel. The three checks of a job live here, on the page
+// only: the server records one confirmation of the whole plan, not three.
+import { QUESTION_LABELS } from "../a4Questions.js";
+import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { btn, cmd, face } from "../look/kit.js";
+import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
+import { backTo, lead } from "./briefView.js";
+import { named } from "./needs.js";
+import { QUARTERS, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, tryAgain } from "./planWords.js";
+import { pic } from "./pics.js";
+import { dressRelease } from "./release.js";
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const root = () => document.getElementById("app");
+/** A finished piece of a4.js inside a template of the new look. a4.js escapes every value in it itself (a4Html.esc). */
+const slot = (name) => html`<div data-m-slot="${name}"></div>`;
+const put = (page, pieces) => Object.entries(pieces).reduce((text, [name, piece]) => text.replace(`<div data-m-slot="${name}"></div>`, () => piece ?? ""), String(page));
+
+/* ---- the paper ---- */
+
+const MARK = html`<svg class="m-logo" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2.4 3 21l9-5.2Z" fill="currentColor"/><path d="M12 2.4 21 21l-9-5.2Z" class="m-logo-2"/></svg>`;
+const says = (who, title, text) => html`<section class="m-says"><span class="m-who">${who ? face(who, 32) : MARK}</span><div><h3>${title}</h3><p dir="auto">${text}</p></div></section>`;
+const part = (label, value) => value && html`<i>${label}</i> ${value.replace(/[.\s]+$/, "")}. `;
+const small = (value) => (value ? value[0].toLowerCase() + value.slice(1) : "");
+
+/** Everything the person confirms with the next press stands here, also what an older page or a command wrote. */
+function said(ctx) {
+  const { answers: a, rules } = answersFromPlan(list(ctx.answers)), older = !String(answerOf(ctx, "constraints")).includes("It may read "), more = (id) => list([answerOf(ctx, id)].flat()).filter((value) => value && value !== a.job).join(", ");
+  return html`${part("Its job:", a.job)}${part("The problem:", more("problem"))}${part("Its goals:", more("goals"))}${part("Today:", more("currentWorkflow"))}${
+    part("Its field:", fieldOf(ctx).join(", "))}${!older && part("It may read", a.read[0] === NOTHING ? "nothing yet" : a.read.join(", "))}${
+    part("Its answers go to", small(a.readers.split("\n").join(", ")))}${part("It must never", a.never.map(small).join(", "))}${
+    part("It must respect:", (older ? a.read : rules).join(", "))}${part("An answer is good when", small(a.good.split("\n").join(", ")))}`;
+}
+function marked(ctx, at, words, { live, ok, now }) {
+  const cls = `m-hot${ok[at] ? " m-ok" : ""}${words.gap && !ok[at] ? " m-gap" : ""}`;
+  return live ? html`<button type="button" class="${cls}" data-act="m-look" data-val="${at}"${now === at && html` aria-current="true"`}>${words.words}${ok[at] && html`${ico("check", 16)}<span class="sr"> checked</span>`}</button>`
+    : html`<span class="${cls} m-flat">${words.words}</span>`;
+}
+const works = (ctx, look) => {
+  const [risk, strict, land] = marks(ctx), high = isStrict(answerOf(ctx, "riskTier"));
+  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${high ? "so nobody approves their own plan" : "so a person who is alone here may approve it"}. It works in ${marked(ctx, 2, land, look)}.`;
+};
+/** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */
+const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map((answer) => html`<dt>${QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId}</dt><dd dir="auto">${
+  answerWords(answer)}</dd>`)}</dl>`;
+
+const WRITES = {
+  assemble: ({ stageRevision }) => {
+    if (!stageRevision) return "";
+    const run = stageRevision.spec?.session;
+    if (!run) return "The agent is built outside AMC. The steps for that stand under Everything else.";
+    return `It uses ${named(run.provider)}, model ${run.model}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may use these tools: ${list(run.toolNames).join(", ") || "not named"}. It asks before each use.`}`;
+  },
+  adapt: ({ readiness }) => {
+    const [count] = codesOf(readiness, "plan_compiled").filter((code) => code.startsWith("REQUIREMENTS:")).map((code) => Number(code.slice(13)));
+    return `${Number.isSafeInteger(count) ? `AMC found ${count} rules for this agent.` : "AMC has not worked out the rules yet."} One set of rules counts for every agent in this workspace.`;
+  }
+};
+
+function foot(ctx) {
+  if (!ctx.stageRevision) return "This part has no answers yet.";
+  const no = ctx.project.revisionNo > 0 ? `Record ${ctx.project.revisionNo}. ` : "", status = openGate(ctx)?.status;
+  if (status === "PENDING") return `${no}It waits for an answer now.`;
+  if (["direction_approved", "built", "reviewed", "completion_approved"].includes(ctx.project.step) || status === "QUORUM_MET") return `${no}This version does not change. A change starts a new one.`;
+  return `${no}Nothing here is real until it has its yes.`;
+}
+function sheet(ctx, look) {
+  const { stage, stageRevision, project, me } = ctx, saved = savedAs(ctx);
+  const author = iWrote(ctx) ? "you" : nameOf(ctx, saved?.createdByKey), when = saved?.ts ? `, ${day(saved.ts)}` : "";
+  const extra = WRITES[stage]?.(ctx);
+  return html`<article class="paper m-sheet" aria-label="The plan"><header><h2 class="a4-project-name" dir="auto">${project.name ?? "Agent plan"}</h2><p>${stageRevision
+    ? `The plan for ${stage === "activate" ? "going live" : `its ${QUARTERS[stage].toLowerCase()}`}. Saved by ${author ?? "a person AMC cannot name"}${when}.` : `Nothing is written for ${QUARTERS[stage]} yet.`}</p></header>
+    ${list(ctx.answers).length > 0 && says(author === "you" ? me?.username : author ?? "?", author === "you" ? "You said" : `${author ?? "Somebody"} said`, stage === "aspire" ? said(ctx) : rows(ctx))}
+    ${stage === "aspire" && list(ctx.answers).length > 0 && says(null, "AMC works with this", works(ctx, look))}${extra && says(null, "What AMC will do", extra)}
+    <p class="paper-foot">${pic("file", 16)}<span>${foot(ctx)}</span></p></article>`;
+}
+
+/* ---- the question beside it ---- */
+
+/** What a person has looked at, for this page only. A new record of the same agent keeps the ticks of what did not change. */
+const FRESH = { seen: [], later: false, at: null, change: false };
+let checks = { id: "", ...FRESH };
+let last = null;
+/** What the three words say now. A tick belongs to these words: a change that was refused, or that somebody else made, takes it away. */
+const placesOf = (value) => JSON.stringify([...list(value)].sort());
+const facts = (ctx) => [answerOf(ctx, "riskTier"), isStrict(answerOf(ctx, "riskTier")), placesOf(answerOf(ctx, "markets"))];
+function checksOf(ctx) {
+  const id = ctx.project.projectId;
+  if (checks.id !== id) checks = { id, ...FRESH };
+  return { ...checks, ok: facts(ctx).map((fact, at) => checks.seen[at] === fact), later: checks.later && !list(answerOf(ctx, "markets")).length };
+}
+const openCheck = ({ ok, later, at }) => at ?? [0, 1, 2].find((index) => !ok[index] && !(index === 2 && later)) ?? null;
+
+const question = (title, text, body, actions) => html`<h2 id="a4StartTitle" tabindex="-1">${title}</h2><p class="a4-now">${text}</p>${body}<div class="actions">${actions}</div>`;
+const right = (at) => html`${btn("Yes, that is right", { act: "m-right", val: at, go: true })}${at !== 1 && btn("Change it", { act: "m-change", val: at })}`;
+const bare = (name) => name.replace(/^the /, "").replace(/^./, (first) => first.toUpperCase());
+const pills = (act, all, chosen) => html`<div class="pills">${all.map(([value, label]) => html`<button type="button" class="pill" data-act="${act}" data-val="${value}" aria-pressed="${String(chosen.includes(value))}">${label}</button>`)}</div>`;
+
+function check(ctx, state) {
+  const at = openCheck(state), risk = answerOf(ctx, "riskTier"), places = list(answerOf(ctx, "markets"));
+  if (at === 0) return state.change ? question("How much could go wrong?", "Think of the worst mistake it could make.", pills("m-risk", RISKS, [risk]), btn("Go back", { act: "m-look", val: 0, quiet: true }))
+    : question(`Is the risk ${riskName(risk)}?`, isStrict(risk) ? "With this risk, nobody approves their own plan." : "With this risk, approvals are simple.", "", right(0));
+  if (at === 1) return isStrict(risk) ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
+    : question("Who approves?", ctx.readiness?.selfApprovalAllowed === true ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
+      : "Somebody else in this workspace reads each part and decides.", "", right(1));
+  if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
+  const known = list(ctx.options?.catalogTerms?.jurisdictions);
+  return question("Where does it work?", "AMC does not know this. The place decides which laws count.", html`${pills("m-land", known.map((id) => [id, bare(placeName(id))]), state.lands ?? places)}
+    <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>`,
+  html`${btn("Save the place", { act: "m-saveland", go: true })}${btn("I do not know yet", { act: "m-noland", quiet: true })}`);
+}
+function checked(ctx, state, move) {
+  const text = `${state.ok[2] ? "" : "The place is still open. It is needed for the rules. "}${boxText(ctx, move)}`;
+  return question(state.ok[2] ? "You checked all three" : "You checked two of three", text, "", html`${chainButton(pressOf(ctx, move))}${btn("Change my answers", { to: briefOf(ctx), quiet: true })}`);
+}
+export const briefOf = ({ project }) => `./a4?new=1&project=${encodeURIComponent(project.projectId)}`;
+const chainButton = ({ label, chain }) => html`<button type="button" class="btn go a4-primary" data-a4-chain="${chain.join(" ")}"><span>${label}</span></button>`;
+const message = ({ project, stage }) => `This is the plan for ${project.name ?? "an agent"}. Read it, then say yes or no: ${location.origin}${location.pathname}?project=${encodeURIComponent(project.projectId)}&stage=${stage}`;
+
+const TITLES = { PENDING: "Other people decide", QUORUM_MET: "Everybody has said yes" };
+/** An owner has to stand for something that AMC cannot see, before the request goes out. */
+const oneMore = (ctx, { also }) => (also !== "#a4Missing" ? null : codesOf(ctx.readiness, "sod.self_provisioned").includes("SOD_DEGRADED_SELF_PROVISIONED") && !codesOf(ctx.readiness, "sod.self_provisioned").includes("OWNER_ACKNOWLEDGED")
+  ? ["Do you know these people?", "Every account here was made in this one workspace. AMC cannot check that two names are two different people. You say that they are. Your word stays in the record for 90 days."] : ["One more thing before you ask", undefined]);
+/** Everything that is not one of the three checks: what the next step is, who decides, and the press. */
+function step(ctx, { move, plain }) {
+  if (tryAgain(ctx)) return html`<h2 id="a4StartTitle" tabindex="-1">Switch the rules on</h2><p class="a4-now">${move.now}</p>${slot("people")}<div class="actions">${slot("buttons")}</div>${slot("folds")}`;
+  if (ctx.stage !== ctx.project.stage && ctx.project.stage !== "retired") return question(`Viewing ${QUARTERS[ctx.stage]}`, `The agent itself stands at ${QUARTERS[ctx.project.stage]}.`, "",
+    btn(`Go to ${QUARTERS[ctx.project.stage]}`, { to: `./a4Project?project=${encodeURIComponent(ctx.project.projectId)}`, go: true }));
+  const gate = openGate(ctx), closed = !["PENDING", "QUORUM_MET"].includes(gate?.status) && lastClosed(ctx), press = pressOf(ctx, move), gaps = missing(ctx);
+  const here = ctx.stage === ctx.project.stage && !ctx.project.hold && ctx.project.stage !== "retired";
+  const votes = here && Boolean(move.act?.focus?.startsWith(".a4-approvals")), own = oneMore(ctx, move);
+  const reason = closed && list(closed.decisions).at(-1), asks = gate?.status === "PENDING" && !votes && askedByMe(ctx, gate);
+  const paused = ctx.project.hold && ctx.project.stage !== "retired";
+  const title = paused ? "Paused" : here && (own?.[0] ?? (votes ? "Say yes or no" : TITLES[gate?.status]) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
+    : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next"));
+  const again = closed && ctx.stage === "aspire" && move.act?.focus?.startsWith("form[data-a4-answers]");
+  const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
+  return html`<h2 id="a4StartTitle" tabindex="-1">${title || plain}</h2>
+    ${reason?.reason && html`<blockquote dir="auto"><p>${reason.reason}</p><footer>${reason.username ?? "A person"}, ${day(reason.ts)}</footer></blockquote>`}
+    <p class="a4-now"${move.keep && html` data-a4-keep="${move.keep}"`}>${gaps.brief ? `Nobody can say yes before you have said it: ${gaps.ids.map((id) => QUESTION_LABELS[id]?.[0] ?? id).join(" ")}` : text}</p>
+    ${slot("saved")}${slot("access")}${slot("people")}
+    ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
+    ${votes ? html`<div data-m-approvals></div>` : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
+      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}</div>`}
+    ${slot("invite")}${!own && slot("folds")}`;
+}
+
+/* ---- the page ---- */
+
+const quarters = ({ project, stage }) => {
+  const names = Object.entries(QUARTERS), at = names.findIndex(([id]) => id === project.stage);
+  return html`<nav class="m-parts" aria-label="The four parts of a plan"><ol class="m-four">${names.map(([id, name], index) => html`<li><a href="./a4Project?project=${encodeURIComponent(project.projectId)}&stage=${id}"${
+    id === stage && html` aria-current="page"`}>${index < at || project.stage === "retired" ? ico("check", 16) : html`<b>${index + 1}</b>`}<span>${name}</span>${index < at && html`<span class="sr"> done</span>`}</a></li>`)}</ol></nav>`;
+};
+function planTop(ctx, pieces) {
+  const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
+  const top = asking && now === null ? ["AMC understood you.", ctx.readiness?.selfApprovalAllowed === true ? "You may approve it yourself." : "Now somebody else reads it."] : headline(ctx, pieces.move);
+  return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}${lead(top[0], top[1])}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
+    <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
+      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}</section></div>
+    ${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
+}
+/** Pro: every answer with the name of the engine, and the command that shows the same. */
+const FROM = { user: "A person", inferred: "AMC", carried: "An earlier part" };
+const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this part</h2><div class="m-table"><table><thead><tr><th scope="col">Question</th><th scope="col">Name in the file</th><th scope="col">Answer</th><th scope="col">From</th></tr></thead>
+  <tbody>${list(ctx.answers).map((row) => html`<tr><td>${QUESTION_LABELS[row.questionId]?.[0] ?? row.questionId}</td><td><code>${row.questionId}</code></td><td dir="auto">${answerWords(row)}</td><td>${FROM[row.source] ?? row.source}</td></tr>`)}</tbody></table></div>
+  ${cmd(`amc a4 show ${ctx.project.projectId}`, "This plan, its votes and its open request")}</section>`;
+
+/** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */
+export function dress(ctx, pieces) {
+  last = { ctx, pieces };
+  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot }) : planTop(ctx, pieces), pieces.html);
+}
+/** Draws the first part again from the last answers of the server, after a press that sends nothing. */
+function again(patch = {}) {
+  checks = { ...checks, ...patch };
+  const top = document.querySelector(".m-top");
+  if (!top || !last) return;
+  const active = document.activeElement?.dataset?.act;
+  top.outerHTML = dress(last.ctx, last.pieces);
+  wire();
+  if (active) document.getElementById("a4StartTitle")?.focus({ preventScroll: true });
+}
+/**
+ * The card "Approvals" of a4.js moves beside the plan: one field for the reason, and the answers of a person under it.
+ * Its own buttons do the work. What it says about the request stands already above the field and in the folds.
+ */
+const ANSWERS = { approve: "Yes, it is right", "request-changes": "Ask for a change", deny: "No", acknowledge: "Yes, I know them" };
+export function placeVotes(app) {
+  const place = app.querySelector("[data-m-approvals]"), card = app.querySelector(".a4-approvals");
+  if (!place || !card) return;
+  place.append(card);
+  const field = card.querySelector('[name="reason"]'), row = html`<div class="actions m-votes"></div>`;
+  const sure = app.querySelector('#a4Missing [data-a4-action="acknowledge"]');
+  field.closest("label").firstChild.data = sure ? "How do you know that? " : "Why? One sentence is enough. ";
+  field.closest("label").insertAdjacentHTML("afterend", String(row));
+  const votes = card.querySelector(".m-votes");
+  for (const button of [sure, ...["approve", "deny", "request-changes"].map((name) => card.querySelector(`[data-a4-action="${name}"]`))]) {
+    if (!button || button.disabled) continue;
+    button.textContent = button === sure && button.dataset.item !== "sod.self_provisioned" ? "Accept it" : ANSWERS[button.dataset.a4Action];
+    votes.append(button);
+  }
+}
+const send = (detail) => root().dispatchEvent(new CustomEvent("a4-do", { detail }));
+/** Keeps that a person has looked at one word, as it stands now or as this press makes it. */
+const tick = (at, fact = facts(last.ctx)[at]) => Object.assign([...checks.seen], { [at]: fact });
+
+export const planActs = {
+  "m-look": (at) => again({ at: Number(at), change: false }),
+  "m-right": (at) => again({ seen: tick(Number(at)), at: null, change: false }),
+  "m-change": (at) => again({ at: Number(at), change: true, lands: undefined }),
+  "m-risk"(risk) {
+    checks = { ...checks, seen: tick(0, risk), at: null, change: false };
+    if (risk === answerOf(last.ctx, "riskTier")) return again();
+    send({ answers: riskAnswers(risk) });
+  },
+  "m-land"(id) {
+    const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
+    again({ lands: chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id] });
+  },
+  "m-saveland"(_value, _button, api) {
+    const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
+    if (!chosen.length) return api.toast("Choose a place first.");
+    checks = { ...checks, seen: tick(2, placesOf(chosen)), at: null, change: false, lands: undefined };
+    send({ answers: landAnswers(last.ctx, chosen) });
+  },
+  "m-noland"() {
+    const named = list(answerOf(last.ctx, "markets")).length > 0;
+    checks = { ...checks, later: true, at: null, change: false, lands: undefined };
+    if (named) return send({ answers: landAnswers(last.ctx, []) });
+    again();
+  },
+  "m-copy": (_value, _button, api) => api.copy(message(last.ctx))
+};
+
+/** The line from the marked word on the paper to the question about it. Only for the eye. */
+export function wire() {
+  const line = document.querySelector(".m-wire"), word = document.querySelector('.m-hot[aria-current="true"]');
+  if (!line) return;
+  line.hidden = !word;
+  if (!word) return;
+  const all = line.parentElement.getBoundingClientRect(), zoom = all.width / line.parentElement.offsetWidth || 1;
+  const box = (element) => { const { left, top, width, height } = element.getBoundingClientRect(); return { x: (left - all.left) / zoom, y: (top - all.top) / zoom, w: width / zoom, h: height / zoom }; };
+  const mark = box(word), text = box(word.closest("p")), panel = box(document.querySelector(".m-q"));
+  const x = text.x + text.w + 12, y = mark.y + mark.h / 2, end = panel.y + panel.h, up = y - end > -14;
+  line.classList.toggle("m-flat", !up);
+  for (const [name, value] of [["--x", x], ["--y", up ? end : y], ["--w", Math.max(0, (up ? panel.x + 20 : panel.x) - x)], ["--h", up ? Math.max(0, y - end) : 0]]) line.style.setProperty(name, `${Math.round(value)}px`);
+}

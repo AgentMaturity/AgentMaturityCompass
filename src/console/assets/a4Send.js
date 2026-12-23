@@ -90,10 +90,9 @@ export function errorText(error) {
 export function showError(error) {
   if (retired || !notice || error?.name === "AbortError") return;
   // A sentence and the next step first; Studio's code stays, in small print (a4Start.errorHtml).
-  notice.innerHTML = `${errorHtml(error)}${pending ? ` Studio did not confirm "${esc(pending.label)}".
-    Retry repeats the same request id, so Studio returns the recorded result if the first attempt was admitted. A refused
-    retry does not show that the first attempt failed: reload the page and check the project, its decisions and its
-    comments before doing it again. <button type="button" id="a4Retry">Retry</button>` : ""}`;
+  notice.innerHTML = `${errorHtml(error)}${pending ? ` It is not clear whether "${esc(pending.label)}" was saved.
+    Retry sends the same request once more, and AMC does it only once. If the retry is refused, reload the page and look
+    whether it is there before you do it again. <button type="button" id="a4Retry">Retry</button>` : ""}`;
 }
 
 export function tell(message) {

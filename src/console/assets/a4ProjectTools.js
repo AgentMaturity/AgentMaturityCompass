@@ -16,7 +16,7 @@ export function projectTools({ project }) {
   if (!project.agentId || !project.projectId) return "";
   return `<div class="a4-tools">
     <div class="a4-scope"><strong>A4</strong><span>Agent <code>${esc(project.agentId)}</code></span>${project.industryPack
-      ? `<span>Pack <code>${esc(project.industryPack.id)}</code></span>` : ""}<span>Version ${esc(project.revisionNo)}</span></div>
+      ? `<span>Pack <code>${esc(project.industryPack.id)}</code></span>` : ""}<span>Record ${esc(project.revisionNo)}</span></div>
     <div class="a4-tool-row" role="group" aria-label="Agent actions">${projectActions.map(([id, label, mark]) =>
       `<button type="button" class="secondary" data-project-tool="${id}" aria-expanded="false" aria-controls="a4ToolPanel">${icon(mark)}${label}</button>`).join("")}</div>
     <div id="a4ToolPanel" role="region" aria-label="Selected agent action" hidden></div>

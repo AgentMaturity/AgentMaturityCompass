@@ -41,16 +41,18 @@ export function findDestinations({ demo, builder, owner, projects, packs }, quer
 
 // Navigation only. Search text stays in the dialog. Never retain the previous session's project list.
 export function mountFinder({ root, demo, owner, builder, loadProjects }) {
-  const bar = document.querySelector(".topbar-actions");
+  const bar = document.querySelector(".topbar-actions, .m-find");
   if (!bar || document.getElementById("a4FindButton") || typeof HTMLDialogElement === "undefined") return;
   const button = document.createElement("button");
   button.id = "a4FindButton";
   button.type = "button";
-  button.className = "secondary";
-  button.setAttribute("aria-label", "Find in A4");
+  // Pages of the new look keep Cmd K for their own Find, which knows pages. This one knows agents and tasks.
+  const own = bar.matches(".m-find"), name = own ? (demo ? "Find a task" : "Find an agent") : "Find in A4";
+  button.className = own ? "btn quiet" : "secondary";
+  button.setAttribute("aria-label", name);
   button.setAttribute("aria-haspopup", "dialog");
-  button.setAttribute("aria-keyshortcuts", "Meta+K Control+K");
-  button.innerHTML = `${icon("search", { size: 18 })}<span>Find</span><kbd>${desktopPreview() && !windowsPreview() ? "⌘ K" : "Ctrl K"}</kbd>`;
+  if (!own) button.setAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  button.innerHTML = own ? `${icon("search", { size: 18 })}<span>${name}</span>` : `${icon("search", { size: 18 })}<span>Find</span><kbd>${desktopPreview() && !windowsPreview() ? "⌘ K" : "Ctrl K"}</kbd>`;
   bar.prepend(button);
   let dialog, restore;
   function close() {
@@ -68,7 +70,7 @@ export function mountFinder({ root, demo, owner, builder, loadProjects }) {
     restore = trigger;
     modal.id = "a4Finder";
     modal.setAttribute("aria-labelledby", "a4FindTitle");
-    modal.innerHTML = `<div class="a4-find-head"><h2 id="a4FindTitle">Find in A4</h2>
+    modal.innerHTML = `<div class="a4-find-head"><h2 id="a4FindTitle">${name}</h2>
       <button type="button" aria-label="Close search" class="secondary">${icon("close")}</button></div>
       <label for="a4FindInput">${demo ? "Industry or task" : builder ? "Project, action, task or page" : "Project or page"}</label>
       ${demo ? "" : `<p id="a4FindHint" class="muted">Type ${builder ? "test, score, tune or deploy" : "score"} before a project name to open its panel.</p>`}
@@ -112,7 +114,7 @@ export function mountFinder({ root, demo, owner, builder, loadProjects }) {
   }
   button.addEventListener("click", () => open(button));
   document.addEventListener("keydown", event => {
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k" &&
+    if (!own && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k" &&
         !event.isComposing && !event.repeat && !event.defaultPrevented && root.isConnected && button.isConnected) {
       event.preventDefault();
       if (dialog) close();

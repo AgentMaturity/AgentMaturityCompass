@@ -59,7 +59,7 @@ const IN_RECORD = "This is stored as written in the project's record, not in its
 let notNow = null; // while collectNotNow renders: the actions that cannot be taken now, each with its reason in words
 export function actionButton(label, action, allowed, attributes = "", reviewRequestId = null) {
   const ok = allowed?.allowed === true;
-  const why = allowed?.reasonCodes?.length ? reasonsText(allowed.reasonCodes) : allowed?.note ?? "AMC does not offer this now: What to do now, at the top of the page, names the next step.";
+  const why = allowed?.reasonCodes?.length ? reasonsText(allowed.reasonCodes) : allowed?.note ?? "AMC does not offer this now. The top of the page names the next step.";
   // The asynchronous reviewer check may lift only its own hold, never a permission or revision hold.
   const review = ok && reviewRequestId !== null ? waitForPlanReview(reviewRequestId) : "";
   const button = `<button type="button" data-a4-action="${esc(action)}" ${attributes}${ok ? review : ` disabled title="${esc(why)}"`}>${esc(label)}</button>`;

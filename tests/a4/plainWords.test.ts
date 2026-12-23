@@ -109,7 +109,7 @@ describe("the specification as an outline", () => {
   const aspire = { revisionNo: 5, stage: "aspire", spec: {
     schema: "amc.a4-aspire-spec/v1",
     answers: [{ questionId: "agent", value: "Invoice helper", source: "user" }, { questionId: "forbiddenActions", value: "Never pay an invoice\nNever email suppliers", source: "user" },
-      { questionId: "riskTier", value: "critical", source: "inferred" }],
+      { questionId: "riskTier", value: "critical", source: "inferred" }, { questionId: "audience", value: ["My team", "Suppliers"], source: "user" }],
     brief: { agent: "Invoice helper: sorts supplier invoices", problem: "Invoices are sorted by hand", audience: ["Accounts payable clerks", "Finance manager"],
       goals: ["Sort invoices by due date"], riskTier: "critical", governance: "regulated", stations: ["health"] },
     build: { files: [{ path: ".amc/agents/x/context-graph.json", sha256: "a".repeat(64) }] } } };
@@ -121,6 +121,7 @@ describe("the specification as an outline", () => {
     for (const heading of ["What it is for", "Who it is for", "Goals", "What it must never do", "How much could go wrong", "Sectors", "What was built and where"]) {
       expect(html).toContain(`<h5>${heading}</h5>`);
     }
+    expect(html).toContain("My team, Suppliers"); // a list stands as words, not as code
     expect(html).toContain("<li>Never pay an invoice</li><li>Never email suppliers</li>");
     expect(html).toContain("critical; approvals follow the rules for regulated work");
     expect(html).toContain(".amc/agents/x/context-graph.json");

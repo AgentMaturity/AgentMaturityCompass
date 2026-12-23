@@ -139,7 +139,7 @@ describe("every console page with a nav reaches the shell", () => {
 
   test("each menu or tool page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {
     const navPages = readdirSync("src/console/pages").filter((file) => /<nav|assets\/look\/tool\.css/.test(readFileSync(`src/console/pages/${file}`, "utf8")));
-    expect(navPages.length).toBeGreaterThan(60);
+    expect(navPages.length).toBeGreaterThan(50); // The pages in the new look have no written menu.
     expect(navPages).toContain("ops.html"); // C-07: Maintenance (ops) is on the console shell now
     for (const file of navPages) {
       const html = readFileSync(`src/console/pages/${file}`, "utf8");

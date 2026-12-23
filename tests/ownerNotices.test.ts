@@ -176,7 +176,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in a browser: an owner he
     await password.press("Enter");
     await users.getByLabel("The next six-digit code from your own authenticator").fill(code("ada"));
     await users.getByRole("button", { name: "Save the new password" }).click();
-    await users.getByText("New password saved for max. Every sign-in of max has ended.").waitFor({ timeout: 12_000 });
+    await users.locator("#main").getByText("New password saved for max. Every sign-in of max has ended.").waitFor({ timeout: 12_000 });
     await shot(users, "users-saved");
 
     const person = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();

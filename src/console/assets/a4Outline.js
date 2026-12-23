@@ -7,7 +7,7 @@ import { esc, isObject, shown } from "./a4Html.js";
 import { answerHtml, say, STAGE_PLAIN } from "./a4Plain.js";
 
 const arr = (value) => (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value]);
-const text = (value) => (typeof value === "string" ? value : shown(value));
+const text = (value) => (typeof value === "string" ? value : Array.isArray(value) && value.every((one) => typeof one === "string") ? value.join(", ") : shown(value));
 const bullets = (values) => `<ul class="a4-rows">${values.map((value) => `<li>${esc(text(value))}</li>`).join("")}</ul>`;
 /** One heading and its value as a list; nothing at all when there is no value. */
 const part = (heading, values) => {

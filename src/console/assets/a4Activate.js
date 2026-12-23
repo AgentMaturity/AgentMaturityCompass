@@ -217,21 +217,23 @@ const receiptRows = (deployments) => list(deployments).map((row) => [`<code>${es
 
 function receiptForm(ctx, release) {
   const target = release.deploymentTarget?.kind;
-  const staging = list(release.leases).filter((lease) => lease.scope === "staging").map((lease) => lease.leaseId);
+  // After the sign-off the next start is the real one, with the live key.
+  const live = ctx.project.step === "completion_approved";
+  const leases = list(release.leases).filter((lease) => lease.scope === (live ? "production" : "staging")).map((lease) => lease.leaseId);
   const offer = ctx.allowed.recordDeployment;
   return `<h4>Record the operator's receipt (${esc(target)})</h4>
     <p class="muted">What the operator ran and saw; it lists what changed and nothing more. Studio refuses it unless this Studio runs under the target,
       and it issues no lease and starts no run.</p>
     <div class="a4-form">
       <label>Kind <select name="receipt-kind"><option value="deploy">deploy</option><option value="rollback">rollback</option></select></label>
-      <label>Environment <select name="receipt-environment"><option value="staging">staging</option><option value="production">production</option></select></label>
+      <label>Environment <select name="receipt-environment"><option value="staging">staging</option><option value="production"${live ? " selected" : ""}>production</option></select></label>
       <label>Operator status <select name="receipt-status"><option value="succeeded">succeeded</option><option value="failed">failed</option><option value="partial">partial</option></select></label>
       <label>Package digest (the rolled-back-to release's for a rollback row; empty for none) <input name="receipt-package" value="${esc(release.packageDigest)}" maxlength="64"></label>
       <label>Overlay digest (sha256sum of the overlay you applied) <input name="receipt-overlay" maxlength="64"></label>
       <label>Image digest (sha256:…; empty while pinned by tag) <input name="receipt-image" maxlength="71"></label>
       <label>Restarted at <input type="datetime-local" name="receipt-restarted" step="1"></label>
       ${target === "helm" ? "<label>Helm revision (from helm history) <input type=\"number\" name=\"receipt-helm\" min=\"1\"></label>" : ""}
-      <label>Lease ids (one per line) <textarea name="receipt-leases" rows="2">${esc(staging.join("\n"))}</textarea></label>
+      <label>Lease ids (one per line) <textarea name="receipt-leases" rows="2">${esc(leases.join("\n"))}</textarea></label>
       <label>Destination <input name="receipt-destination" value="${esc(release.deployPlan?.plan?.destinationRef ?? "")}" maxlength="260"></label>
       <div class="row wrap">${view.actionButton("Record the receipt", "record-receipt", offer, `data-release="${esc(release.releaseId)}" data-target="${esc(target)}"
         data-project="${esc(ctx.project.projectId)}"`)}</div></div>`;

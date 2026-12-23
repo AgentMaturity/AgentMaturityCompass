@@ -132,7 +132,7 @@ function placeHomeCard(card, { waiting, empty }) {
   });
 }
 
-function mountProject(projectId, options, session) {
+function mountProject(projectId, options, session, make = null) {
   const { refreshTools, reviewedChange, pauseScore, resumeScore } = projectToolController(root, session, params.get("tool"));
   const projectPath = (sub) => `${API}/projects/${encodeURIComponent(projectId)}${sub}`;
   const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options, laterRead: false };
@@ -156,6 +156,8 @@ function mountProject(projectId, options, session) {
   // Save answers binds the head the first answer edit began on, and each edited answer remembers Studio's value then:
   // a poll that shows another member's change to one of them holds Save instead of overwriting it.
   let answerBase = null;
+  const dress = make?.dress ?? null;
+  let shownCtx = null; // what the last render showed, for a press that makes several records in a row
   const answerStarts = new Map();
 
   const stagePath = (sub) => projectPath(`/stages/${stage}/${sub}`);
@@ -355,7 +357,7 @@ function mountProject(projectId, options, session) {
       : one(await apiNativeRequest(projectPath(`/revisions/${stageNo}/resolved`)), "revision");
     // Whether Studio's recorded understanding was made for the answers shown: after a reload Confirm binds the head shown then.
     const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
-    return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent, toolScope };
+    return { project, readiness, headReadiness, gates, revision, revisions, stageRevision, stage: viewStage, understandingCurrent, toolScope };
   }
   async function readLater(project) {
     // The first panel is actionable before the slower detail requests finish.
@@ -405,7 +407,8 @@ function mountProject(projectId, options, session) {
         ...(stage === "adapt" && Array.isArray(state.options?.catalogTerms?.[question.id]) ? { terms: state.options.catalogTerms[question.id] } : {}) })),
       answers: shownAnswers(), understandingCurrent: state.understandingCurrent, exampleOffered: start.FILLABLE.has(stage) && stage === state.project.stage };
     // The project summary also carries the current version and stage links.
-    root.innerHTML = `${view.holdBanner(project)}${start.renderStartHere(ctx)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0, project.industryPack, project.agentId) : ""}${conflict ? view.renderConflict(conflict) : ""}
+    shownCtx = ctx;
+    root.innerHTML = `${dress ? "" : view.holdBanner(project)}${start.renderStartHere(ctx, dress)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0, project.industryPack, project.agentId) : ""}${conflict ? view.renderConflict(conflict) : ""}
       <details class="card more-info a4-about" data-a4-open="about"><summary>About this project</summary><div class="more-info-body"><p class="muted">Agent <code>${view.esc(project.agentId)}</code> ·
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
         <p class="muted">${view.esc(readiness.claimBoundary)}</p><h4>The eight steps of a stage</h4><div id="a4Steps"></div></div></details>
@@ -415,6 +418,8 @@ function mountProject(projectId, options, session) {
       <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key))}</section>
       ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT(state.laterError)}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
+    // The person votes beside the plan: the card with the reason and the buttons stands in the panel then.
+    make?.placeVotes(root);
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople(root);
     mountProjectReview(root, state, stage, backgroundReload);
@@ -441,11 +446,33 @@ function mountProject(projectId, options, session) {
     restoreStorageChoices(root, storage, active);
     bindChoices(root, choice);
     syncAnswerButtons();
-    if (active?.matches("#a4StartTitle, .a4-step-panel [data-a4-press]")) {
+    if (active?.matches("#a4StartTitle, .a4-step-panel :is([data-a4-press], [data-a4-chain])")) {
       const heading = root.querySelector("#a4StartTitle");
       heading?.focus({ preventScroll: true });
       heading?.scrollIntoView({ block: "nearest" });
     }
+    root.dispatchEvent(new Event("a4-drawn"));
+  }
+
+  /**
+   * One press of a person that makes several records: each step runs through its own button's handler, bindings and
+   * checks. It stops where the project asks for something else (nextMove), so a second press goes on from there.
+   */
+  async function runChain(names) {
+    for (let at = 0; at < names.length; at += 1) {
+      const press = start.nextMove(shownCtx).act?.press;
+      if (!names.includes(press)) return;
+      const button = root.querySelector(`[data-a4-action="${press}"]`);
+      if (!button || button.disabled) return tell(button?.title || "That control is not on this page yet. Reload the page.");
+      const head = state.project.headSeq;
+      await act(press, button);
+      if (state.project.headSeq === head) return; // nothing was recorded: never press the same step twice
+    }
+  }
+  /** The answers a person changed beside the plan (make/plan.js), then what AMC understands from them. */
+  async function saveAndUnderstand(answers) {
+    await run({ label: "Save answers", path: stagePath("answers"), body: { ...headBinding(), answers }, clears: [] });
+    await runChain(["understand"]);
   }
 
   /**
@@ -463,13 +490,19 @@ function mountProject(projectId, options, session) {
     // approval is under way, and the build card (its Run a task link) from Build to Review. The panel's own target is
     // kept wherever it is; Members and the rest fold, and the panel's go-to opens a fold when it points into one.
     // A stopped step (the release this Studio cannot make, a hold) has nothing to fill in: every section folds.
-    const step = state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
+    // Beside the plan of the new look the paper already shows the answers, so only what the next step names stays open.
+    // A person who decides about a plan can read what AMC wrote into it, without looking for it.
+    const voting = dress && root.querySelector('[data-m-approvals] [data-a4-action="approve"]') !== null;
+    const step = !dress && state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
     // A move that sends a person to a card without a button there (the Members card) names it in data-a4-keep.
     const keep = [...(root.querySelector(".a4-start .a4-now")?.dataset.a4Keep ? [root.querySelector(".a4-start .a4-now").dataset.a4Keep] : []), ...(step === "asked" ? ['[data-card="conversation"]'] : []),
       ...start.projectCardsToKeep(params.get("card"), stage, step),
       ...(["proposed", "reviewed"].includes(step) ? ['[data-card="specification"]', ".a4-approvals"] : []),
+      ...(voting ? ['[data-card="specification"]'] : []),
       ...(["direction_approved", "built"].includes(step) ? ['[data-card="build"]'] : [])].join(", ");
     const rest = sections.filter((section) => !section.contains(target) && !(keep && section.matches(keep)) && !(also && section.matches(also)));
+    // The cards have small headings (h4). Under the panel of the new look (h2) they need one between them.
+    if (dress && rest.length < sections.length) root.querySelector(":scope > .a4-cards")?.insertAdjacentHTML("afterbegin", '<h3 class="visually-hidden">The details of this part</h3>');
     if (rest.length === 0) return;
     const more = document.createElement("details");
     more.dataset.a4Open = "more";
@@ -545,7 +578,10 @@ function mountProject(projectId, options, session) {
     // Studio refuses an empty reason on decisions, Hold, Resume and Acknowledge.
     const reason = () => {
       const text = root.querySelector('.a4-approvals [name="reason"]')?.value.trim() ?? "";
-      if (!text) throw new Error("Write a reason in the Approvals card first. Nothing was sent.");
+      if (!text) {
+        if (dress) root.querySelector('.a4-approvals [name="reason"]')?.focus();
+        throw new Error("Write a short reason first. Nothing was sent.");
+      }
       return text;
     };
     const post = (label, path, body, clears = [], got = undefined) => ({ label, path, body, clears, got });
@@ -877,7 +913,10 @@ function mountProject(projectId, options, session) {
     renderPresenceChips();
   }
 
+  root.addEventListener("a4-do", (event) => void guarded(() => saveAndUnderstand(event.detail.answers)).catch(refreshFailure));
   root.addEventListener("click", (event) => {
+    const chain = event.target.closest?.("[data-a4-chain]");
+    if (chain) return void guarded(() => runChain(chain.dataset.a4Chain.split(" "))).catch(refreshFailure);
     const go = event.target.closest?.("[data-a4-go]");
     if (go) return goTo(go);
     if (event.target.closest?.("[data-a4-copy-link]")) {
@@ -967,8 +1006,8 @@ async function main() {
   // The strip prints claimLabel verbatim. A bare envelope (a readiness item's `claim`) carries no server label, so it
   // stays off the strip rather than being shown with a result word the page would have to supply.
   const strip = installClaimStrip(page);
-  // On a project page the route and the step come first; the claims strip follows the page (the panel carries its chip).
-  if (page === "a4Project") root.after(document.getElementById("claimStrip") ?? document.createComment(""));
+  // The page and its next step come first; the claims strip follows them.
+  root.after(document.getElementById("claimStrip") ?? document.createComment(""));
   onClaims((claims, path) => {
     // A score POST can finish during this load. Only the verified assessment read owns that label.
     if (!path.startsWith("/api/v1/score/")) claimSink?.push(...claims.filter((claim) => typeof claim?.claimLabel === "string"));
@@ -996,7 +1035,7 @@ async function main() {
     root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
     return;
   }
-  return mountProject(projectIdFromUrl, options, session);
+  return mountProject(projectIdFromUrl, options, session, await import("./make/plan.js"));
 }
 
 function watchStorage(currentProject, handle) {
@@ -1048,6 +1087,7 @@ function pageLoadError(error) {
     root.innerHTML = `<section class="card"><h3>This page did not load</h3><p>${start.errorHtml(error)}</p>
       <p><button type="button" data-a4-reload>Retry</button></p></section>`;
     root.querySelector("[data-a4-reload]")?.addEventListener("click", () => location.reload());
+    return; // the card says it, once
   }
   showError(error);
 }

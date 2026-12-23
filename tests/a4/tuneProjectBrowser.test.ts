@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test, vi } from "vitest";
 import * as tools from "../../src/console/assets/a4ProjectTools.js";
 
@@ -52,6 +53,15 @@ test("Tune offers earlier stages before release and a separate cycle for a deplo
   }
 });
 
+/** Beside the plan the form with every answer is folded away: a person opens what is around it. */
+async function openAnswers(page: Page): Promise<Locator> {
+  const field = page.locator('[data-a4-open="change-answers"] [name="problem"]');
+  for (const fold of await field.locator("xpath=ancestor::details").all()) {
+    if (await fold.getAttribute("open") === null) await fold.locator(":scope > summary").first().click();
+  }
+  return field;
+}
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a changed answer stays editable and cannot be mistaken for the summary being confirmed", async () => {
   const { Journey } = await import("./a4Journey.js");
   const { aspireAnswers } = await import("./a4Harness.js");
@@ -67,10 +77,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a changed answer stays ed
         if (req.method() === "POST" && req.url().includes("/stages/aspire/")) sent.push(new URL(req.url()).pathname.split("/").pop()!);
       });
       const action = page.locator("button.a4-primary");
-      await check(action).toHaveText("Summarize my answers");
-      const edit = page.locator('[data-a4-open="change-answers"]');
-      const field = edit.locator('[name="problem"]');
-      if (await field.isHidden()) await edit.locator("summary").first().click();
+      await check(action).toHaveText("Show me what AMC understood");
+      const field = await openAnswers(page);
       await field.fill("Do not send this edit");
       await action.click();
       await check(page.locator("[data-answer-warning]")).toContainText("Save or discard");
@@ -80,35 +88,40 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a changed answer stays ed
       // Restoring the saved value without a save is safe, even after focus changes.
       await field.fill(problem);
       await action.click();
-      await check(action).toHaveText("Confirm summary");
-      const summary = page.locator(".a4-step-panel [data-saved-answers]");
+      // The plan on paper is the summary now, and the three checks come before the request.
+      await check(page.getByRole("heading", { level: 1 })).toHaveText(/This is how AMC understood you/);
+      const summary = page.locator(".m-sheet");
       await check(summary).toContainText(problem);
       await check(summary.locator("before")).toHaveCount(0);
       await check(page.locator("#a4StartTitle")).toBeFocused();
       await check(summary).toBeInViewport();
-      await check(action).toBeInViewport();
       const dir = process.env.AMC_A4_WORKSPACE_SHOTS;
       if (dir) await page.screenshot({ path: join(dir, "check-summary.png"), animations: "disabled" });
-      await page.locator(".a4-step-panel").getByRole("button", { name: "Change my answers" }).click();
-      await check(field).toBeVisible();
+      const box = page.locator(".m-q");
+      while (await action.count() === 0) await box.getByRole("button", { name: /^(Yes, that is right|I do not know yet)$/ }).first().click();
+      await check(action).toHaveText("Ask for approval");
+      await openAnswers(page);
       await field.fill("Draft after review");
-      await page.locator('[data-a4-action="confirm"]').click();
+      await action.click();
       await check(page.locator("[data-answer-warning]")).toBeVisible();
       expect(sent).toEqual(["understand"]);
       await check(field).toHaveValue("Draft after review");
-      await field.fill(problem);
-      await action.press("Enter");
-      await check(action).toHaveText("Explain the choices");
-      await check(page.locator("#a4StartTitle")).toBeFocused();
-      await check(action).toBeInViewport();
-      expect(sent).toEqual(["understand", "confirm-understanding"]);
-      if (await field.isHidden()) await edit.locator("summary").first().click();
       await field.fill("Find missing consent details for review");
       const saved = page.waitForResponse(reply => reply.url().endsWith("/stages/aspire/answers") && reply.request().method() === "POST");
       await page.locator('[data-a4-action="answers"]').click();
       expect((await saved).status()).toBe(201);
-      await check(action).toHaveText("Summarize my answers");
-      expect(sent).toEqual(["understand", "confirm-understanding", "answers"]);
+      // New answers: AMC has to say again what it understood, before anything can be asked.
+      await check(action).toHaveText("Show me what AMC understood");
+      expect(sent).toEqual(["understand", "answers"]);
+      await action.press("Enter");
+      await check(summary).toContainText("Find missing consent details for review");
+      await check(page.locator("#a4StartTitle")).toBeFocused();
+      while (await action.count() === 0) await box.getByRole("button", { name: /^(Yes, that is right|I do not know yet)$/ }).first().click();
+      const asked = page.waitForResponse(reply => reply.url().endsWith("/stages/aspire/confirm-understanding"));
+      await action.click();
+      expect((await asked).ok()).toBe(true);
+      await check(page.locator("[data-answer-warning]:visible")).toHaveCount(0);
+      expect(sent.slice(0, 4)).toEqual(["understand", "answers", "understand", "confirm-understanding"]);
     });
   } finally {
     cleanupGovernanceFixtures();
@@ -184,9 +197,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an answer warning leaves 
       await action.click();
       const retry = page.locator("#a4Retry");
       await check(retry).toBeVisible();
-      const edit = page.locator('[data-a4-open="change-answers"]');
-      const field = edit.locator('[name="problem"]');
-      if (await field.isHidden()) await edit.locator("summary").first().click();
+      const field = await openAnswers(page);
       await field.fill("Draft after uncertain result");
       await action.click();
       await check(page.locator("[data-answer-warning]")).toBeVisible();
@@ -194,7 +205,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an answer warning leaves 
       expect(requests).toHaveLength(1);
       await page.locator('[data-a4-action="discard-answers"]').click();
       await retry.click();
-      await check(action).toHaveText("Confirm summary");
+      await check(page.getByRole("heading", { level: 1 })).toHaveText(/This is how AMC understood you/);
       expect(requests[0]).toBeTruthy();
       expect(requests).toEqual([requests[0], requests[0]]);
     });

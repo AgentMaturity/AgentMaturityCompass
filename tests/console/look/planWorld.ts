@@ -1,0 +1,109 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { A4Project, a4, aspireAnswers, settled, type Reply, type Who } from "../../a4/a4Harness.js";
+import { ACTIVATE_ANSWERS, Journey, team, type Team } from "../../a4/a4Journey.js";
+import type { Answers } from "./standIn.js";
+
+/**
+ * Real agent plans at every point of their way, made through the real routes (tests/a4/a4Journey.ts) and written down as
+ * one person sees them. A stand-in server then gives the same answers to a page. No AI company, no network.
+ */
+export interface World { id: string; me: NonNullable<Answers["me"]>; replies: Record<string, Reply> }
+export type Worlds = Record<string, World>;
+const ROLES: Record<string, string[]> = { alice: ["OWNER"], bob: ["OWNER"], audrey: ["AUDITOR"] };
+
+/** AMC_WORLDS names a folder that keeps what was written down, so that a person who works on the pages waits once. */
+export async function kept(name: string, make: () => Promise<Worlds>): Promise<Worlds> {
+  const file = process.env.AMC_WORLDS ? join(process.env.AMC_WORLDS, `${name}.json`) : null;
+  if (file && existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as Worlds;
+  const worlds = await make();
+  if (file) writeFileSync(file, JSON.stringify(worlds));
+  return worlds;
+}
+
+async function look(journey: Journey, name: "alice" | "bob" | "audrey"): Promise<World> {
+  const who: Who = journey.t[name], base = journey.p.path, replies: World["replies"] = {};
+  const read = async (path: string, query = "") => (replies[path] = await a4(journey.t.workspace, who, "GET", path + query));
+  const project = (await read(base)).body.data!.project ?? replies[base]!.body.data;
+  const { revisionNo, stage } = project as { revisionNo: number; stage: string };
+  await read("/api/v1/a4/options");
+  for (const tail of ["/gates", "/revisions", "/comments", "/members", "/releases", "/value", "/monitor"]) await read(base + tail);
+  await read(`${base}/readiness`, `?stage=${stage}`);
+  await read(`${base}/evidence`, `?revision=${revisionNo}`);
+  if (revisionNo > 1) await read(`${base}/revisions/diff`, `?from=${revisionNo - 1}&to=${revisionNo}`);
+  for (let at = 1; at <= revisionNo; at += 1) await read(`${base}/revisions/${at}/resolved`);
+  const { headSeq } = project as { headSeq: number };
+  await read(`${base}/events`, `?cursor=${headSeq + 1}`);
+  for (const { releaseId } of (replies[`${base}/releases`]?.body.data?.releases ?? []) as { releaseId: string }[]) await read(`${base}/releases/${releaseId}`);
+  return { id: journey.p.projectId, me: { userId: who.userId, username: name, roles: ROLES[name]! }, replies };
+}
+/** Answers of one world, for a stand-in. `more` answers first. Nothing is written. */
+export const inWorld = ({ replies }: World, more: NonNullable<Answers["instead"]> = () => false): NonNullable<Answers["instead"]> => (path, method) =>
+  more(path, method) || (path.startsWith("/approvals/requests/") ? { status: 200, body: { ok: true, data: null } } : method === "POST" && path.endsWith("/presence") ? { status: 200, body: { ok: true, data: { presence: [] } } } : method === "GET" && replies[path] ? { status: replies[path]!.status, body: replies[path]!.body } : false);
+
+const start = async (t: Team, name: string): Promise<Journey> => {
+  const p = await A4Project.create(t.workspace, t.alice, name);
+  for (const member of [t.bob, t.owner]) await p.addMember(t.alice, member, ["approver", "reviewer"]);
+  await p.addMember(t.alice, t.audrey, ["approver", "reviewer"]);
+  return new Journey(t, p);
+};
+const BRIEF = { agent: "Visit Helper", problem: "Find visits that have no time yet.", goals: ["Find visits that have no time yet."], audience: ["My team"], constraints: ["It may read only: Visit lists/"],
+  forbiddenActions: ["Change a record", "Send anything"], successMetrics: ["Every line names its file"], riskTier: "high", governance: "regulated", stations: ["health"], markets: [] };
+
+/** A job from its answers to a yes, and to a no. */
+export async function planWorlds(): Promise<Worlds> {
+  const t = team(), job = await start(t, "Visit Helper"), worlds: Worlds = {};
+  await job.p.ok(t.alice, "/stages/aspire/answers", { answers: aspireAnswers({ ...BRIEF, audience: [] }) });
+  worlds.missing = await look(job, "alice");
+  await job.p.ok(t.alice, "/stages/aspire/answers", { answers: aspireAnswers(BRIEF) });
+  await job.p.ok(t.alice, "/stages/aspire/understand");
+  worlds.checks = await look(job, "alice");
+  worlds.checksOfAnAuditor = await look(job, "audrey");
+  await job.p.proposeAspire(aspireAnswers({ ...BRIEF, markets: ["US"] }));
+  worlds.acknowledge = await look(job, "alice");
+  await job.acknowledge("aspire", "sod.self_provisioned");
+  worlds.written = await look(job, "alice");
+  const gate = await job.p.openGate(t.alice);
+  worlds.asked = await look(job, "alice");
+  worlds.vote = await look(job, "bob");
+  worlds.mayNot = await look(job, "audrey");
+  await job.p.decide(t.bob, gate, "deny", { reason: "It must not read the lists of other houses. <img src=x onerror=alert(1)>" });
+  worlds.denied = await look(job, "alice");
+  return worlds;
+}
+/** A finished agent on its way to live work. */
+export async function releaseWorlds(): Promise<Worlds> {
+  const t = team(), way = await start(t, "Visit Helper"), worlds: Worlds = {};
+  await way.throughAspire();
+  worlds.setup = await look(way, "alice");
+  await way.stage("assemble", { capabilities: ["draft refund replies"], autonomy: "advise", providers: "stub", path: "other" });
+  worlds.rules = await look(way, "alice");
+  await way.stage("adapt", { audiences: ["support staff"], languages: ["en"] });
+  worlds.ready = await look(way, "alice");
+  await way.recordDeployChecks();
+  await way.propose("activate", ACTIVATE_ANSWERS);
+  const gate = await way.approve("activate", "direction");
+  worlds.yesOnce = await look(way, "alice");
+  await way.openEffect("activate", "direction", gate, []);
+  worlds.askedTwice = await look(way, "alice");
+  worlds.voteTwice = await look(way, "bob");
+  const opened = (await way.transitions()).filter((link) => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  for (const who of [t.bob, t.owner]) await way.engineDecide(who, opened);
+  worlds.yesTwice = await look(way, "alice");
+  const made = (await way.p.ok(t.alice, "/releases", { gateId: gate.gateId })).body.data! as { release: { releaseId: string; packageDigest: string }; staging: { leaseId: string } };
+  await settled();
+  await way.p.sync();
+  worlds.packed = await look(way, "alice");
+  const { releaseId, packageDigest } = made.release;
+  await way.deploy(releaseId, { packageDigest, leaseIds: [made.staging.leaseId] });
+  await way.verify(releaseId);
+  worlds.testPlace = await look(way, "alice");
+  await way.reviewActivate();
+  const sign = await way.approve("activate", "completion");
+  worlds.signedOff = await look(way, "alice");
+  const live = (await way.complete("activate", sign)).body.data! as { production: { leaseId: string } };
+  worlds.liveKey = await look(way, "alice");
+  await way.deploy(releaseId, { packageDigest, leaseIds: [live.production.leaseId] }, { environment: "production" });
+  worlds.live = await look(way, "alice");
+  return worlds;
+}

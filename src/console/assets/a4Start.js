@@ -12,6 +12,7 @@ import { deploymentChecks, STAGE_SHORT, itemTitle } from "./a4Plain.js";
 import { approvalPeople, moveState, projectState, releaseBlocked, releaseEvidence, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
+import { plainErrorText } from "./plainError.js";
 import { AUDIT_RULE, canInvite, inviteForm, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
 import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
@@ -471,8 +472,9 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
  * The "start here" panel at the top of a project page: the project's name and its notices as chips, the four stages as a
  * route, the viewed stage's eight steps as a route, then the one step a person is on: what it needs, the people an open
  * approval waits for, and one primary action. Every explanation it carried before is one click away.
+ * `dress` (make/plan.js) draws the same facts for a page of the new look: it gets the move, the state and these pieces.
  */
-export function renderStartHere(ctx) {
+export function renderStartHere(ctx, dress = null) {
   const { project, stage } = ctx;
   const move = nextMove(ctx);
   const at = STEPS.indexOf(project.step);
@@ -505,34 +507,46 @@ export function renderStartHere(ctx) {
   const part = here && at >= 0 ? `<p class="muted">${esc(STAGE_PLAIN[stage] ?? title(stage))}: part ${at + 1} of ${STEPS.length}, ${esc(STEP_PLAIN[project.step] ?? project.step)}
       <small class="muted">(${esc(title(stage))}, ${esc(STEP_TITLES[project.step] ?? project.step)})</small>.</p>` : "";
   const fold = (summary, html, key) => moreInfo(summary, html).replace('<details class="more-info"', `<details class="more-info" data-a4-open="start:${key}"`);
+  const html = {
+    notices: `${practiceBanner(project)}${stageBanner(stage)}`,
+    tools: projectTools(ctx),
+    example: project.approvedExample && !project.deployedReleaseId && here && !project.hold ? `<section class="a4-storage-review" aria-label="Approved local example">
+      <h3>Try this plan on your Mac</h3>
+      <p>Qwen3 can draft a reply to one fictional example. Read the instructions before it runs. The agent stays on this Mac and cannot act on the reply.</p>
+      <a class="button" href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try an example under this plan</a>
+    </section>` : "",
+    saved: move.act?.press === "confirm" ? savedAnswersForReview(ctx) : "",
+    access: reviewAccess,
+    people: plan?.id && planVoters ? `<div class="a4-second-people"><strong>Plan and storage reviewers</strong>
+        <div data-a4-second="${esc(plan.id)}" data-plan-status="${esc(plan.status)}" data-plan-digest="${esc(plan.digest ?? "")}">
+          <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
+        </div></div>`
+      : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople,
+    buttons: `${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}`,
+    invite: move.people ? `${inviteForm(ctx, "people")}<p class="muted">${NOT_INDEPENDENT}.</p>` : "",
+    folds: `${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
+      ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
+      ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}
+      ${dress ? "" : fold(project.practiceActive === true ? "What is a practice project?" : "What is a project?", `${part}<p class="muted">${esc(project.practiceActive === true ? PRACTICE_IS : WHAT_IS_A_PROJECT)}</p>`, "what")}`
+  };
+  if (dress) return dress(ctx, { move, state: here ? state : "todo", plain: heading, html });
   return `<section class="card a4-start" aria-labelledby="a4StartTitle">
     <div class="a4-head"><h2 class="a4-project-name">${esc(project.name ?? "Agent project")}</h2><div class="a4-chips">${practiceBanner(project)}${stageBanner(stage)}${
       noticeChip("Preview", "A4 Forge is a preview.").replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="start:preview"')}${
       noticeChip("Self-reported", `${TRUTH.signatures}. Every A4 record is self-reported; nothing here says the agent is safe, correct or lawful.`)
         .replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="start:self"')}</div></div>
-    ${projectTools(ctx)}
+    ${html.tools}
     ${stageRoute(project, stage, state)}
-    ${project.approvedExample && !project.deployedReleaseId && here && !project.hold ? `<section class="a4-storage-review" aria-label="Approved local example">
-      <h3>Try this plan on your Mac</h3>
-      <p>Qwen3 can draft a reply to one fictional example. Read the instructions before it runs. The agent stays on this Mac and cannot act on the reply.</p>
-      <a class="button" href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try an example under this plan</a>
-    </section>` : ""}
+    ${html.example}
     <div class="a4-step-panel" data-state="${here ? state : "todo"}">
       <h3 id="a4StartTitle" tabindex="-1"><span class="a4-step-label">What to do now<span class="visually-hidden">: </span></span>${esc(heading)}</h3>
       ${stepRoute(project, stage, state, here && stopped && !project.hold ? "built" : null)}
       <p class="a4-now"${move.keep ? ` data-a4-keep="${esc(move.keep)}"` : ""}><strong>${esc(move.now)}</strong></p>
-      ${move.act?.press === "confirm" ? savedAnswersForReview(ctx) : ""}
-      ${reviewAccess}
-      ${plan?.id && planVoters ? `<div class="a4-second-people"><strong>Plan and storage reviewers</strong>
-        <div data-a4-second="${esc(plan.id)}" data-plan-status="${esc(plan.status)}" data-plan-digest="${esc(plan.digest ?? "")}">
-          <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
-        </div></div>`
-        : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople}
-      <div class="row wrap">${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}</div>${move.people ? `${inviteForm(ctx, "people")}<p class="muted">${NOT_INDEPENDENT}.</p>` : ""}
-      ${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
-      ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
-      ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}
-      ${fold(project.practiceActive === true ? "What is a practice project?" : "What is a project?", `${part}<p class="muted">${esc(project.practiceActive === true ? PRACTICE_IS : WHAT_IS_A_PROJECT)}</p>`, "what")}
+      ${html.saved}
+      ${html.access}
+      ${html.people}
+      <div class="row wrap">${html.buttons}</div>${html.invite}
+      ${html.folds}
     </div></section>`;
 }
 
@@ -606,7 +620,7 @@ const ERROR_TEXT = {
   INPUT_TOO_LARGE: ["What this step sends is larger than Studio accepts, so nothing was saved.",
     "Shorten the longest answers and try again. If it keeps happening, it is a limit in AMC itself: report it with this page's address."],
   A4_STALE_HEAD: ["Someone changed the project while you were working, so nothing was saved.", "The page has reloaded: check it, then try again."],
-  A4_STEP_ORDER: ["That step is not next yet.", "Follow What to do now at the top of the page."],
+  A4_STEP_ORDER: ["That step is not next yet.", "Follow the next step at the top of the page."],
   A4_NOT_READY: [null, "See Missing requirements on this page."],
   SOD_VIOLATION: ["You cannot approve your own work (separation of duties).", "Ask another approver to decide it."],
   PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "Ask a workspace owner to review your access in Users."],
@@ -618,16 +632,32 @@ const ERROR_TEXT = {
   FREEZE_ACTIVE: ["An incident freeze is active for this agent, so nothing can change.", "The freeze must be lifted first."],
   A4_PREVIEW_DISABLED: ["A4 is a preview and is turned off in this Studio.", "Stop Studio with amc down and start it again without AMC_A4_PREVIEW=0 (for example AMC_A4_PREVIEW=1 amc up)."],
   // Studio's message names the hold and the commands that end it.
-  NATIVE_RESIDENCY_REFUSED: [null, null]
+  NATIVE_RESIDENCY_REFUSED: [null, null],
+  APPROVAL_POLICY_MISSING: ["An owner must save the first approval rules.", "Ask an owner to open Agents, then try again."],
+  APPROVAL_POLICY_UNSIGNED: ["AMC cannot check the approval rules.", "Ask an owner to check them, then try again."],
+  A4_PACK_CHANGED: ["This idea was updated.", "Choose it again."],
+  A4_PROJECT_NOT_FOUND: ["AMC does not know this agent plan.", "Check the address, or open it from your agents."],
+  A4_INTEGRITY_FAILED: ["AMC cannot check the records of this agent.", "Do not decide anything here. Ask an owner."],
+  REQUEST_CONFLICT: ["This press did not fit an earlier one, so nothing was saved.", "Press again."],
+  A4_KEY_REVOKED: ["AMC cannot sign right now, so nothing was saved.", "Ask an owner to look at the signing keys."],
+  A4_SIGNING_UNAVAILABLE: ["AMC cannot sign right now, so nothing was saved.", "Ask an owner to look at the signing keys."],
+  A4_VAULT_LOCKED: ["The safe is locked.", "An owner must open it. Then press again."],
+  VAULT_LOCKED: ["The safe is locked.", "An owner must open it. Then press again."],
+  UNSIGNED_STORE: ["AMC cannot save records right now.", "Ask an owner to look at it."],
+  LEDGER_NOT_DURABLE: ["AMC cannot save records right now.", "Ask an owner to look at it."],
+  LEDGER_BACKEND_INCOMPLETE: ["AMC cannot save records right now.", "Ask an owner to look at it."],
+  A4_INTERNAL: ["AMC could not finish this.", "Load the page and look before you press again."]
 };
+/** Two answers that come from the door of the server, not from a plan: their own words name no next step. */
+const STATUS_TEXT = { 401: ["You are signed out.", "Sign in, then try again."], 429: ["That was too fast for AMC.", "Wait a minute, then try again."] };
 export function explainError(error) {
   const raw = String(error?.message ?? error ?? "Something went wrong.");
   const errorCode = typeof error?.code === "string" && !["HTTP_ERROR", "INVALID_RESPONSE"].includes(error.code) ? error.code : null;
   const message = errorCode && raw.startsWith(`${errorCode}: `) ? raw.slice(errorCode.length + 2) : raw;
-  const [sentence, next] = ERROR_TEXT[errorCode] ?? [null, errorCode ? "If it happens again, reload the page and check the project." : null];
+  const [sentence, next] = ERROR_TEXT[errorCode] ?? STATUS_TEXT[error?.status] ?? [null, errorCode ? "If it happens again, reload the page and check the project." : null];
   // A residency refusal's fixed reason and detail codes (never raw error text) go beside Studio's code.
   const fixed = [error?.data?.detail?.reason, error?.data?.detail?.detail].filter((value, at, all) => typeof value === "string" && all.indexOf(value) === at);
-  return { sentence: sentence ?? message, detail: sentence && message !== sentence ? message : null, next, code: errorCode && [errorCode, ...fixed].join(" ") };
+  return { sentence: sentence ?? (errorCode ? message : plainErrorText(message)), detail: sentence && message !== sentence ? message : null, next, code: errorCode && [errorCode, ...fixed].join(" ") };
 }
 export function errorHtml(error) {
   const { sentence, detail, next, code: errorCode } = explainError(error);

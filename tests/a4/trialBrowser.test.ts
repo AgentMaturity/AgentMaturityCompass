@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { fiveQuestions } from "../helpers/fiveQuestions.js";
 import type { Browser } from "@playwright/test";
 
 test("the guided browser test uses the packaged Studio fixture", () => {
@@ -113,24 +114,20 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["try", "n
         await save.click();
       }
     } else {
-      const name = page.locator('#a4CreateForm [name="name"]');
-      await check(name).toHaveCount(1);
-      const questions = await page.locator("#a4CreateForm fieldset[data-a4-q]").count();
-      for (let i = 1; i < questions && !await name.isVisible(); ++i) await page.locator("#a4CreateForm [data-a4-q-next]").click();
-      await name.fill("Desk example");
-      await page.locator('#a4CreateForm [type="submit"]').click();
+      await fiveQuestions(page, "Desk example");
+      await page.getByRole("button", { name: "Write the plan" }).click();
     }
     await check(page.locator("#a4StorageHold")).toBeVisible();
-    await check(page.locator("#app")).toContainText("workspace owner");
+    await check(page.locator("main")).toContainText("workspace owner");
     if (entry === "retry") {
-      await check(page.locator("#app")).toContainText("did not confirm");
+      await check(page.locator("main")).toContainText("did not confirm");
       expect(attempts).toEqual([attempts[0], attempts[0]]);
     } else {
-      await check(page.locator("#app")).not.toContainText("did not confirm");
+      await check(page.locator("main")).not.toContainText("did not confirm");
       expect(attempts).toHaveLength(1);
     }
     expect(attempts[0]).toBeTruthy();
-    await check(page.locator("#a4CreateForm, #trialName, #a4Retry")).toHaveCount(0);
+    await check(page.locator("#m-name-in, #trialName, #a4Retry")).toHaveCount(0);
     expect({ reads, errors }).toEqual({ reads: [], errors: [] });
   } finally {
     await browser.close();
@@ -139,7 +136,7 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["try", "n
 }, 60_000);
 
 
-if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a Home operator can retry a lost project reply and a hold closes only the creation card", async () => {
+if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a Home operator can retry a lost project reply, and a storage hold closes the form", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite", { otherAsOperator: true });
   const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
@@ -158,15 +155,14 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a Home operato
     await page.goto(f.base + "/console/");
     await page.locator("#homeBuildTile").click();
     await check(page).toHaveURL(/a4\?new=1/);
-    const card = page.locator("#app");
-    await check(card.locator("#a4CreateForm")).toHaveCount(1, { timeout: 15_000 });
-    await card.locator('#a4CreateForm [name="name"]').fill("Home desk");
-    await card.locator('#a4CreateForm button[type="submit"]').click();
-    await check(card).toContainText("did not confirm");
-    await card.getByRole("button", { name: "Retry", exact: true }).click();
-    await check(card.locator("#a4StorageHold")).toBeVisible();
-    await check(card).toContainText("did not confirm");
-    await check(card.locator("form, button")).toHaveCount(0);
+    await fiveQuestions(page, "Home desk");
+    await page.getByRole("button", { name: "Write the plan" }).click();
+    const main = page.locator("#main");
+    await check(main).toContainText("It is not clear whether this was saved.");
+    await main.getByRole("button", { name: "Try again", exact: true }).click();
+    await check(main.locator("#a4StorageHold")).toBeVisible();
+    await check(main).toContainText("workspace owner");
+    await check(main.locator("form, input, textarea")).toHaveCount(0);
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toMatchObject({ name: "Home desk", clientRequestId: expect.any(String) });
     expect(attempts[1]).toEqual(attempts[0]);
@@ -1149,7 +1145,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     page.on("dialog", async dialog => { notices.push(dialog.message()); await dialog.dismiss(); });
     await page.route("**/auth/logout", route => route.fulfill({ json: { ok: true, chatGPTRevoked: false } }));
     await page.setViewportSize({ width: 1360, height: 900 });
-    await page.getByRole("link", { name: /Sign out/ }).first().click({ timeout: 5000 });
+    // Signing out stands in the menu of the person, at the top right of every page.
+    await page.getByRole("button", { name: "You and your settings" }).click({ timeout: 5000 });
+    await page.locator('[data-act="amc-out"]').click({ timeout: 5000 });
     await page.waitForURL(url => url.pathname.endsWith("login"), { timeout: 5000 });
     expect(notices).toEqual([expect.stringContaining("OpenAI did not confirm revocation")]);
     expect(errors).toEqual([]);

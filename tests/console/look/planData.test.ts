@@ -1,0 +1,128 @@
+import { describe, expect, test } from "vitest";
+import { answerWords, boxText, checksOpen, headline, landAnswers, lastClosed, marks, missing, openGate, placeName, pressOf, riskAnswers, voters } from "../../../src/console/assets/make/planWords.js";
+import { reached, releaseWords } from "../../../src/console/assets/make/release.js";
+
+/** What the page of a plan says, from what the server says. The order of the steps is nextMove's (tests/a4/firstRun.test.ts). */
+type Row = Record<string, unknown>;
+const NINA = "LOCAL_USER:u-nina", LENA = "LOCAL_USER:u-lena";
+const people = [{ username: "nina", principalKey: NINA, projectRoles: ["owner"] }, { username: "lena", principalKey: LENA, projectRoles: ["approver"] }, { username: "ben", principalKey: "LOCAL_USER:u-ben", projectRoles: ["reviewer"] }];
+const base = (project: Row = {}, more: Row = {}): any => ({ me: { userId: "u-nina", username: "nina" }, stage: (project.stage ?? "aspire"), gates: [], allowed: { understand: { allowed: true }, decide: { allowed: false, reasonCodes: [] } },
+  readiness: { items: [], gates: {} }, answers: [{ questionId: "riskTier", value: "high" }, { questionId: "stations", value: ["health"] }, { questionId: "governance", value: "regulated" }, { questionId: "markets", value: [] }],
+  stageRevision: { revisionNo: 2 }, revisions: [{ revisionNo: 2, createdByKey: NINA, ts: 1 }], ...more, project: { projectId: "p", name: "Visit Helper", stage: "aspire", step: "asked", members: people, revisionNo: 2, ...project } });
+const gate = (status: string, more: Row = {}): Row => ({ gateId: "g", gate: "direction", stage: "aspire", status, required: 2, approvals: 1, expiresTs: Date.UTC(2026, 11, 24, 12), requestedByKey: NINA, excludedKeys: [NINA], decisions: [], ...more });
+const waiting = (more: Row = {}, step = "proposed") => base({ step }, { gates: [gate("PENDING")], readiness: { items: [], gates: { [step === "proposed" ? "direction" : "completion"]: gate("PENDING") } }, ...more });
+const press = (name: string) => ({ act: { press: name } });
+
+describe("the two lines at the top", () => {
+  test("a person who may check sees how AMC understood it, others see what is missing", () => {
+    const own = base({}, { understandingCurrent: true });
+    expect(checksOpen(own)).toBe(true);
+    expect(headline(own, {})).toEqual(["This is how AMC understood you.", "Is it right?"]);
+    const other = base({}, { understandingCurrent: true, allowed: { understand: { allowed: false } } });
+    expect(checksOpen(other)).toBe(false);
+    expect(headline(other, {})).toEqual(["The questions are answered.", "Now somebody checks the answers."]);
+    expect(boxText(other, {})).toContain("Nothing is needed from you now.");
+    const gaps = base({}, { understandingCurrent: true, readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:audience"] }] } });
+    expect(checksOpen(gaps)).toBe(false);
+    expect(missing(gaps)).toEqual({ ids: ["audience"], brief: true });
+    expect(headline(gaps, {})[1]).toBe("Some answers are still missing.");
+  });
+  test("an open question says whose turn it is", () => {
+    expect(headline(waiting(), {})).toEqual(["You asked for approval.", "Someone else decides next."]);
+    const byLena = gate("PENDING", { requestedByKey: LENA });
+    expect(headline(waiting({ gates: [byLena], readiness: { items: [], gates: { direction: byLena } } }), {})[0]).toBe("You worked on this plan."); // Nina wrote it, Lena asked
+    const lena = { userId: "u-lena", username: "lena" };
+    expect(headline(waiting({ me: lena, allowed: { decide: { allowed: true, reasonCodes: [] } } }), {})).toEqual(["It is your turn.", "Is this plan right?"]);
+    expect(headline(waiting({ me: lena, allowed: { decide: { allowed: false, reasonCodes: ["A4_DUPLICATE_DECISION"] } } }), {})[0]).toBe("You have answered.");
+    expect(headline(waiting({ me: { userId: "u-ben", username: "ben" } }), {})[1]).toBe("You do not have to do anything.");
+  });
+  test.each([["DENIED", "Somebody said no."], ["CHANGES_REQUESTED", "Somebody wants a change."], ["EXPIRED", "The time to answer is over."], ["STALE", "The plan has changed."]])("a question that ended as %s", (status, words) => {
+    const ctx = base({ step: "proposed" }, { gates: [gate(status)] });
+    expect(lastClosed(ctx)?.status).toBe(status);
+    expect(headline(ctx, {})[0]).toBe(words);
+  });
+  test("a word the page does not know is not made into a claim", () => {
+    const ctx = base({ step: "proposed" }, { gates: [gate("constructor")] });
+    expect(lastClosed(ctx)).toBeNull();
+    expect(headline(ctx, {})[0]).toBe("The plan is ready.");
+  });
+  test("paused, ended and another part come first", () => {
+    expect(headline(base({ hold: 1, holdReason: "Too many errors" }), {})).toEqual(["This agent is paused.", "Too many errors"]);
+    expect(headline(base({ stage: "retired" }), {})[0]).toBe("This agent has ended.");
+    expect(headline(base({ stage: "adapt" }, { stage: "aspire" }), {})).toEqual(["This is Job.", "The agent now stands at Rules."]);
+  });
+});
+
+describe("the press and what it does", () => {
+  test("one press asks for approval with every record that is missing on the way", () => {
+    expect(pressOf(base(), press("confirm"))).toEqual({ label: "Ask for approval", chain: ["confirm", "explain", "propose", "request-direction"] });
+    expect(pressOf(base({ step: "explained" }), press("propose"))!.label).toBe("Ask for approval");
+  });
+  test("a run of an AI is never started by a press with another name", () => {
+    const setup = base({ stage: "assemble", step: "proposed" });
+    expect(pressOf(setup, press("complete"))).toEqual({ label: "Go on to the build", chain: ["complete"] });
+    expect(pressOf(setup, press("build"))!.label).toBe("Start the AI run");
+    expect(boxText(setup, press("build"))).toContain("can charge for it");
+    expect(boxText(setup, press("build"))).toContain("asks before it uses a tool");
+    expect(boxText({ ...setup, stageRevision: { spec: { session: { tools: "none" } } } }, press("build"))).toContain("uses no tool");
+    expect(pressOf(base({ step: "proposed" }), press("complete"))!.chain).toEqual(["complete", "build"]);
+  });
+  test("it names how many must say yes, and only people of this plan", () => {
+    expect(voters(base())).toEqual(["lena"]);
+    expect(boxText(base({}, { readiness: { items: [], nextGate: { required: 1, eligible: 1 } } }), press("confirm"))).toBe("Somebody else must read it. One yes is enough. lena can decide.");
+    // The server counts fewer people than have a place in the plan: then nobody is named who may be refused.
+    expect(boxText(base({}, { readiness: { items: [], nextGate: { required: 1, eligible: 0 } } }), press("confirm"))).toContain("None of the people of this plan can decide now.");
+    expect(boxText(base({}, { readiness: { items: [] } }), press("confirm"))).toBe("Somebody else must read it.");
+    expect(boxText(base({ members: people.slice(0, 1) }, { readiness: { items: [] } }), press("confirm"))).toContain("Nobody else belongs to this agent yet.");
+    expect(boxText(waiting(), {})).toMatch(/^1 of 2 said yes\. The request ends on 24 December/);
+    expect(openGate(waiting())!.kind).toBe("direction");
+  });
+});
+
+test("answers are shown as words, never with the brackets of a file", () => {
+  expect(answerWords({ questionId: "audience", value: ["My team", "Lena"] })).toBe("My team, Lena");
+  expect(answerWords({ questionId: "markets", value: [] })).toBe("none");
+  expect(answerWords({ questionId: "riskTier", value: "high" })).toBe("high");
+});
+test("questions of a later part are counted in the words of this page", () => {
+  const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });
+  expect(boxText(ctx, { act: { label: "Answer the first question" } })).toBe("2 questions of this part still need an answer. They stand below. Then press Save answers.");
+});
+
+describe("the three marked words", () => {
+  test("a place that nobody named is a gap, not a guess", () => {
+    expect(marks(base())).toEqual([{ words: "high", gap: false }, { words: "strict", gap: false }, { words: "a country you have not named", gap: true }]);
+    expect(placeName("XX")).toBe("XX");
+  });
+  test("answers that hang on each other go out together", () => {
+    expect(riskAnswers("low")).toEqual([{ questionId: "riskTier", value: "low" }, { questionId: "governance", value: "standard" }]);
+    expect(landAnswers(base(), ["US"]).map(({ questionId }) => questionId)).toEqual(["markets", "stations", "governance"]);
+    expect(landAnswers(base(), [])[0]).toEqual({ questionId: "markets", value: null });
+  });
+});
+
+describe("the way to live work", () => {
+  const server = { options: { workspace: { start: { deployFromHere: true } } } };
+  const live = (project: Row, more: Row = {}) => base({ stage: "activate", ...project }, { ...server, ...more });
+  test("live is only what the agent itself names as deployed", () => {
+    expect(reached(live({ step: "completion_approved" }))).toBe(1);
+    expect(reached(live({ step: "built" }, { readiness: { items: [{ id: "deployment.receipt", status: "READY" }] } }))).toBe(2);
+    expect(reached(live({ deployedReleaseId: "rel-1" }))).toBe(3);
+    expect(reached(base({ stage: "adapt" }, { stage: "activate" }))).toBe(0);
+  });
+  test("this computer is no server: it says so and offers no press that cannot work", () => {
+    expect(releaseWords(base({ stage: "activate" }), {})[1]).toBe("Live work needs a server.");
+  });
+  test("people are asked twice, and no number is said that the server did not say", () => {
+    const met = (code?: string) => live({ step: "proposed" }, { gates: [gate("QUORUM_MET", { stage: "activate" })], readiness: { gates: { direction: gate("QUORUM_MET", { stage: "activate" }) },
+      items: [{ id: "release_effect", status: "MISSING", reasonCodes: code ? [`APPROVAL_STATUS:${code}`] : [] }] } });
+    expect(releaseWords(met(), {})[1]).toBe("Now it needs their yes again.");
+    for (const code of [undefined, "PENDING", "QUORUM_MET"]) expect(releaseWords(met(code), {}).join(" ")).not.toMatch(/\b(both|two|minutes|hours)\b/i);
+    expect(releaseWords(met("QUORUM_MET"), {})[1]).toBe("AMC can pack it.");
+    expect(releaseWords({ ...met("QUORUM_MET"), stageRevision: { spec: { proposal: { leases: { staging: { ttlHours: 24 } } } } } }, {})[2]).toContain("works for 24 hours");
+  });
+  test("AMC never says that it starts something", () => {
+    expect(releaseWords(live({ step: "built" }), {})[1]).toBe("Someone starts it on your server.");
+    expect(releaseWords(live({ step: "completion_approved" }), {})[1]).toBe("Write down when it runs for real.");
+  });
+});
