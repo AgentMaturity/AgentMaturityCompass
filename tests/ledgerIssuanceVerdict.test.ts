@@ -153,6 +153,7 @@ const DECISIONS: Record<string, Decision> = {
   "src/trust/monitorPin.ts": issues("amc trust pin-monitor: refuses to pin a key the ledger does not verify under, before the operator factor"),
   // CLI verdicts.
   "src/ledger/ledgerIssuanceVerdict.ts": { decision: "defines ledgerVerdictCode, shared by the CLI and every issuer", reason: "parity by construction" },
+  "src/you/aboutYouPerson.ts": { decision: "issues nothing: `verified` says whether the signed rules of this folder could be checked", reason: "in a regulated folder, or one whose rules cannot be checked, no AI gets a person's lines", mustContain: "regulatedLeaseProfile(" },
   "src/cli-trust-flags.ts": { decision: "ledgerExitCode prints around ledgerVerdictCode", reason: "parity by construction", mustContain: "ledgerVerdictCode(" },
   "src/cli.ts": { decision: "amc verify, verify all, evidence verify: the CLI verdict functions (ledgerExitCode, verifyAllExit)", reason: "the CLI verdict itself" },
   "src/cli-session-commands.ts": { decision: "session verify uses ledgerExitCode; session replay refuses a failed chain and reads only", reason: "the CLI verdict itself" },
