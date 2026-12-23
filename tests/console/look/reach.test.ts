@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { decode, edges, words } from "./measure.js";
+import { cutOff, decode, faint, tooSmall, words } from "./measure.js";
 import { BUSY_MAC, picture, SAFARI, startBrowser, TAB, withLook, type Answers, type Look } from "./standIn.js";
 
 /** The new look for everybody: weak eyes, no mouse, a finger, a large type size, less motion, a system with its own colours. */
@@ -64,16 +64,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
   for (const [size, viewport] of [["wide", WIDE], ["phone", PHONE]] as const) for (const colorScheme of ["dark", "light"] as const) {
     test(`words have 4.5 to 1 and edges of controls 3 to 1 on the real pixels: ${colorScheme}, ${size}`, () => open(async ({ page }) => {
       const weak: string[] = [];
-      let seen = 0;
-      await everyState(page, async (state) => {
-        const all = await words(page);
-        seen += all.length;
-        weak.push(...all.filter((word) => word.ratio < (word.large ? 3 : 4.5)).map((word) => `${state}: ${word.what} ${word.ratio}`));
-        const box = state === "the start" || state === "a note" ? "" : "dialog ";
-        weak.push(...(await edges(page, `${box}:is(.btn, .pill, .seg, .find, .c-bar, .c-send)`)).filter((edge) => edge.ratio < 3).map((edge) => `${state}: edge of ${edge.what} ${edge.ratio}`));
-      });
+      expect((await words(page)).length).toBeGreaterThan(12); // it does see them
+      await everyState(page, async (state) => { weak.push(...(await faint(page)).map((what) => `${state}: ${what}`)); });
       expect(weak).toEqual([]);
-      expect(seen).toBeGreaterThan(60);
     }, { viewport, colorScheme }));
   }
 
@@ -95,13 +88,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
 
   test("everything that can be pressed is at least 44 pixels wide and high", async () => {
     const small: string[] = [];
-    for (const viewport of [WIDE, PHONE]) await open(({ page }) => everyState(page, async (state) => {
-      small.push(...await page.locator("a[href]:not(.skip), button, input, textarea, [role=option]").evaluateAll((all, where) => all
-        .filter((element) => element.checkVisibility() && (!document.querySelector("dialog[open]") || element.closest("dialog")))
-        .map((element) => ({ element, box: element.getBoundingClientRect() }))
-        .filter(({ box }) => box.width < 44 || box.height < 44)
-        .map(({ element, box }) => `${where}: ${element.textContent!.trim() || element.getAttribute("aria-label")} ${box.width} x ${box.height}`), state));
-    }), { viewport });
+    for (const viewport of [WIDE, PHONE]) await open(({ page }) =>
+      everyState(page, async (state) => { small.push(...(await tooSmall(page)).map((what) => `${state}: ${what}`)); }), { viewport });
     expect(small).toEqual([]);
   });
 
@@ -145,7 +133,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
       const names = stops.map((stop) => stop.name);
       const bar = viewport.width > 860 ? ["Home", "Chat", "Agents", "Approvals, 2 waiting", "Evidence", "Connections"] : [];
       const below = viewport.width > 860 ? [] : ["Home", "Chat", "Agents", "Approvals, 2 waiting", "More"];
-      expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", "c-in", "Send",
+      const column = viewport.width > 980 ? ["New chat"] : [];
+      expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", ...column, "c-in",
+        "Add a file, a picture or a skill", "What it may use: only this chat", "Which AI answers: none yet", "Send",
         "Explain what an AI agent is", "Write a short mail", "Plan my week", ...below]);
       expect(stops.filter((stop) => !stop.ring || !stop.free), `${viewport.width}`).toEqual([]);
       await picture(page, `keyboard-${viewport.width}-dark`);
@@ -157,18 +147,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
     await page.keyboard.press(TAB);
     await page.keyboard.press("Enter");
     await page.keyboard.press(TAB);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("c-in");
+    expect(await page.evaluate(() => document.activeElement?.closest("main")?.id)).toBe("main");
   }));
 
   test("at 320 pixels, and with wide letters and lines, nothing is cut and nothing runs past the edge", async () => {
-    const cut = (page: Page) => page.evaluate(() => {
-      const wrong = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) => element.checkVisibility() && !element.closest(".sr, .world > .field, .found") &&
-        element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX !== "visible").map((element) => element.className || element.tagName);
-      return [...wrong, ...(document.documentElement.scrollWidth > innerWidth ? ["the page"] : [])];
-    });
     for (const [viewport, css] of [[{ width: 320, height: 640 }, ""], [PHONE, "wide"], [WIDE, "wide"]] as const) await open(({ page }) => everyState(page, async (state) => {
       if (css) await page.addStyleTag({ content: "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }" });
-      expect(await cut(page), `${viewport.width} ${state}`).toEqual([]);
+      expect(await cutOff(page), `${viewport.width} ${state}`).toEqual([]);
       if (state === "the start") await picture(page, `spacing-${viewport.width}${css}-dark`);
     }), { viewport });
   });

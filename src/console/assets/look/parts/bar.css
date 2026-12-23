@@ -1,0 +1,210 @@
+/* The message bar: the field for the words, what goes along with them, who answers, and the round green button. Colours:
+   tokens.css. */
+
+.c-bar {
+  padding: 16px 16px 12px;
+  border-color: var(--edge);
+  border-radius: 30px;
+}
+
+.c-bar:focus-within {
+  border-color: var(--ink-2);
+}
+
+/* The bar shows where the keyboard is: its edge gets twice as wide. */
+.c-bar:has(textarea:focus-visible) {
+  outline: 1px solid var(--ink-2);
+  outline-offset: 0;
+}
+
+[data-pointer] .c-bar:has(textarea:focus-visible) {
+  outline: 0;
+}
+
+/* It grows with the words where the browser can do that. Elsewhere bar.js gives it the height. */
+.c-bar textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 200px;
+  margin: -5px 0;
+  padding: 8px 10px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 18px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.c-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.c-tools > i {
+  flex: 1;
+}
+
+.c-round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+}
+
+.c-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.c-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-pill .ico {
+  flex: none;
+}
+
+:is(.c-round, .c-pill):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.c-pill.who {
+  color: var(--ink);
+}
+
+.c-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-left: 4px;
+  border: 1px solid var(--mark-2);
+  border-radius: 50%;
+  background: var(--lume);
+  color: var(--on-lume);
+  transition: transform var(--t-fast) var(--in), background var(--t-fast);
+}
+
+.c-send:hover {
+  background: var(--lume-hi);
+}
+
+.c-send:active {
+  transform: scale(.94);
+}
+
+.c-send.stop {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.c-send.stop i {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+.c-send.stop:disabled {
+  opacity: .5;
+}
+
+.c-goes {
+  margin: 8px 4px 0;
+  padding: 9px 6px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+/* ---- files beside the words: in the bar, and in a question ---- */
+
+.c-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.c-files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--sunk);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.c-bar .c-files li {
+  padding-right: 0;
+}
+
+.c-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+}
+
+.c-x:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .c-bar {
+    padding: 12px 12px 10px;
+    border-radius: 26px;
+  }
+
+  .c-pill {
+    padding: 0 10px;
+  }
+
+  .c-pill:not(.who) span {
+    display: none;
+  }
+}
+
+/* 400 percent on a small window: the name of the AI stays whole and takes a line of its own. */
+@media (max-width: 380px) {
+  .c-tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

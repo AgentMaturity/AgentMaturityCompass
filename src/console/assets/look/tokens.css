@@ -66,6 +66,7 @@
   --lip: rgb(255 255 255 / .19);
   --bar: rgb(10 14 12 / .85);
   --veil: rgb(0 0 0 / .53);
+  --veil-deep: rgb(0 0 0 / .8);
 
   /* buttons and fields: the edge of a control has 3 to 1 against what is around it, also on glass over the light */
   --btn: rgb(255 255 255 / .07);
@@ -78,6 +79,14 @@
 
   --shadow: 0 2px 6px rgb(0 0 0 / .4), 0 26px 60px -12px rgb(0 0 0 / .73);
   --shadow-paper: 0 2px 5px rgb(0 0 0 / .33), 0 26px 44px -20px rgb(0 0 0 / .87);
+
+  /* the box for a key (parts/ways.css): its glass front, and the clear things that go into it */
+  --lock: linear-gradient(112deg, rgb(255 255 255 / .14), rgb(255 255 255 / .03) 32%, transparent 46%),
+    linear-gradient(180deg, rgb(13 20 17 / .72), rgb(7 11 9 / .86) 58%);
+  --thing-1: rgb(255 255 255 / .18);
+  --thing-2: rgb(255 255 255 / .07);
+  --thing-ink: rgb(255 255 255);
+  --thing-edge: rgb(255 255 255 / .72);
 
   /* the land that light.js draws: the colour of its lines, and red green blue of its lit and shaded slopes */
   --contour: rgb(125 255 166);
@@ -132,6 +141,13 @@
   --shadow: 0 1px 3px rgb(10 16 12 / .07), 0 24px 54px -14px rgb(10 42 24 / .19);
   --shadow-paper: 0 1px 3px rgb(10 16 12 / .09), 0 22px 40px -20px rgb(10 42 24 / .28);
 
+  --lock: linear-gradient(112deg, rgb(255 255 255 / .17), rgb(255 255 255 / .04) 32%, transparent 46%),
+    linear-gradient(180deg, rgb(15 27 21 / .87), rgb(10 18 14 / .95) 58%);
+  --thing-1: rgb(255 255 255);
+  --thing-2: rgb(238 245 240 / .92);
+  --thing-ink: rgb(10 16 12);
+  --thing-edge: rgb(10 16 12 / .58);
+
   --contour: rgb(10 74 34);
   --contour-force: .8;
   --relief-hi: 255 255 255;
@@ -185,6 +201,13 @@
     --shadow: 0 1px 3px rgb(10 16 12 / .07), 0 24px 54px -14px rgb(10 42 24 / .19);
     --shadow-paper: 0 1px 3px rgb(10 16 12 / .09), 0 22px 40px -20px rgb(10 42 24 / .28);
 
+    --lock: linear-gradient(112deg, rgb(255 255 255 / .17), rgb(255 255 255 / .04) 32%, transparent 46%),
+      linear-gradient(180deg, rgb(15 27 21 / .87), rgb(10 18 14 / .95) 58%);
+    --thing-1: rgb(255 255 255);
+    --thing-2: rgb(238 245 240 / .92);
+    --thing-ink: rgb(10 16 12);
+    --thing-edge: rgb(10 16 12 / .58);
+
     --contour: rgb(10 74 34);
     --contour-force: .8;
     --relief-hi: 255 255 255;
@@ -195,6 +218,7 @@
 
 /* Paper is the exact work an agent made. It is white in both looks, so its words are dark in both. */
 .paper {
+  --ground: rgb(255 255 255);
   --ink: rgb(10 16 12);
   --ink-2: rgb(61 74 67);
   --ink-3: rgb(86 99 92);
@@ -208,6 +232,26 @@
   --focus: rgb(10 16 12);
   --btn: rgb(255 255 255);
   --btn-edge: rgb(10 16 12 / .58);
+  color: var(--ink);
+}
+
+/* The box for a key is dark glass in both looks, and the presses below an answer on paper stand on the dark veil. So their
+   words are light in both. */
+.u-lock,
+.c-sheet .actions {
+  color-scheme: dark;
+  --ground: rgb(7 11 9);
+  --ink: rgb(243 247 244);
+  --ink-2: rgb(211 220 214);
+  --ink-3: rgb(179 190 183);
+  --line-2: rgb(255 255 255 / .2);
+  --edge: rgb(145 158 151);
+  --hover: rgb(255 255 255 / .08);
+  --sunk: rgb(7 11 9);
+  --stop: rgb(255 130 121);
+  --focus: rgb(255 255 255);
+  --btn: rgb(255 255 255 / .07);
+  --btn-edge: rgb(255 255 255 / .57);
   color: var(--ink);
 }
 

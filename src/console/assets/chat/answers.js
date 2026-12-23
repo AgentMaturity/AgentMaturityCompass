@@ -1,0 +1,190 @@
+// What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
+// on from it in a new chat, give the chat a name, take it out of the list.
+import { html } from "../look/html.js";
+import { btn, line } from "../look/kit.js";
+import { ico } from "../look/icons.js";
+import { known, modelOf } from "./ais.js";
+import { ask, newNumber } from "./ask.js";
+import { now, openChat, refresh } from "./flow.js";
+import { nameOfChat } from "./list.js";
+import { menu } from "./menus.js";
+import { canAskBoth } from "./two.js";
+import { archive } from "./send.js";
+import { act, answerAsk, canMove, forgetLine, rename, signal } from "./server.js";
+import { GO_ON, WISHES, asWords } from "./talk.js";
+import { clock, wordsOnly } from "./turns.js";
+
+const LANGUAGES = {
+  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
+  hi: "Hindi", zh: "Chinese"
+};
+const turnAt = (api, index) => now(api.state).turns[index];
+const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
+
+/* ---- an answer ---- */
+
+/** Sends a wish as a question of its own, and tells AMC which button it was: after some time it offers to remember it. */
+async function wish(api, words, name) {
+  api.shut();
+  if (!(await ask(api, words)) || !name) return;
+  const id = api.state.open, question = await signal(name, id);
+  if (question && api.state.open === id) api.draw({ ask: question });
+}
+
+/** Copies the words with their form: a heading stays a heading in a letter, and plain programs get the same as text. */
+const copyAnswer = (index, button, api) => {
+  const { say } = turnAt(api, index);
+  return api.copy(say, { button, rich: String(asWords(say)) });
+};
+
+/** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
+function more(index, button, api) {
+  const view = now(api.state), last = Number(index) === view.turns.length - 1;
+  const from = canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
+  menu(api, button, "With this answer", html`${last && html`${line("globe", "In another language", { act: "language" })}
+    ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
+    ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
+    ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}`);
+}
+
+const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-1">In which language?</h2>${
+  Object.entries(LANGUAGES).map(([code, name]) =>
+    html`<button type="button" data-act="say-in" data-val="${code}"><strong>${name}</strong></button>`)}`,
+{ label: "In which language?", look: "menu c-pop c-tongues" });
+
+function page(index, _, api) {
+  const { say, at } = turnAt(api, index);
+  const day = at && new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${asWords(say)}
+    <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
+    <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
+      btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
+      btn("Save as a file", { act: "save", val: index, icon: "save" })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
+  { label: "The answer as a page", look: "c-sheet" });
+}
+
+/** A name that every system takes for a file. */
+const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
+function saveText(name, text) {
+  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+  const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
+
+/** A copy of the chat up to one answer. The old chat stays as it is. */
+async function branch(index, _, api) {
+  api.shut();
+  const { task } = api.state.chat;
+  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: turnAt(api, index).n });
+  await openChat(api, next.taskId);
+  api.draw({ next: "A new chat from here. The old one stays as it is." });
+  await refresh(api);
+}
+
+/* ---- what AMC knew about the person, and the one question ---- */
+
+const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, text }) =>
+  html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
+    btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
+
+async function forget(id, _, api) {
+  await forgetLine(id);
+  api.shut();
+  api.draw({ used: api.state.used.filter((one) => one.id !== id) });
+  api.toast("Forgotten. This chat keeps the words it was given.");
+}
+
+async function yes(_, __, api) {
+  const { id, text } = api.state.ask;
+  await answerAsk(id, { answer: "yes", text });
+  api.draw({ ask: null });
+  api.toast("Remembered. It stands in About you.");
+}
+
+async function no(_, __, api) {
+  await answerAsk(api.state.ask.id, { answer: "no" });
+  api.draw({ ask: null });
+}
+
+/* ---- a chat ---- */
+
+/** The one place for the words about the end of a chat. They promise what AMC can keep, and nothing more. */
+const GONE = {
+  forget: {
+    line: "Delete this chat", small: "The record of it stays, without the words", title: "Delete this chat?",
+    text: "The words are gone for good, on this computer and in your list. AMC keeps a record that a chat took place, "
+      + "without the words.", button: "Delete it", done: "The chat is deleted."
+  },
+  archive: {
+    line: "Take it out of the list", small: "It ends. Its words stay in the record", title: "Take this chat out of the list?",
+    text: "The chat ends, and you do not see it here any more. AMC keeps its words in the record on this computer.",
+    button: "Take it out", done: "The chat is out of the list."
+  }
+};
+/** A chat that used a folder has a record of real work. Its words cannot go. */
+const wayOut = (task) => (canMove(task) && task.tools === "none" ? "forget" : "archive");
+
+function chatMenu(_, button, api) {
+  const { task } = api.state.chat, out = GONE[wayOut(task)];
+  menu(api, button, nameNow(api), html`${canMove(task) && line("edit", "Give it another name", { act: "name" })}
+    ${line("save", "Save it as a file", { act: "save-chat" })}${line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
+}
+
+const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
+  <label for="c-new-name">Name</label><input id="c-new-name" autofocus maxlength="80" autocomplete="off" value="${nameNow(api)}">
+  <div class="actions">${btn("Keep this name", { act: "rename", go: true })}</div></form>
+  <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${
+    ico("close")}</button>`, { label: "Another name for this chat", look: "ask" });
+
+async function keepName(_, __, api) {
+  const { chat, chats } = api.state, task = await rename(chat.task, document.getElementById("c-new-name").value.trim());
+  api.shut();
+  api.draw({ chat: { ...chat, task }, chats: chats.map((one) => (one.taskId === task.taskId ? task : one)), fresh: false });
+}
+
+function saveChat(_, __, api) {
+  const { turns, task } = now(api.state);
+  const parts = turns.map(({ you, at, say, ...turn }) => ["**You**", you,
+    `**${modelOf(known(turn.provider ? turn : task))}**${at ? `, ${clock(at)}` : ""}`, say || "No answer came."].join("\n\n"));
+  api.shut();
+  saveText(nameNow(api), `# ${nameNow(api)}\n\n${parts.join("\n\n---\n\n")}\n`);
+}
+
+function gone(_, __, api) {
+  const { title, text, button } = GONE[wayOut(api.state.chat.task)];
+  api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", cls: "stop" })}`);
+}
+
+async function goneYes(_, __, api) {
+  const { task } = api.state.chat, way = wayOut(task);
+  try {
+    if (way === "forget") await act(task, "forget", { confirmed: true }); else await archive(task);
+  } catch (error) {
+    if (way !== "forget" || error?.status !== 404) throw error;
+    const { title, text, button } = GONE.archive; // this AMC cannot delete words yet, so it says what it can do
+    return api.ask("AMC cannot delete the words of this chat yet", `${title} ${text}`,
+      html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "archive" })}`);
+  }
+  return afterGone(api, task, GONE[way].done);
+}
+
+async function afterGone(api, { taskId }, words) {
+  const chats = api.state.chats.filter((one) => one.taskId !== taskId);
+  api.shut();
+  api.set({ chats });
+  await openChat(api, chats[0]?.taskId ?? "new", "replaceState");
+  api.toast(words);
+}
+
+export const acts = {
+  wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
+  "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
+  "go-on": (_, __, api) => ask(api, GO_ON),
+  copy: copyAnswer, more, language, page, save, branch, print: () => print(),
+  used: usedBox, forget, yes, no,
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes,
+  archive: async (_, __, api) => { const { task } = api.state.chat; await archive(task); await afterGone(api, task, GONE.archive.done); }
+};

@@ -1,0 +1,88 @@
+// The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
+import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
+
+const TALLEST = 200; // pixels, as in chat.css
+export const field = () => document.getElementById("c-in");
+
+/* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
+
+const key = (open) => `amc-chat-draft:${open}`;
+export function draft(open) {
+  try {
+    return sessionStorage.getItem(key(open)) ?? "";
+  } catch {
+    return ""; // no storage in this window
+  }
+}
+export function keepDraft(open, text) {
+  try {
+    if (text) sessionStorage.setItem(key(open), text); else sessionStorage.removeItem(key(open));
+  } catch {
+    // The words still stand in the field.
+  }
+}
+/** Puts words into the field. Its start value stays empty: so the frame takes them for typed words, and keeps them when it
+ *  draws the page again. An empty field carries nothing on. */
+export function write(text) {
+  const box = field();
+  if (!box) return;
+  box.defaultValue = "";
+  box.value = text;
+  grow(box);
+}
+
+/* ---- drawing ---- */
+
+const chip = ({ name, type }, index) => html`<li>${ico(type === "image" ? "picture" : "file", 18)}<span>${name}</span>
+  <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
+
+const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
+  aria-label="${label}">${
+  icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
+
+const round = (busy, stopping) => (busy
+  ? html`<button type="button" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
+  : html`<button class="c-send" aria-label="Send">${ico("send", 24)}</button>`);
+
+/** What stands under the field: where the next words go, and what the AI may use. */
+const line = (ai, folder) => (!ai ? "No AI is connected yet. Write first, and choose one then."
+  : `${folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
+
+/** What the empty field says. A skill is offered where an owner has allowed one. */
+const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
+
+/**
+ * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
+ * @param {boolean} big the main thing on the page: a new chat
+ */
+export const bar = ({ typed, ai, busy, stopping, folder, files, skilled }, big) => html`<form class="c-bar pane" data-act="send"${
+  big && html` data-lamp="1.15"`}>
+  <label class="sr" for="c-in">Your message</label>
+  <textarea id="c-in" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled)}">${typed}</textarea>
+  ${files.length > 0 && html`<ul class="c-files" aria-label="Goes along">${files.map(chip)}</ul>`}
+  <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="Add a file, a picture or a skill">${
+    ico("plus", 22)}</button>
+    ${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
+    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}<i></i>
+    ${pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
+    round(busy, stopping)}</div>
+  <input type="file" id="c-file" multiple hidden><p class="c-goes">${line(ai, folder)}</p></form>`;
+
+/* ---- typing ---- */
+
+/** The field grows with its words. Browsers that know `field-sizing` do it by themselves. */
+export function grow(box) {
+  if (!box || CSS.supports("field-sizing", "content")) return;
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, TALLEST)}px`;
+}
+
+/** Enter sends, Shift and Enter starts a new line. A key press while a word is being composed never sends. */
+export function sendOnEnter(event) {
+  // 229: Safari marks the Enter that ends a composed word in this way only.
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.form.requestSubmit();
+}

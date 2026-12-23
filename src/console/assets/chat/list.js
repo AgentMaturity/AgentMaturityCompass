@@ -1,0 +1,50 @@
+// Your chats: the column on the left, and the same list in a box when the window has no room for a column.
+import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { btn } from "../look/kit.js";
+import { known, nameOf } from "./ais.js";
+import { writing } from "./live.js";
+import { clock, dayOf } from "./turns.js";
+
+const LONGEST = 60; // characters, as many as AMC gives to a name
+const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+
+/** The name of a chat that nobody named: the first words that a person wrote in it. */
+export function firstWords(text) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= LONGEST ? line : `${line.slice(0, LONGEST).replace(/\s+\S*$/, "")}…`;
+}
+
+/** AMC says so until the first question stands in the record. The page knows its words before. */
+const UNNAMED = "New chat";
+export const nameOfChat = ({ title, taskId, ...ai }, names) => (title !== UNNAMED && title) || names[taskId]
+  || `Chat with ${nameOf(known(ai))}`;
+
+const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
+
+const entry = (task, names, open) => html`<li><button type="button" class="c-open" data-act="open" data-val="${task.taskId}"${
+  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${nameOf(known(task))} · ${
+  writing(task) ? "is writing" : when(task.updatedAt)}</small></button></li>`;
+
+const days = (chats, names, open) => [...new Set(chats.map(({ updatedAt }) => dayOf(updatedAt)))].map((label) =>
+  html`<section><h2>${label}</h2><ul>${chats.filter(({ updatedAt }) => dayOf(updatedAt) === label)
+    .map((task) => entry(task, names, open))}</ul></section>`);
+
+/** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
+export const list = ({ chats, names, open }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+  chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
+      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
+    <div class="c-days">${days(chats, names, open)}<p class="c-none" hidden>No chat has these words in its name.</p></div>`
+    : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>`}`;
+
+/** Hides the chats that do not have the words in their name. Returns how many are left. */
+export function find(host) {
+  const wanted = host.querySelector("[data-find]")?.value.trim().toLowerCase() ?? "";
+  const entries = [...host.querySelectorAll(".c-days li")];
+  for (const one of entries) one.hidden = !one.textContent.toLowerCase().includes(wanted);
+  for (const part of host.querySelectorAll(".c-days section")) part.hidden = !part.querySelector("li:not([hidden])");
+  const left = entries.filter((one) => !one.hidden).length;
+  const none = host.querySelector(".c-days .c-none");
+  if (none) none.hidden = left > 0;
+  return left;
+}

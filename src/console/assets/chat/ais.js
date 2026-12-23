@@ -1,0 +1,82 @@
+// The AIs that can answer, as a person sees them: a name, where the words go, and the choice that this browser remembers.
+// An AI is { provider, model, name, leaves, pictures }. `provider` is AMC's id for a company or a program. `leaves` is
+// true when a program on this computer sends the words on into its cloud, false when it does not, null when nobody knows.
+import { store } from "../shell.js";
+
+/** The company, and what people call its AI. A company that runs AIs of many makers has no name of its own for them.
+ *  aiCompanies.ts holds the same names for the server, and a test keeps the two alike. */
+export const COMPANIES = {
+  anthropic: ["Anthropic", "Claude"], openai: ["OpenAI", "GPT"], gemini: ["Google", "Gemini"], mistral: ["Mistral", "Mistral"],
+  deepseek: ["DeepSeek", "DeepSeek"], xai: ["xAI", "Grok"], groq: ["Groq"], openrouter: ["OpenRouter"], together: ["Together"],
+  fireworks: ["Fireworks"]
+};
+/** Two AIs without a key: the ChatGPT plan that a person signed in with, and the small AI that the Mac app brings along. */
+export const PLAN = "chatgpt", SMALL = "ondevice";
+const OTHERS = { [PLAN]: ["OpenAI", "ChatGPT"], [SMALL]: ["Small AI", "Small AI"] };
+/** Programs that run an AI on this computer. */
+export const PROGRAMS = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
+const KEPT = "amc-chat-ais", MOST = 24;
+
+/** Some companies have a second door ("openai-responses"). It is the same company. */
+const family = (id) => String(id).replace(/-(?:responses|audio)$/, "");
+const company = ({ provider }) => COMPANIES[family(provider)] ?? OTHERS[provider];
+/** AMC can also run on another computer than the one a person sits at. */
+const HERE = /^(?:localhost|127\.|\[::1\])/.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
+  : "the computer that runs AMC";
+
+export const madeUp = ({ provider }) => provider === "stub";
+export const onThisComputer = (ai) => madeUp(ai) || ai.provider === SMALL || Object.hasOwn(PROGRAMS, ai.provider);
+export const companyOf = (ai) => PROGRAMS[ai.provider] ?? company(ai)?.[0] ?? ai.provider;
+/** The long name: which model it is. */
+export const modelOf = (ai) => (madeUp(ai) ? "Made-up answers" : ai.name || ai.model || companyOf(ai));
+/** The short name, at the head of an answer. */
+export const nameOf = (ai) => company(ai)?.[1] ?? modelOf(ai);
+/** True only when it is known that no word leaves the computer. */
+export const stays = (ai) => madeUp(ai) || ai.provider === SMALL || (onThisComputer(ai) && ai.leaves === false);
+
+/** What the server says about an AI: does it take pictures, a folder, a key? */
+export const offerOf = (can, ai) => can.providers.find(({ id }) => id === ai?.provider);
+/** The picture types that an AI takes, or an empty list. */
+export const sees = (can, ai) => (ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || [];
+
+/** One honest sentence: where the words of the next question go. */
+export function goesTo(ai) {
+  if (madeUp(ai)) return `No AI reads your words. They stay on ${HERE}.`;
+  if (stays(ai)) return `Your words stay on ${HERE}.`;
+  if (!onThisComputer(ai)) return `Your words go to ${companyOf(ai)}. The record stays on ${HERE}.`;
+  return ai.leaves === null || ai.leaves === undefined ? `Your words go to ${companyOf(ai)} on ${HERE}.`
+    : `This AI runs in the cloud of ${companyOf(ai)}. Your words go there. The record stays on ${HERE}.`;
+}
+
+/* ---- the choice ---- */
+
+const fits = (ai) => typeof ai?.provider === "string" && (madeUp(ai) || ai.model === null || typeof ai.model === "string");
+
+/** The AIs that this browser knows, the last chosen one first. Names only, never a key. */
+export function recall() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT));
+    return Array.isArray(kept) ? kept.filter(fits) : [];
+  } catch {
+    return []; // no storage in this window, or somebody changed it
+  }
+}
+
+export const same = (one, two) => one.provider === two.provider && (madeUp(one) || (one.model ?? null) === (two.model ?? null));
+
+/**
+ * Puts an AI in front of the others.
+ * @param {{ provider: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
+ */
+export function remember({ provider, model = null, name = "", leaves = null, pictures = null }) {
+  const ai = { provider, model, name, leaves, pictures };
+  store(KEPT, JSON.stringify([ai, ...recall().filter((one) => !same(one, ai))].slice(0, MOST)));
+  return ai;
+}
+
+/**
+ * What this browser knows about the AI of a chat or of an answer.
+ * @param {{ provider: string, model?: string | null }} ai
+ */
+export const known = ({ provider, model = null }) => recall().find((ai) => same(ai, { provider, model }))
+  ?? { provider, model, name: "", leaves: null, pictures: null };

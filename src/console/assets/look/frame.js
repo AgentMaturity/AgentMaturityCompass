@@ -281,12 +281,7 @@ const frameActs = (api, frame, begin) => ({
     choose("amc-detail", detail);
     document.documentElement.dataset.depth = detail;
   },
-  "amc-copy": async (text, button) => {
-    if (!(await copy(text))) return;
-    const draw = (name) => { button.querySelector(".ico").outerHTML = String(ico(name, 18)); };
-    draw("check");
-    setTimeout(draw, 1400, "copy");
-  },
+  "amc-copy": (text, button) => copy(text, { button }),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
     await logout().catch(() => undefined);

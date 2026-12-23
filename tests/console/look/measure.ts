@@ -30,19 +30,68 @@ export async function words(page: Page): Promise<Seen[]> {
   });
 }
 
-/** What shows where a control ends: its edge, or its own ground, against the pixels outside. In the middle of its top side. */
+/**
+ * What shows where a control ends: its edge, or its own ground, against the pixels outside. The middle one of nine places
+ * along its top side counts, because a thin line of the land can lie next to one of them. A control under something else
+ * is left out, until a person scrolls to it.
+ */
 export async function edges(page: Page, selector: string): Promise<Seen[]> {
-  const boxes = await page.locator(selector).evaluateAll((all) => all.filter((element) => element.checkVisibility()).map((element) => {
-    const { x, y, width, height } = element.getBoundingClientRect();
-    return { what: element.getAttribute("aria-label") ?? element.textContent!.trim().split("\n")[0], box: { x, y, w: width, h: height } };
+  const boxes = await page.locator(selector).evaluateAll((all) => all.filter((element) => element.checkVisibility()).flatMap((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect(), top = document.elementFromPoint(x + width / 2, y + 2);
+    if (!top || !(element.contains(top) || top.contains(element))) return [];
+    return [{ what: element.getAttribute("aria-label") ?? element.textContent!.trim().split("\n")[0], box: { x, y, w: width, h: height } }];
   }));
   const seen = decode(await page.screenshot({ scale: "css" }));
   return boxes.map(({ what, box }) => {
-    const [x, top] = [Math.round(box.x + box.w / 2), Math.round(box.y)];
-    const outside = seen.at(x, top - 3);
-    return { what, large: true, ratio: round(Math.max(contrast(seen.at(x, top), outside), contrast(seen.at(x, top + 4), outside))) };
+    const top = Math.round(box.y);
+    const step = box.w > 2 * box.h ? box.w / 20 : 0; // a round control has its top in one place only
+    const ratios = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((at) => Math.round(box.x + box.w / 2 + at * step)).map((x) => {
+      const outside = seen.at(x, top - 3);
+      return Math.max(contrast(seen.at(x, top), outside), contrast(seen.at(x, top + 4), outside));
+    });
+    return { what, large: true, ratio: round(ratios.sort((a, b) => a - b)[4]!) };
   });
 }
+
+/**
+ * Words and edges that are too faint, in the open box or, without one, on the whole page. A quiet button and a line of a
+ * menu are known by their words, and what cannot be pressed yet may be pale. So their edges do not count.
+ */
+export async function faint(page: Page): Promise<string[]> {
+  const box = (await page.locator("dialog[open]").count()) > 0 ? "dialog " : "";
+  const dim = (await words(page)).filter((word) => word.ratio < (word.large ? 3 : 4.5)).map((word) => `${word.what} ${word.ratio}`);
+  const lost = (await edges(page, `${box}:is(.btn:not(.quiet, :disabled), .pill, .seg, .find, .c-bar, .c-send, .u-field input, .u-field select)`)).filter((edge) => edge.ratio < 3);
+  return [...dim, ...lost.map((edge) => `edge of ${edge.what} ${edge.ratio}`)];
+}
+
+/** What a finger or an unsteady hand would miss: less than 44 pixels wide or high. */
+export const tooSmall = (page: Page): Promise<string[]> => page.locator("a[href]:not(.skip), button, input, textarea, select, [role=option]").evaluateAll((all) => all
+  .filter((element) => element.checkVisibility() && (!document.querySelector("dialog[open]") || element.closest("dialog")) && !element.closest(".words"))
+  .map((element) => ({ element, box: (element.closest("label") ?? element).getBoundingClientRect() }))
+  .filter(({ box }) => box.width < 44 || box.height < 44)
+  .map(({ element, box }) => `${element.textContent!.trim() || element.getAttribute("aria-label")} ${box.width} x ${box.height}`));
+
+/** What does not fit into its place, and "the page" when the whole page is too wide. */
+export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
+  // The name of an AI can be long. It ends with "…" in the bar, and it stands whole in the menu behind it.
+  const wrong = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) => element.checkVisibility() && !element.closest(".sr, .world > .field, .found, .c-pill, .c-list") &&
+    element.scrollWidth > element.clientWidth + 1 && !["visible", "auto"].includes(getComputedStyle(element).overflowX)).map((element) => element.className || element.tagName);
+  return [...wrong, ...(document.documentElement.scrollWidth > innerWidth ? ["the page"] : [])];
+});
+
+/** Controls that nobody can press, also after scrolling to them: outside the window, or under something else. */
+export const outOfReach = (page: Page): Promise<string[]> => page.evaluate(async () => {
+  const wrong: string[] = [];
+  for (const control of (document.querySelector("dialog[open]") ?? document).querySelectorAll<HTMLElement>("a[href]:not(.skip), button, input, textarea, select")) {
+    if (!control.checkVisibility()) continue;
+    control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    await new Promise(requestAnimationFrame);
+    const { x, y, width, height } = control.getBoundingClientRect(), top = document.elementFromPoint(x + width / 2, y + height / 2);
+    const free = top && (control.contains(top) || top.closest("label")?.control === control);
+    if (!free || x < -1 || x + width > innerWidth + 1) wrong.push(`${control.getAttribute("aria-label") ?? (control.textContent!.trim() || control.id)} at ${Math.round(x)}, ${Math.round(y)}`);
+  }
+  return wrong;
+});
 
 const round = (ratio: number): number => Math.round(ratio * 100) / 100;
 
@@ -86,7 +135,9 @@ function collectWords(): { what: string; large: boolean; ink: [number, number, n
   }
   for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[placeholder], textarea[placeholder]")) {
     const [box, style] = [field.getBoundingClientRect(), getComputedStyle(field)];
-    const line = new DOMRect(box.x + Number.parseFloat(style.paddingLeft), box.y + Number.parseFloat(style.paddingTop), Math.min(160, box.width), Math.min(24, box.height));
+    // In a field of one line the words stand in its middle.
+    const top = field instanceof HTMLInputElement ? (box.height - 24) / 2 : Number.parseFloat(style.paddingTop);
+    const line = new DOMRect(box.x + Number.parseFloat(style.paddingLeft), box.y + top, Math.min(160, box.width), Math.min(24, box.height));
     if (field.checkVisibility()) add(field, field.placeholder, line, field.value ? style.color : getComputedStyle(field, "::placeholder").color);
   }
   return found;

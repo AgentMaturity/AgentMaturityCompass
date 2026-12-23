@@ -99,7 +99,11 @@ dialog::backdrop {
   border-radius: 14px;
 }
 
-.menu :is(a, button, .menu-who) > span:last-child {
+.menu .pop-in > button:disabled {
+  color: var(--ink-3);
+}
+
+.menu :is(a, button, .menu-who) > span {
   display: grid;
   flex: 1;
   min-width: 0;

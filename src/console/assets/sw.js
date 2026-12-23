@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v47";
+const CACHE_NAME = "amc-console-v48";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -111,7 +111,9 @@ function staticAssets() {
     assetPath("assets/look/chat.css"),
     assetPath("assets/look/frame.css"),
     assetPath("assets/look/tokens.css"),
-    assetPath("assets/look/parts/words.css"),
+    assetPath("assets/look/parts/answer.css"),
+    assetPath("assets/look/parts/bar.css"),
+    assetPath("assets/look/parts/ways.css"),
     assetPath("assets/look/boxes.js"),
     assetPath("assets/look/find.js"),
     assetPath("assets/look/frame.js"),
@@ -122,8 +124,26 @@ function staticAssets() {
     assetPath("assets/look/menus.js"),
     assetPath("assets/look/places.js"),
     assetPath("assets/look/words.js"),
+    assetPath("assets/look/parts/ways.js"),
+    assetPath("assets/look/parts/waysView.js"),
     assetPath("assets/look/fonts/jbmono-latin.woff2"),
     assetPath("assets/chat.js"),
+    assetPath("assets/chat/ais.js"),
+    assetPath("assets/chat/answers.js"),
+    assetPath("assets/chat/ask.js"),
+    assetPath("assets/chat/bar.js"),
+    assetPath("assets/chat/connect.js"),
+    assetPath("assets/chat/fails.js"),
+    assetPath("assets/chat/flow.js"),
+    assetPath("assets/chat/help.js"),
+    assetPath("assets/chat/list.js"),
+    assetPath("assets/chat/live.js"),
+    assetPath("assets/chat/menus.js"),
+    assetPath("assets/chat/send.js"),
+    assetPath("assets/chat/server.js"),
+    assetPath("assets/chat/talk.js"),
+    assetPath("assets/chat/turns.js"),
+    assetPath("assets/chat/two.js"),
     assetPath("profile"),
     assetPath("house-rules"),
     assetPath("toolbox"),

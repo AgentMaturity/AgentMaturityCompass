@@ -71,9 +71,12 @@ export function ico(name, size = 22) {
     thing && html`<path d="${thing}"/>`}${second}</svg>`;
 }
 
+const NEEDLE = html`<path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/>`;
+
+/** The needle of the compass alone. It turns while an AI writes. */
+export const needle = (height = 22) => html`<svg width="${(height * 0.94).toFixed(1)}" height="${height}" viewBox="0 0 66 70"
+  aria-hidden="true">${NEEDLE}</svg>`;
+
 /** The word AMC. Its A is the needle of a compass. */
-export function word(height = 22) {
-  return html`<span class="word" style="--h:${height}px" role="img" aria-label="AMC"><svg width="${(height * 0.94).toFixed(1)}"
-    height="${height}" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path
-    d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span>`;
-}
+export const word = (height = 22) => html`<span class="word" style="--h:${height}px" role="img" aria-label="AMC">${
+  needle(height)}<b aria-hidden="true">MC</b></span>`;

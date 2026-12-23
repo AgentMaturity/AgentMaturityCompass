@@ -1,0 +1,93 @@
+// One question on its way to an AI. It carries a number, and AMC knows the number again. So the same question can be sent
+// a second time when the line broke, and the AI is still asked once.
+import { same } from "./ais.js";
+import { writing } from "./live.js";
+import { act, begin, chats, read } from "./server.js";
+
+/** Another window asked something in the same chat, so this page shows an old state of it. */
+export const MOVED_ON = "CHAT_MOVED_ON";
+const movedOn = () => Object.assign(new Error("Another window is using this chat."), { code: MOVED_ON });
+
+/** AMC holds four chats open at a time. For a fifth one it lets go the chat that was quiet for the longest time. The words
+ *  of that chat stay, and its next question opens it again. */
+async function withRoom(work, keep) {
+  try {
+    return await work();
+  } catch (error) {
+    if (error?.code !== "NATIVE_CAPACITY") throw error;
+    const [quiet] = (await chats()).filter(({ state, taskId }) => (state === "idle" || state === "failed") && taskId !== keep)
+      .sort((one, two) => one.updatedAt - two.updatedAt);
+    if (!quiet) throw error;
+    await act(quiet, "release");
+    return work();
+  }
+}
+
+/** A chat that was let go, or whose last answer failed, has to be opened before it takes a question. */
+async function open(task) {
+  if (task.state === "idle") return task;
+  const free = task.state === "failed" ? await act(task, "release") : task;
+  return withRoom(() => act(free, "resume"), task.taskId);
+}
+
+async function turn(task, body) {
+  const ready = await open(task);
+  try {
+    return await act(ready, "turn", body);
+  } catch (error) {
+    // A chat with a ChatGPT plan stands open for an hour at most. Then AMC looks at the sign-in again, and goes on.
+    if (error?.code !== "NATIVE_CHATGPT_SIGN_IN") throw error;
+    return act(await open(await act(ready, "release")), "turn", body);
+  }
+}
+
+/** Another AI goes on: AMC copies the words into a chat of that AI, and the old chat leaves the list. `beside`: it stays. */
+const copied = (task, { copy, ai, upTo, beside }) => withRoom(() => act(task, "fork", {
+  clientRequestId: copy, words: true, provider: ai.provider, ...(ai.model && { model: ai.model }),
+  ...(!beside && { replaces: true }), ...(upTo !== undefined && { upTo })
+}), task.taskId);
+
+/**
+ * Sends a question into a chat, or starts a chat with it. `words` is { prompt } or { input }.
+ * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, words: object, folder?: string | null,
+ *   ai: { provider: string, model: string | null } }} question
+ *   copy: the number for the copy of the chat, when another AI goes on. upTo: how many questions go along then.
+ *   beside: the old chat goes on too, for two answers to one question
+ * @param {object | null} task the chat as the page shows it, null for a new one
+ * @returns the chat as AMC sees it now
+ */
+export async function deliver({ id, copy, upTo, beside, words, ai, folder }, task) {
+  if (!task) {
+    return withRoom(() => begin({
+      clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
+      tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...words
+    }));
+  }
+  let now = (await read(task.taskId)).task;
+  // The first try had made the copy already. Then the question goes into that one.
+  const ours = now.continuedBy ? (await read(now.continuedBy)).task : null;
+  if (ours && ours.clientRequestId !== copy) throw movedOn();
+  now = ours ?? now;
+  if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
+  if (!ours && now.revision !== task.revision) throw movedOn();
+  return turn(ours || same(ai, now) ? now : await copied(now, { copy, ai, upTo, beside }), { clientRequestId: id, ...words });
+}
+
+const wait = (time) => new Promise((done) => setTimeout(done, time));
+/** A chat leaves the list only when it is closed. It closes only after it was let go, and nobody may write in it then. */
+export async function archive({ taskId }) {
+  let { task } = await read(taskId);
+  const still = async () => {
+    for (let tries = 0; writing(task) && tries < 100; tries += 1) {
+      await wait(200);
+      ({ task } = await read(taskId));
+    }
+  };
+  if (task.state === "running") task = await act(task, "cancel");
+  await still();
+  if (task.state === "idle" || task.state === "failed") task = await act(task, "release");
+  await still();
+  if (task.state !== "closed") task = await act(task, "verify");
+  await still();
+  return act(task, "archive");
+}

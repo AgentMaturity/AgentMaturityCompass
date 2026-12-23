@@ -18,13 +18,14 @@ const does = (act, val) => html`${act && html` data-act="${act}"`}${val !== unde
 /**
  * A button. `to` opens a page, `act` runs an act of the page. `go` is the one green button of a page: the next step.
  * @param {string} label
- * @param {{ to?: string, act?: string, val?: string | number, go?: boolean, quiet?: boolean, icon?: string, cls?: string }} options
+ * @param {{ to?: string, act?: string, val?: string | number, go?: boolean, quiet?: boolean, icon?: string, cls?: string, off?: boolean }} options
+ *   off: it stands there and cannot be pressed yet
  */
-export function btn(label, { to, act, val, go, quiet, icon, cls } = {}) {
+export function btn(label, { to, act, val, go, quiet, icon, cls, off } = {}) {
   const look = ["btn", go && "go", quiet && "quiet", cls].filter(Boolean).join(" ");
   const inside = html`${icon && ico(icon, 20)}<span>${label}</span>`;
   return to ? html`<a class="${look}" href="${address(to)}">${inside}</a>`
-    : html`<button type="button" class="${look}"${does(act, val)}>${inside}</button>`;
+    : html`<button type="button" class="${look}"${does(act, val)}${off && html` disabled`}>${inside}</button>`;
 }
 
 /** One choice out of a few: `options` is [[value, words]]. A press runs `act` with the value. */
@@ -37,13 +38,15 @@ export function seg(act, chosen, options, label) {
  * One line in a menu: an icon, a name, and one more sentence when it helps.
  * @param {string} icon
  * @param {string} name
- * @param {{ to?: string, act?: string, val?: string | number, text?: string, cls?: string }} options
+ * @param {{ to?: string, act?: string, val?: string | number, text?: string, cls?: string, on?: boolean, off?: boolean }} options
+ *   on: one choice out of several, and whether it is the chosen one. off: it stands there and cannot be pressed
  */
-export function line(icon, name, { to, act, val, text, cls } = {}) {
+export function line(icon, name, { to, act, val, text, cls, on, off } = {}) {
   const look = cls && html` class="${cls}"`;
-  const inside = html`${ico(icon)}<span><strong>${name}</strong>${text && html`<small>${text}</small>`}</span>`;
+  const inside = html`${ico(icon)}<span><strong>${name}</strong>${text && html`<small>${text}</small>`}</span>${on && ico("check", 20)}`;
   return to ? html`<a href="${address(to)}"${look}>${inside}</a>`
-    : html`<button type="button"${look}${does(act, val)}>${inside}</button>`;
+    : html`<button type="button"${look}${does(act, val)}${on !== undefined && html` aria-pressed="${String(on)}"`}${
+      off && html` disabled`}>${inside}</button>`;
 }
 
 /** Up to two letters for a person: the first and the last part of the name. */

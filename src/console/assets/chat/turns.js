@@ -1,0 +1,89 @@
+// A chat as questions with their answers, made of the events that AMC keeps. Nothing here knows the page or the server.
+
+/** How nativeTaskSubmission.js puts text files behind the words of a question. */
+const FILES = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
+
+/** The words that a person wrote, and the names of the files that went along with them. */
+function partsOf(text) {
+  const at = text.lastIndexOf(FILES);
+  if (at >= 0) {
+    try {
+      const files = JSON.parse(text.slice(at + FILES.length));
+      if (Array.isArray(files)) return { you: text.slice(0, at), files: files.map(({ name }) => String(name)) };
+    } catch {
+      // The person wrote that line, so it is a part of the words.
+    }
+  }
+  return { you: text, files: [] };
+}
+
+/** A question can hold pictures, and each one is an event of its own: before the words or after them. */
+const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
+  && (event.attachment ? true : turn.you === "" && turn.pictures.length > 0);
+
+function step(turn, { toolCallId: id, text, status = "" }) {
+  const known = turn.steps.findIndex((one) => one.id === id);
+  const next = { id, text: text || turn.steps[known]?.text || "", status };
+  return known < 0 ? [...turn.steps, next] : turn.steps.map((one, index) => (index === known ? next : one));
+}
+
+/**
+ * The questions of a chat in their order. `say` is the answer as Markdown, empty as long as there is none. `n` is the number
+ * of the question in the chat, as AMC counts them for a copy, or null when the page did not get the beginning of the chat.
+ */
+export function turnsOf(events, task) {
+  const turns = [];
+  const change = (patch) => { turns[turns.length - 1] = { ...turns.at(-1), ...patch }; };
+  for (const event of events) {
+    const turn = turns.at(-1);
+    if (event.kind === "user") {
+      if (!goesWith(event, turn)) {
+        turns.push({ n: task.droppedEvents > 0 ? null : turns.length + 1, you: "", files: [], pictures: [], say: "", steps: [] });
+      }
+      change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
+    } else if (turn && event.kind === "assistant") {
+      change({
+        say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
+        provider: event.provider ?? task.provider, model: event.model ?? task.model, costUsd: event.costUsd ?? null
+      });
+    } else if (turn && event.kind.startsWith("tool")) {
+      change({ steps: step(turn, event) });
+    }
+  }
+  return turns;
+}
+
+/** When each of `count` answers was complete, by the rows of the record. Counted from the end: old rows can be missing. */
+export function timesOf(rows, count) {
+  const ends = rows.filter(({ type }) => type === "turn/end").map(({ ts }) => ts);
+  return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
+}
+
+export const clock = (time) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** A time that comes: "at 14:30", with its day when it is not today. */
+export const moment = (time) => (new Date(time).toDateString() === new Date().toDateString() ? `at ${clock(time)}`
+  : `on ${new Date(time).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, ${clock(time)}`);
+
+const dollars = (usd) => (usd === 0 ? "free" : usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`);
+
+/** What an answer cost, or null when nobody knows. The sum of a chat is the cost of its answer only when it has one. */
+export function costOf({ costUsd }, task, answers) {
+  if (typeof costUsd === "number") return dollars(costUsd);
+  const { basis, usd } = task?.usage?.apiCost ?? {};
+  if (answers !== 1 || typeof usd !== "number") return null;
+  if (basis === "provider-reported") return dollars(usd);
+  return basis === "catalog-estimate" ? (usd < 0.01 ? dollars(usd) : `about ${dollars(usd)}`) : null;
+}
+
+/** A chat that failed before its first question was kept holds nothing. It is no chat for a person. */
+export const alive = ({ state, sessionId }) => sessionId !== null || state === "starting" || state === "running";
+
+/** AMC copies words from one AI to another, and nothing else: no picture, and no work with tools. */
+export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);
+
+/** The heading in the list of chats under which a time stands. */
+export function dayOf(time, now = Date.now()) {
+  const start = new Date(now).setHours(0, 0, 0, 0);
+  const ago = Math.ceil((start - time) / 86_400_000);
+  return ago <= 0 ? "Today" : ago === 1 ? "Yesterday" : ago <= 7 ? "Last 7 days" : "Earlier";
+}

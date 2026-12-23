@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { BUSY_MAC, picture, SAFARI, startBrowser, withLook, type Look } from "./standIn.js";
+import { firstDay } from "./clinic.js";
+import { BUSY_MAC, picture, startBrowser, withLook, type Look } from "./standIn.js";
 
 const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -46,6 +47,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     }, { viewport, colorScheme }, { waiting: 2 }));
   }
 
+  test("before there is an account one line below the bar keeps the work of the person, and with an account it is gone", () =>
+    firstDay(browser, {}, async ({ page, trouble }) => {
+      expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("What do you need?");
+      const [bar, line] = [await page.locator(".c-bar").boundingBox(), await page.getByText("Kept on this computer.").boundingBox()];
+      expect(line!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
+      await page.getByRole("button", { name: "Keep my work" }).click();
+      expect(await page.getByRole("dialog").innerText()).toContain("Type amc account in the terminal.");
+      expect(trouble).toEqual([]);
+    }, { role: "FIRST" }).then(() => firstDay(browser, {}, async ({ page }) => {
+      expect(await page.getByRole("button", { name: "Keep my work" }).count()).toBe(0);
+    })));
+
   test("a large window shows the same page larger, with the light where it belongs and nothing past the edge", async () => {
     for (const [width, height, zoom] of [[1920, 1080, 1.2], [2560, 1440, 1.55]] as const) {
       await withLook(browser, async ({ page, console: at }) => {
@@ -70,33 +83,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     await run(look);
   }, { viewport });
 
-  test("the person can write at once, and an idea fills the message bar", () => open(async ({ page, trouble }) => {
+  test("the person can write at once", () => open(async ({ page, trouble }) => {
     await page.keyboard.type("Hello");
-    const field = page.getByRole("textbox", { name: "Your message" });
-    expect(await field.inputValue()).toBe("Hello");
-    await page.getByRole("button", { name: "Plan my week" }).click();
-    expect(await field.inputValue()).toBe("Plan my week");
-    await page.keyboard.type(", from Monday");
-    expect(await field.inputValue()).toBe("Plan my week, from Monday");
-    expect(trouble).toEqual([]);
-  }));
-
-  test("Enter sends, and the page says honestly that it cannot send yet and keeps the words", () => open(async ({ page, context, trouble }) => {
-    if (!SAFARI) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const field = page.getByRole("textbox", { name: "Your message" });
-    await field.fill("Compare two offers");
-    await field.press("Enter");
-    const box = page.getByRole("dialog", { name: "This page cannot send yet" });
-    await box.waitFor();
-    await page.waitForTimeout(200);
-    await picture(page, "cannot-send-1440-dark");
-    expect(await box.getByRole("link", { name: "Open Run a task" }).getAttribute("href")).toBe("./native-tasks");
-    await box.getByRole("button", { name: "Copy my words" }).click();
-    await expect.poll(() => page.locator("#live").textContent()).toBe("Copied");
-    if (!SAFARI) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Compare two offers");
-    await page.keyboard.press("Escape");
-    await box.waitFor({ state: "hidden" });
-    expect(await field.inputValue()).toBe("Compare two offers");
+    expect(await page.getByRole("textbox", { name: "Your message" }).inputValue()).toBe("Hello");
     expect(trouble).toEqual([]);
   }));
 
@@ -140,7 +129,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     await page.evaluate(() => localStorage.setItem("amc-depth", "pro"));
     await page.reload();
     await command.waitFor();
-    expect(await command.locator("code").innerText()).toBe("amc agent-loop chat");
+    expect(await command.locator("code").innerText()).toBe("amc chat");
     await page.waitForTimeout(400);
     await picture(page, "start-pro-1440-dark");
   }));

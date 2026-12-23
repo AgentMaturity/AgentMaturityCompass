@@ -1,0 +1,173 @@
+// What the page knows about its chat, and how an answer comes back. The frame holds the state of the page (api.state), and
+// `now` makes of it what the parts draw. ask.js sends the questions.
+import { grow } from "../look/words.js";
+import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
+import { draft, write } from "./bar.js";
+import { endedBadly } from "./fails.js";
+import { follow, pour, tail, writing } from "./live.js";
+import { chats, read, rows, used } from "./server.js";
+import { alive, timesOf, turnsOf } from "./turns.js";
+
+/* ---- the state, and what is drawn of it ---- */
+
+const asked = ({ text, files, ai: { provider, model } }) => ({
+  you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
+  pictures: files.filter(({ type }) => type).map(({ bytes }) => ({ byteLength: bytes })), say: "", steps: [], provider, model
+});
+
+/** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
+export function now(state) {
+  const { open, chat, sent, times, fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
+  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null }));
+  // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
+  const told = mine && !sent.there ? all.slice(0, sent.before) : all;
+  const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail) || writing(task);
+  const writer = waits ? sent.ai : task ? known(task) : state.ai;
+  // A question that was asked again, because it got no answer, stands there once.
+  const turns = [...told, ...(waits ? [asked(sent)] : [])]
+    .filter((turn, index, every) => turn.say || turn.steps.length > 0 || every[index + 1]?.you !== turn.you)
+    .map((turn, index, every) => (busy && index === every.length - 1 && !turn.provider
+      ? { ...turn, provider: writer.provider, model: writer.model } : turn));
+  return {
+    ...state, task, turns, waits, busy, writer,
+    stopping: Boolean(waits && sent.stop) || task?.state === "cancel-requested",
+    folder: task ? task.tools === "workspace" : state.folder
+  };
+}
+
+/** The AIs that this browser knows and that can answer now, the last chosen one first. */
+export const usable = (can) => recall().filter((ai) => {
+  const offer = offerOf(can, ai);
+  return offer && (offer.local || offer.credential?.configured !== false);
+});
+
+/** Who answers in a new chat. Where nobody chose an AI yet, the usual one of a company whose key is saved, or of the plan. */
+export function aiFor(can) {
+  const company = can.providers.find(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
+  const ready = company?.id ?? offerOf(can, { provider: PLAN })?.id;
+  return usable(can)[0] ?? (ready ? known({ provider: ready }) : null);
+}
+
+/** Puts a chat into the list. `old`: the chat that it takes the place of. */
+export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => taskId !== task.taskId && taskId !== old)]
+  .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
+
+export const failOf = ({ can }, kind, ai, more) => ({
+  kind, ai, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+});
+
+/** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
+ *  person did not press Stop here. */
+const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && following?.id === task.taskId && following.broke
+  && halted !== task.lastClientRequestId;
+
+/** How the last answer of a chat ended badly, as the card needs it, or null. */
+function badEnd(state, { task, events }, ai) {
+  const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
+  return kind && failOf(state, kind, ai, {
+    text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+  });
+}
+
+/** The state for one chat, or for a new one. */
+export function stateFor(state, chat) {
+  const ai = chat ? known(chat.task) : aiFor(state.can), open = chat?.task.taskId ?? "new";
+  return {
+    open, chat, ai, typed: draft(open), sent: null, fail: chat && !writing(chat.task) ? badEnd(state, chat, ai) : null,
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", folder: null, two: null, halted: null
+  };
+}
+
+/* ---- opening a chat ---- */
+
+export const address = (id, how) => history[how](null, "", `?chat=${id}`);
+
+let following = null; // { id, stop, look, broke }: the answer that this page follows. broke: its stream ended too early
+const poured = pour((text, more) => {
+  const place = document.getElementById("c-live");
+  if (!place) return;
+  grow(place, text, true);
+  tail(place, more);
+});
+
+export function leave() {
+  following?.stop();
+  following = null;
+  poured.stop();
+}
+/** Reads the open chat now, and not only after the usual pause. */
+export const look = () => following?.look();
+
+/** The times of older answers, and what went along with the last one. They come after the words, so nobody waits. */
+export async function learnMore(api) {
+  const { chat } = api.state;
+  if (!chat || writing(chat.task)) return;
+  const id = chat.task.taskId, turns = turnsOf(chat.events, chat.task);
+  const [times, lines] = await Promise.all([
+    turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
+    used(id, chat.task.revision)
+  ]);
+  if (api.state.chat?.task.revision === chat.task.revision && api.state.open === id) api.draw({ times, used: lines, fresh: false });
+}
+
+/** @param {string} id of the chat, or "new" */
+export async function openChat(api, id, how = "pushState") {
+  const chat = id === "new" ? null : await read(id);
+  leave();
+  write(""); // else the frame would carry the words into the next chat
+  api.draw(stateFor(api.state, chat));
+  address(id, how);
+  await learnMore(api);
+}
+
+/** The list again, and the open chat when another window went on with it. */
+export async function refresh(api) {
+  const all = (await chats()).filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
+  const { open, chat } = api.state, seen = all.find(({ taskId }) => taskId === open);
+  if (now(api.state).busy || !seen || seen.revision === chat?.task.revision) return api.draw({ chats: all });
+  api.set({ chats: all });
+  await openChat(api, open, "replaceState");
+}
+
+/* ---- the answer comes back ---- */
+
+const showNote = (id, yes) => { const note = document.getElementById(id); if (note) note.hidden = !yes; };
+
+/** Called after every drawing: the page follows the open chat as long as somebody writes in it. */
+export function followOpen(api) {
+  const { chat, open } = api.state;
+  if (now(api.state).busy) poured.again();
+  if (!chat || !writing(chat.task) || following?.id === open) return;
+  leave();
+  following = { id: open, ...follow(open, {
+    words: (text) => poured.to(text),
+    held: (yes) => showNote("c-held", yes),
+    seen: (next) => { showNote("c-lost", false); void seen(api, next); },
+    broke: () => { following.broke = true; },
+    lost: (error) => (error?.status === 404 ? openChat(api, "new") : showNote("c-lost", true))
+  }) };
+}
+
+async function seen(api, chat) {
+  const { state } = api, before = state.chat;
+  const told = turnsOf(chat.events, chat.task).length;
+  const patch = { chat, chats: put(state.chats, chat.task), sent: state.sent && told > state.sent.before ? null : state.sent };
+  if (!writing(chat.task)) return settled(api, patch);
+  const changed = before.events.length !== chat.events.length || before.task.state !== chat.task.state
+    || before.task.approvals?.length !== chat.task.approvals?.length;
+  if (changed) api.draw(patch); else api.set(patch);
+}
+
+/** Reads the open chat, whose answer ended before the page could follow it. */
+export const catchUp = async (api) => seen(api, await read(api.state.open));
+
+/** The answer is complete, or it ended badly. */
+async function settled(api, { chat, chats: all, sent }) {
+  const { task } = chat, ai = known(task), times = [...api.state.times.slice(0, turnsOf(chat.events, task).length - 1), task.updatedAt];
+  // A question that never got into the record has no answer either, and nobody says why.
+  const nobodySays = sent && task.turnEndReason !== "cancelled";
+  const fail = badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
+  leave();
+  api.draw({ chat, chats: all, sent, times, fresh: true, fail });
+  await learnMore(api);
+}

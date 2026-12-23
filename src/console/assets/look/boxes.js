@@ -50,15 +50,26 @@ export function quiet() {
   part("toast").hidden = true;
 }
 
-/** Copies a text and says so. Without the permission of the browser it says what to do instead. */
-export async function copy(text) {
+/**
+ * Copies a text and says so. Without the permission of the browser it says what to do instead.
+ * @param {string} text
+ * @param {{ button?: Element, rich?: string }} options button: shows a tick for a moment. rich: the same as HTML, so that
+ *   a heading stays a heading in a letter or a mail
+ */
+export async function copy(text, { button, rich } = {}) {
+  const kind = (type, content) => ({ [type]: new Blob([content], { type }) });
   try {
-    await navigator.clipboard.writeText(text);
+    if (rich && globalThis.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ ...kind("text/plain", text), ...kind("text/html", rich) })]);
+    } else await navigator.clipboard.writeText(text);
   } catch {
     toast("This window did not let AMC copy. Mark the text and copy it yourself.", { stay: true });
     return false;
   }
   say("Copied");
+  const draw = (name) => { const icon = button?.querySelector(".ico"); if (icon) icon.outerHTML = String(ico(name, 18)); };
+  draw("check");
+  setTimeout(draw, 1400, "copy");
   return true;
 }
 

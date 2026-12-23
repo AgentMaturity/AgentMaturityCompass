@@ -1,0 +1,410 @@
+import { randomBytes } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AiCode } from "../../../src/llm/aiFailures.js";
+import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
+import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
+import { answerKeys, answerPlan, keyStore } from "./keyStandIn.js";
+import { FIRST_MODEL, MODELS } from "./models.js";
+
+/**
+ * The part of Studio that a chat talks to, with made-up answers. The forms are the ones of the real routes, seen with
+ * real runs on 23 December 2026; the types of the server hold them in place. It refuses what the real one refuses: a
+ * request without its two headers, a field it does not know, an old revision, a fifth chat, a question to a chat that
+ * was let go.
+ *
+ * `later` switches on what the server gets soon: names, moving the words to another AI, deleting, and who, when and what
+ * it cost for each answer.
+ */
+type Json = Record<string, unknown>;
+type Body = Json & { clientRequestId?: string; expectedRevision?: number };
+/** One answer of an AI. The words come in pieces; `end` is how it ends. */
+export interface Say {
+  readonly text: string;
+  readonly end?: "complete" | "max_tokens" | "error" | "interrupted";
+  /** Why it failed, when `end` is "error", and when the company says that it goes on. */
+  readonly code?: AiCode;
+  readonly returnsAt?: number;
+  /** Milliseconds between two pieces, and the number of characters in one. */
+  readonly pace?: number;
+  readonly piece?: number;
+  /** After so many characters the words wait, because they may hold a password. */
+  readonly heldAt?: number;
+  /** The answer stops after so many characters, until the test calls goOn(). */
+  readonly waitAt?: number;
+  readonly costUsd?: number;
+}
+type Words = Exclude<LiveEvent, { event: "idle" }>;
+type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string; costUsd?: number | null };
+export type ChatView = NativeTaskView & { title?: string; continuedBy?: string };
+
+export interface Chat {
+  view: ChatView;
+  events: ChatEvent[];
+  ends: { turn: number; at: number }[];
+  /** The words of the answer that is being written. */
+  words: string;
+  held: boolean;
+  gone?: boolean;
+  readers: Set<ServerResponse>;
+  /** How the chat stands when AMC stopped in the middle of its answer. */
+  cutOff?: Partial<ChatView>;
+  stop?: () => void;
+  goOn?: () => void;
+}
+
+const LOCAL = ["stub", "ollama", "lmstudio", "vllm", "llamacpp"];
+/** They need no key: the small AI of the Mac app and a ChatGPT plan. */
+const PERSONAL = ["ondevice", "chatgpt"];
+const COMPANIES = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "groq", "mistral", "xai", "openrouter", "together", "fireworks"];
+const PICTURES = ["openai", "openai-responses", "anthropic", "gemini", "ollama"];
+const BUSY = ["starting", "running", "cancel-requested"];
+const FIELDS: Record<string, readonly string[]> = {
+  start: ["clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens"],
+  turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
+  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
+  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces"]
+};
+const id = () => randomBytes(32).toString("hex");
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** The first words of a text, at most 60 characters, cut at a word: the name that a chat gets by itself. */
+const firstWords = (text: string) => (text.length <= 60 ? text : text.slice(0, 61).replace(/\s+\S*$/, "")).replace(/\s+/g, " ").trim();
+
+export class ChatStandIn {
+  readonly chats = new Map<string, Chat>();
+  /** Every request that changes something, in order: what the page really asked for. */
+  readonly sent: { path: string; body: Body }[] = [];
+  keys = keyStore();
+  later = true;
+  /** The small AI of the Mac app is there. */
+  small = false;
+  /** Tools for a folder are ready. */
+  folder = false;
+  /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
+  startTakes = 20;
+  /** "FIRST": the person at this computer before there is an account. */
+  role: "OWNER" | "OPERATOR" | "VIEWER" | "FIRST" = "OWNER";
+  /** What the AI says. The test puts its own function here. */
+  say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
+  about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
+  skills: Json[] | null = null;
+  /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
+  instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
+
+  constructor(patch: Partial<ChatStandIn> = {}) {
+    Object.assign(this, patch);
+  }
+
+  /* ---- chats that are there before the page opens ---- */
+
+  /** Puts a finished chat into the list. `talk` holds a question and its answer in turn. */
+  add(talk: string[], more: Partial<ChatView> & { at?: number } = {}): Chat {
+    const { at = Date.now(), ...patch } = more;
+    const chat: Chat = { view: this.#view({ provider: "anthropic", createdAt: at, updatedAt: at, state: "released", ...patch }), events: [], ends: [], words: "", held: false, readers: new Set() };
+    for (const [index, text] of talk.entries()) {
+      this.#event(chat, index % 2 === 0 ? "user" : "assistant", text, at + index * 1000);
+      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000 });
+    }
+    const turns = Math.ceil(talk.length / 2);
+    this.#set(chat, { updatedAt: at, revision: Math.max(turns, 1), turnEndReason: patch.turnEndReason ?? "complete", title: patch.title ?? firstWords(talk[0] ?? "") });
+    this.chats.set(chat.view.taskId, chat);
+    return chat;
+  }
+
+  #view(patch: Partial<ChatView>): ChatView {
+    const provider = patch.provider ?? "stub";
+    return {
+      taskId: id(), sessionId: id(), agentId: "default", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
+      maxSteps: 8, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
+      archived: false, turnEndReason: null, error: null, completion: { status: "not-checkable", reason: "no-checks", turn: 1 } as ChatView["completion"],
+      validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],
+      validationOutputs: [], plans: [], verification: "not-verified", verificationScope: null, approvals: [], approvalError: null,
+      nextCursor: 0, firstCursor: 1, droppedEvents: 0, canResume: patch.state === "released",
+      history: { status: "authenticated" } as unknown as ChatView["history"], resumeBlockedReason: null, runtimeStopsAt: null, recovery: null,
+      execution: null, delegation: null, ...patch
+    };
+  }
+
+  #set(chat: Chat, patch: Partial<ChatView>): void {
+    const state = patch.state ?? chat.view.state;
+    chat.view = { ...chat.view, canResume: state === "released" && chat.events.length > 0, updatedAt: Date.now(), ...patch, nextCursor: chat.events.length };
+  }
+
+  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now(), costUsd: number | null = null): void {
+    const { provider, model } = chat.view;
+    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined, costUsd }) };
+    chat.events.push({ cursor: chat.events.length + 1, kind, text, evidence: "committed", ...more } as ChatEvent);
+  }
+
+  /** The view as the page gets it. Without `later` the new fields are not there. */
+  #shown(chat: Chat): Json {
+    const { title, continuedBy, ...view } = chat.view;
+    return this.later ? { ...view, title, ...(continuedBy && { continuedBy }) } : { ...view };
+  }
+
+  /* ---- an answer is written ---- */
+
+  async #write(chat: Chat, question: string): Promise<void> {
+    const turn = chat.view.revision;
+    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
+    let stopped = false, waited = false;
+    chat.stop = () => { stopped = true; chat.goOn?.(); };
+    chat.words = "";
+    this.#tell(chat, { event: "words", data: { turn, from: 0, text: "" } });
+    for (let at = 0; at < text.length && !stopped; at += piece) {
+      if (pace > 0) await wait(pace); // 0: the answer is complete before AMC says that it begins
+      if (waitAt !== undefined && at >= waitAt && !waited && !stopped) {
+        await new Promise<void>((go) => { chat.goOn = go; });
+        waited = true;
+      }
+      if (stopped) break;
+      if (heldAt !== undefined && at >= heldAt) {
+        if (!chat.held) this.#tell(chat, { event: "held", data: { turn } });
+        chat.held = true;
+        continue;
+      }
+      const next = text.slice(at, at + piece);
+      this.#tell(chat, { event: "words", data: { turn, from: at, text: next } });
+      chat.words += next;
+    }
+    if (stopped) await wait(30);
+    chat.held = false;
+    const said = stopped ? chat.words : text;
+    if (said) this.#event(chat, "assistant", said, Date.now(), costUsd);
+    chat.ends.push({ turn, at: Date.now() });
+    const failed = !stopped && (end === "error" || end === "interrupted");
+    this.#set(chat, {
+      state: failed ? "failed" : "idle", turnEndReason: stopped ? "cancelled" : end,
+      ...(failed && code && { failure: { code, ...(returnsAt !== undefined && { returnsAt }) } }),
+      error: failed ? "The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent. No approval request was left pending." : null,
+      ...(chat.ends.length === 1 && costUsd !== null && { usage: { apiCost: { basis: "catalog-estimate", usd: costUsd } } as unknown as ChatView["usage"] }),
+      ...chat.cutOff
+    });
+    chat.cutOff = undefined;
+    chat.words = "";
+    this.#tell(chat, { event: "end", data: { turn, matches: !failed } });
+  }
+
+  #tell(chat: Chat, { event, data }: Words): void {
+    for (const reader of chat.readers) reader.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
+  #listen(chat: Chat, request: IncomingMessage, response: ServerResponse): void {
+    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    response.write("retry: 3000\n\n");
+    const busy = BUSY.includes(chat.view.state);
+    const now = busy ? `event: words\ndata: ${JSON.stringify({ turn: chat.view.revision, from: 0, text: chat.words })}` : "event: idle\ndata: {}";
+    response.write(`${now}\n\n`);
+    if (chat.held) response.write(`event: held\ndata: ${JSON.stringify({ turn: chat.view.revision })}\n\n`);
+    chat.readers.add(response);
+    request.on("close", () => chat.readers.delete(response));
+  }
+
+  /** The line to every page is cut. */
+  hangUp(): void {
+    for (const { readers } of this.chats.values()) {
+      for (const reader of readers) reader.destroy();
+      readers.clear();
+    }
+  }
+
+  /**
+   * AMC stops in the middle of the answers and starts again. The real server says then that they were cancelled, keeps the
+   * words that came, and does not say who did it. After a crash such a chat is closed, too.
+   */
+  restart(how: "orderly" | "crash" = "orderly"): void {
+    this.hangUp();
+    for (const chat of this.chats.values()) {
+      if (!BUSY.includes(chat.view.state)) continue;
+      chat.cutOff = how === "orderly" ? { state: "released" }
+        : { state: "closed", error: "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." };
+      chat.stop?.();
+    }
+  }
+
+  /* ---- the requests ---- */
+
+  async answers(request: IncomingMessage, response: ServerResponse, path: string, url: URL): Promise<boolean> {
+    if (!/^\/api\/v1\/(?:native-tasks|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
+    const method = request.method ?? "GET";
+    let text = "";
+    if (method !== "GET") for await (const part of request) text += String(part);
+    const body = (text ? JSON.parse(text) : {}) as Body;
+    // A key stays out of this list, so that no test can print one.
+    if (method !== "GET") this.sent.push({ path, body: "key" in body ? { ...body, key: "…" } : body });
+    const give = (status: number, value: unknown) => { response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value)); };
+    const [, task, action = ""] = /^\/api\/v1\/native-tasks\/([0-9a-f]{64})(?:\/([a-z]+))?$/.exec(path) ?? [];
+    const chat = task ? this.chats.get(task) : undefined;
+    const name = path.includes("/connections/") ? `${path.endsWith("/keys") ? "key" : "plan"}-${String(body.action)}` : task ? action || "read" : method === "POST" && path.endsWith("/native-tasks") ? "start" : path.slice(8);
+    const instead = this.instead(name, body, chat);
+    if (instead === "gone") { request.socket.destroy(); return true; }
+    if (typeof instead === "object") { give(instead.status, instead.body); return true; }
+    const done = (status: number, data: unknown) => { if (instead === "lost") request.socket.destroy(); else give(status, { ok: true, data }); };
+    const refuse = (status: number, code: string, error = `${code} in the words of the server.`) => give(status, { ok: false, error, code });
+    if (path.includes("/native-tasks") || path.includes("/connections/")) {
+      if (method === "POST" && request.headers["x-amc-native-intent"] !== "task-workspace-v1") refuse(403, "NATIVE_INTENT_REQUIRED");
+      else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
+      else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
+      else if (path.endsWith("/options")) done(200, this.#options());
+      else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
+      else if (method === "POST" && this.role === "VIEWER") refuse(403, "NATIVE_READ_ONLY");
+      else if (!task) await this.#start(body, done, refuse);
+      else if (!chat || chat.gone) refuse(404, "NATIVE_TASK_NOT_FOUND");
+      else if (method === "GET") this.#read(chat, action, url, request, response, done);
+      else await this.#change(chat, action, body, done, refuse, () => give(404, { ok: false, error: "Native task route not found." }));
+      return true;
+    }
+    this.#person(path, method, body, url, give);
+    return true;
+  }
+
+  #list(archived: boolean): Json[] {
+    const all = [...this.chats.values()].filter(({ view, gone }) => !gone && (archived || !view.archived) && !view.continuedBy);
+    return all.sort((a, b) => b.view.createdAt - a.view.createdAt).map((chat) => this.#shown(chat));
+  }
+
+  #options(): Json {
+    const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+      maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
+    const provider = (name: string) => ({
+      id: name, local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
+      credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(name.replace("-responses", "").replace("-audio", "")), source: null }
+    });
+    const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
+    return {
+      schemaVersion: "2026-09-08", agentId: "default", demo: false, providers: [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
+      scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
+      limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
+      validation: null, boundary: "", executionBlocked: false, shell: { unconfined: false }
+    };
+  }
+
+  /** The two AIs that answer only a person at this computer, as nativeTaskConnections.ts lists them. */
+  #personal(): Json[] {
+    const { plan } = this.keys, input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], maxImages: 8, maxPromptFrameBytes: 262_144 };
+    return [...(this.small ? [{ id: "ondevice", local: true, tools: false, credential: null, model: "fixed", models: [{ id: "made-up-small", name: "Small AI on this Mac" }], input: { formats: ["text"], imageMimeTypes: [] } }] : []),
+      ...(plan?.state === "connected" ? [{ id: "chatgpt", local: false, plan: true, tools: false, credential: null, model: "required", input, models: MODELS.chatgpt }] : [])];
+  }
+
+  /** Keeps a question: its words, and each picture as an event of its own. Returns the words. */
+  #asked(chat: Chat, body: Body): string {
+    const { parts = [] } = (body.input ?? {}) as { parts?: { type: string; text?: string; mimeType?: string; data?: string }[] };
+    const text = typeof body.prompt === "string" ? body.prompt : parts.flatMap((part) => part.text ?? []).join("");
+    this.#event(chat, "user", text);
+    for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
+      chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
+        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: id() } } as unknown as ChatEvent);
+    }
+    return text;
+  }
+
+  async #start(body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string) => void): Promise<void> {
+    const again = [...this.chats.values()].find(({ view }) => view.clientRequestId === body.clientRequestId);
+    if (again) return done(202, this.#shown(again));
+    if (Object.keys(body).some((field) => !FIELDS.start!.includes(field)) || !/^[0-9a-f-]{36}$/.test(body.clientRequestId ?? "")) return refuse(400, "NATIVE_INVALID_REQUEST");
+    if (body.provider !== "stub" && !body.model) return refuse(400, "NATIVE_MODEL_REQUIRED");
+    if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
+    if (body.tools === "workspace" && !this.folder) return refuse(409, "NATIVE_TOOLS_NOT_READY");
+    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as "none", state: "starting",
+      clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId! });
+    const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
+    this.chats.set(view.taskId, chat);
+    await wait(this.startTakes);
+    const company = ![...LOCAL, ...PERSONAL].includes(view.provider) && !this.keys.saved.includes(view.provider);
+    if (company) {
+      this.#set(chat, { state: "failed", sessionId: null, history: { status: "not-started" } as unknown as ChatView["history"], error: "The selected provider's operator credential reference is not configured." });
+    } else {
+      const question = this.#asked(chat, body);
+      this.#set(chat, { state: "running", title: firstWords(question) });
+      void this.#write(chat, question);
+    }
+    done(202, this.#shown(chat));
+  }
+
+  #active(): Chat[] {
+    return [...this.chats.values()].filter(({ view }) => ["idle", "releasing", "failed", ...BUSY].includes(view.state));
+  }
+
+  #read(chat: Chat, action: string, url: URL, request: IncomingMessage, response: ServerResponse, done: (status: number, data: unknown) => void): void {
+    if (action === "live") return this.#listen(chat, request, response);
+    if (action === "timeline") {
+      const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
+    }
+    const cursor = Number(url.searchParams.get("cursor") ?? 0);
+    return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
+  }
+
+  async #change(chat: Chat, action: string, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void, unknown: () => void): Promise<void> {
+    const soon = ["title", "forget"].includes(action) || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
+    if (!FIELDS[action] || (soon && !this.later)) return unknown();
+    if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field))) return refuse(400, "NATIVE_INVALID_REQUEST");
+    if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
+    if (action !== "title" && body.expectedRevision !== chat.view.revision) return refuse(409, "NATIVE_STALE_REVISION");
+    const { state } = chat.view;
+    if (action === "turn") {
+      if (state !== "idle") return refuse(409, "NATIVE_TURN_BUSY");
+      const question = this.#asked(chat, body);
+      this.#set(chat, { state: "running", revision: chat.view.revision + 1, lastClientRequestId: body.clientRequestId!, error: null, failure: undefined }); // turnEndReason still tells of the answer before
+      void this.#write(chat, question);
+    } else if (action === "resume") {
+      // Also a chat whose answer failed is still open. It has to be let go first: seen with the real server.
+      if (["idle", "failed", ...BUSY].includes(state)) return refuse(409, "NATIVE_ALREADY_ACTIVE");
+      if (!chat.view.canResume) return refuse(409, "NATIVE_NOT_RESUMABLE");
+      if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
+      await wait(this.startTakes);
+      this.#set(chat, { state: "idle" });
+      return done(200, this.#shown(chat));
+    } else if (action === "release") {
+      if (BUSY.includes(state)) return refuse(409, "NATIVE_TURN_BUSY");
+      this.#set(chat, { state: "released" });
+      return done(200, this.#shown(chat));
+    } else if (action === "cancel") {
+      this.#set(chat, { state: "cancel-requested" });
+      chat.stop?.();
+    } else if (action === "verify") {
+      this.#set(chat, { state: "closed", verification: "workspace-key-consistency" });
+    } else if (action === "archive") {
+      if (state !== "closed") return refuse(409, "NATIVE_ARCHIVE_REFUSED");
+      this.#set(chat, { archived: true });
+    } else if (action === "title") {
+      this.#set(chat, { title: (body.title as string) || firstWords(chat.events[0]?.text ?? "") });
+      return done(200, this.#shown(chat));
+    } else if (action === "forget") {
+      chat.gone = true;
+      return done(200, { taskId: chat.view.taskId, forgotten: true });
+    } else return this.#fork(chat, body, done, refuse);
+    done(202, this.#shown(chat));
+  }
+
+  /** The copy takes words only. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
+  #fork(chat: Chat, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error: string) => void): void {
+    const { provider = chat.view.provider, model = chat.view.model, replaces } = body as { provider?: ChatView["provider"]; model?: string; replaces?: boolean };
+    const asked = chat.events.flatMap(({ kind }, index) => (kind === "user" ? [index] : []));
+    const events = chat.events.slice(0, asked[(body.upTo as number | undefined) ?? asked.length]);
+    if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
+      return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
+    }
+    const view = this.#view({ provider, model, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: chat.view.title });
+    const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
+    this.#set(next, {});
+    this.chats.set(view.taskId, next);
+    if (replaces) this.#set(chat, { state: "closed", continuedBy: view.taskId });
+    done(202, this.#shown(next));
+  }
+
+  /* ---- what AMC knows about the person, and the skills: other builders make these routes ---- */
+
+  #person(path: string, method: string, body: Body, url: URL, give: (status: number, value: unknown) => void): void {
+    const missing = () => give(404, { ok: false, error: `API route not found: ${method} ${path}` });
+    const ok = (data: unknown) => give(200, { ok: true, data });
+    if (path === "/api/v1/skills") return this.skills ? ok({ skills: this.skills }) : missing();
+    const about = this.about;
+    if (!about) return missing();
+    if (path === "/api/v1/about-you/used") {
+      return ok({ turns: about.used.filter(({ chat }) => chat === url.searchParams.get("chat")).map(({ turn, lines }) => ({ turn, lines })) });
+    }
+    if (path === "/api/v1/about-you/signals") return ok({ ask: about.ask });
+    if (path.startsWith("/api/v1/about-you/asked/")) about.ask = null;
+    return ok({ on: true, lines: [], added: body.answer === "yes" ? ["line-1"] : [] });
+  }
+}

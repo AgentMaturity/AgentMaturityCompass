@@ -7,20 +7,25 @@ import { BUSY_MAC, picture } from "./standIn.js";
 /** The page Chat in the real Studio, after a real sign-in, beside the old pages. The other files use a stand-in server. */
 const NEW_PAGE = "src/console/pages/chat.html";
 
-test("the page asks for the four sheets of the frame before its own", () => {
-  const sheets = [...readFileSync(NEW_PAGE, "utf8").matchAll(/look\/(\w+)\.css/g)].map(([, name]) => name);
-  expect(sheets).toEqual(["tokens", "base", "frame", "boxes", "chat"]);
+test("the page asks for the four sheets of the frame, then for the parts, then for its own", () => {
+  const sheets = [...readFileSync(NEW_PAGE, "utf8").matchAll(/look\/([\w/]+)\.css/g)].map(([, name]) => name);
+  expect(sheets.slice(0, 4)).toEqual(["tokens", "base", "frame", "boxes"]);
+  expect(sheets.slice(4, -1).every((name) => name!.startsWith("parts/"))).toBe(true);
+  expect(sheets.at(-1)).toBe("chat");
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Studio", { timeout: BUSY_MAC }, () => {
+  /** Skills and About you are built in other copies. An AMC without them answers 404, and the page then shows nothing of them. */
+  const comesLater = (url: string) => /\/api\/v1\/(?:skills|about-you)/.test(url);
   const watch = (page: Page): string[] => {
     const trouble: string[] = [];
     page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));
     page.on("console", (message) => {
       // The helper blocks service workers, and Playwright says so on every old page.
-      if (["error", "warning"].includes(message.type()) && !message.text().includes("blocked by Playwright")) trouble.push(`${message.type()}: ${message.text()}`);
+      const known = message.text().includes("blocked by Playwright") || comesLater(message.location().url);
+      if (["error", "warning"].includes(message.type()) && !known) trouble.push(`${message.type()}: ${message.text()}`);
     });
-    page.on("response", (response) => { if (response.status() >= 400) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
+    page.on("response", (response) => { if (response.status() >= 400 && !comesLater(response.url())) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
     return trouble;
   };
   /** What a person sees of a page: is its main part there, and is it not left half faded? */

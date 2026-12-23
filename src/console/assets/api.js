@@ -447,7 +447,7 @@ export async function apiNativeRequest(path, options = {}) {
   const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/drift/init");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
-  if (!memoryRemoval && !ownerSetup && !sources && !/^\/api\/v1\/(?:native-tasks|a4|about-you)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !sources && !/^\/api\/v1\/(?:native-tasks|a4|about-you|skills|bring)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};

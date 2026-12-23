@@ -90,6 +90,14 @@
   scrollbar-width: thin;
 }
 
+/* On white paper a table is lines and words, without glass. */
+.paper .w-table {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .w-table table {
   width: 100%;
   border-collapse: collapse;
@@ -113,6 +121,10 @@
 .w-table th {
   color: var(--ink-2);
   font-size: .88em;
+  font-weight: 600;
+}
+
+.w-table td:first-child {
   font-weight: 600;
 }
 

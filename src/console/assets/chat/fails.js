@@ -1,0 +1,128 @@
+// Everything that can go wrong with a question, in plain words, and for each one thing that helps. The question itself is
+// kept: it stands in the chat, and the help sends it again.
+import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { btn } from "../look/kit.js";
+import { companyOf, madeUp, nameOf, onThisComputer } from "./ais.js";
+import { MOVED_ON } from "./send.js";
+import { moment } from "./turns.js";
+
+const KEPT = "Your words are kept.";
+const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
+const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
+/** Another AI that can answer now, when this browser knows one. */
+const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
+
+/** kind: ({ ai, other, text, why, returnsAt, pictures, closed }) => [what happened, what is true now and what to do, the one
+ *  press that helps] */
+const FAILS = {
+  amc: () => ["AMC does not answer.", `${KEPT} AMC may have stopped, or it is starting again.`, AGAIN],
+  out: () => ["You are signed out.", `${KEPT} Sign in, and send them then.`,
+    ["Sign in", { to: `./login?next=${encodeURIComponent(`chat${location.search}`)}` }]],
+  reader: ({ text }) => ["You can read chats here, but you cannot write.",
+    "An owner of this workspace can give you the role Operator.", ["Copy my words", { act: "amc-copy", val: text }]],
+  account: () => ["This needs an account, so that AMC knows who decided.",
+    `${KEPT} Make an account, then send them again.`, ["Make an account", { act: "amc-account", val: "Make an account" }]],
+  person: (at) => [`${nameOf(at.ai)} answers only you, at this computer.`,
+    `${KEPT} An AI with a key also answers from elsewhere.`, other(at)],
+  missing: ({ ai }) => [`No key from ${companyOf(ai)} is saved.`, `${KEPT} They go out when the key is there.`,
+    ["Put in a key", { act: "ways", val: "key" }]],
+  nameless: ({ ai }) => [`AMC does not know which AI of ${companyOf(ai)} should answer.`,
+    `${KEPT} They go out when you have chosen one.`, ["Choose one", { act: "who" }]],
+  refused: ({ ai }) => [`${companyOf(ai)} refused the key.`, `${KEPT} Somebody may have changed or removed the key.`,
+    ["Put in a new key", { act: "ways", val: "key" }]],
+  used: (at) => [`Your account with ${companyOf(at.ai)} has nothing left.`, `${KEPT} Another AI can answer them now.`, other(at)],
+  plan: (at) => ["Your ChatGPT plan has nothing left right now.", `${KEPT} ${
+    at.returnsAt ? `It goes on ${moment(at.returnsAt)}.` : "OpenAI shows the details on its own page."
+  } Another AI can answer them now.`, other(at)],
+  planless: (at) => ["OpenAI does not let this account use its plan in AMC.", `${KEPT} An AI with a key can answer them.`, other(at)],
+  signin: () => ["OpenAI asks you to sign in again.", `${KEPT} They go out when you are signed in.`,
+    ["Sign in to ChatGPT", { act: "ways", val: "chatgpt" }]],
+  away: ({ ai, other: next }) => (next && onThisComputer(next)
+    ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} The AI on this computer still works.`, other({ other: next })]
+    : [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} Check the internet connection of this computer.`, AGAIN]),
+  off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
+  fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
+    `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
+  cannot: (at) => [`${nameOf(at.ai)} does not take this question.`,
+    `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
+  limit: () => ["Your spending limit is older than this version of AMC.",
+    html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
+  toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
+  signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
+  thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
+  empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
+  full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
+  closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
+  nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
+  many: () => ["AMC has no room for another chat.",
+    `${KEPT} Take a chat that you do not need out of the list. Then try again.`, AGAIN],
+  long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
+  four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
+  restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
+    ? "This chat cannot go on, but a new one can take them." : "Ask again to get a whole answer."}`, closed ? NEW : AGAIN],
+  rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
+    ["Open the record", { to: "./evidence?agent=default" }]],
+  rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
+    `${KEPT} Another AI can answer them.`, other(at)],
+  locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
+  folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
+    ["Ask without the folder", { act: "ask-plain" }]],
+  unknown: ({ ai }) => [`No answer came from ${madeUp(ai) ? "AMC" : companyOf(ai)}.`, KEPT, AGAIN]
+};
+
+/** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
+const KINDS = {
+  NATIVE_READ_ONLY: "reader", ACCOUNT_NEEDED: "account", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
+  NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
+  NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
+  NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
+  NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
+  NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
+  NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
+  NATIVE_OPERATION_BUSY: "window", NATIVE_INPUT_UNSUPPORTED: "cannot", NATIVE_INPUT_NOT_NEGOTIATED: "cannot",
+  NATIVE_SHUTTING_DOWN: "amc",
+  NATIVE_CHATGPT_SIGN_IN: "signin", NATIVE_CHATGPT_LATER: "fault", A4_CHATGPT_SIGN_IN: "signin", A4_CHATGPT_LATER: "fault",
+  A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
+  A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
+  AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
+  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking"
+};
+
+/** The list of the AIs of a company: two companies have none, and only an owner may ask for the others. */
+const NO_LIST = ["A4_MODELS_UNAVAILABLE", "A4_LOCAL_OWNER_ONLY"];
+
+/** AMC copies the words of a chat to another AI. A chat with pictures, for example, it does not copy, and it says why. */
+export const NO_COPY = /^NATIVE_FORK_/;
+
+/** What a refused request means. AMC gave no answer at all when there is no status. */
+export function kindOf(error, ai) {
+  if (!error?.status && !error?.code) return "amc";
+  if (error.status === 401) return "out";
+  if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
+  if (NO_COPY.test(error.code)) return "nocopy";
+  return KINDS[error.code] ?? (error.status === 403 ? "reader" : error.status >= 500 ? "amc" : "unknown");
+}
+
+/** How the last answer of a chat ended badly, or null when it did not. */
+export function endedBadly(task, turn) {
+  const { state, turnEndReason: end, history, failure, error } = task;
+  if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (end === "blocked") return "rule";
+  if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
+  if (state === "failed" && history?.status === "not-started") return onThisComputer(task) ? "unknown" : "missing";
+  if (state === "failed") return end ? "unknown" : "restarted";
+  if (end === "error") return "unknown";
+  return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;
+}
+
+/** The one sentence that says what happened. */
+export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
+
+/** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
+ *  closed?: boolean }} fail */
+export function failCard(fail) {
+  const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
+  return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
+}

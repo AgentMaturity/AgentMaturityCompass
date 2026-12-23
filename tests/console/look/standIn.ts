@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
 import { serveConsolePath } from "../../../src/console/consoleServer.js";
+import { ChatStandIn } from "./chatStandIn.js";
 
 /**
  * A small server that stands in for Studio while a page of the new look is tested: the real files of the console, and
@@ -11,11 +12,13 @@ import { serveConsolePath } from "../../../src/console/consoleServer.js";
  */
 export interface Answers {
   /** Who is signed in. null: nobody. */
-  me: { userId: string; username: string; roles: string[] } | null;
-  /** How many approvals of the agent "default" are open. */
+  me: { userId: string; username: string; roles: string[]; thisComputer?: boolean; account?: boolean } | null;
+  /** How many approvals wait for this person. */
   waiting: number;
   /** Answers one request in place of the stand-in. Return false to leave it alone. "gone" gives no answer at all. */
   instead?: (path: string, method: string) => { status: number; body: unknown } | "gone" | false;
+  /** The chats, the AIs and their keys. Without a word about it: no chat, and no AI is connected. */
+  chat: ChatStandIn;
   /** Files that only a test has: a page made for it, or its script. */
   files?: Record<string, { type: string; text: string }>;
 }
@@ -46,7 +49,7 @@ function answer(path: string, url: URL, answers: Answers): { status: number; bod
   return undefined;
 }
 
-function reply(request: IncomingMessage, response: ServerResponse, answers: Answers): void {
+async function reply(request: IncomingMessage, response: ServerResponse, answers: Answers): Promise<void> {
   const url = new URL(request.url ?? "/", "http://stand-in");
   // One host can serve several workspaces under /w/<name>/ (multiWorkspaceHostMode.test.ts).
   const path = url.pathname.replace(/^\/w\/[^/]+(?=\/)/, "");
@@ -55,6 +58,7 @@ function reply(request: IncomingMessage, response: ServerResponse, answers: Answ
   if (file) { response.writeHead(200, { "content-type": file.type }).end(file.text); return; }
   const instead = answers.instead?.(path, request.method ?? "GET") ?? false;
   if (instead === "gone") { request.socket.destroy(); return; }
+  if (!instead && await answers.chat.answers(request, response, path, url)) return;
   const given = instead || answer(path, url, answers);
   if (given) {
     response.writeHead(given.status, { "content-type": "application/json" }).end(JSON.stringify(given.body));
@@ -74,7 +78,7 @@ export interface Look {
 }
 
 export async function startStandIn(answers: Answers): Promise<{ base: string; close: () => Promise<void> }> {
-  const server = createServer((request, response) => reply(request, response, answers));
+  const server = createServer((request, response) => { void reply(request, response, answers); });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   return {
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
@@ -97,23 +101,36 @@ export async function picture(page: Page, name: string): Promise<void> {
   if (folder) await page.screenshot({ path: join(folder, `${name}.png`) });
 }
 
-/** One page in a window of its own, on a server of its own. `run` opens an address itself. */
-export async function withLook(browser: Browser, run: (look: Look) => Promise<void>, options: BrowserContextOptions = {}, first: Partial<Answers> = {}): Promise<void> {
-  const answers: Answers = { me: OWNER, waiting: 0, ...first };
-  const server = await startStandIn(answers);
+export type Window = Omit<Look, "answers" | "console">;
+/** One page in a window of its own, on the server at `base`: the stand-in, or a real Studio. It reaches nothing else. */
+export async function withWindow(browser: Browser, base: string, run: (window: Window) => Promise<void>, options: BrowserContextOptions = {}): Promise<void> {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 900 }, colorScheme: "dark", ...options });
   try {
-    await context.route("**/*", (route) => (new URL(route.request().url()).origin === server.base ? route.continue() : route.abort()));
+    await context.route("**/*", (route) => (new URL(route.request().url()).origin === base ? route.continue() : route.abort()));
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     const trouble: string[] = [];
     page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));
     page.on("console", (message) => { if (["error", "warning"].includes(message.type())) trouble.push(`${message.type()}: ${message.text()}`); });
     page.on("response", (response) => { if (response.status() >= 400) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
-    page.on("requestfailed", (request) => trouble.push(`no answer: ${new URL(request.url()).pathname}`));
-    await run({ page, context, console: `${server.base}/console`, answers, trouble });
+    page.on("requestfailed", (request) => {
+      const { pathname } = new URL(request.url());
+      // The page hangs up when the answer is complete, and the stand-in has no stream for the whole workspace.
+      if (!/\/(?:live|events\/org)$/.test(pathname)) trouble.push(`no answer: ${pathname}`);
+    });
+    await run({ page, context, trouble });
   } finally {
     await context.close();
+  }
+}
+
+/** One page on a stand-in of its own. `run` opens an address itself. */
+export async function withLook(browser: Browser, run: (look: Look) => Promise<void>, options: BrowserContextOptions = {}, first: Partial<Answers> = {}): Promise<void> {
+  const answers: Answers = { me: OWNER, waiting: 0, chat: new ChatStandIn({ about: { used: [], ask: null }, skills: [] }), ...first };
+  const server = await startStandIn(answers);
+  try {
+    await withWindow(browser, server.base, (window) => run({ ...window, console: `${server.base}/console`, answers }), options);
+  } finally {
     await server.close();
   }
 }

@@ -1,0 +1,255 @@
+// The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
+import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { bookmark } from "../look/boxes.js";
+import { html } from "../look/html.js";
+import { btn, line } from "../look/kit.js";
+import {
+  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+} from "./ais.js";
+import { field, keepDraft, write } from "./bar.js";
+import { again, question } from "./ask.js";
+import { now, openChat, usable } from "./flow.js";
+import { canMove, modelsOf, skills } from "./server.js";
+import { wordsOnly } from "./turns.js";
+
+/* ---- a box beside the button that opened it ---- */
+
+let anchor = () => undefined;
+/** The page can be drawn anew behind an open box. Its button is then another element, and the box holds on to that one. */
+export function hold() {
+  for (const old of document.querySelectorAll("[data-near]")) delete old.dataset.near;
+  const button = anchor();
+  if (button) button.dataset.near = "";
+}
+export function menu({ show }, button, title, content, look = "") {
+  anchor = bookmark(button);
+  hold();
+  show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
+}
+
+/* ---- who answers ---- */
+
+/** The AIs that stand in the open box, in their order: a press names one by its number. And what happens with that one. */
+let offered = [], picked = take;
+const offer = (ai, now) => {
+  offered.push(ai);
+  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", modelOf(ai), {
+    act: "take", val: offered.length - 1, text: whereTo(ai), on: now ? same(ai, now) : undefined
+  });
+};
+function whereTo(ai) {
+  if (madeUp(ai)) return "No AI runs. AMC shows prepared words.";
+  if (stays(ai)) return "Free. Your words stay on this computer";
+  if (ai.provider === PLAN) return "Uses your ChatGPT plan. Your words go to OpenAI";
+  if (!onThisComputer(ai)) return `Your words go to ${companyOf(ai)}`;
+  return ai.leaves ? `Your words go to the cloud of ${companyOf(ai)}` : `On this computer, in ${companyOf(ai)}`;
+}
+
+/** The small AI of the Mac app. It needs no choice of a model, so it stands in the list by itself. */
+const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ id, name }) =>
+  ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
+const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
+
+/** The AIs that this browser knows, then a way to the others of the same companies. The one that answers now has a mark. */
+export function choices({ can, ai: now }, { without, pick = take } = {}) {
+  offered = [];
+  picked = pick;
+  const known = usable(can), own = small(can).filter((ai) => !known.some((one) => same(one, ai)));
+  const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
+  const more = can.providers.filter(({ id, credential }) => id === PLAN || (Object.hasOwn(COMPANIES, id) && credential?.configured)
+    || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
+  return html`${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
+    line("list", `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
+}
+
+export const anotherAi = (act) => line("plus", "Connect another AI", { act, text: "A key, or an AI on this computer" });
+
+function who(_, button, api) {
+  menu(api, button, "Which AI should answer?", html`${choices(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+}
+
+/** Every AI of one company or one program. A long list gets a field that finds a name. */
+async function models(provider, _, api) {
+  const title = `Which AI of ${houseOf(provider)}?`, head = html`<h2 class="menu-head" tabindex="-1">${title}</h2>`;
+  const look = { label: title, look: "menu c-pop c-right" };
+  offered = [];
+  let found;
+  try {
+    found = await modelsOf(provider);
+  } catch (error) {
+    if (error?.status === 401 || !error?.status) throw error;
+    return api.show(html`${head}${nameField(provider)}`, look);
+  }
+  const { ai } = api.state, first = ({ id }) => id !== found.suggested;
+  const all = [...found.models].sort((one, two) => first(one) - first(two));
+  const seek = html`<input type="search" class="c-seek" data-seek placeholder="Find a name" aria-label="Find a name">`;
+  api.show(html`${head}${all.length > 12 && seek}${all.map(({ id, name, leaves = null, pictures = null }) =>
+    offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
+}
+
+const nameField = (provider) => html`<form class="c-name" data-act="named" data-val="${provider}">
+  <label for="c-model">Type the name of the AI, as ${companyOf({ provider })} writes it.</label>
+  <input id="c-model" required maxlength="200" autocomplete="off" spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9.\\/:_+@\\-]*">${
+    btn("Take this one", { act: "named", val: provider })}</form>`;
+
+function named(provider, _, api) {
+  const box = document.getElementById("c-model");
+  if (!box.reportValidity()) return undefined;
+  return picked(api, known({ provider, model: box.value.trim() }));
+}
+
+/** True when every answer so far came from a program on this computer. */
+const stayedHere = ({ turns }) => turns.every(({ provider }) => !provider || onThisComputer({ provider }));
+
+/** One honest sentence when a chat that no company got until now would go to one. Else nothing. */
+export function leavesNow({ turns }, ai) {
+  if (!stayedHere({ turns }) || (onThisComputer(ai) && !ai.leaves)) return "";
+  return turns.every((turn) => !turn.provider || stays(known(turn))) ? "So far this chat never left this computer."
+    : "So far no company got this chat from AMC.";
+}
+
+/**
+ * Another AI goes on. In a new chat that is all. In an open one the new AI gets the whole chat, so the person hears it
+ * before, and is asked when the chat never went to a company until now.
+ */
+export async function take(api, ai) {
+  const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
+  const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
+  if (!task || same(ai, was)) return goOnWith(api, ai, "");
+  offered = [ai];
+  const alone = btn(`Start a new chat with ${nameOf(ai)}`, { act: "take-new", val: 0 });
+  if (fail && view.turns.length === 1) return goOnWith(api, ai, ""); // nothing was said yet, only asked
+  if (!canMove(task) || bound || !plain) {
+    const why = bound ? `${nameOf(ai)} cannot use a folder. ` : plain ? "" : "AMC copies only words, and this chat holds more than words. ";
+    return api.ask(`${nameOf(ai)} starts with a new chat`,
+      `${why}This chat stays with ${nameOf(was)}. ${nameOf(ai)} does not see what was said here.`, alone);
+  }
+  const so = leavesNow(view, ai);
+  if (so) {
+    return api.ask(`The whole chat goes to ${companyOf(ai)}`, `${so} If ${nameOf(ai)} goes on, ${companyOf(ai)} gets every word of it.`,
+      html`${btn(`Go on with ${nameOf(ai)}`, { act: "take-all", val: 0 })}${alone}`);
+  }
+  return moveOn(api, ai);
+}
+
+const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. ${
+  onThisComputer(ai) && !ai.leaves ? "The chat stays on this computer." : `${companyOf(ai)} gets the chat up to this point.`}`);
+
+/** The choice counts from the next question on. When the last one failed, the new AI answers that one at once. */
+async function goOnWith(api, ai, next) {
+  api.shut();
+  remember(ai);
+  if (noFolder(api.state, ai)) api.set({ folder: null });
+  if (api.state.fail) return again(api, ai);
+  api.draw({ ai, next, fresh: false });
+  field()?.focus();
+  return undefined;
+}
+
+async function takeNew(index, _, api) {
+  const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
+  api.shut();
+  await openChat(api, "new");
+  api.draw({ ai, files });
+  if (text) write(text);
+  field()?.focus();
+}
+
+/* ---- what the AI may use ---- */
+
+const FOLDER = "It reads the folder “workspace” of this AMC, writes into “workspace/output”, and asks before each step that "
+  + "changes something.";
+/** The small AI and a ChatGPT plan answer words only. */
+const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
+/** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
+const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+  if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
+  const [, command] = /run: (.+)$/.exec(message) ?? [];
+  return command ? `Not switched on yet. An owner can do it in the terminal: ${command}`
+    : "The folder is not ready to be used right now.";
+};
+
+function may(_, button, api) {
+  const { can, chat, ai } = api.state, folder = Boolean(now(api.state).folder), other = chat && " This needs a new chat.";
+  const ready = can.scope.ready && !(ai && noFolder(api.state, ai));
+  menu(api, button, "What may it use in this chat?", html`
+    ${line("chat", "Only this chat", {
+    act: "use", val: "chat", on: !folder, text: `The AI gets this chat. AMC opens no folder for it.${folder && other || ""}`
+  })}${line("folder", "A folder", {
+    act: "use", val: "folder", on: folder, off: !ready, text: ready ? `${FOLDER}${!folder && other || ""}` : notReady(api.state)
+  })}`);
+}
+
+/** A chat keeps what it started with. Another choice begins a new one, and the words in the field go along. */
+async function use(what, _, api) {
+  const folder = what === "folder" ? api.state.can.scope.digest : null;
+  api.shut();
+  if (Boolean(folder) === Boolean(now(api.state).folder)) return;
+  const { value } = field();
+  if (api.state.chat) {
+    keepDraft(api.state.open, "");
+    await openChat(api, "new");
+    if (value) write(value);
+  }
+  api.draw({ folder });
+  field().focus();
+}
+
+/* ---- what goes along with the words ---- */
+
+const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.ts,.py,.sh,.sql,.toml,.ini";
+const pictures = ({ can, ai }) => sees(can, ai);
+
+async function add(_, button, api) {
+  const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
+  const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
+  menu(api, button, "Add to your message", html`
+    ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
+    ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${list.length > 0 && html`<h2 class="menu-head">A skill</h2>${list.map(({ name, about }) =>
+    line("memory", name, { act: "skill", val: name, text: about }))}`}`);
+}
+
+function pick(kind, _, api) {
+  const input = document.getElementById("c-file");
+  input.accept = kind === "picture" ? pictures(api.state).join() : TEXTS;
+  api.shut();
+  input.click();
+}
+
+/** Reads the chosen files once. What stands beside the words is what goes out. */
+export async function takeFiles(api, files) {
+  const { can, ai } = api.state, input = pictures(api.state).length > 0 ? offerOf(can, ai).input : null;
+  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/")
+    ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+  const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
+  if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
+  if (bad.length > 0) {
+    const [{ name, type }] = bad, picture = type.startsWith("image/");
+    const blind = picture && pictures(api.state).length === 0;
+    api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
+      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`,
+    { stay: true });
+  }
+  field()?.focus();
+}
+
+function drop(index, _, api) {
+  api.draw({ files: api.state.files.filter((__, at) => at !== Number(index)) });
+}
+
+function skill(name, _, api) {
+  api.shut();
+  const text = `/${name} `;
+  write(text);
+  keepDraft(api.state.open, text);
+  field().focus();
+  field().setSelectionRange(text.length, text.length);
+}
+
+export const acts = {
+  who, models, named, may, use, add, pick, drop, skill,
+  take: (index, _, api) => picked(api, offered[index]),
+  "take-all": (index, _, api) => moveOn(api, offered[index]),
+  "take-new": takeNew
+};

@@ -311,6 +311,16 @@
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
     },
     {
+      "siteId": "src/console/assets/chat/live.js:EventSource:fe2998b31f7d3846:1",
+      "path": "src/console/assets/chat/live.js",
+      "line": 19,
+      "call": "EventSource",
+      "source": "const stream = new EventSource(liveAddress(id));",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The chat page follows the open chat at /api/v1/native-tasks/:id/live using the browser session. It sends the chat's number and no words."
+    },
+    {
       "siteId": "src/console/assets/experimentComparisonUpload.js:fetch:efaf8485e6172235:1",
       "path": "src/console/assets/experimentComparisonUpload.js",
       "line": 56,

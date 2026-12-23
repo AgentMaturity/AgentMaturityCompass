@@ -1,0 +1,72 @@
+import { describe, expect, test } from "vitest";
+import { aiCodes } from "../../../src/llm/aiFailures.js";
+import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
+
+const CLAUDE = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", leaves: null, pictures: true };
+const OLLAMA = { provider: "ollama", model: "qwen3:4b", name: "", leaves: false, pictures: false };
+const view = (more = {}) => ({ provider: "anthropic", model: "claude-opus-5-6", state: "failed", turnEndReason: "error", history: { status: "authenticated" }, ...more });
+/** The card as a person reads it: without the tags. */
+const read = (fail: object) => String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const presses = (fail: object) => [...String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).matchAll(/class="btn[ "]/g)].length;
+
+describe("what a person reads when no answer came", () => {
+  test("every reason that AMC can give has words of its own, one press that helps, and no code", () => {
+    const cards = aiCodes.map((code) => read({ kind: endedBadly(view({ failure: { code } })) }));
+    expect(new Set(cards).size).toBe(aiCodes.length);
+    for (const [index, code] of aiCodes.entries()) {
+      expect(cards[index], code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
+      expect(presses({ kind: endedBadly(view({ failure: { code } })) }), code).toBe(1);
+    }
+  });
+
+  test("when the company says when it goes on, the time stands there", () => {
+    const soon = new Date().setHours(23, 59, 0, 0);
+    const clock = new Date(soon).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    expect(read({ kind: "plan", ai: { ...CLAUDE, provider: "chatgpt" }, returnsAt: soon })).toContain(clock);
+    expect(read({ kind: "fault", returnsAt: soon + 3 * 86_400_000 })).toMatch(new RegExp(`\\d+ \\w+, ${clock}|\\w+ \\d+, ${clock}`));
+  });
+
+  test("a company without contact and a program on this computer that does not run are two things", () => {
+    expect(endedBadly(view({ failure: { code: "NO_CONTACT" } }))).toBe("away");
+    expect(endedBadly(view({ ...OLLAMA, failure: { code: "NO_CONTACT" } }))).toBe("off");
+    expect(read({ kind: "off", ai: OLLAMA })).toContain("Start Ollama on this computer");
+  });
+
+  test("a chat that never began had no key, where the AI needs one", () => {
+    const never = { turnEndReason: null, history: { status: "not-started" } };
+    expect(endedBadly(view(never))).toBe("missing");
+    expect(endedBadly(view({ ...OLLAMA, ...never }))).toBe("unknown");
+  });
+
+  test("AMC stopped in the middle of an answer: after a crash the chat is closed, and a new one takes the words", () => {
+    const crashed = view({ state: "closed", turnEndReason: "cancelled", error: "The prior submission may have started." });
+    expect(endedBadly(crashed, { say: "Once upon a", steps: [] })).toBe("restarted");
+    expect(read({ kind: "restarted", closed: true })).toMatch(/This chat cannot go on, but a new one can take them\. Ask in a new chat$/);
+    expect(read({ kind: "restarted", closed: false })).toMatch(/Try again$/);
+  });
+
+  test("an answer that came is no failure, and an empty one is", () => {
+    const good = view({ state: "idle", turnEndReason: "complete" });
+    expect(endedBadly(good, { say: "Yes.", steps: [] })).toBeNull();
+    expect(endedBadly(good, { say: "", steps: [] })).toBe("empty");
+    expect(endedBadly(view({ state: "idle", turnEndReason: "cancelled" }), { say: "", steps: [] })).toBeNull();
+    expect(endedBadly(view({ turnEndReason: "interrupted" }))).toBe("restarted");
+  });
+
+  test("a chat that AMC does not copy to another AI: AMC's own reason stands there, with the way to a new chat", () => {
+    const why = "This part of the chat used tools, files, pictures or sound, and AMC can copy only words. Go on from an earlier message, or start a new chat.";
+    expect(kindOf(Object.assign(new Error(why), { status: 409, code: "NATIVE_FORK_UNSUPPORTED_FORMAT" }))).toBe("nocopy");
+    expect(read({ kind: "nocopy", why })).toBe(`AMC could not copy this chat for the other AI. Your words are kept. ${why} Ask in a new chat`);
+  });
+
+  test("what needs an account opens the frame's own words about it, and the typed words stay", () => {
+    expect(read({ kind: "account" })).toBe("This needs an account, so that AMC knows who decided. Your words are kept. Make an account, then send them again. Make an account");
+    expect(String(failCard({ kind: "account", ai: CLAUDE }))).toContain('data-act="amc-account"');
+  });
+
+  test("a refused request says which kind it is, and no answer at all means that AMC does not run", () => {
+    const refused = (status: number, code?: string) => kindOf(Object.assign(new Error("x"), { status, code }));
+    expect([refused(401), refused(403, "NATIVE_READ_ONLY"), refused(403, "ACCOUNT_NEEDED"), refused(409, "NATIVE_TURN_LIMIT"), refused(409, "NATIVE_TASK_CLOSED"), refused(500), refused(409, "SOMETHING_NEW"), kindOf(new TypeError("Failed to fetch"))])
+      .toEqual(["out", "reader", "account", "full", "closed", "amc", "unknown", "amc"]);
+  });
+});
