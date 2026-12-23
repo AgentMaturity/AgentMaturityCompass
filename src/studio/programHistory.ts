@@ -1,6 +1,7 @@
 import { helperFailures as failures } from "../llm/aiFailures.js";
 import { lstatSync, mkdirSync, opendirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { startNativeSessionService } from "../session/nativeSessionService.js";
-import { resumeSession } from "../session/sessionResume.js";
+import { resumeSession, SessionResumeRefused } from "../session/sessionResume.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { HelperLine } from "../llm/request/helperTextEncoder.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
@@ -111,7 +112,10 @@ export function* chats(p: Person): Generator<ProgramChat> {
   }
 }
 export function assertSame(p: Person, d: ProgramChat | null, id: string): void {
-  if (taskBodyHash(read(p, id)) !== taskBodyHash(d)) changed();
+  // A different agent's chat is invisible to read(), but still occupies this submission ID.
+  if (!d) {
+    if (lstatSync(join(directory(p), digest.parse(id) + ".json"), { throwIfNoEntry: false })) changed();
+  } else if (taskBodyHash(read(p, id)) !== taskBodyHash(d)) changed();
 }
 export function save(p: Person, before: ProgramChat | null, next: ProgramChat): ProgramChat {
   const d = descriptor.parse({ ...next, updatedAt: Date.now() });
@@ -124,7 +128,10 @@ export function save(p: Person, before: ProgramChat | null, next: ProgramChat): 
 }
 
 export function display(text: string): string {
-  return redactSdkText(text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ""));
+  const plain = stripVTControlCharacters(text).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|(?![\u200c\u200d])\p{Cf}/gu, "");
+  // The two joiners belong to Hindi, Persian and emoji. They go only when a key hides behind them.
+  const bare = plain.replace(/[\u200c\u200d]/gu, ""), safe = redactSdkText(bare);
+  return safe === bare ? redactSdkText(plain) : safe;
 }
 interface Event {
   cursor: number;
@@ -234,7 +241,9 @@ export function writer(p: Person, d: ProgramChat, reviewDigest: string, existing
       changed();
     }
     return resumed.service;
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionResumeRefused && (error.code === "LIVE_WRITER" || error.code === "UNRECOVERED"))
+      throw new ProgramError(409, "HISTORY_UNAVAILABLE", "AMC could not reopen the record yet. Wait a minute and try again.");
     return unavailable();
   }
 }

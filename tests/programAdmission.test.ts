@@ -2,6 +2,7 @@ import { copyFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test as run, vi } from "vitest";
 import { cleanupGovernanceFixtures } from "./governor/governanceFixture.js";
+import * as processes from "../src/exec/processTree.js";
 import { programStudio } from "./programHarness.js";
 
 const test = run.skipIf(process.platform !== "darwin");
@@ -84,6 +85,20 @@ test("requires a direct, current local account, native CSRF and trusted writable
     writeFileSync(join(studio.workspace, ".amc/hooks.json"), "{}");
     expect((await call("/helpers/codex/status", decision)).status).toBe(403);
     expect(studio.launches).toEqual([]);
+  } finally {
+    await studio.close();
+  }
+}, 60000);
+
+test("an uncertain process group does not confirm sign-in", async () => {
+  const studio = await programStudio();
+  try {
+    const decision = await studio.review();
+    vi.spyOn(processes, "ownProcessGroup").mockReturnValue({ observe: () => undefined, signal: () => {}, stopRequested: false });
+    vi.spyOn(processes, "waitForTreeExit").mockResolvedValue(false);
+    expect(await studio.call("/helpers/codex/status", decision)).toMatchObject({
+      status: 503, code: "HELPER_UNAVAILABLE", error: expect.stringContaining("could not confirm"),
+    });
   } finally {
     await studio.close();
   }

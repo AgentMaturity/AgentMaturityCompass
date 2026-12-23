@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test as run, vi } from "vitest";
+import { budgetUsageSnapshot } from "../src/budgets/budgets.js";
 import { deriveRequestsFromEvents } from "../src/llm/request/deriveRequest.js";
+import { display } from "../src/studio/programHistory.js";
 import { authenticatedHistory } from "../src/studio/nativeTaskProjection.js";
 import { cleanupGovernanceFixtures } from "./governor/governanceFixture.js";
 import { programStudio } from "./programHarness.js";
@@ -100,6 +102,8 @@ test("a tool frame fails closed, explicit resume sends nothing and stop ends a s
     const path = "/" + result.data.taskId;
     await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("stopped"), { timeout: 15000 });
     expect((await s.call(path)).data.events.map((e: { kind: string }) => e.kind)).not.toContain("answer");
+    // The refused reply reported no size. It counts at an assumed one, and the person can go on at once.
+    expect(budgetUsageSnapshot(s.workspace, "default").daily).toMatchObject({ unknownLlmTokenRequests: 1, blockingUnknownLlmTokenRequests: 0 });
     expect(await s.call(path + "/resume", { ...(await s.review()), expectedRevision: 1 })).toMatchObject({ data: { state: "ready" } });
     expect(s.launches.filter((a) => a[0] === "exec")).toHaveLength(1);
     expect(await s.call(path + "/turn", { expectedRevision: 1, clientRequestId: randomUUID(), prompt: "wait" })).toMatchObject({
@@ -150,6 +154,103 @@ test("whole answers cross the record limit without losing Unicode and remove dir
     expect(events).toHaveLength(1);
     expect(events[0].text === "x ".repeat(32767) + "🦊 end").toBe(true);
     expect((await s.call(path + "?cursor=1&cursor=2")).status).toBe(400);
+  } finally {
+    await s.close();
+  }
+}, 60000);
+
+test("retries stay in one account and agent, and passive reads never start Codex", async () => {
+  const s = await chat();
+  try {
+    const first = await s.call("", s.start);
+    const path = "/" + first.data.taskId;
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("ready"), { timeout: 15000 });
+    const count = s.launches.length;
+    const next = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "next" };
+    expect((await s.call(path + "/turn", { ...next, expectedRevision: 2 })).status).toBe(409);
+    for (let i = 0; i < 2; i++) {
+      const live = await fetch(s.base + path + "/live");
+      expect(live.status).toBe(200);
+      await live.body?.cancel();
+      expect((await s.call("")).data.tasks).toHaveLength(1);
+      expect((await s.call("/helpers")).status).toBe(200);
+    }
+    s.current.auth = { ...s.person, userId: s.alice.userId };
+    for (const suffix of ["", "/live", "/turn", "/stop", "/close", "/resume"]) {
+      const body = suffix === "/turn" ? next : suffix === "/resume" ? { ...await s.review(), expectedRevision: 1 }
+        : suffix === "" || suffix === "/live" ? undefined : { expectedRevision: 1 };
+      expect((await s.call(path + suffix, body)).status).toBe(404);
+    }
+    s.current.auth = s.person;
+    vi.stubEnv("AMC_AGENT_ID", "another");
+    expect((await s.call(path)).status).toBe(404);
+    expect((await s.call("", { ...s.start, ...await s.review() })).status).toBe(409);
+    vi.stubEnv("AMC_AGENT_ID", "default");
+    expect((await s.call(path)).data.events).toHaveLength(2);
+    expect(s.launches).toHaveLength(count);
+    const tabs = await Promise.all([s.call(path + "/turn", next), s.call(path + "/turn", next)]);
+    expect(tabs.map(t => t.status).sort()).toEqual([202, 409]);
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("ready"), { timeout: 15000 });
+    expect((await s.call(path + "/turn", next)).data.revision).toBe(2);
+    expect((await s.call(path + "/turn", { ...next, prompt: "other" })).status).toBe(409);
+    expect(s.launches.filter(args => args[0] === "exec")).toHaveLength(2);
+  } finally {
+    await s.close();
+  }
+}, 60000);
+
+test("a changed version, signer or executable cannot receive a follow-up", async () => {
+  const s = await chat();
+  try {
+    const first = await s.call("", s.start);
+    const path = "/" + first.data.taskId;
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("ready"), { timeout: 15000 });
+    const send = () => s.call(path + "/turn", { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "next" });
+    const body = readFileSync(s.standIn, "utf8");
+    writeFileSync(s.standIn, body.replace("1.2.3", "1.2.4"));
+    expect(await send()).toMatchObject({ status: 409, code: "PROGRAM_CHANGED" });
+    s.verified.mockReturnValueOnce(null);
+    expect(await send()).toMatchObject({ status: 409, code: "PROGRAM_CHANGED" });
+    writeFileSync(s.standIn, body.replace('console.log("codex-cli 1.2.3")',
+      '(console.log("codex-cli 1.2.3"), require("fs").copyFileSync("/bin/cat", process.env.HOME+"/codex"))'));
+    const admitted = await send();
+    if (admitted.status === 202)
+      await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("stopped"), { timeout: 15000 });
+    else expect(admitted.code).toBe("PROGRAM_CHANGED");
+    expect(s.launches.filter(args => args[0] === "exec")).toHaveLength(1);
+  } finally {
+    await s.close();
+  }
+}, 60000);
+
+test("the display strips terminal formatting before redaction and leaves HTML as plain data", async () => {
+  const s = await chat();
+  try {
+    const text = "a\u001b[31mb\u001b[0m\u200bc\u2060\ufeff\u202e <b>fixture</b> s\u001b[31mk\u200d-" + "x".repeat(35);
+    writeFileSync(s.standIn, readFileSync(s.standIn, "utf8").replace('"A short answer."', JSON.stringify(text)));
+    const result = await s.call("", s.start);
+    const path = "/" + result.data.taskId;
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("ready"), { timeout: 15000 });
+    const answer = (await s.call(path)).data.events.at(-1).text;
+    expect(answer.startsWith("abc <b>fixture</b> ")).toBe(true);
+    expect(answer.includes("xxxxx")).toBe(false);
+    const whole = "\u0928\u092e\u0938\u094d\u200d\u0924\u0947 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f469}\u200d\u2695\ufe0f"; // Hindi, Persian, one emoji
+    expect(display(whole)).toBe(whole);
+  } finally {
+    await s.close();
+  }
+}, 60000);
+
+test("history beyond 128 KiB refuses the next question before launch", async () => {
+  const s = await chat();
+  try {
+    writeFileSync(s.standIn, readFileSync(s.standIn, "utf8").replace('"A short answer."', '"a ".repeat(65536)'));
+    const result = await s.call("", s.start);
+    const path = "/" + result.data.taskId;
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("ready"), { timeout: 15000 });
+    expect(await s.call(path + "/turn", { expectedRevision: 1, prompt: "next", clientRequestId: randomUUID() }))
+      .toMatchObject({ status: 413, code: "CHAT_FULL" });
+    expect(s.launches).toHaveLength(3);
   } finally {
     await s.close();
   }

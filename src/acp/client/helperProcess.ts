@@ -83,6 +83,7 @@ async function run(access: ProgramAccess, command: Command): Promise<{ code: num
       frame = 0;
     let failure: unknown;
     let release: (() => void) | undefined;
+    let stopped: (() => void) | undefined;
     const stop = (error: unknown) => {
       failure ??= error;
       if (!release) {
@@ -90,6 +91,8 @@ async function run(access: ProgramAccess, command: Command): Promise<{ code: num
         child.stdout?.destroy();
         child.stderr?.destroy();
         release = terminateTree(child, 2000, group);
+        // Bound the wait even if the process never closes its handles.
+        stopped?.();
       }
     };
     const abort = () => stop(new ProgramFailure("STOPPED"));
@@ -105,6 +108,7 @@ async function run(access: ProgramAccess, command: Command): Promise<{ code: num
     signal.addEventListener("abort", abort, { once: true });
     try {
       await new Promise<void>((resolve) => {
+        stopped = resolve;
         const broken = () => stop(new ProgramFailure("PROTOCOL"));
         child.once("error", () => {
           broken();
@@ -149,17 +153,17 @@ async function run(access: ProgramAccess, command: Command): Promise<{ code: num
           stop(error);
         }
       });
-      if (failure) throw failure;
-      check();
+      if (!failure) check();
     } finally {
       clearInterval(timer);
       clearTimeout(deadline);
       signal.removeEventListener("abort", abort);
-      if (!release && group.observe()) release = terminateTree(child, 2000, group);
+      if (!release && group.observe() !== false) release = terminateTree(child, 2000, group);
       if (release) {
         const gone = await waitForTreeExit(child, 2500, group);
         release();
-        if (!gone) failure = new ProgramFailure("STOPPED");
+        if (!gone) failure = new ProgramError(503, "HELPER_UNAVAILABLE",
+          "AMC could not confirm that Codex stopped. Check running programs and usage before trying again.");
       }
     }
     if (failure) throw failure;

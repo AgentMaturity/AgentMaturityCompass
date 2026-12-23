@@ -114,7 +114,7 @@ export const helperWords = {
   scope: "Codex answers here. It cannot open your files from AMC.",
   payer: "Uses your ChatGPT plan or your key, as you set it in Codex.",
   warning:
-    "This program runs with your computer rights. It may use files, run commands or go online without asking AMC. Its own account may be charged.",
+    "This program runs with your computer rights. It may use files, run commands or go online without asking AMC. Its own account may be charged. Programs that it started may go on after you stop the answer.",
   history:
     "Each question goes to Codex with the questions and finished answers in this chat. AMC gives it an empty folder and access to its own sign-in through your home folder.",
   answer: "Codex answered. AMC recorded the question and the answer, not what Codex did in between.",

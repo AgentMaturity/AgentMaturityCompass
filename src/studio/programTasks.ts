@@ -209,7 +209,7 @@ export async function sendProgram(p: Person, input: Start | Next, chatId?: strin
         signal,
         deadline,
         check: () => {
-          p.policy();
+          p.policy(true);
           assertSame(p, d, id);
         },
       };
