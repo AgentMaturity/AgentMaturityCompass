@@ -61,13 +61,12 @@ import { a4Fail, A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
 export { a4Fail, A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { currentRelease } from "./spec/activate.js";
 import { residencyView } from "../residency/admissionWords.js";
+import { trialResults } from "./trialResults.js";
 const BODY_LIMIT = 1024 * 1024;
 const SPEC_LIMIT = 256 * 1024;
 const PROJECT_PATH = /^\/projects\/(a4p_[0-9a-f]{32})(\/.*)?$/;
 /** Never read from a body: identity comes from the session, trust from the operator (design §12.1, §16 rule 1). */
 const IDENTITY_FIELDS = ["userId", "roles", "approver", "author", "approved", "approvalId", "token"];
-
-
 /**
  * One admitted request. `principal` is null for the bootstrap admin token, which reads and does nothing else. `native`
  * is Studio's native task service; an in-process caller (the CLI, P1-65) has none, so Assemble's build sessions refuse there.
@@ -214,14 +213,14 @@ export function mutationResult(result: A4TransitionResult, extra: Record<string,
 }
 
 /** The gate functions' call: the live principal, the request key and the plane facts the session implies. */
-export function callOf(route: A4Route, request?: A4RequestKey, fullIntegrity = false): A4Call {
+export function callOf(route: Pick<A4Route, "principal">, request?: A4RequestKey, fullIntegrity = false): A4Call {
   const principal = requirePrincipal(route);
   // A WORKSPACE_ROUTER session is minted by the hosted router (/w/<id>/), so it is both hosted and host mode.
   const hosted = principal.authSource === "WORKSPACE_ROUTER";
   return { principal, ...(request ? { request } : {}), hostedRouter: hosted, hostMode: hosted, fullIntegrity };
 }
 
-export function requirePrincipal(route: A4Route): A4Principal {
+export function requirePrincipal(route: Pick<A4Route, "principal">): A4Principal {
   if (route.principal === null) throw a4Fail(403, "ADMIN_TOKEN_REFUSED", "The admin token reads A4 projects only; sign in as a workspace user to act.");
   return route.principal;
 }
@@ -306,16 +305,16 @@ function visibleProjects(route: A4Route): Array<{ row: A4ProjectRow; members: A4
   });
 }
 
-/** GET /inbox: this principal's non-READY mandatory items across the projects it reads (P2-22's blocker inbox, generalised). */
+/** GET /inbox: this principal's allowed actions and outstanding work across all visible projects (P2-22's blocker inbox, generalised). */
 function inbox(route: A4Route): void {
   assertQuery(route.params, []);
   const now = Date.now();
-  const items = visibleProjects(route).flatMap(({ row }) => {
+  const items = visibleProjects(route).map(({ row }) => {
     const state = loadA4State(route.store, row.project_id, now);
     const { readiness } = evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now);
     const blockers = readiness.items.filter((entry) => entry.mandatory && entry.status !== "READY" && entry.status !== "COMPLETE")
       .map((entry) => ({ id: entry.id, status: entry.status, kind: entry.kind, reasonCodes: entry.reasonCodes }));
-    return blockers.length === 0 ? [] : [{ projectId: row.project_id, name: row.name, stage: row.stage, step: row.step, status: readiness.status, blockers }];
+    return { projectId: row.project_id, agentId: row.agent_id, name: row.name, stage: row.stage, step: row.step, hold: row.hold === 1, status: readiness.status, blockers, allowed: readiness.allowed, gates: readiness.gates };
   });
   apiSuccess(route.res, { items });
 }
@@ -509,6 +508,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   const now = Date.now();
   const state = loadA4State(store, projectId, now);
   assertVisible(route, state.members);
+  if (rest === "/trial/results") { assertQuery(params, []); trialResults(route, state); return true; }
   const evaluatedAt = (stage: A4Stage) => evaluateFor(store, state, route.principal, route.principal ? callOf(route, undefined, true) : { fullIntegrity: true }, stage, now);
   const readinessAt = (stage: A4Stage) => viewerReadiness(evaluatedAt(stage), state, route.native, route.workspace);
   if (rest === "") {

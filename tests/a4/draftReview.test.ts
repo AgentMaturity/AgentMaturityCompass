@@ -413,3 +413,17 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
     } finally { await browser.close(); await f.close(); }
   } finally { model.close(); }
 }, 300_000);
+
+test("an approver sees the case and result for a project version without the private trial text", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { path, ref, prompt } = await makeTrial(f, "sample", "a");
+    const results = path + "/trial/results";
+    expect((await f.request(results, { identity: "grace" })).status).toBe(403);
+    const data = await ok(f.request(results, { identity: "ada" }));
+    expect(data.items).toMatchObject([{ caseId: expect.any(String), revisionNo: expect.any(Number),
+      provider: "stub", status: expect.stringMatching(/^(passed|did-not-pass)$/), checks: [{ kind: "include", passed: expect.any(Boolean) }] }]);
+    const shown = JSON.stringify(data);
+    for (const hidden of [sheet, ref.sessionId, ref.taskId, prompt, answer]) expect(shown).not.toContain(hidden);
+  } finally { await f.close(); }
+}, 420_000);

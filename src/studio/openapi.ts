@@ -295,15 +295,15 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
       responses: { "200": { description: "{ statement, statementSha256, requestBindingDigest, requirement, limits }" }, "403": errJson("Not a signed-in workspace user"), "404": errJson("Approval request not found"), "409": errJson("Meaning or role not allowed, or the esign policy or organisation floor is invalid") } } },
     "/approvals/requests/{id}/cancel": {
       post: {
-        summary: "Cancel a pending canonical approval request",
-        "x-amc-roles": ["OWNER"],
+        summary: "Withdraw your pending request or cancel one as an owner",
+        "x-amc-roles": ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"],
         tags: ["Studio", "Approvals", "Enforce"],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...mutationHeaders],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
           "200": jsonResponse("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
           "401": errJson("Unauthorized"),
-          "403": errJson("Owner role, browser check (CSRF token and Origin), demo or read-only policy refused cancellation"),
+          "403": errJson("Only the asker or an owner can cancel. A browser check, demo or read-only policy can also refuse cancellation."),
           "404": errJson("Approval request not found"),
           "409": errJson("Approval request is no longer pending")
         }
@@ -1947,9 +1947,9 @@ function studioSchemas(): Record<string, unknown> {
       },
       required: ["request", "decisions", "quorum", "status", "requestIntegrity", "chainIntegrity", "contextIntegrity", "executionReady"],
     },
-    DecisionResponse: {
-      type: "object",
+    DecisionResponse: { type: "object",
       properties: {
+        afterYes: { type: "string", enum: ["runs", "simulated", "refused", "next_step", "unknown"] },
         signature: { type: "object", properties: { signatureId: { type: "string" }, manifestation: { type: "string" } } },
         approval: { type: "object" },
         approvalDelivery: { type: "object" },

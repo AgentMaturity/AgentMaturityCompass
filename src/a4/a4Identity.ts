@@ -68,7 +68,7 @@ const liveRouterSessions = (workspace: string, now: number): SessionRecord[] | n
   routerSessions(workspace)?.filter((record) => !record.revoked && record.expiresTs > now) ?? null;
 
 /** A LOCAL_USER or WORKSPACE_ROUTER principal resolved from live records, or the reason it cannot be. */
-function livePrincipal(workspace: string, authSource: A4Principal["authSource"], userId: string, admission: A4Principal["admission"],
+export function livePrincipal(workspace: string, authSource: A4Principal["authSource"], userId: string, admission: A4Principal["admission"],
   now: number): A4Principal | A4Refusal {
   if (authSource === "WORKSPACE_ROUTER") {
     const sessions = liveRouterSessions(workspace, now);

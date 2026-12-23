@@ -1,8 +1,6 @@
+import { checkStudioPassword, sessionSigner, transportRefusal, type Signer, type SigningRequest } from "./studioPassword.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { StudioSignatureInput } from "../approvals/approvalStudioService.js";
-import type { StudioApiAuthContext } from "./apiDelegation.js";
-import { authenticateUser, sessionFromRequest } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
 import type { UserRole } from "../auth/roles.js";
 import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { ADMIN_TOKEN_REFUSED_CODE } from "../approvals/adminTokenApproval.js";
@@ -23,7 +21,6 @@ import { approvalDecisionRecord, ESIGN_LIMITS, manifestationLine } from "../esig
 import { draftEsignature, failureReason, finishEsignature, type EsignDraft } from "../esign/esignSign.js";
 import { getMode } from "../mode/mode.js";
 import { sha256Hex } from "../utils/hash.js";
-import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps } from "./clientAddress.js";
 import type { SigningThrottle } from "./loginThrottle.js";
 import { writeStudioAuditEvent, writeStudioAuditEventAsync } from "./studioAudit.js";
 import type { AuthContext } from "./toolhubIntentAuthority.js";
@@ -58,33 +55,26 @@ interface StudioEsignContext {
 }
 
 export type StudioSigningOptions = Pick<StudioEsignContext, "signingThrottle" | "trustForwarded">;
-type SigningRequest = StudioSigningOptions & Pick<StudioEsignContext, "req" | "workspace" | "clientIp"> & {
-  auth: Pick<StudioApiAuthContext, "isAdmin" | "agentId" | "userId" | "sessionAuthSource">;
-};
-
 const DECIDER_ROLES: UserRole[] = ["APPROVER", "OWNER", "AUDITOR"];
 const STATEMENT_ROUTE = /^\/api\/approvals\/([^/]+)\/([^/]+)\/signing-statement$/;
 const DECIDE_ROUTE = /^\/approvals\/(?:([^/]+)\/approve|requests\/([^/]+)\/decide)$/;
 
-type Signer = { userId: string; username: string; roles: UserRole[]; sessionToken: string; sessionIssuedTs: number };
-
-/** The signed-in workspace user behind this request, from the session cookie itself; null for the admin token, an agent or a router session. */
-function sessionSigner(ctx: SigningRequest): Signer | null {
-  const { auth } = ctx;
-  if (auth.isAdmin || auth.agentId !== null || auth.sessionAuthSource !== "LOCAL_USER" || !auth.userId) return null;
-  const session = sessionFromRequest({ workspace: ctx.workspace, req: ctx.req });
-  const token = parseCookieHeader(ctx.req.headers.cookie, "amc_session");
-  if (!session.ok || session.payload === null || session.authSource !== "LOCAL_USER" || !token || session.payload.userId !== auth.userId) return null;
-  return { userId: session.payload.userId, username: session.payload.username, roles: [...session.payload.roles] as UserRole[], sessionToken: token,
-    sessionIssuedTs: session.payload.issuedTs };
+function approvalRefusalCode(status: number): string {
+  switch (status) {
+    case 400: return "APPROVAL_INVALID";
+    case 401: return "AUTH_REQUIRED";
+    case 403: return "APPROVAL_ROLE_DENIED";
+    case 413: return "INPUT_TOO_LARGE";
+    case 429: return "WRITE_THROTTLED";
+    default: return "APPROVAL_INTERNAL";
+  }
 }
 
-/** A password crosses the wire only on loopback at both ends, or over TLS (directly or from a trusted proxy). */
-function transportRefusal(ctx: SigningRequest): string | null {
-  const local = (ctx.req.socket.localAddress ?? "").replace(/^::ffff:/, "");
-  if (ipAllowedByCidrs(local, LOOPBACK_CIDRS) && ipAllowedByCidrs(ctx.clientIp, LOOPBACK_CIDRS)) return null;
-  return requestUsesHttps(ctx.req, ctx.trustForwarded) ? null
-    : "Signing from a LAN address needs TLS: serve Studio behind an HTTPS proxy, or sign from this machine. Nothing was signed.";
+/** Authentication and admission can refuse a decision before the handler sees it. */
+export function withDecisionCode(res: ServerResponse, status: number, payload: unknown): unknown {
+  if (status < 400 || res.req?.method !== "POST" || !DECIDE_ROUTE.test((res.req.url ?? "").split("?")[0]!)) return payload;
+  if (!payload || typeof payload !== "object" || "code" in payload) return payload;
+  return { ...payload, code: approvalRefusalCode(status) };
 }
 
 /** The statement for one decision, from the one builder the CLI uses (draftEsignature, signingStatement). */
@@ -95,15 +85,16 @@ function statementFor(workspace: string, signer: Signer, request: ApprovalReques
 }
 
 const refusal = (error: unknown, status: 403 | 409 = 409): ApprovalStudioError =>
-  error instanceof ApprovalStudioError ? error : new ApprovalStudioError(status, error instanceof Error ? error.message : String(error));
+  error instanceof ApprovalStudioError ? error : new ApprovalStudioError(status, error instanceof Error ? error.message : String(error), undefined,
+    status === 403 ? "APPROVAL_INITIATOR" : error instanceof Error && error.message.startsWith("You have already approved") ? "APPROVAL_DUPLICATE" : "SIGNING_REFUSED");
 
 /** Use the same transport, cookie, reauthentication and throttle for a reviewed A4 decision. */
 export function projectSigner(ctx: SigningRequest) {
   return (userId: string, esign: StudioSignatureInput): StudioDecisionSigner => {
     const transport = transportRefusal(ctx);
-    if (transport) throw new ApprovalStudioError(403, transport);
+    if (transport) throw new ApprovalStudioError(403, transport, undefined, "SIGNING_TLS_REQUIRED");
     const signer = sessionSigner(ctx);
-    if (!signer || signer.userId !== userId) throw new ApprovalStudioError(403, "Sign in to this workspace to sign your decision.");
+    if (!signer || signer.userId !== userId) throw new ApprovalStudioError(403, "Sign in to this workspace to sign your decision.", undefined, "SIGNER_REQUIRED");
     return makeSigner(ctx, signer, esign);
   };
 }
@@ -121,24 +112,23 @@ function makeSigner(ctx: SigningRequest, signer: Signer, esign: StudioSignatureI
       throw refusal(error, error instanceof Error && /^The initiator cannot approve/.test(error.message) ? 403 : 409);
     }
     if (sha256Hex(signing.statement) !== esign.statementSha256) {
-      throw new ApprovalStudioError(409, "The signing statement changed since it was shown; fetch it again and review it. Nothing was signed.");
+      throw new ApprovalStudioError(409, "The signing statement changed since it was shown; fetch it again and review it. Nothing was signed.", undefined, "SIGNING_STATEMENT_CHANGED");
     }
-    if (process.env.AMC_NO_SIGN === "1") throw new ApprovalStudioError(409, "Electronic signatures require signed evidence; unset AMC_NO_SIGN. Nothing was signed.");
-    const session = sha256Hex(signer.sessionToken), requestId = request.approvalRequestId;
-    const gate = ctx.signingThrottle.check(signer.userId, session);
-    if (!gate.allowed) {
+    if (process.env.AMC_NO_SIGN === "1") throw new ApprovalStudioError(409, "Electronic signatures require signed evidence; unset AMC_NO_SIGN. Nothing was signed.", undefined, "SIGNING_DISABLED");
+    const verified = checkStudioPassword(ctx, signer, esign.password, request.approvalRequestId);
+    if ("gate" in verified) {
+      const { gate } = verified;
       if (gate.firstRefusal) await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM",
         payload: { username: signer.username, clientIp: ctx.clientIp, purpose: "esign" } });
-      throw new ApprovalStudioError(429, `${gate.error}. Nothing was signed.`, gate.retryAfterSeconds);
+      throw new ApprovalStudioError(429, `${gate.error}. Nothing was signed.`, gate.retryAfterSeconds, "SIGNING_THROTTLED");
     }
-    const result = authenticateUser({ workspace, username: signer.username, password: esign.password });
-    if (!result.ok || result.user?.userId !== signer.userId) {
-      const attempt = ctx.signingThrottle.fail(signer.userId, session, requestId);
+    if ("attempt" in verified) {
+      const { result, attempt } = verified;
       appendReauthFailure(workspace, { userId: signer.userId, reason: failureReason(result, signer.userId), attempt, recordDigest: signing.draft.recordDigest });
       // 403, not 401: the console treats any 401 as an ended session and signs the user out.
-      throw new ApprovalStudioError(403, "The password was not accepted; the attempt was recorded. Nothing was signed.");
+      throw new ApprovalStudioError(403, "The password was not accepted; the attempt was recorded. Nothing was signed.", undefined, "PASSWORD_REFUSED");
     }
-    const failedAttempts = ctx.signingThrottle.succeed(signer.userId, session, requestId);
+    const { failedAttempts } = verified;
     let done: Awaited<ReturnType<typeof finishEsignature>>;
     try {
       done = await finishEsignature(workspace, signing, { sessionToken: signer.sessionToken, sessionIssuedTs: signer.sessionIssuedTs, failedAttempts,
@@ -161,7 +151,7 @@ function answerError(ctx: StudioEsignContext, error: unknown): boolean {
 function refuseUnsignedDecision(ctx: StudioEsignContext): void {
   ctx.json(ctx.res, 403, {
     error: "Only a signed-in workspace user can sign; the admin token cannot. Nothing was signed.",
-    ...(ctx.auth.isAdmin ? { code: ADMIN_TOKEN_REFUSED_CODE } : {})
+    ...(ctx.auth.isAdmin ? { code: ADMIN_TOKEN_REFUSED_CODE } : ctx.method === "POST" ? { code: "SIGNER_REQUIRED" } : {})
   });
 }
 
@@ -200,28 +190,28 @@ async function signingStatementRoute(ctx: StudioEsignContext, agentId: string, a
 async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit: boolean): Promise<void> {
   if (!ctx.requireRouteRoles(DECIDER_ROLES)) return;
   const found = ctx.pickAgentApproval(ctx.workspace, approvalId);
-  if (!found) { ctx.json(ctx.res, 404, { error: "approval not found" }); return; }
+  if (!found) { ctx.json(ctx.res, 404, { code: "APPROVAL_NOT_FOUND", error: "approval not found" }); return; }
   const text = await ctx.readBody();
   let body: unknown;
   try {
     body = text ? JSON.parse(text) : {};
   } catch {
-    ctx.json(ctx.res, 400, { error: "invalid approval decision JSON" }); // never the parser's message: it can quote the body
+    ctx.json(ctx.res, 400, { code: "APPROVAL_INVALID_JSON", error: "invalid approval decision JSON" }); // never the parser's message: it can quote the body
     return;
   }
   const parsed = studioApprovalDecisionInputSchema.safeParse(body);
   const esign = parsed.success ? parsed.data.esign : undefined;
   try {
-    if (!parsed.success) { ctx.json(ctx.res, 400, { error: "invalid approval decision" }); return; }
+    if (!parsed.success) { ctx.json(ctx.res, 400, { code: "APPROVAL_INVALID", error: "invalid approval decision" }); return; }
     const { esign: _taken, ...input } = parsed.data;
     let sign: StudioDecisionSigner | undefined;
     if (esign !== undefined) {
       const transport = transportRefusal(ctx);
-      if (transport !== null) { ctx.json(ctx.res, 403, { error: transport }); return; }
+      if (transport !== null) { ctx.json(ctx.res, 403, { code: "SIGNING_TLS_REQUIRED", error: transport }); return; }
       const signer = sessionSigner(ctx);
       if (signer === null) return refuseUnsignedDecision(ctx);
       if (input.expectedRequestDigestSha256 === undefined) {
-        ctx.json(ctx.res, 400, { error: "A signature needs expectedRequestDigestSha256, the request digest you reviewed. Nothing was signed." });
+        ctx.json(ctx.res, 400, { code: "APPROVAL_DIGEST_REQUIRED", error: "A signature needs expectedRequestDigestSha256, the request digest you reviewed. Nothing was signed." });
         return;
       }
       sign = makeSigner(ctx, signer, esign);
@@ -235,7 +225,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
       ...(sign === undefined ? {} : { sign })
     });
     ctx.onDecided(decided.approvalEvent, found.agentId);
-    ctx.json(ctx.res, 200, { approval: decided.approval, approvalDelivery: decided.approvalDelivery,
+    ctx.json(ctx.res, 200, { approval: decided.approval, afterYes: decided.afterYes, approvalDelivery: decided.approvalDelivery,
       ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
   } catch (error) {
     if (!answerError(ctx, error)) throw error;

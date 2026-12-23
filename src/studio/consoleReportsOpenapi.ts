@@ -12,6 +12,9 @@ const items = { type: "array", items: object({}) };
 
 export function consoleReportOperations(): Paths {
   return protectedEndpoints("Console reports", [
+    { method: "GET", path: "/console/waiting", summary: "See which decisions need the signed-in person",
+      query: { view: { ...text, enum: ["asked", "decided"] }, limit: { ...integer, minimum: 1, maximum: 200 } },
+      data: object({ evaluatedAt: text, person: { type: ["object", "null"] }, sources: object({}), problems: items, items }), responses: invalid },
     { method: "GET", path: "/console/evolve/runs", summary: "Review recent improvement trials and pending proposals",
       data: object({ runs: items, proposals: items, total: integer, ignoredRows: integer, rollbackCheck: text }), responses: unavailable },
     { method: "GET", path: "/console/evolve/runs/{loopId}", summary: "Inspect a trial and its receipt checks",

@@ -38,6 +38,12 @@ export function assuranceRunOperations(): Paths {
 
 export function firstApprovalOperations(): Paths {
   return protectedEndpoints("Workspace policy", [
+    { method: "POST", path: "/memory/review", summary: "Accept or reject a pending memory item as a signed-in local owner",
+      sessionOnly: true, nativeIntent: true,
+      body: { ...object({ agentId: text, memoryId: text, itemSha256: digest, decision: { ...text, enum: ["accept", "reject"] },
+        password: { ...text, format: "password", writeOnly: true } }, ["agentId", "memoryId", "itemSha256", "decision", "password"]), additionalProperties: false },
+      data: object({ auditEventId: text, memoryId: text, decision: text }),
+      responses: { ...invalid, "409": { description: "Reopen the item and check the signed review." }, "429": { description: "Wait before retrying." } } },
     { method: "POST", path: "/policy/drift/init", summary: "Review the first local drift rules",
       description: "A signed-in owner can preview this preset without writing anything. Send its digest as approve to create the signed rules once. No webhook is created. Requires the Studio origin and session proof.",
       sessionOnly: true, nativeIntent: true,

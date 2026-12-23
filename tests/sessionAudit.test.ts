@@ -119,6 +119,7 @@ describe("session audit for the console", () => {
     const intentHash = sha256Hex(canonicalize({ toolName: "fs.write", rawArguments: args }));
     const request = { intentId: "appr-1", toolName: "fs.write", actionClass: "WRITE_LOW", boundHashes: { intentHash } } as unknown as ApprovalRequestRecord;
     const shown = approvalCallFor(workspace, request, "PENDING");
+    expect(shown).toMatchObject({ paper: { kind: "file", path: "hello.txt", text: "hi\n" } });
     expect("lines" in shown && shown.title).toBe("Write a file");
     expect("lines" in shown && shown.lines.join("\n")).toContain("hello.txt");
     const other = { ...request, boundHashes: { intentHash: sha256Hex("something else") } } as unknown as ApprovalRequestRecord;

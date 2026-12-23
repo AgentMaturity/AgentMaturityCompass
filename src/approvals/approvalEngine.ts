@@ -1,3 +1,4 @@
+import { requesterExcluded } from "./approvalEligibility.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
@@ -37,7 +38,7 @@ import {
   type ApprovalRequestRecord
 } from "./approvalChainStore.js";
 import { reviewedExport } from "../audit/externalShare.js";
-import { evaluateApprovalQuorum, isApprovalInitiator, terminalApproverAllowed } from "./approvalQuorum.js";
+import { evaluateApprovalQuorum, terminalApproverAllowed } from "./approvalQuorum.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { AUTHZ_INTENT_SCHEMA } from "../actions/authorizationRecord.js";
 import { captureApprovalConsumptionEntry, type ApprovalConsumptionOptions } from "./approvalConsumptionPublication.js";
@@ -499,8 +500,8 @@ export function decideApprovalForIntent(params: {
   const reviewerUsername = params.username ?? "owner";
   // Initiator is never approver where distinct users are required (P1-78): by the signed request's own rule, or by the
   // class's rule in the signed approval policy now (the lookup operator resolutions use, P1-04).
-  if (params.decision === "APPROVED" && isApprovalInitiator(request, { userId: reviewerUserId, username: reviewerUsername })
-    && (request.requireDistinctUsers || approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass).requireDistinctUsers)) {
+  if (params.decision === "APPROVED" && requesterExcluded(request, { userId: reviewerUserId, username: reviewerUsername },
+    () => approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass).requireDistinctUsers)) {
     throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
   }
   if (request.requireDistinctUsers && params.decision === "APPROVED") {

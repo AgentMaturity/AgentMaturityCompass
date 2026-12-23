@@ -506,14 +506,56 @@ export const gateRowOf = (state: A4ReadinessState, gateId: string): A4GateRow =>
 };
 
 
-/**
- * Records one APPROVE or DENY on a documentary gate (design §6.4). The server derives the gate's seq from its own
- * GATE_REQUESTED row and refuses a body naming another; the request digest, the rebuilt intent, the resources and the
- * expiry guard are checked on rows read inside the transaction; SoD is refused at write; an approval that would meet
- * the quorum with fewer places left than pending `role_vote` roles it cannot cast is 409 REQUIRED_REVIEW_PENDING; the
- * decision row carries the binding digest (mandatory), the identity provenance, the self-approval facts and the bound
- * items the approver saw.
- */
+/** Run exactly the same checks on the read snapshot and again under the decision transaction. */
+export function checkGateVote(state: A4ReadinessState, gate: ReturnType<typeof gateStatus>, readiness: A4ReadinessV1, query: A4ReadinessQuery,
+  principal: A4Principal, input: { decision: "approve" | "deny"; reason: string; expectedGateSeq: number; expectedRequestDigestSha256: string;
+    expectedReadinessBindingDigest?: string }, decisionId: string, ts: number) {
+  const { row } = gate, { now } = query;
+  if (input.expectedGateSeq !== gate.requestedSeq) throw fail(409, "A4_GATE_SEQ_MISMATCH", `the gate was requested at seq ${gate.requestedSeq}`, { gateSeq: gate.requestedSeq });
+  if (input.expectedRequestDigestSha256 !== row.binding_digest) throw fail(409, "A4_GATE_STALE", "That is not this gate's request digest.", { moved: ["request"] });
+  assertGateLive(state, row, gate, readiness, query.live.driftedSlots, now);
+  if (input.expectedReadinessBindingDigest !== undefined && input.expectedReadinessBindingDigest !== readinessBindingDigest(readiness.items, parseList(row.bound_items_json))) {
+    throw fail(409, "A4_GATE_STALE", "readiness moved since you looked", { moved: ["readiness"] });
+  }
+  if (now >= row.expires_ts - EXPIRING_GUARD_MS) throw fail(409, "GATE_EXPIRING", "The gate expires within a minute; request it again.");
+  if (state.decisions.some((decision) => decision.gate_id === row.gate_id && decision.approver_key === principal.key)) {
+    throw fail(409, "A4_DUPLICATE_DECISION", "You already decided this gate.");
+  }
+  if (gate.status !== "PENDING") throw fail(409, "A4_GATE_CLOSED", `the gate is ${gate.status}`);
+  // A policy gate is not one of the stage's direction/completion gates: their openness, roles, votes and expiry do not
+  // bar it, and its own were just checked (roles just below). Its proposal was floor-checked at request and is again at
+  // GATE_POLICY_CHANGED, so a policy in force below the floor does not bar it. `lease.principal` bars approvals only: a DENY mints no lease (at Activate it revokes one).
+  assertAllowed(readiness, "decide", [...(row.gate === "policy" ? ["GATE_NOT_OPEN", "GATE_ROLE_NOT_ALLOWED", "A4_DUPLICATE_DECISION", "GATE_EXPIRING", "gate.policy_floor"] : []),
+    ...(input.decision === "deny" ? ["lease.principal"] : [])]);
+  if (!principal.roles.some((role) => gate.request.rolesAllowed.includes(role))) {
+    throw fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", `this gate accepts ${gate.request.rolesAllowed.join(", ")}`);
+  }
+  const facts = selfApprovalFacts(state, query, principal);
+  if (facts.regulated && principal.identityCheck !== "users_yaml") {
+    throw fail(403, "IDENTITY_CHECK_LIMITED", "A regulated project takes decisions from live-checked identities only (host sessions wait for P2-33).");
+  }
+  const approve = input.decision === "approve";
+  const sod = evaluateSod({ gate: { gateId: row.gate_id, gate: row.gate, revisionNo: row.revision_no, requesterKeys: [row.requested_by_key],
+    excludedKeys: parseList(row.excluded_keys_json) }, decisions: gate.counted.map((decision) => ({ approverKey: decision.approver_key,
+    authSource: decision.auth_source, decision: approvalDecisionSchema.parse(JSON.parse(decision.decision_json)).decision as "APPROVE_EXECUTE" | "DENY" })),
+    transitions: state.chain, regulated: facts.regulated, selfApprovalAllowed: facts.selfApprovalAllowed, approver: principal });
+  if (approve && !sod.ok) throw fail(400, "SOD_VIOLATION", sod.violations.map((rule) => rule === "one_plane" ? "CROSS_PLANE" : rule).join(", "), sod);
+  const record = approvalDecisionSchema.parse({ v: 1, approvalDecisionId: decisionId, approvalRequestId: gate.request.approvalRequestId, agentId: state.project.agent_id,
+    userId: principal.userId, username: principal.username, roles: principal.roles, decision: approve ? "APPROVE_EXECUTE" : "DENY", reason: input.reason.trim(),
+    requestDigestSha256: row.binding_digest, decisionTs: ts });
+  const quorum = evaluateApprovalQuorum({ request: gate.request, now, policy: query.policy,
+    decisions: [...gate.counted.map((decision) => approvalDecisionSchema.parse(JSON.parse(decision.decision_json))), record] });
+  // A closed gate takes no vote, so each pending role_vote this approver cannot cast keeps a quorum place open for it;
+  // otherwise other roles would close the gate first and `complete` would wait on a vote nobody can record (design §6.3).
+  const unmet = pendingReviews(state, gate).filter((entry) => entry.kind === "role_vote" && entry.role !== undefined && !principal.roles.includes(entry.role));
+  if (approve && new Set(unmet.map((entry) => entry.role)).size > quorum.remainingRequired) {
+    throw fail(409, "A4_NOT_READY", `this approval would close the gate before: ${unmet.map((entry) => entry.label).join("; ")}`,
+      { reasonCodes: ["REQUIRED_REVIEW_PENDING"], pending: unmet });
+  }
+  return { approve, sod, record, quorum, facts };
+}
+
+/** Records one APPROVE or DENY on a documentary gate. Always repeat the checks on the live rows inside the transaction. */
 export function recordDecision(store: A4Store, projectId: string, input: A4Call & { gateId: string; decision: "approve" | "deny"; reason: string;
   expectedRequestDigestSha256: string; expectedGateSeq: number; expectedReadinessBindingDigest?: string }): A4TransitionResult {
   const principal = livePrincipal(store, input);
@@ -526,47 +568,7 @@ export function recordDecision(store: A4Store, projectId: string, input: A4Call 
     const row = gateRowOf(state, input.gateId);
     const { readiness, query } = evaluateFor(store, state, principal, input, row.stage, now);
     const gate = gateStatus(state, row, query.policy, now);
-    if (input.expectedGateSeq !== gate.requestedSeq) throw fail(409, "A4_GATE_SEQ_MISMATCH", `the gate was requested at seq ${gate.requestedSeq}`, { gateSeq: gate.requestedSeq });
-    if (input.expectedRequestDigestSha256 !== row.binding_digest) throw fail(409, "A4_GATE_STALE", "That is not this gate's request digest.", { moved: ["request"] });
-    assertGateLive(state, row, gate, readiness, query.live.driftedSlots, now);
-    if (input.expectedReadinessBindingDigest !== undefined && input.expectedReadinessBindingDigest !== readinessBindingDigest(readiness.items, parseList(row.bound_items_json))) {
-      throw fail(409, "A4_GATE_STALE", "readiness moved since you looked", { moved: ["readiness"] });
-    }
-    if (now >= row.expires_ts - EXPIRING_GUARD_MS) throw fail(409, "GATE_EXPIRING", "The gate expires within a minute; request it again.");
-    if (state.decisions.some((decision) => decision.gate_id === row.gate_id && decision.approver_key === principal.key)) {
-      throw fail(409, "A4_DUPLICATE_DECISION", "You already decided this gate.");
-    }
-    if (gate.status !== "PENDING") throw fail(409, "A4_GATE_CLOSED", `the gate is ${gate.status}`);
-    // A policy gate is not one of the stage's direction/completion gates: their openness, roles, votes and expiry do not
-    // bar it, and its own were just checked (roles just below). Its proposal was floor-checked at request and is again at
-    // GATE_POLICY_CHANGED, so a policy in force below the floor does not bar it. `lease.principal` bars approvals only: a DENY mints no lease (at Activate it revokes one).
-    assertAllowed(readiness, "decide", [...(row.gate === "policy" ? ["GATE_NOT_OPEN", "GATE_ROLE_NOT_ALLOWED", "A4_DUPLICATE_DECISION", "GATE_EXPIRING", "gate.policy_floor"] : []),
-      ...(input.decision === "deny" ? ["lease.principal"] : [])]);
-    if (!principal.roles.some((role) => gate.request.rolesAllowed.includes(role))) {
-      throw fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", `this gate accepts ${gate.request.rolesAllowed.join(", ")}`);
-    }
-    const facts = selfApprovalFacts(state, query, principal);
-    if (facts.regulated && principal.identityCheck !== "users_yaml") {
-      throw fail(403, "IDENTITY_CHECK_LIMITED", "A regulated project takes decisions from live-checked identities only (host sessions wait for P2-33).");
-    }
-    const approve = input.decision === "approve";
-    const sod = evaluateSod({ gate: { gateId: row.gate_id, gate: row.gate, revisionNo: row.revision_no, requesterKeys: [row.requested_by_key],
-      excludedKeys: parseList(row.excluded_keys_json) }, decisions: gate.counted.map((decision) => ({ approverKey: decision.approver_key,
-      authSource: decision.auth_source, decision: approvalDecisionSchema.parse(JSON.parse(decision.decision_json)).decision as "APPROVE_EXECUTE" | "DENY" })),
-      transitions: state.chain, regulated: facts.regulated, selfApprovalAllowed: facts.selfApprovalAllowed, approver: principal });
-    if (approve && !sod.ok) throw fail(400, "SOD_VIOLATION", sod.violations.map((rule) => rule === "one_plane" ? "CROSS_PLANE" : rule).join(", "), sod);
-    const record = approvalDecisionSchema.parse({ v: 1, approvalDecisionId: decisionId, approvalRequestId: gate.request.approvalRequestId, agentId: state.project.agent_id,
-      userId: principal.userId, username: principal.username, roles: principal.roles, decision: approve ? "APPROVE_EXECUTE" : "DENY", reason: input.reason.trim(),
-      requestDigestSha256: row.binding_digest, decisionTs: ts });
-    const quorum = evaluateApprovalQuorum({ request: gate.request, now, policy: query.policy,
-      decisions: [...gate.counted.map((decision) => approvalDecisionSchema.parse(JSON.parse(decision.decision_json))), record] });
-    // A closed gate takes no vote, so each pending role_vote this approver cannot cast keeps a quorum place open for it;
-    // otherwise other roles would close the gate first and `complete` would wait on a vote nobody can record (design §6.3).
-    const unmet = pendingReviews(state, gate).filter((entry) => entry.kind === "role_vote" && entry.role !== undefined && !principal.roles.includes(entry.role));
-    if (approve && new Set(unmet.map((entry) => entry.role)).size > quorum.remainingRequired) {
-      throw fail(409, "A4_NOT_READY", `this approval would close the gate before: ${unmet.map((entry) => entry.label).join("; ")}`,
-        { reasonCodes: ["REQUIRED_REVIEW_PENDING"], pending: unmet });
-    }
+    const { approve, sod, record, quorum, facts } = checkGateVote(state, gate, readiness, query, principal, input, decisionId, ts);
     const selfApproved = approve && sod.degraded.includes("SOD_DEGRADED_SINGLE_USER");
     const degraded = approve ? sod.degraded : [];
     return { readiness, specs: {

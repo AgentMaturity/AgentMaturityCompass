@@ -1,3 +1,6 @@
+import { isApprovalInitiator } from "./approvalQuorum.js";
+import { afterYesFor, type AfterYes } from "./afterYes.js";
+import { studioRule, alreadyApproved } from "./approvalEligibility.js";
 import { z } from "zod";
 import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
@@ -50,7 +53,7 @@ export type StudioSignatureInput = NonNullable<z.infer<typeof studioApprovalDeci
 export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
 export class ApprovalStudioError extends Error {
-  constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number, readonly code?: string) {
+  constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number, readonly code: string = "APPROVAL_REFUSED") {
     super(message);
   }
 }
@@ -159,15 +162,15 @@ function requireTrustedPendingApproval(params: {
   const inbox = getApprovalInboxItem(params);
   if (inbox.requestIntegrity.valid && !inbox.contextIntegrity.valid) params.toolhub?.holdChangedCommand(inbox.request);
   if (!inbox.requestIntegrity.valid || !inbox.chainIntegrity.valid || !inbox.contextIntegrity.valid) {
-    throw new ApprovalStudioError(409, "approval request context is not trusted");
+    throw new ApprovalStudioError(409, "approval request context is not trusted", undefined, "APPROVAL_CONTEXT_UNTRUSTED");
   }
   if (inbox.status !== "PENDING") {
-    throw new ApprovalStudioError(409, `approval request is not pending: ${inbox.status}`);
+    throw new ApprovalStudioError(409, `approval request is not pending: ${inbox.status}`, undefined, "APPROVAL_NOT_PENDING");
   }
   return inbox;
 }
 
-export async function decideApprovalInStudio(params: {
+type DecideInput = {
   toolhub?: CommandSource;
   workspace: string;
   agentId: string;
@@ -192,12 +195,21 @@ export async function decideApprovalInStudio(params: {
    * verified userId and live roles; nothing defaults to OWNER here. Omitted: unchanged behaviour.
    */
   expectedRequestDigestSha256?: string;
-}): Promise<{
+};
+type DecideResponse = Promise<{
+  afterYes?: AfterYes;
   approval: ReturnType<typeof decideApprovalForIntent>["approval"];
   approvalDelivery: ApprovalDeliverySummary;
   approvalEvent: "APPROVAL_DECISION_RECORDED" | "APPROVAL_QUORUM_MET" | "APPROVAL_DENIED";
   signature?: { signatureId: string; manifestation: string };
-}> {
+}>;
+
+export function decideApprovalInStudio(params: DecideInput): DecideResponse {
+  const key = `${params.workspace}::${params.agentId}::${params.approvalRequestId}`;
+  return withApprovalStatusTransitionLock(key, () => decideLocked(params));
+}
+
+async function decideLocked(params: DecideInput): DecideResponse {
   // The inbox path: a reviewed digest that no longer names this request refuses. The decision of a signed-in, active
   // users.yaml user then binds the engine's digest, so consumers that count only bound decisions (governance records,
   // src/governor/boundRecords.ts) count it, as they count `amc approvals decide --session-token-file`. The admin token
@@ -208,7 +220,7 @@ export async function decideApprovalInStudio(params: {
   if (boundDigest === undefined && reviewed !== undefined) {
     const request = loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true });
     const binding = approvalRequestBindingDigest(request);
-    if (reviewed !== binding && reviewed !== sha256Hex(canonicalize(request))) throw new ApprovalStudioError(409, "approval request changed after review");
+    if (reviewed !== binding && reviewed !== sha256Hex(canonicalize(request))) throw new ApprovalStudioError(409, "approval request changed after review", undefined, "APPROVAL_CHANGED");
     if (!params.actor.isAdmin && params.actor.authSource === "LOCAL_USER" && params.actor.userId
       && activeUserRecord(params.workspace, params.actor.userId) !== null) boundDigest = binding;
   }
@@ -216,13 +228,13 @@ export async function decideApprovalInStudio(params: {
   // HP-40: only a signed-in, active users.yaml user signs, and a signature binds the request digest that user reviewed.
   if (params.sign && (params.actor.isAdmin || params.actor.authSource !== "LOCAL_USER" || !bound)) {
     throw new ApprovalStudioError(403, "An electronic signature needs a signed-in workspace user and the reviewed request digest "
-      + "(expectedRequestDigestSha256); the admin token cannot sign. Nothing was signed.");
+      + "(expectedRequestDigestSha256); the admin token cannot sign. Nothing was signed.", undefined, "SIGNER_REQUIRED");
   }
   if (bound && (!params.actor.userId || params.actor.roles.length === 0)) {
-    throw new ApprovalStudioError(403, "a bound decision needs the reviewer's verified user id and live roles");
+    throw new ApprovalStudioError(403, "a bound decision needs the reviewer's verified user id and live roles", undefined, "SIGNER_REQUIRED");
   }
   if (params.requireExplicitDecision && !params.input.decision) {
-    throw new ApprovalStudioError(400, "decision is required");
+    throw new ApprovalStudioError(400, "decision is required", undefined, "APPROVAL_DECISION_REQUIRED");
   }
   // The older approve URL also accepts an explicit mode. A missing choice cannot authorize execution.
   const decision = params.input.decision ?? (params.input.mode === "SIMULATE" ? "APPROVE_SIMULATE"
@@ -231,11 +243,11 @@ export async function decideApprovalInStudio(params: {
     throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED, undefined, ADMIN_TOKEN_REFUSED_CODE);
   }
   if (!decision) {
-    throw new ApprovalStudioError(400, "Choose a decision or mode before approving. No decision was recorded.");
+    throw new ApprovalStudioError(400, "Choose a decision or mode before approving. No decision was recorded.", undefined, "APPROVAL_DECISION_REQUIRED");
   }
   const mode = decision === "APPROVE_SIMULATE" ? "SIMULATE" : decision === "APPROVE_EXECUTE" ? "EXECUTE" : "SIMULATE";
   if (params.input.mode && decision !== "DENY" && params.input.mode !== mode) {
-    throw new ApprovalStudioError(400, "decision and mode conflict");
+    throw new ApprovalStudioError(400, "decision and mode conflict", undefined, "APPROVAL_MODE_CONFLICT");
   }
 
   const inbox = requireTrustedPendingApproval({
@@ -246,25 +258,21 @@ export async function decideApprovalInStudio(params: {
   });
   // Only the project handler supplies the outer digest. An inbox body or signing form cannot select this route.
   if (needsPlanReview(inbox.request) && params.expectedRequestDigestSha256 === undefined) {
-    throw new ApprovalStudioError(403, PROJECT_PLAN_REVIEW_REQUIRED);
+    throw new ApprovalStudioError(403, PROJECT_PLAN_REVIEW_REQUIRED, undefined, "PROJECT_PLAN_REVIEW_REQUIRED");
   }
   if (params.expectedRequestDigestSha256 !== undefined && params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(inbox.request)) {
-    throw new ApprovalStudioError(409, "This request changed. Review it again before deciding.");
+    throw new ApprovalStudioError(409, "This request changed. Review it again before deciding.", undefined, "APPROVAL_CHANGED");
   }
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
-    throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.");
+    throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.", undefined, "TERMINAL_REQUIRED");
   }
   const policy = loadApprovalPolicy(params.workspace);
-  const rule = policy.approvalPolicy.actionClasses[inbox.request.actionClass];
-  const rolesAllowed = new Set((rule?.rolesAllowed ?? ["APPROVER", "OWNER"]) as UserRole[]);
-  if ((bound || !params.actor.isAdmin) && !params.actor.roles.some((role) => rolesAllowed.has(role))) {
-    throw new ApprovalStudioError(403, `roles not allowed for ${inbox.request.actionClass}`);
+  const rule = studioRule(policy, inbox.request);
+  if ((bound || !params.actor.isAdmin) && !params.actor.roles.some((role) => rule.rolesAllowed.includes(role))) {
+    throw new ApprovalStudioError(403, `roles not allowed for ${inbox.request.actionClass}`, undefined, "APPROVAL_ROLE_DENIED");
   }
   if (
-    (rule?.requireDistinctUsers ?? false) &&
-    decision !== "DENY" &&
-    countedApprovalDecisions(inbox.decisions).some((row) => row.decision !== "DENY" &&
-      (row.username === params.actor.username || row.userId === (params.actor.userId ?? params.actor.username)))
+    rule.requireDistinctUsers && decision !== "DENY" && alreadyApproved(countedApprovalDecisions(inbox.decisions), params.actor)
   ) {
     params.writeAudit({
       auditType: "APPROVAL_QUORUM_FAILED",
@@ -276,13 +284,13 @@ export async function decideApprovalInStudio(params: {
         username: params.actor.username
       }
     });
-    throw new ApprovalStudioError(409, "distinct approver required; same user cannot approve twice");
+    throw new ApprovalStudioError(409, "distinct approver required; same user cannot approve twice", undefined, "APPROVAL_DUPLICATE");
   }
 
   try {
     assertSignatureRequirement(params.workspace, inbox.request, decision, params.sign !== undefined);
   } catch (error) {
-    if (error instanceof EsignRequiredError) throw new ApprovalStudioError(409, error.message);
+    if (error instanceof EsignRequiredError) throw new ApprovalStudioError(409, error.message, undefined, "ESIGN_REQUIRED");
     throw error;
   }
   let recheckCommand: (() => void) | undefined;
@@ -291,7 +299,7 @@ export async function decideApprovalInStudio(params: {
     recheckCommand = () => {
       if (!bound || !params.toolhub || !approvalCallField(params.workspace, inbox.request, inbox.status,
         { ...params.actor, sessionAuthSource: params.actor.authSource, userId: params.actor.userId ?? null }, params.toolhub).call?.approveHere) {
-        throw new ApprovalStudioError(409, "This command is no longer available for your approval. Check its work order and current rules, or request a fresh command.");
+        throw new ApprovalStudioError(409, "This command is no longer available for your approval. Check its work order and current rules, or request a fresh command.", undefined, "COMMAND_UNAVAILABLE");
       }
     };
     recheckCommand();
@@ -358,12 +366,13 @@ export async function decideApprovalInStudio(params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/approval request (?:is not pending|context is untrusted):|approval request changed after review/i.test(message)) {
-      throw new ApprovalStudioError(409, message);
+      throw new ApprovalStudioError(409, message, undefined, message.includes("not pending") ? "APPROVAL_NOT_PENDING"
+        : message.includes("changed after review") ? "APPROVAL_CHANGED" : "APPROVAL_CONTEXT_UNTRUSTED");
     }
     // P1-78 through Studio (P2-13): the initiator's own approval is a refusal, not a server error.
-    if (/^initiator cannot approve their own request/.test(message)) throw new ApprovalStudioError(403, message);
+    if (/^initiator cannot approve their own request/.test(message)) throw new ApprovalStudioError(403, message, undefined, "APPROVAL_INITIATOR");
     // HP-40: an unsigned approval on a request that needs a signature, or a signature that does not match the decision.
-    if (/^ESIGN_REQUIRED:/.test(message)) throw new ApprovalStudioError(409, message);
+    if (/^ESIGN_REQUIRED:/.test(message)) throw new ApprovalStudioError(409, message, undefined, "ESIGN_REQUIRED");
     throw error;
   }
 
@@ -381,28 +390,49 @@ export async function decideApprovalInStudio(params: {
       : "APPROVAL_DECISION_RECORDED";
   return {
     approval: decided.approval,
+    afterYes: decision === "DENY" ? undefined : (await afterYesFor(params.workspace))(
+      decision === "APPROVE_SIMULATE" ? { ...inbox.request, effectiveMode: "SIMULATE" } : inbox.request),
     approvalDelivery,
     approvalEvent,
     ...(signed === undefined ? {} : { signature: { signatureId: signed.signatureId, manifestation: signed.manifestation } })
   };
 }
 
-export async function cancelApprovalInStudio(params: {
+type CancelInput = {
   workspace: string;
   agentId: string;
   approvalRequestId: string;
   reviewBasePath?: string;
-}): Promise<{
+  /** Omitted by trusted internal callers only. Studio supplies its authenticated caller. */
+  actor?: { isAdmin: boolean; userId: string | null; username: string | null; roles: readonly UserRole[]; authSource?: string };
+};
+type CancelResponse = Promise<{
   request: ReturnType<typeof cancelApprovalRequest>;
   approvalDelivery: ApprovalDeliverySummary;
-}> {
+}>;
+
+export function cancelApprovalInStudio(params: CancelInput): CancelResponse {
+  const key = `${params.workspace}::${params.agentId}::${params.approvalRequestId}`;
+  return withApprovalStatusTransitionLock(key, () => cancelLocked(params));
+}
+
+async function cancelLocked(params: CancelInput): CancelResponse {
   const inbox = getApprovalInboxItem({
     workspace: params.workspace,
     agentId: params.agentId,
     approvalRequestId: params.approvalRequestId
   });
+  const actor = params.actor;
+  if (actor && !actor.isAdmin && !actor.roles.includes("OWNER")) {
+    const initiator = inbox.request.initiator;
+    // Name matching excludes a possible initiator from voting. Only an exact identity can confer withdrawal rights.
+    const identified = actor.userId && actor.username && initiator && (initiator === actor.userId ||
+      initiator === `${actor.authSource}:${actor.userId}` || (initiator.startsWith("sha256-16:") &&
+        isApprovalInitiator(inbox.request, { userId: actor.userId, username: actor.userId })));
+    if (!identified) throw new ApprovalStudioError(403, "Only the person who asked or an owner can take this question back.", undefined, "CANCEL_FORBIDDEN");
+  }
   if (inbox.status !== "PENDING") {
-    throw new ApprovalStudioError(409, `approval request is not pending: ${inbox.status}`);
+    throw new ApprovalStudioError(409, `approval request is not pending: ${inbox.status}`, undefined, "APPROVAL_NOT_PENDING");
   }
   let request: ReturnType<typeof cancelApprovalRequest>;
   try {
@@ -414,7 +444,7 @@ export async function cancelApprovalInStudio(params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/approval request is not pending:/i.test(message)) {
-      throw new ApprovalStudioError(409, message);
+      throw new ApprovalStudioError(409, message, undefined, "APPROVAL_NOT_PENDING");
     }
     throw error;
   }

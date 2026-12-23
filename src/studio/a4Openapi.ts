@@ -103,7 +103,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on this computer",
       "A4Response", { write: true, localOwnerResponse: "Local owner or first person before account setup. The configured local model choices.", body: "A4LocalModels" }) },
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks and a separate directory of official sources, pack links, review dates and open checks", "A4Response") },
-    "/api/v1/a4/inbox": { get: operation("This principal's non-READY mandatory readiness items across the projects it reads", "A4Response") },
+    "/api/v1/a4/inbox": { get: operation("All visible projects with blockers, holds, gates and the actions available to the caller", "A4Response") },
     "/api/v1/a4/projects": {
       get: operation("Projects this principal reads (members; workspace OWNER and AUDITOR read all)", "A4Response"),
       post: operation("Create a project (human session with OPERATOR or OWNER; an agent whose config, context graph or target profile exists needs OWNER)", "A4MutationResponse",
@@ -157,6 +157,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       "Assigned reviewer only. The recorded choice and updated project sequence.", reviewConflict),
     [`${p}/trial/handoff/withdraw`]: handoff("A4HandoffWithdraw", "Close access to the current draft review.",
       "Creator only. The updated project sequence. Copies already seen cannot be recalled."),
+    [`${p}/trial/results`]: { get: { ...operation("Read example check results by version as a project approver or owner, without chat text",
+      "A4Response", { parameters: [project] }), security: [{ sessionCookie: [] }] } },
     [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",
       { write: true, localOwnerResponse: "Signed run summary, artifact key fingerprint and independent check code.", body: "A4TrialManifest", parameters: [project] }) },
     [`${p}/members`]: { get: read("Members; owners also see who can be added"), post: write("Add, change or remove a member (owner)", "A4Members") },

@@ -1,5 +1,5 @@
 // Held memory (HP-18): reasoning memory items an agent wrote that do not load until a person accepts them, with the
-// reason each is held. Reviews still require a person at a terminal. Owners can separately withdraw native access.
+// reason each is held. Studio reviews require a local owner and a fresh password. Owners can separately withdraw native access.
 import { apiNativeRequest } from "./api.js";
 import { fill, visible, short, agentFromUrl, agentPicker, bars, bootPage, card, code, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
 
@@ -45,7 +45,7 @@ void bootPage(async (app, me) => {
   const data = await readApi(`/api/v1/console/memory/held?agentId=${encodeURIComponent(agentId)}`);
   const held = Array.isArray(data.held) ? data.held : [];
   const recall = await nativeRecall(agentId, me).catch(() => card("Native recall", note("Could not verify the native memory list. Check the review records.")));
-  const how = card("Accept or reject an item", note("A person decides at a terminal, not on this page, because AMC refuses a memory decision from an agent. First read the item and its digest:"),
+  const how = card("Accept or reject an item", note("To decide in a terminal, first read the item and its fingerprint."),
     el("p", {}, code(`amc memory show <id> --agent ${agentId}`)), note("Then, with the digest it printed:"),
     el("p", {}, code(`amc memory show <id> --agent ${agentId} --accept <digest>`)), el("p", {}, code(`amc memory show <id> --agent ${agentId} --reject <digest>`)),
     note("Accept: the item loads from then on. Reject: its text is removed. Each decision is a signed record."));

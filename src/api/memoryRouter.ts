@@ -4,8 +4,18 @@
  * memory-report, memory-expire, memory-integrity
  */
 
+import { z } from 'zod';
+import type { SigningRequest } from '../studio/studioPassword.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
+
+const reviewInput = z.strictObject({
+  agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
+  memoryId: z.string().regex(/^mem_[a-f0-9]{16}$/),
+  itemSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  decision: z.enum(["accept", "reject"]),
+  password: z.string().min(1).max(4096)
+});
 
 export async function handleMemoryRoute(
   pathname: string,
@@ -14,9 +24,38 @@ export async function handleMemoryRoute(
   res: ServerResponse,
   workspace = process.cwd(),
   ownerId?: string,
-  revalidate?: () => boolean
+  revalidate?: () => boolean,
+  review?: SigningRequest
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/memory')) return false;
+
+  if (pathname === '/api/v1/memory/review' && method === 'POST') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!review || review.req !== req || review.workspace !== workspace || !revalidate || !ownerId) {
+      apiError(res, 403, 'Sign in as a local workspace owner.', 'OWNER_REQUIRED');
+      return true;
+    }
+    const parsed = reviewInput.safeParse(await bodyJson(req));
+    if (!parsed.success || req.url?.includes('?')) {
+      apiError(res, 400, 'Supply the note, its fingerprint, your decision and your password.', 'INPUT_INVALID');
+      return true;
+    }
+    const { agentId, memoryId, itemSha256, decision } = parsed.data;
+    const { reviewMemoryInStudio } = await import('../learning/reasoningMemoryReview.js');
+    if (!revalidate()) return true;
+    try {
+      const result = reviewMemoryInStudio(review, ownerId, { agentId, memoryId, reviewedSha256: itemSha256, decision }, parsed.data.password);
+      if ('status' in result) {
+        if (result.retry) res.setHeader('Retry-After', result.retry);
+        apiError(res, result.status, result.error, result.code);
+      } else apiSuccess(res, { ...result, memoryId, decision });
+    } catch (error) {
+      if (error instanceof Error && /reviewed|changed while|cannot be reviewed|was not found|not pending/.test(error.message))
+        apiError(res, 409, 'It changed while you were reading. Open it again.', 'MEMORY_CHANGED');
+      else apiError(res, 409, 'AMC could not confirm the decision. Check the signed record before trying again.', 'MEMORY_UNCONFIRMED');
+    }
+    return true;
+  }
 
   if (pathname === '/api/v1/memory' && (method === 'GET' || method === 'DELETE')) {
     const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';

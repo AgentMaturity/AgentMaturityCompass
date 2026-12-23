@@ -1,4 +1,5 @@
 import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
+import { callPaper } from "./callPaper.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
  * What the console shows an auditor and an approver about native agent sessions (UX-04, UX-05): the sessions a CLI chat
@@ -340,7 +341,9 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     const digest = typeof request.authorizationIntent?.argumentsDigest === "string" ? request.authorizationIntent.argumentsDigest : request.boundHashes.intentHash;
     const kinds = secretKinds(call.rawArguments, call.toolName);
     if (kinds.length > 0) return { withheld: kinds, digest, approveHere: false };
-    const shown = shareable(workspace, describeReportedCall(workspace, call));
+    const preview = describeReportedCall(workspace, call);
+    const paper = callPaper(call.toolName, call.rawArguments, preview);
+    const shown = shareable(workspace, preview, paper);
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
@@ -352,7 +355,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   }
 }
 
-type ShownCall = { readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
+type ShownCall = { readonly paper?: ReturnType<typeof callPaper>; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
   /** The digest of the exact arguments the signed request binds: what the approval covers, not this rendering. */
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
@@ -364,12 +367,14 @@ type ShownCall = { readonly title: string; readonly lines: readonly string[]; re
  * The call as it may leave this machine's process for a browser: host paths (the workspace, the home folder) written
  * relative. Nothing is hidden: a call with anything secret-shaped in it is withheld whole instead (`secretKinds`).
  */
-function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }): ShownCall {
+function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }, paper?: ReturnType<typeof callPaper>): ShownCall {
   let real = workspace;
   try { real = realpathSync(workspace); } catch { /* the given path is all there is */ }
   const hosts: Array<[string, string]> = [[real, "."], [workspace, "."], [homedir(), "~"]];
   const clean = (text: string): string => hosts.reduce((out, [host, shown]) => (host.length > 1 ? out.split(host).join(shown) : out), text);
-  return { title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
+  const safe = paper && clean(JSON.stringify(paper)) === JSON.stringify(paper);
+  const cut = safe && JSON.stringify(paper).includes(" more characters not shown)");
+  return { ...(safe ? { paper } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete && !cut, folder: "." };
 }
 
 type CommandSource = Pick<ToolHubService, "pendingCommand">;

@@ -47,6 +47,7 @@ export interface StudioApiDelegationParams {
   apiLimiter: (key: string) => StudioApiRateLimitDecision;
   privilegedApiLimiter: (key: string) => StudioApiRateLimitDecision;
   setRateLimitHeaders: (res: ServerResponse, decision: StudioApiRateLimitDecision) => void;
+  toolhub?: import("../api/index.js").ApiRouteContext["toolhub"];
   nativeTaskService?: NativeTaskService;
   catalogRecoveryOnly?: boolean;
   signing?: StudioSigningOptions;
@@ -111,8 +112,9 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     return true;
   }
 
+  let principalId: string | undefined;
   let principal: string | undefined;
-  let chatPrincipalId: string | undefined;
+  let memoryReview: import("./studioPassword.js").SigningRequest | undefined;
   let browserOwnerId: string | undefined;
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
@@ -144,8 +146,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     principal = principalFromAuth(apiAuth) ?? undefined;
     adminToken = apiAuth.isAdmin;
     roles = apiAuth.roles;
-    chatPrincipalId = apiAuth.isAdmin ? "bootstrap-admin" : apiAuth.userId
-      ? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${apiAuth.userId}` : undefined;
+    principalId = adminToken ? "bootstrap-admin" : apiAuth.userId ? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${apiAuth.userId}` : undefined;
     if (params.method === "POST" && ["/api/v1/fleet/freeze/lift", "/api/v1/drift/freeze/lift"].includes(params.pathname)
         && (adminToken || !principal)) {
       params.json(params.res, 403, { ok: false, error: adminToken ? ADMIN_TOKEN_STATEMENT_REFUSED : "Sign in as an owner to lift a stop.",
@@ -192,6 +193,9 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return true;
         }
         browserOwnerId = actor.userId;
+        if (params.pathname === "/api/v1/memory/review" && params.signing) {
+          memoryReview = { ...params.signing, workspace: params.workspace, req: params.req, auth: apiAuth, clientIp: params.clientIp };
+        }
       } else if (!signedObservation) {
         const service = params.nativeTaskService;
         if (!service && !(params.catalogRecoveryOnly && params.pathname.startsWith("/api/v1/a4/"))) {
@@ -199,7 +203,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return true;
         }
         // A renamed/recreated username must not inherit another user's task ownership.
-        const principalId = chatPrincipalId ?? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
+        if (!principalId) { params.json(params.res, 401, { error: "Sign in again." }); return true; }
         const plan = service && params.pathname.startsWith("/api/v1/native-tasks") && params.nativeExecutionAllowed
           ? localPlan(params.req, params.workspace, principalId, service.openKeyStore, () => params.authenticate(params.req, params.workspace, params.token),
             params.nativeExecutionAllowed) : undefined;
@@ -229,6 +233,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     adminToken,
     browserOwnerId,
     roles,
-    chatPrincipalId
+    principalId,
+    params.toolhub,
+    memoryReview
   );
 }

@@ -1,3 +1,5 @@
+import { getMode } from "../mode/mode.js";
+import { checkStudioPassword, sessionSigner, transportRefusal, type SigningRequest } from "../studio/studioPassword.js";
 import { randomUUID } from "node:crypto";
 import { refreshNativeMemory } from "./nativeMemory.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -6,7 +8,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { interactiveOperator, operatorRefusalText, type OperatorFactor } from "../vault/operatorContext.js";
+import { agentMarker, interactiveOperator, operatorRefusalText, type OperatorFactor } from "../vault/operatorContext.js";
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
 import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemBelongsTo, itemIntegrityProblem,
@@ -16,7 +18,7 @@ import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasonin
  * HP-18: a person's review of agent-derived reasoning memory. `amc memory show <id>` prints the item's digest; accept
  * and reject take that digest and refuse when the item on disk is not the one reviewed. The decision is a signed,
  * sealed ledger row (the item digest, never its text) written before the item changes. A signing failure, a changed
- * item or a caller that is not a person at their own terminal refuses; nothing here falls back to accepting.
+ * item or a caller without a terminal check or a fresh owner password stops the review.
  */
 /** Only this module may open `memory-review-` and `memory-baseline-` ledger sessions (claimed once, kept private). */
 const SESSION_CAPABILITY = claimMemoryReviewSessionCapability();
@@ -34,10 +36,38 @@ export function listHeldReasoningMemory(workspace: string, agentId?: string): He
   return gateReasoningMemory(workspace, agent, listReasoningMemoryEntries(workspace, agent)).held;
 }
 
-export function reviewReasoningMemory(input: { workspace: string; agentId?: string; memoryId: string; reviewedSha256: string; decision: "accept" | "reject";
-  /** From confirmOperatorFactor: how the vault was unlocked for this decision and what was checked; recorded in the row. */
-  factor: OperatorFactor }): { item: ReasoningMemoryItem; auditEventId: string } {
+type Review = { workspace: string; agentId?: string; memoryId: string; reviewedSha256: string; decision: "accept" | "reject" };
+type Reviewed = { item: ReasoningMemoryItem; auditEventId: string };
+type StudioFactor = { how: "studio-password"; user: string; userId: string; failedAttempts: number };
+
+export function reviewReasoningMemory(input: Review & { factor: OperatorFactor }): Reviewed {
   assertPerson(input.workspace, "review memory");
+  return applyReview(input);
+}
+
+export function studioReviewAllowed(workspace: string): boolean {
+  return getMode(workspace) !== "agent" && agentMarker() === null && process.env.AMC_NO_SIGN !== "1";
+}
+
+/** The actor is derived from the live cookie and the password check. A caller cannot supply a Studio factor. */
+export function reviewMemoryInStudio(ctx: SigningRequest, ownerId: string, input: Omit<Review, "workspace">, password: string):
+  { auditEventId: string } | { status: 403 | 429; code: string; error: string; retry?: number } {
+  const signer = sessionSigner(ctx);
+  const headers = ctx.req.headers;
+  if (!signer || signer.userId !== ownerId || ownerId === "local-demo" || signer.roles.includes("AGENT") || !signer.roles.includes("OWNER")
+    || !studioReviewAllowed(ctx.workspace) || ["authorization", "x-amc-admin-token", "x-amc-agent-token", "x-amc-lease", "x-api-key"].some(h => headers[h] !== undefined))
+    return { status: 403, code: "OWNER_REQUIRED", error: "Sign in as a local workspace owner to review memory." };
+  if (transportRefusal(ctx)) return { status: 403, code: "TLS_REQUIRED", error: "Use HTTPS or open AMC on this computer." };
+  const checked = checkStudioPassword(ctx, signer, password, input.memoryId);
+  if ("gate" in checked) return { status: 429, code: "SIGNING_THROTTLED", error: "Too many attempts. Wait before trying again.", retry: checked.gate.retryAfterSeconds };
+  if ("attempt" in checked || !checked.roles.includes("OWNER") || checked.roles.includes("AGENT"))
+    return { status: 403, code: "PASSWORD_REFUSED", error: "AMC could not confirm your owner password. Nothing was signed." };
+  const { auditEventId } = applyReview({ ...input, workspace: ctx.workspace,
+    factor: { how: "studio-password", user: signer.username, userId: signer.userId, failedAttempts: checked.failedAttempts } });
+  return { auditEventId };
+}
+
+function applyReview(input: Review & { factor: OperatorFactor | StudioFactor }): Reviewed {
   if (!/^[a-f0-9]{64}$/.test(input.reviewedSha256)) throw new Error("Give the item digest that amc memory show printed (64 hex characters).");
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   const file = reasoningMemoryItemFile(input.workspace, agentId, input.memoryId);
@@ -45,6 +75,8 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
   const item = entry?.item;
   if (!item || item.memoryId !== input.memoryId || item.agentId !== agentId) throw new Error(`Memory item ${input.memoryId} was not found or cannot be read.`);
   // An active item that does not load (written before the gate, without a verifying signature) is accepted one by one too.
+  if (input.factor.how === "studio-password" && (item.status !== "pending" || !(Date.parse(item.expiresAt) > Date.now())))
+    throw new Error("It changed while you were reading. Open it again.");
   if (item.status !== "pending" && item.status !== "active") throw new Error(`Memory item ${item.memoryId} is ${item.status}, not pending or active.`);
   if (item.itemSha256 !== input.reviewedSha256) throw new Error(`Memory item ${item.memoryId} is not the item you reviewed (its digest is now ${item.itemSha256}). Show it again.`);
   const problem = itemIntegrityProblem(input.workspace, file, item);
@@ -61,6 +93,27 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
     catch (cause) { throw new Error(`Review recorded as ${auditEventId}, but the native memory file could not be refreshed.`, { cause }); }
   }
   return { item: saved, auditEventId };
+}
+
+/** Personal history uses the same verified review sessions as recall, with no note text. */
+export function studioMemoryDecisions(workspace: string, userId: string): Array<{
+  memoryId: string; agentId: string; ts: number; decision: "accept" | "reject";
+}> {
+  const { reviewed } = readMemoryApprovals(workspace);
+  if (!reviewed.size) return [];
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const rows = ledger.db.prepare("SELECT e.ts, e.meta_json FROM evidence_events e JOIN sessions s ON s.session_id = e.session_id " +
+      "WHERE e.session_id GLOB ? AND s.binary_path = ? AND e.event_type = 'audit' ORDER BY e.rowid")
+      .all(REVIEW_SESSION_PREFIX + "*", MEMORY_REVIEW_BINARY) as { ts: number; meta_json: string }[];
+    return rows.flatMap(row => {
+      const meta = JSON.parse(row.meta_json) as { actor?: { userId?: string; how?: string }; auditType?: string; agentId: string;
+        subjectId: string; decision: "accept" | "reject" };
+      return meta.auditType === REVIEW_AUDIT_TYPE && meta.actor?.how === "studio-password" && meta.actor.userId === userId &&
+        reviewed.has(approvalKey(meta.agentId, meta.subjectId))
+        ? [{ agentId: meta.agentId, memoryId: meta.subjectId, ts: row.ts, decision: meta.decision }] : [];
+    });
+  } finally { ledger.close(); }
 }
 
 export interface ExistingMemoryList {

@@ -215,6 +215,12 @@ Before filtering, AMC audits every canonical request, decision, consumption reco
 
 ## Studio and API
 
+`GET /api/v1/console/waiting` lists open decisions across agents, projects, evidence requests and held memory. Read `sources` and `problems` before showing a count. Count only `you: "decide"` and leave out stopped calls. The admin token represents no person. Use `?view=asked` for your requests or `?view=decided` for your decisions. Both return the newest first, with an optional `limit` from 1 to 200 and a `truncated` flag.
+
+The asker, a person who can approve, auditors and owners see the names of remaining reviewers. Others see a count. Open the request for the checked arguments and the digest to send with a decision. The optional `call.paper` accompanies the full lines. Read the lines before approving. A call marked `afterYes: "simulated"` will only be simulated. A forecast does not establish that the call ran.
+
+The person who asked can withdraw a pending request with `POST /approvals/requests/:id/cancel` and an empty JSON object. AMC checks the recorded identity. Owners can also cancel pending requests. A decision refusal includes a stable `code` with the error message.
+
 Studio Approvals supports a direct authenticated review link:
 
 ```text

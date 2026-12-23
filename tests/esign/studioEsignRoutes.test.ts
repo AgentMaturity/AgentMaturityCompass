@@ -191,7 +191,7 @@ describe("decide with esign", () => {
     expect((await call({ path: decidePath(request), body: { decision: "APPROVE_EXECUTE", esign } })).status).toBe(400);
     expect((await call({ path: decidePath(request), body: { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: bindingOf(request),
       esign: { ...esign, username: "owner" } } })).status).toBe(400);
-    expect((await call({ path: decidePath(request), body: "{not json" })).body).toEqual({ error: "invalid approval decision JSON" });
+    expect((await call({ path: decidePath(request), body: "{not json" })).body).toEqual({ error: "invalid approval decision JSON", code: "APPROVAL_INVALID_JSON" });
     expect(decisionsOf(request)).toEqual([]);
   });
 

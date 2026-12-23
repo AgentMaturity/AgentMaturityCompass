@@ -65,11 +65,13 @@ export type ApiAuthPolicy = 'public' | 'protected';
 export type ApiValidationPolicy = 'schema-validated' | 'router-local' | 'passthrough';
 
 export interface ApiRouteContext {
+  memoryReview?: import("../studio/studioPassword.js").SigningRequest;
+  principalId?: string;
+  toolhub?: Pick<import("../toolhub/toolhubServer.js").ToolHubService, "commandReviews" | "pendingCommand">;
   workspace: string;
   /** Set only after a Studio owner session passes browser admission for this action. */
   browserOwnerId?: string;
   roles?: ReadonlySet<string>;
-  chatPrincipalId?: string;
   apiToken?: string;
   /**
    * Identity of the authenticated caller, supplied by the auth layer.
@@ -136,7 +138,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
     id: 'runtime-now', description: 'Open chats and unsettled actions',
     prefixes: ['/api/v1/runtime/now'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleRuntimeNowRoute(pathname, method, req, res, context.workspace, context.chatPrincipalId)
+    handler: (pathname, method, req, res, context) => handleRuntimeNowRoute(pathname, method, req, res, context.workspace, context.principalId)
   },
   {
     id: 'fleet-quiet', description: 'Sign the interval between records for one agent',
@@ -521,7 +523,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: workspaceRoute(handleConsoleReadRoute)
+    handler: (path, method, req, res, ctx) => handleConsoleReadRoute(path, method, req, res, ctx.workspace, ctx)
   },
   {
     id: 'memory',
@@ -530,7 +532,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST', 'DELETE'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (path, method, req, res, ctx) => handleMemoryRoute(path, method, req, res, ctx.workspace, ctx.browserOwnerId, ctx.revalidateAuthority)
+    handler: (path, method, req, res, ctx) => handleMemoryRoute(path, method, req, res, ctx.workspace, ctx.browserOwnerId, ctx.revalidateAuthority, ctx.memoryReview)
   },
   {
     id: 'metrics',
@@ -602,7 +604,9 @@ export async function handleApiRoute(
   adminToken = false,
   browserOwnerId?: string,
   roles?: ReadonlySet<string>,
-  chatPrincipalId?: string
+  principalId?: string,
+  toolhub?: ApiRouteContext["toolhub"],
+  memoryReview?: ApiRouteContext["memoryReview"]
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
   // Studio binds first (it may trust a forwarder's id); every other caller gets a server-generated one.
@@ -617,7 +621,7 @@ export async function handleApiRoute(
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, adminToken, browserOwnerId, roles, chatPrincipalId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, adminToken, browserOwnerId, roles, principalId, toolhub, memoryReview, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

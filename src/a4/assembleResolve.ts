@@ -279,7 +279,7 @@ async function decideEngineRequest(route: A4Route, projectId: string, approvalRe
   }
 }
 
-function checkedDecision(route: A4Route, projectId: string, approvalRequestId: string, verb: "approve" | "deny") {
+export function checkedDecision(route: Pick<A4Route, "workspace" | "store" | "principal">, projectId: string, approvalRequestId: string, verb: "approve" | "deny") {
   const call = callOf(route);
   const principal = livePrincipal(route.store, call);
   assertOwnerMode(route.workspace, verb === "approve" ? "a4 approve" : "a4 deny");

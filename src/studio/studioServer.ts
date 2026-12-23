@@ -127,7 +127,7 @@ import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimit
 import { catalogRecoveryHead, recoveryRoute, requireRecoveryVault } from "./catalogRecovery.js";
 import { studioPasswordLogin } from "./ownerLogin.js";
 import { createSigningThrottle } from "./loginThrottle.js";
-import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
+import { handleStudioEsignRoutes, withDecisionCode } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
 import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
@@ -491,7 +491,7 @@ async function readBody(req: IncomingMessage, maxBytes = 1_048_576): Promise<str
 function json(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
   res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify(withClaimBody(res, status, payload)));
+  res.end(JSON.stringify(withClaimBody(res, status, withDecisionCode(res, status, payload))));
 }
 
 /** An Industry Packs licence request: its `licenseKey` (null when none) and whether it also names an `expiresAt`. */
@@ -1406,7 +1406,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded },
+          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
@@ -6292,7 +6292,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       const approvalCancelMatch = pathname.match(/^\/approvals\/requests\/([^/]+)\/cancel$/);
       if (approvalCancelMatch && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
         const approvalId = decodeURIComponent(approvalCancelMatch[1] ?? "");
@@ -6304,14 +6304,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         let cancelled: Awaited<ReturnType<typeof cancelApprovalInStudio>>;
         try {
           cancelled = await cancelApprovalInStudio({
-            workspace: options.workspace,
-            agentId: found.agentId,
+            actor: { isAdmin: auth.isAdmin, userId: auth.userId ?? null, username: auth.username, roles: [...auth.roles], authSource: auth.sessionAuthSource },
+            workspace: options.workspace, agentId: found.agentId,
             approvalRequestId: approvalId,
             reviewBasePath: options.publicConsoleBasePath
           });
         } catch (error) {
           if (error instanceof ApprovalStudioError) {
-            json(res, error.statusCode, { error: error.message });
+            json(res, error.statusCode, { error: error.message, code: error.code });
             return;
           }
           throw error;
