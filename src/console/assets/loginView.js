@@ -1,10 +1,11 @@
+import { html } from "./look/html.js";
 // The console sign-in card (LIVE-UX-01). Pure: options in, HTML out; app.js attaches the handlers. The card says how an
 // account is created for the deployment it is served from, and never invites a non-first user to run `amc user init`,
 // which refuses existing logins unless the operator explicitly forces a replacement.
 
 const DEMO_BANNER = '<p class="banner">Local demo mode creates a no-login session on loopback only. If this screen remains after startup, refresh the page once.</p>';
 // The "no account yet" steps, collapsed under the form so a beginner sees what AMC is and the sign-in fields first.
-const LOCAL_HINT = `<ol>
+const LOCAL_HINT = html`<ol>
           <li>Ask an OWNER of this workspace to run <code>amc user add --username &lt;you&gt; --role &lt;role&gt;</code> in its folder.</li>
           <li>They tell you your username and password.</li>
           <li>Sign in above.</li>
@@ -12,7 +13,7 @@ const LOCAL_HINT = `<ol>
         <p class="muted">Brand-new workspace with no accounts at all? In the terminal where you ran <code>amc up</code>, create the first account once with
         <code>amc user init --username &lt;you&gt;</code>. Only <code>--force</code> replaces any existing logins. Never use it to add a person.</p>`;
 // A host login alone is answered 403 "membership required" on /w/<id>/: the membership grant is the second step.
-const HOST_HINT = `<ol>
+const HOST_HINT = html`<ol>
           <li>Ask the host administrator to create your host login with
           <code>amc host user add --dir &lt;hostDir&gt; --username &lt;you&gt; --password-file &lt;file&gt;</code>.</li>
           <li>Ask them to grant it this workspace with
@@ -22,7 +23,7 @@ const HOST_HINT = `<ol>
         </ol>`;
 // What a person can do who forgot the password. Nothing on this page takes a spare code for one: that way is a terminal
 // on the computer that keeps the workspace.
-const FORGOT = `<p><strong>Ask an owner of this workspace.</strong> They open Users, press New password beside your name and tell
+const FORGOT = html`<p><strong>Ask an owner of this workspace.</strong> They open Users, press New password beside your name and tell
           you the new one. If you are an owner whose
           phone and codes are gone too, they make a new account for you under another name and switch the old one off.</p>
         <p><strong>You are an owner and have a spare code.</strong> That is one of the eight recovery codes you saved when you linked your phone.
@@ -35,9 +36,21 @@ const FORGOT = `<p><strong>Ask an owner of this workspace.</strong> They open Us
         <p class="muted">You use the Mac app? It made your password and keeps it in Keychain Access, under <code>amc-console</code>. If the terminal
           does not know <code>amc</code>, write <code>cd ~/"Library/Application Support/Agent Maturity Compass/workspace" &amp;&amp;
           ../runtime/node_modules/.bin/amc</code> in its place. After a new password, change the one in Keychain Access too.</p>`;
-const HOST_FORGOT = "<p>AMC cannot change the password of a shared-host login. Ask the host administrator for a new login. The steps are above.</p>";
+const HOST_FORGOT = html`<p>AMC cannot change the password of a shared-host login. Ask the host administrator for a new login. The steps are above.</p>`;
 const NO_ACCOUNT = "No console account exists yet in this workspace. In the terminal where you ran amc up, run "
   + "amc user init --username <you> (asks for a password), then sign in here.";
+
+/** @returns {import("./look/html.js").Html} The same advice in the standalone and embedded forms. */
+export function loginHelp(hostMode) {
+  return html`<details class="auth-help">
+        <summary>No account yet? How to get one</summary>
+        ${hostMode ? HOST_HINT : LOCAL_HINT}
+      </details>
+      <details class="auth-help" id="loginForgot">
+        <summary>Forgot your password?</summary>
+        ${hostMode ? HOST_FORGOT : FORGOT}
+      </details>`;
+}
 
 /** The card's markup. demoMode keeps the demo banner and names no command; hostMode is a /w/<id>/ console. */
 export function loginCardHtml({ demoMode = false, hostMode = false, setup = "closed" } = {}) {
@@ -56,7 +69,7 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
       <img class="auth-logo" src="./assets/icons/compass.svg" alt="" width="56" height="56" />
       <h2>${first || command ? "Create the first owner account" : "Sign in to Compass Console"}</h2>
       ${first ? '<p>Enter the private setup code from the AMC window or the terminal where you ran <code>amc up</code>. It expires in 10 minutes. Choose a password with at least 12 characters. Have an authenticator app ready for the next step.</p>' :
-        command ? '<p>Keep Studio running. In another terminal in this workspace, run <code>amc user init --username owner</code>, choose your password and run <code>amc user protect owner</code>. Sign in below and use the setup code when asked.</p>' :
+        command ? '<p>Keep Studio running. In another terminal in this workspace, type <code>amc account</code> and follow its link. For manual setup, run <code>amc user init --username owner</code>, choose your password and run <code>amc user protect owner</code>. Sign in below and use the setup code when asked.</p>' :
         '<p class="auth-lead">Build, run and check AI agents for regulated work.</p>'}
       ${demoMode ? DEMO_BANNER : ""}
       <form id="loginForm" method="post">
@@ -73,14 +86,7 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
         </details>
         <button id="loginBtn" type="submit">${first ? "Create owner and sign in" : "Sign in"}</button>
       </form>
-      ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh this page for the next step.</p>' : `<details class="auth-help">
-        <summary>No account yet? How to get one</summary>
-        ${hostMode ? HOST_HINT : LOCAL_HINT}
-      </details>
-      <details class="auth-help" id="loginForgot">
-        <summary>Forgot your password?</summary>
-        ${hostMode ? HOST_FORGOT : FORGOT}
-      </details>`}
+      ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh this page for the next step.</p>' : loginHelp(hostMode)}
       <div class="auth-more">
       <details>
         <summary>Emergency: use admin token</summary>

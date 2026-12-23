@@ -4,6 +4,8 @@
 // Unified Clarity placeholder stays hidden until app.js writes real content into it. The pages' static markup stays as
 // the no-JavaScript fallback.
 
+import { desktopPreview, windowsPreview } from "./a4Html.js";
+import { dial, startSheet, startWords } from "./look/parts/start.js";
 import { icon } from "./iconSet.js";
 import { experimentalPages } from "./pageTiers.js";
 import { supportPage } from "./workspaceControls.js";
@@ -492,7 +494,7 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   const main = doc?.querySelector("main");
   if (!main) return;
   let notice = doc.getElementById("shellNotice");
-  if (notice?.dataset.kind === kind) return;
+  if (notice?.dataset.kind === kind || (notice?.dataset.kind === "linkDone" && kind === "signedOut")) return;
   if (!notice) {
     notice = doc.createElement("section");
     notice.id = "shellNotice";
@@ -501,6 +503,12 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   }
   notice.dataset.kind = kind;
   notice.className = "card banner shell-notice";
+  const words = startWords(kind, desktopPreview() && !windowsPreview());
+  if (kind === "linkDone" || kind === "limited") {
+    notice.innerHTML = `<p><strong>${words.title}</strong> ${words.line}</p>
+      <p><a class="button" href="./login">Sign in</a></p>`;
+    return;
+  }
   if (kind === "signedOut") {
     doc.body.dataset.session = "none";
     const next = `${(doc.location?.pathname || "").split("/").pop() || "home"}${doc.location?.search || ""}`;
@@ -516,12 +524,18 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
     notice.querySelector(".shell-close").addEventListener("click", () => notice.remove());
     return;
   }
-  notice.innerHTML = `<p><strong>AMC is not running.</strong> This page cannot load or save anything until it is back.
-    Start it again with <code>amc up</code> in the workspace folder (or open the AMC app).</p>
-    <p class="row wrap"><button type="button" class="shell-retry">Retry</button><span class="muted shell-state">Checking every few seconds…</span></p>`;
+  const first = doc.body?.dataset.look === "new" && main.querySelector(".trouble, .w-unavailable");
+  if (first) {
+    startSheet(doc);
+    notice.className = "w-start";
+  }
+  notice.innerHTML = `${first ? '<div class="w-sun" data-lamp="1.5">' + dial(0, 340) + '</div>' : ""}
+    <p><strong>${words.title}</strong> ${words.line}</p>
+    <p class="row wrap"><button type="button" class="shell-retry${first ? " btn go" : ""}">Retry</button><span class="muted shell-state">Checking every few seconds…</span></p>`;
   notice.querySelector(".shell-retry").addEventListener("click", () => doc.defaultView?.location.reload());
   const timer = setInterval(async () => {
     try {
+      if (!notice.isConnected || notice.dataset.kind !== "offline") return clearInterval(timer);
       const reply = await fetch("/healthz", { cache: "no-store" });
       if (!reply.ok) return;
       clearInterval(timer);

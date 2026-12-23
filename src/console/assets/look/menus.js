@@ -1,3 +1,4 @@
+import { accountName } from "../login/facts.js";
 // The two menus of the frame: the one behind the picture of the person, and More on a phone.
 import { plainCode } from "../plainError.js";
 import { show } from "./boxes.js";
@@ -15,7 +16,7 @@ const freeze = (me) => me?.roles?.includes("OWNER")
 export function openPersonMenu(me) {
   const root = document.documentElement.dataset;
   const signedIn = Boolean(me) && me.userId !== "local-demo";
-  show(html`<div class="menu-who">${face(me?.username)}<span><strong>${me ? me.username : "You are not signed in"}</strong>${
+  show(html`<div class="menu-who">${face(me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
     me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
     ${choice("Look", "amc-look", root.theme ?? "auto", LOOKS)}
     ${choice("Detail", "amc-detail", root.depth ?? "simple", DETAILS)}

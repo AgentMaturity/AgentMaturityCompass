@@ -127,9 +127,12 @@ describe("every console page with a nav reaches the shell", () => {
     return [...source.matchAll(/(?:from\s+|import\s+)["']\.\/([\w/-]+\.js)["']/g)].some((match) => reachesShell(match[1]!, seen));
   };
 
-  test("api.js imports the shell module first", () => {
+  test("api.js takes the link before the shell, and loads the shell before all other page code", () => {
     const api = readFileSync(`${assets}/api.js`, "utf8");
-    expect(api.split("\n").find((line) => line.startsWith("import "))).toBe('import "./shell.js";');
+    expect(api.split("\n").filter((line) => line.startsWith("import ")).slice(0, 2)).toEqual([
+      'import { startReady } from "./startCode.js";',
+      'import "./shell.js";'
+    ]);
   });
 
   test("each nav page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {

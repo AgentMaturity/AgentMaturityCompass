@@ -59,7 +59,7 @@ const views: [string, string, ...string[]][] = [
   ["benchmarks", "Benchmarks", "Exports", "Imports", "Request publish"],
   ["transparency", "Transparency log", "Merkle Root", "Last 100 Entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
-  ["login", "Sign in", "Sign in to Compass Console", "Pair another device"]
+  ["login", "Sign in", "Welcome back.", "Pair another device"]
 ];
 const rows = guide.split("## Main Views")[1]!.split("## Role restrictions")[0]!.split("\n").filter(line => line.startsWith("- "));
 

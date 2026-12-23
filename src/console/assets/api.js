@@ -1,3 +1,4 @@
+import { startReady } from "./startCode.js";
 // The console's page scripts all import this module, so the shared shell (nav, status, banner) and the focusable-scroll
 // fix reach their pages from here.
 import "./shell.js";
@@ -9,8 +10,12 @@ import { plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
 
-// A cancelled WebKit request can reject just before pagehide. Wait for that event
-// before checking connectivity and group simultaneous failures into one health read.
+// Old pages have no frame to render a failed link.
+if (startReady) void startReady.then(kind => {
+  if (kind && globalThis.document?.body?.dataset?.look !== "new") showShellNotice(kind);
+});
+
+// Wait for pagehide before checking connectivity after a cancelled WebKit request.
 let leaving = false, healthProbe, unloadingUntil = 0, departures = 0;
 let departure;
 function settleDeparture() {
@@ -231,11 +236,13 @@ async function request(path, options) {
 }
 
 async function requestOnce(path, options) {
+  if (startReady) await startReady;
   let response;
   try {
     response = await fetch(withBase(path), {
       method: options?.method || "GET",
       credentials: "include",
+      redirect: path.startsWith("/auth/") ? "error" : "follow",
       signal: options?.signal,
       cache: options?.cache,
       headers: buildHeaders(options?.headers),
@@ -248,10 +255,15 @@ async function requestOnce(path, options) {
     throw error;
   }
   // A session that ended mid-visit: one sign-in prompt instead of each page's own error (C-11). /auth/me asks on purpose.
-  if (response.status === 401 && !options?.allowAuthErrors && state.me !== null) {
+  if (response.status === 401 && state.me && (!options?.allowAuthErrors || path === "/auth/me")
+      && path !== "/auth/login" && path !== "/auth/owner-check") {
+    const limited = state.me.thisComputer;
     state.me = null;
-    showShellNotice("signedOut");
-    renderNavSession(document, null);
+    showShellNotice(limited ? "linkDone" : "signedOut");
+    if (typeof document !== "undefined") {
+      if (document.body) document.body.dataset.session = "none";
+      renderNavSession(document, null);
+    }
   }
   const text = await response.text();
   let parsed;
@@ -315,11 +327,15 @@ export async function checkOwner(body) {
 
 export async function login(params) {
   if (params?.setupCode) {
-    await request("/auth/first-owner", {
+    const made = await request("/auth/first-owner", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: { username: params.username, password: params.password, code: params.setupCode }
     });
+    if (made.status !== 201 || made.data?.created !== true) {
+      throw new ConsoleApiError("AMC could not confirm account creation.", made.status, "INVALID_RESPONSE");
+    }
+    params.onCreated?.();
   }
   if (params?.pairingCode) {
     await request("/pair/claim", {
@@ -454,6 +470,7 @@ export async function apiNativeRequest(path, options = {}) {
 
 /** A file a read route returns as a download (Content-Disposition), saved by the browser under the name it gives. */
 export async function apiDownload(path) {
+  if (startReady) await startReady;
   const response = await fetch(withBase(path), { credentials: "include", headers: buildHeaders(), cache: "no-store" });
   if (!response.ok) {
     const text = await response.text();

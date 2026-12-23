@@ -37,6 +37,20 @@ function backup(root, values, done) {
   });
 }
 
+/** @returns {void} Draw the matrix supplied by Studio with its four-module quiet zone. */
+export function drawOwnerQr(canvas, qr) {
+  const size = canvas.width = canvas.height = (qr.length + 8) * 6;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "black";
+  qr.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === "1") ctx.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6);
+    }
+  });
+}
+
 export function showOwnerCheck(root, prompt, done, io, recovery = false) {
   const { checkOwner, logout, whoami } = io;
   const setup = prompt.step === "enroll", link = prompt.step === "link";
@@ -64,16 +78,7 @@ export function showOwnerCheck(root, prompt, done, io, recovery = false) {
     <button type="button" class="secondary" id="ownerCancel">Start sign-in again</button>`;
   if (setup) {
     const canvas = fields.querySelector("#ownerQr");
-    const size = canvas.width = canvas.height = (prompt.qr.length + 8) * 6;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "black";
-    prompt.qr.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        if (row[x] === "1") ctx.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6);
-      }
-    });
+    drawOwnerQr(canvas, prompt.qr);
     fields.querySelector("#ownerManualKey").textContent = prompt.manualKey.match(/.{4}/g).join(" ");
   }
   if (link) {

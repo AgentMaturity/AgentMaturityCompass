@@ -27,7 +27,7 @@ In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC
 
 `amc up` prints a private link for chat. It works once for ten minutes. Opening it leaves an existing full sign-in in place. A chat session lasts up to eight hours. A new chat link or restarting Studio ends the previous chat session. Before you create an account you can connect an AI. Only the same session can replace or remove a key it saved. For other saved keys, sign in as an owner.
 
-To keep your work under your name, run `amc account`. Use this separate link within ten minutes. Choose a username and a password of at least 12 characters and select **Create owner and sign in**. Pair your authenticator and save your recovery codes. If interrupted after making the account, run `amc account` again to finish pairing. Keep both links private.
+To keep your work under your name, run `amc account`. Use this separate link within ten minutes. Choose a username and a password of at least 12 characters and select **Go on**. Pair your authenticator and save your recovery codes. If interrupted after making the account, run `amc account` again to finish pairing. Keep both links private.
 
 This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. A named account closes first setup. Regulated workspaces require named sign-in. For manual setup, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Use the pairing instructions below. Ask an existing owner to add other people.
 
@@ -50,7 +50,7 @@ For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or
 
 Have a phone or password manager that can generate time-based codes ready. Your team may require its own sign-in service.
 
-1. On first setup, select **Create owner and sign in** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
+1. On first setup, select **Go on** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
 2. Open your authenticator, add an account and scan the square code on the screen. On the same device, choose **Can’t scan?** and enter the setup key in your authenticator.
 3. Type the six digits shown for AMC. Save your eight recovery codes separately from your password, check the box and open the workspace. Each one links a new phone, or [sets a new password](#forgot-your-password) in a terminal on the computer that keeps this workspace.
 4. Next time, enter a fresh code. Each code works once. If a code just changed, try the new one. After five wrong attempts, wait at least a minute before trying again. Check that your device sets the time automatically.
@@ -103,7 +103,7 @@ These names and controls are for a local workspace. What you can change depends 
 
 - **Home** offers **Try a sample task**, **Build an agent** and **Check my agent** in a new workspace. **Waiting for you** can include requests another person must decide.
 - **Chat** is new and not finished. It opens with **What do you need?** and ideas such as **Plan my week**. It cannot send your words yet. Use **Run a task** to ask an AI today.
-- **Sign in** opens **Sign in to Compass Console**. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
+- **Sign in** opens the **Welcome back.** page. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.
 - **My agent** shows your selected agent. Choose **Run the full score** and read the evidence, coverage and gaps beside the result. Studio hides a score if its seal fails. **All agents** opens Fleet.
@@ -166,4 +166,4 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 
 - Phone/tablet/desktop access is supported.
 - Keep the default local address unless you intend to share Studio on your network.
-- Pairing QR should contain URL only, never admin token.
+- The pairing address contains no admin token. Open it on the other device and enter the pairing code separately.

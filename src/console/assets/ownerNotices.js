@@ -29,6 +29,10 @@ function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
 
 /** What happened, when and how, and what to do about it, in the words for this reader. */
 export function noticeWords(notice, me) {
+  if (notice.kind === "chat-link") return {
+    title: "A chat link was used on this computer", line: time(notice.ts),
+    todo: "If you did not open Chat, check who has access to this computer account."
+  };
   const mine = notice.username === me.username, name = notice.username;
   const title = notice.kind === "new-password" ? `A new password was set for ${mine ? "you" : name}`
     : notice.kind === "new-owner" ? `${name} is an owner now`

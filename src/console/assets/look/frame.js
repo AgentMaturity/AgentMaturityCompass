@@ -22,6 +22,9 @@
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
 
+import { startReady } from "../startCode.js";
+import { startSheet, startView } from "./parts/start.js";
+import { accountNeeded, macApp, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
 import { apiGet, withBase, logout, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
@@ -38,7 +41,7 @@ import { PLACES, workspaceName } from "./places.js";
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
   document.title = `${title} · AMC`;
   const frame = drawFrame(place);
-  startStopBand(frame.main, apiGet, withBase);
+  let watching = false;
   let state = Object.freeze({});
   let me = null;
   let leave;
@@ -60,16 +63,35 @@ export async function start({ page, title, place = page, load = async () => ({})
     try {
       me = await whoami();
       frame.showPerson(me);
+      if (me && !me.thisComputer && !watching) {
+        startStopBand(frame.main, apiGet, withBase);
+        watching = true;
+      }
       if (me) return api.draw(await load(api));
       fill(frame.page, headline);
       showShellNotice("signedOut");
     } catch (error) {
       report(error);
+      if (accountNeeded(error)) {
+        fill(frame.page, html`${headline}<section class="trouble pane"><p>This page needs an account.</p>
+          ${btn("Open " + title, { act: "amc-account", val: "Open " + title, go: true })}</section>`);
+        return;
+      }
       fill(frame.page, signedOut(error) ? headline : html`${headline}${trouble(error)}`);
     }
   };
   listen({ ...acts, ...frameActs(api, frame, begin) }, api);
+  if (startReady && !await linkOpened(frame.page)) return;
   await begin();
+}
+
+async function linkOpened(page) {
+  startSheet(document);
+  fill(page, startView("loading", macApp()));
+  const failed = await startReady;
+  if (!failed) return true;
+  fill(page, startView(failed, macApp()));
+  return false;
 }
 
 /* ---- the bars around the page ---- */
@@ -186,7 +208,11 @@ function listen(acts, api) {
       await acts[control.dataset.act](control.dataset.val, control, api);
     } catch (error) {
       report(error);
-      if (!signedOut(error)) toast(plainErrorText(error), { stay: true });
+      if (accountNeeded(error)) {
+        const button = control.querySelector('button[type="submit"], button:not([type])') ?? control;
+        const action = button.getAttribute("aria-label") || button.textContent.trim() || "Continue";
+        showAccount(action, api.me, error.message);
+      } else if (!signedOut(error)) toast(plainErrorText(error), { stay: true });
     } finally {
       working.delete(control);
       control.removeAttribute("aria-busy");
@@ -223,6 +249,7 @@ function keys(event) {
 }
 
 const frameActs = (api, frame, begin) => ({
+  "amc-account": value => showAccount(value || "Keep my work", api.me),
   "amc-find": () => openFind(),
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),
