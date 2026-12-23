@@ -72,7 +72,8 @@ test("Codex receives the exact signed personal chat on stdin, once per submissio
       JSON.stringify([first, { role: "assistant", text: "A short answer." }, { role: "user", text: "Next" }]),
     ]);
     for (const r of received) {
-      expect(r.keys.sort()).toEqual(["HOME", "LC_ALL", "PATH"]);
+      // macOS itself adds the last name to every program it starts.
+      expect(r.keys.filter((key: string) => key !== "__CF_USER_TEXT_ENCODING").sort()).toEqual(["HOME", "LC_ALL", "PATH"]);
       expect(r.cwd).toEqual([]);
       expect(r.args.join(" ")).not.toContain(start.prompt);
     }

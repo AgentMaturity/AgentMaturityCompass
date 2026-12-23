@@ -16784,6 +16784,1667 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/helpers:
+    get:
+      summary: Check installed programs without starting them
+      security:
+        - amcSessionCookie: &a1 []
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters: []
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - words
+                      - helpers
+                    properties:
+                      words:
+                        type: object
+                        additionalProperties: false
+                        required:
+                          - group
+                          - scope
+                          - payer
+                          - warning
+                          - history
+                          - answer
+                          - signIn
+                        properties:
+                          group:
+                            type: string
+                          scope:
+                            type: string
+                          payer:
+                            type: string
+                          warning:
+                            type: string
+                          history:
+                            type: string
+                          answer:
+                            type: string
+                          signIn:
+                            type: string
+                      helpers:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                            - id
+                            - name
+                            - company
+                            - path
+                            - version
+                            - digest
+                            - enabled
+                            - reason
+                            - signIn
+                            - payment
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            company:
+                              type: string
+                            path:
+                              type: string
+                              nullable: true
+                            version:
+                              type: string
+                              nullable: true
+                            digest:
+                              type: string
+                              nullable: true
+                            enabled:
+                              type: boolean
+                            reason:
+                              type: string
+                              nullable: true
+                            signIn:
+                              type: string
+                              enum:
+                                - unknown
+                                - in
+                                - out
+                            payment:
+                              type: string
+                              enum:
+                                - unknown
+                                - plan
+                                - key
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/helpers/{id}/review:
+    post:
+      summary: Review this copy of the program
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - digest
+              properties:
+                digest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - reviewId
+                      - digest
+                      - expiresTs
+                    properties:
+                      reviewId:
+                        type: string
+                        format: uuid
+                      digest:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      expiresTs:
+                        type: integer
+                        minimum: 0
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/helpers/{id}/status:
+    post:
+      summary: Ask the reviewed program for its sign-in method
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reviewId
+                - digest
+              properties:
+                reviewId:
+                  type: string
+                  format: uuid
+                digest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - signIn
+                      - payment
+                      - next
+                    properties:
+                      signIn:
+                        type: string
+                        enum:
+                          - unknown
+                          - in
+                          - out
+                      payment:
+                        type: string
+                        enum:
+                          - unknown
+                          - plan
+                          - key
+                      next:
+                        type: string
+                        enum:
+                          - open-program
+                          - browser
+                          - ready
+                          - unknown
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/helpers/{id}/login:
+    post:
+      summary: Start sign-in in the reviewed program
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reviewId
+                - digest
+              properties:
+                reviewId:
+                  type: string
+                  format: uuid
+                digest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - signIn
+                      - payment
+                      - next
+                    properties:
+                      signIn:
+                        type: string
+                        enum:
+                          - unknown
+                          - in
+                          - out
+                      payment:
+                        type: string
+                        enum:
+                          - unknown
+                          - plan
+                          - key
+                      next:
+                        type: string
+                        enum:
+                          - open-program
+                          - browser
+                          - ready
+                          - unknown
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats:
+    get:
+      summary: List your helper chats
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters: []
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - tasks
+                    properties:
+                      tasks:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                            - taskId
+                            - helperId
+                            - revision
+                            - state
+                            - updatedAt
+                          properties:
+                            taskId:
+                              type: string
+                              pattern: ^[a-f0-9]{64}$
+                            helperId:
+                              type: string
+                            revision:
+                              type: integer
+                              minimum: 1
+                              maximum: 100
+                            state:
+                              type: string
+                              enum:
+                                - running
+                                - ready
+                                - stopped
+                                - closed
+                            updatedAt:
+                              type: integer
+                              minimum: 0
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+    post:
+      summary: Ask the reviewed program a question
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reviewId
+                - digest
+                - clientRequestId
+                - prompt
+                - helperId
+              properties:
+                reviewId:
+                  type: string
+                  format: uuid
+                digest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                clientRequestId:
+                  type: string
+                  format: uuid
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+                  description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are
+                    rejected.
+                helperId:
+                  type: string
+      responses:
+        "202":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                      - revision
+                      - state
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      revision:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      state:
+                        type: string
+                        enum:
+                          - running
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}:
+    get:
+      summary: Read the signed exchange
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: cursor
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - task
+                      - nextCursor
+                      - events
+                    properties:
+                      task:
+                        type: object
+                        additionalProperties: false
+                        required:
+                          - taskId
+                          - helperId
+                          - revision
+                          - state
+                          - updatedAt
+                          - version
+                        properties:
+                          taskId:
+                            type: string
+                            pattern: ^[a-f0-9]{64}$
+                          helperId:
+                            type: string
+                          revision:
+                            type: integer
+                            minimum: 1
+                            maximum: 100
+                          state:
+                            type: string
+                            enum:
+                              - running
+                              - ready
+                              - stopped
+                              - closed
+                          updatedAt:
+                            type: integer
+                            minimum: 0
+                          version:
+                            type: string
+                      nextCursor:
+                        type: integer
+                        minimum: 0
+                      events:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                            - cursor
+                            - turn
+                            - kind
+                            - text
+                            - recordId
+                          properties:
+                            cursor:
+                              type: integer
+                              minimum: 0
+                            turn:
+                              type: integer
+                              minimum: 1
+                              maximum: 100
+                            kind:
+                              type: string
+                              enum:
+                                - question
+                                - answer
+                                - refusal
+                                - failure
+                            text:
+                              type: string
+                            recordId:
+                              type: string
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}/live:
+    get:
+      summary: Follow a recorded helper answer
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      responses:
+        "200":
+          description: Words after recording, then end. Read history again on end or idle.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}/turn:
+    post:
+      summary: Ask another question
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - clientRequestId
+                - prompt
+                - expectedRevision
+              properties:
+                clientRequestId:
+                  type: string
+                  format: uuid
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+                  description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are
+                    rejected.
+                expectedRevision:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        "202":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                      - revision
+                      - state
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      revision:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      state:
+                        type: string
+                        enum:
+                          - running
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}/stop:
+    post:
+      summary: Stop this answer
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - expectedRevision
+              properties:
+                expectedRevision:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                      - revision
+                      - state
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      revision:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      state:
+                        type: string
+                        enum:
+                          - stopped
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}/resume:
+    post:
+      summary: Resume after review without sending a question
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - expectedRevision
+                - reviewId
+                - digest
+              properties:
+                expectedRevision:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                reviewId:
+                  type: string
+                  format: uuid
+                digest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                      - revision
+                      - state
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      revision:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      state:
+                        type: string
+                        enum:
+                          - ready
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/program-chats/{taskId}/close:
+    post:
+      summary: Close and seal this chat
+      security:
+        - amcSessionCookie: *a1
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      tags:
+        - Studio
+        - Chat
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      description: Direct local accounts only. With multiple active accounts only an owner may use a helper. A
+        review lasts five minutes and covers one action. No automatic retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - expectedRevision
+              properties:
+                expectedRevision:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        "200":
+          description: Personal helper chat. No caching.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                      - revision
+                      - state
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      revision:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      state:
+                        type: string
+                        enum:
+                          - closed
+        "400":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Check the request, account, reviewed program and saved chat before continuing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   # END GENERATED NATIVE TASK PATHS
   # BEGIN GENERATED A4 PATHS
   /v1/a4/connections/channels:
