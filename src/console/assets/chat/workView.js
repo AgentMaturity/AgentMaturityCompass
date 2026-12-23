@@ -7,13 +7,15 @@ export function steps(list, finished = false) {
     <details><summary><bdi>${stepLine(step)}</bdi></summary><p>${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code>${step.id}</code>`}
       ${step.output && html`<pre tabindex="0">${step.output}</pre>`}</details></li>`)}</ol>`;
-  return finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines;
+  const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
+  return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
+    ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 
 export function plans(task) {
   if (!task?.plans?.length || task.history?.status !== "authenticated") return "";
   return html`<details class="c-plan c-work"><summary>${planLine(task.plans[0].text)}</summary>
-    <p>This is a plan. Each action still needs permission.</p>
+    <p>This is a plan. AMC checks the rules before each step.</p>
     ${task.plans.map(p => html`<pre tabindex="0">${p.text}</pre><p class="pro">${p.kind} · ${p.revision} · ${p.recordSha256}</p>`)}
   </details>`;
 }

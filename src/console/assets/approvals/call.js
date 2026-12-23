@@ -68,7 +68,9 @@ export function callFacts(s) {
   const canWithdraw = me.roles.includes("OWNER") || r.initiator === me.userId ||
     r.initiator?.endsWith(":" + me.userId) || (q?.askedBy?.you && r.initiator?.startsWith("sha256-16:"));
   const missing = incomplete(call, s.copy, r, binding);
-  const note = admin(me) ? "Sign in as a person to say yes." : mine ? "You started this work. Someone else must say yes."
+  const starter = r.requireDistinctUsers === false && q?.you === "decide"
+    && Array.isArray(q.canDecide) && q.canDecide.includes(me.username);
+  const note = admin(me) ? "Sign in as a person to say yes." : mine && !starter ? "You started this work. Someone else must say yes."
     : q?.you === "decided" ? "You already answered. Another reviewer needs to decide."
     : q?.you !== "decide" ? "Someone else must say yes." : missing;
   const no = !hold && !link;

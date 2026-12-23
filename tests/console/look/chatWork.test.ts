@@ -89,7 +89,8 @@ test("only a shortfall offers owners two ways out and neither link decides the r
   expect(owner).toContain("Invite someone");
   expect(owner).toContain('href="./house-rules#:~:text=');
   expect(owner).toContain("Let one yes be enough here");
-  expect(owner).toContain("Then your own yes is enough for this kind of action.");
+  expect(owner).toContain("Your yes counts here.");
+  expect(owner).toContain("The AI may need to ask again.");
   expect(owner).not.toContain('data-act="decide"');
   expect(show(undefined, ["OWNER"], "Too few people here may say yes, so it cannot run yet. Invite someone."))
     .toContain("Let one yes be enough here");
@@ -317,4 +318,34 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     await page.getByText("Example record").waitFor();
     expect(writes).toEqual([]);
   }));
+});
+
+test("an eligible starter can review the bound small change while distinct or unavailable starters cannot", () => {
+  const { p, screen } = request();
+  const q = { ...screen.q, askedBy: { you: true, username: screen.me.username }, canDecide: [screen.me.username] };
+  const record = { ...screen.record, request: { ...screen.record.request, initiator: screen.me.userId, requireDistinctUsers: false } };
+  const read = { ...screen, q, record };
+  const task = { agentId: "default", taskId: "t", revision: 1, approvals: [p] };
+  const show = (s: object) => String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: s } } }));
+  expect(show(read)).toContain("Yes, once");
+  expect(show(read)).toContain(screen.me.username + " can decide.");
+  expect(show({ ...read, q: { ...q, canDecide: ["someone else"] } })).not.toContain("Yes, once");
+  expect(show({ ...read, record: { ...record, request: { ...record.request, requireDistinctUsers: true } } })).not.toContain("Yes, once");
+  const high = request(2);
+  const highTask = { ...task, approvals: [high.p] };
+  const solo = { ...high.screen, q: { ...high.screen.q, askedBy: q.askedBy, you: "only_no", canDecide: [] },
+    record: { ...high.screen.record, request: { ...high.screen.record.request, requireDistinctUsers: true } } };
+  const soloView = String(requests({ task: highTask, stale: false, decisions: { [solo.id]: { ...highTask, id: solo.id, screen: solo } } }));
+  expect(soloView).toContain("Two other people must say yes, so invite someone or change the number in House rules.");
+  expect(soloView).not.toContain("Your yes counts");
+  expect(permission(read, { ...p, actionClass: "WRITE_HIGH" }, "default").reason).toContain("changed");
+});
+
+test("current eligibility wins over an old shortage and a stale file is visible outside the folded result", () => {
+  const stale = "Too few people here may say yes, so it cannot run yet. Invite someone.";
+  const enough = shownRequest("apply_patch", ["Delete: x"], { required: 2, available: 2, sentence: stale });
+  expect(enough).not.toMatch(/Invite someone|Too few/);
+  expect(enough).toMatch(/two people can decide/i);
+  const result = String(steps([{ id: "one", text: "apply_patch", status: "failed", output: "The file changed. Ask again." }], true));
+  expect(result).toMatch(/role="status">The file changed. Ask again\.<\/p>/);
 });

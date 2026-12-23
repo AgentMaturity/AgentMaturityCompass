@@ -3,7 +3,7 @@
 import { decisionActs, message } from "../approvals/actions.js";
 import { callPaper } from "../approvals/call.js";
 import { choices, factsFor } from "../approvals/decision.js";
-import { changed, digest, outcome, when } from "../approvals/facts.js";
+import { changed, digest, outcome, reviewers, when } from "../approvals/facts.js";
 import { loadScreen } from "../approvals/page.js";
 import { html } from "../look/html.js";
 import { workspaceName } from "../look/places.js";
@@ -15,8 +15,8 @@ export function permission(s, pointer, agent) {
   const r = s?.record, request = r?.request;
   if (!request || request.agentId !== agent || request.approvalRequestId !== pointer.approvalRequestId
     || !digest(pointer.requestDigestSha256) || r.requestDigestSha256 !== pointer.requestDigestSha256
-    || request.toolName !== pointer.toolName || request.expiresTs !== pointer.expiresTs
-    || r.quorum?.required !== pointer.required) return { reason: changed };
+    || request.toolName !== pointer.toolName || request.actionClass !== pointer.actionClass || request.expiresTs !== pointer.expiresTs
+    || r.quorum?.required !== pointer.required || request.requiredApprovals !== pointer.required) return { reason: changed };
   const facts = factsFor(s);
   const multi = facts.required > 1;
   const needs = facts.signed || request.esignRequirement?.decisions?.includes("DENY");
@@ -44,27 +44,34 @@ const deadline = (p, stop) => Number.isFinite(stop) && stop < p.expiresTs ? stop
 function waiting(p, stop, now) {
   const end = deadline(p, stop);
   const roles = p.rolesAllowed?.map(role => role.toLowerCase()).join(" or ");
-  return html`<p>${p.received} of ${p.required} ${p.required === 1 ? "approval" : "approvals"}${roles && " · " + roles}
+  const rule = Object.hasOwn(actions, p.actionClass) && actions[p.actionClass];
+  return html`<p>${rule && rule + " · "}${p.received} of ${p.required} ${p.required === 1 ? "approval" : "approvals"}${roles && " · " + roles}
     · ${end < p.expiresTs ? "Chat stops and withdraws the request at" : "Until"} ${when(end, now)}</p>`;
 }
 
 function afterYes({ record: r, q, me }, facts, ended) {
-  const sentence = outcome({ sentence: r.sentence || q?.sentence, afterYes: r.afterYes || q?.afterYes });
-  const count = Array.isArray(q?.canDecide) ? q.canDecide.length : q?.canDecide;
-  const explained = sentence.includes("Too few people here may say yes");
-  const short = explained ||
-    (r.request.requireDistinctUsers !== false && Number.isInteger(count) && count >= 0 && count < facts.required - facts.received);
-  if (!short || ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${sentence}</p>`;
+  const available = q?.canDecide, count = Array.isArray(available) ? available.length : available;
+  const known = Number.isInteger(count) && count >= 0;
+  const outcomeText = outcome({ sentence: r.sentence || q?.sentence, afterYes: r.afterYes || q?.afterYes });
+  const sentence = r.status === "PENDING" && r.afterYes === "runs" ? outcomeText.replace("It runs when ", "It can run when ") : outcomeText;
+  if (ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${sentence}</p>`;
+  const needed = r.request.requireDistinctUsers === false ? 1 : facts.required - facts.received;
+  const short = known ? count < needed : sentence.includes("Too few people here may say yes");
+  const people = known && html`<p>${count === 0 ? "No one here can decide." : reviewers(q)}</p>`;
+  const note = sentence.replace("Too few people here may say yes, so it cannot run yet. Invite someone.", "").trim();
+  const context = html`${people}${note && html`<p>${note}</p>`}`;
+  if (!short) return context;
   const rule = Object.hasOwn(actions, r.request.actionClass) && actions[r.request.actionClass];
   const change = rule && facts.required > 1;
-  return html`<p>${sentence.replace(" Invite someone.", "")}</p>
-    ${!owner(me) ? html`<p>Ask an owner to invite someone or review the approval rule.</p>` : html`
-      ${!explained && html`<p>There are too few people to approve this.</p>`}
-      <div class="actions"><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a>
+  const other = q.askedBy?.you && r.request.requireDistinctUsers && facts.required === 2 && !facts.received;
+  const why = other ? "Two other people must say yes" : "Too few people here can say yes";
+  if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
+  return html`${context}<p>${why}${change ? ", so invite someone or change the number in House rules." : ". Invite someone who can approve this."}</p>
+    <div class="actions"><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a>
       ${change && html`<a class="btn" href="./house-rules#:~:text=${encodeURIComponent(rule)}"
         target="_blank" rel="noopener">Let one yes be enough here</a>`}</div>
-      ${change && html`<p>In House rules, open “${rule}” under “Who must say yes”. Set the number to one and review the change before saving.
-        ${facts.yes ? "Then your own yes is enough for this kind of action." : "Then one eligible person can approve this kind of action."}</p>`}`}`;
+    ${change && html`<p>Under “Who must say yes”, open “${rule}” and review the change before saving.
+      ${facts.yes && "Your yes counts here."} The AI may need to ask again.</p>`}`;
 }
 
 function card(task, p, slot) {
@@ -75,7 +82,7 @@ function card(task, p, slot) {
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call)}</strong>
-    ${waiting(p, task.runtimeStopsAt, now)}
+    ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts)}
       ${facts.requirement && html`<p>${facts.requirement}</p>`}
       ${afterYes(s, facts, ended)}`}
