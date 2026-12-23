@@ -41,6 +41,8 @@ import { prepareCheckpointWriteDirectory, recordCheckpointFailure, SignedControl
 import { controlCheckpointDir } from "../lifecycle/signedControlJournalRecords.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import type { ActionClass } from "../types.js";
+import { isActionClass } from "../governor/actionCatalog.js";
+import { normalizeAgentId } from "../fleet/paths.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -184,7 +186,8 @@ export function killSwitchStatus(workspace: string, endedLimit?: number): KillSw
   const active = [...kills.values()].filter(kill => {
     const release = byKill.get(kill.incidentId === null ? kill.killId : `${kill.killId}\0${kill.incidentId}`);
     if (!release) return true;
-    if (endedLimit !== undefined) {
+    // Anybody who can write the folder can write an unsigned stop: its name and words are no history.
+    if (endedLimit !== undefined && kill.signature !== UNSIGNED) {
       const { killId, scope, mode, reason, issuedBy, issuedTs } = kill;
       const { incidentId, releasedBy, releasedTs } = release;
       ended.push({ killId, scope, mode, reason, issuedBy, issuedTs, incidentId, releasedBy, releasedTs,
@@ -197,12 +200,18 @@ export function killSwitchStatus(workspace: string, endedLimit?: number): KillSw
   return { active: active.length > 0 || unverifiable.length > 0, kills: active, unverifiable, ...history };
 }
 
+/** One agent can reach a boundary under more than one spelling ("Night Report", "night-report"): a stop holds every one. */
+function sameAgent(one: string, other: string): boolean {
+  if (one === other) return true;
+  try { return normalizeAgentId(one) === normalizeAgentId(other); } catch { return false; }
+}
+
 function scopeMatches(kill: KillSwitchRecord, boundary: KillBoundary): boolean {
   switch (kill.scope.kind) {
     case "workspace": return true;
-    case "agent": return kill.scope.id === boundary.agentId;
+    case "agent": return sameAgent(kill.scope.id, boundary.agentId);
     case "tool_class": return boundary.kind === "tool" && kill.scope.id === boundary.actionClass;
-    case "provider": return boundary.kind === "model" && kill.scope.id === boundary.providerId;
+    case "provider": return boundary.kind === "model" && kill.scope.id.toLowerCase() === boundary.providerId?.toLowerCase();
   }
 }
 
@@ -289,7 +298,7 @@ export function killSwitchFrozenClasses(workspace: string, agentId: string, allC
   try { status = killSwitchStatus(workspace); } catch { return { ids: ["kill-switch:unreadable"], classes: [...allClasses] }; }
   if (!status.active) return { ids: [], classes: [] };
   if (status.unverifiable.length > 0) return { ids: ["kill-switch:unverifiable"], classes: [...allClasses] };
-  const hits = status.kills.filter((kill) => kill.scope.kind === "workspace" || (kill.scope.kind === "agent" && kill.scope.id === agentId)
+  const hits = status.kills.filter((kill) => kill.scope.kind === "workspace" || (kill.scope.kind === "agent" && sameAgent(kill.scope.id, agentId))
     || kill.scope.kind === "tool_class");
   const classes = hits.flatMap((kill) => kill.scope.kind === "tool_class" ? [kill.scope.id as ActionClass]
     : allClasses.filter((c) => kill.mode === "stop_all" || c !== "READ_ONLY"));
@@ -379,6 +388,14 @@ export interface ActivateKillSwitchInput {
   now?: () => number;
 }
 
+/** A stop whose scope no action can ever match would be signed and shown as a stop, and stop nothing. */
+function assertStopsSomething({ kind, id }: KillSwitchRecord["scope"], mode: KillSwitchRecord["mode"]): void {
+  if (kind === "tool_class" && !isActionClass(id))
+    throw new KillRefusal("KILL_INVALID", "AMC does not know this kind of action. Choose one from the list.");
+  if (kind === "tool_class" && id === "READ_ONLY" && mode === "stop_new_effects")
+    throw new KillRefusal("KILL_INVALID", "This stop would hold changes only, and reading changes nothing. Stop everything of this kind instead.");
+}
+
 /**
  * Signs and stores a kill, then records it in the ledger (which opens its incident through the detectors). Under
  * AMC_NO_SIGN=1 the kill is stored unsigned and recorded as a plain unsigned row in the unsigned store.
@@ -388,6 +405,7 @@ export async function activateKillSwitch(input: ActivateKillSwitchInput): Promis
   if (!SCOPES.includes(input.scope.kind) || !ID.test(input.scope.id)) throw new Error("kill switch refused: scope must be workspace, agent, tool_class or provider with a plain id");
   if (!MODES.includes(input.mode)) throw new Error("kill switch refused: mode must be stop_new_effects or stop_all");
   if (!input.reason.trim()) throw new Error("kill switch refused: a reason is required");
+  assertStopsSomething(input.scope, input.mode);
   if (input.incidentId !== null && !ID.test(input.incidentId)) throw new Error("kill switch refused: incidentId is not a plain id");
   const unsigned: Omit<KillSwitchRecord, "signature"> = {
     v: 1, killId: `kill_${randomUUID().replace(/-/g, "")}`, scope: { ...input.scope }, mode: input.mode, reason: input.reason,

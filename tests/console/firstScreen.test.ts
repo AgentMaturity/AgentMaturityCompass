@@ -96,6 +96,7 @@ describe("status strip and session line", () => {
     const requests: string[] = [];
     const context = vm.createContext({
       bannerEl,
+      stopLine: "",
       apiGet: async () => { throw new Error("status request interrupted"); },
       navigationPending: () => action !== "stayed",
       waitForPage: async () => action !== "left",
@@ -115,7 +116,7 @@ describe("status strip and session line", () => {
 
   test("one plain line first; the nine fields and their help sit under Details; kill switch and freeze stay outside", () => {
     const banner = fnBody("async function refreshUnifiedBanner(assessment)");
-    const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `${killLine}${freezeLine}"));
+    const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `<div id=\"stopLine\">${stopLine}</div>"));
     expect(write.indexOf("plainStatusLine(")).toBeLessThan(write.indexOf('<details class="uc-details">'));
     expect(write.indexOf('<details class="uc-details">')).toBeLessThan(write.indexOf("<strong>Unified Clarity</strong>"));
     expect(write.indexOf("${bannerHelpHtml()}")).toBeLessThan(write.indexOf("</details>"));

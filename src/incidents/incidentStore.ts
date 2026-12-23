@@ -439,15 +439,15 @@ function getLatestIncidentStates(db: Database.Database, incidentIds: string[]): 
   if (incidentIds.length === 0) {
     return new Map();
   }
-  const placeholders = incidentIds.map(() => "?").join(", ");
+  // One list as JSON: SQLite takes at most 32,766 single values, and a list over all agents can be longer.
   const rows = db
     .prepare(
       `SELECT incident_id, to_state, ts
        FROM incident_transitions
-       WHERE incident_id IN (${placeholders})
+       WHERE incident_id IN (SELECT value FROM json_each(?))
        ORDER BY incident_id ASC, ts DESC, rowid DESC`
     )
-    .all(...incidentIds) as Array<{
+    .all(JSON.stringify(incidentIds)) as Array<{
     incident_id: string;
     to_state: IncidentState;
     ts: number;

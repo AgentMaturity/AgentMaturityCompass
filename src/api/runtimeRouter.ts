@@ -331,6 +331,7 @@ export async function handleKillSwitchRoute(
   } catch (error) {
     if (error instanceof KillRefusal) {
       const message = error.code === "KILL_NOT_ACTIVE" ? "This stop is no longer active. Check the list again."
+        : error.code === "KILL_INVALID" ? error.message
         : error.code === "KILL_REPORT_MISMATCH" ? "Choose the report for this stop."
         : "AMC cannot sign a release. Open a workspace with signing enabled.";
       apiError(res, 400, message, error.code);

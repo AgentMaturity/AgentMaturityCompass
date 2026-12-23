@@ -12,10 +12,10 @@ const when = ts => {
 const notice = (what, person, ts, reason) => `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
 
 export function stopText(status) {
-  if (!Array.isArray(status?.kills) || status.unverifiable !== 0) return unknown;
-  if (status.active === false && !status.kills.length) return "";
-  if (status.active !== true || !status.kills.length) return unknown;
-  return status.kills.map(kill => {
+  if (!Array.isArray(status?.kills)) return unknown;
+  if (status.active === false && status.unverifiable === 0 && !status.kills.length) return "";
+  // A record that AMC cannot read never hides the stops it can read.
+  const said = status.kills.map(kill => {
     if (!kill?.signature || kill.signature === "unsigned" || !kill.scope?.id || !kill.issuedBy ||
         !Number.isFinite(kill.issuedTs) || typeof kill.reason !== "string" ||
         !["stop_all", "stop_new_effects"].includes(kill.mode)) return unknown;
@@ -25,20 +25,26 @@ export function stopText(status) {
       workspace: all ? "Everything that AMC controls is stopped" : "Everything that changes something is stopped",
       agent: all ? `Agent ${id} is stopped` : `Everything that ${id} changes is stopped`,
       tool_class: `Every action of the kind ${id} is stopped`,
-      provider: all ? `Questions to ${id} are stopped` : `Changes that ${id} asks for are stopped`
+      provider: all ? `Questions to ${id} are stopped` : `A stop for ${id} is set, but questions to it still go out`
     }[kind];
     return typeof what === "string" ? notice(what, kill.issuedBy, kill.issuedTs, kill.reason) : unknown;
-  }).join(" ");
+  });
+  if (status.active !== true || status.unverifiable !== 0 || !said.length) said.push(unknown);
+  return [...new Set(said)].join(" ");
 }
 
 export function freezeText(status) {
-  if (!Array.isArray(status?.incidents) || !Array.isArray(status.incidentIds) ||
-      status.incidentIds.some(id => ["integrity", "kill-switch:unreadable", "kill-switch:unverifiable"].includes(id))) return unknownAgent;
-  return status.incidents.map(row => notice(`Agent ${status.agentId} is stopped`, row.frozenBy, row.createdTs, row.reason)).join(" ");
+  if (!Array.isArray(status?.incidents) || !Array.isArray(status.incidentIds)) return unknownAgent;
+  // Reading stays allowed. A person stops every change, a rule only the kinds of change it names.
+  const said = status.incidents.map(row => notice(`${row.frozenBy ? "Everything that" : "Some of what"} ${status.agentId} changes is stopped`,
+    row.frozenBy, row.createdTs, row.reason));
+  if (status.incidentIds.some(id => ["integrity", "kill-switch:unreadable", "kill-switch:unverifiable"].includes(id))) said.push(unknownAgent);
+  return said.join(" ");
 }
 
 const changes = ["KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "FREEZE_APPLIED", "FREEZE_LIFTED", "INCIDENT_CREATED", "INCIDENT_UPDATED"];
 
+/** `url` is the address of the event stream, or a function that takes the handler where the page has a stream already. */
 export function observeStops(read, url, draw, agentId) {
   let current, stream;
   const check = async () => {
@@ -59,8 +65,11 @@ export function observeStops(read, url, draw, agentId) {
     } finally { clearTimeout(timeout); }
   };
   try {
-    stream = new EventSource(url, { withCredentials: true });
-    for (const name of changes) stream.addEventListener(name, check);
+    if (typeof url === "function") url(event => { if (current && changes.includes(event.type)) void check(); });
+    else {
+      stream = new EventSource(url, { withCredentials: true });
+      for (const name of changes) stream.addEventListener(name, check);
+    }
   } catch { /* Polling still works without an event stream. */ }
   void check();
   const timer = setInterval(check, 30_000);

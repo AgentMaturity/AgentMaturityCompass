@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
-import { activeFreezeStatus, assertPersonLifts, liftFreeze, liftFreezeAsync, liftFreezeForAuthority } from "./freezeEngine.js";
+import { activeFreezeStatus, assertPersonLifts, liftFreeze } from "./freezeEngine.js";
 import { dispatchAlert } from "./alerts.js";
 import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError,
   driftNotEvaluatedAlert, type DriftCheckResult } from "./driftDetector.js";
@@ -119,12 +119,9 @@ export async function driftReportCliAsync(input: Parameters<typeof driftReportCl
     return { markdown, outFile: writeDriftCheckReport({ workspace: params.workspace, agentId, outFile: params.outFile, result }) };
   } catch (error) { throw driftPostPublicationError(params.workspace, result, "report-output", error); }
 }
-export async function freezeLiftCliAsync(params: Parameters<typeof freezeLiftCli>[0]): Promise<{ liftPath: string }> {
+export async function freezeLiftCliAsync(params: Parameters<typeof freezeLiftCli>[0]): Promise<{ liftPath: string; liftedIds: string[] }> {
   assertPersonLifts(params.workspace);
-  return liftFreezeAsync({ ...params });
-}
-/** Internal trusted router handoff, not a root SDK actor option. */
-export async function freezeLiftCliForAuthority(params: Parameters<typeof freezeLiftCli>[0], beforePublish: () => void): Promise<{ liftPath: string }> {
-  return liftFreezeForAuthority({ ...params }, beforePublish);
+  const { liftAgentStops } = await import("../fleet/fleetActions.js");
+  return liftAgentStops({ ...params, via: "cli" }, () => {});
 }
 export { driftNotEvaluated } from "./driftDetector.js";

@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { reasonHint, stopReason } from './stopInput.js';
 import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { answerFreezeLiftError, answerFreezeUnavailable, liftAgentStops } from './driftRouter.js';
+import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
 
 export async function handleFleetRoute(
@@ -325,7 +325,7 @@ export async function handleFleetRoute(
         apiError(res, 400, 'Required: agentId, incidentId, reason'); return true;
       }
       if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
-      const { liftedIds } = await liftAgentStops(workspace, body, res, revalidateAuthority, principal);
+      const { liftedIds } = await liftStopsForRoute(workspace, body, res, revalidateAuthority, principal);
       apiSuccess(res, { lifted: true, agentId: body.agentId, liftedIds });
     } catch (err) {
       answerFreezeLiftError(res, err, revalidateAuthority !== undefined);

@@ -287,10 +287,12 @@ function activeIncidents(workspace: string, resolved: string) {
   return { active, integrityProblems: problems };
 }
 
+export const MANUAL_FREEZE_RULE_ID = "manual-freeze";
+
 /** Only group a person's stops. A rule still needs its own explicit lift. */
 export function freezeLiftTargets(workspace: string, agentId: string, incidentId: string): string[] {
   const { active } = activeIncidents(workspace, resolveAgentId(workspace, agentId));
-  const manual = active.filter(row => row.ruleId === "manual-freeze").map(row => row.incidentId);
+  const manual = active.filter(row => row.ruleId === MANUAL_FREEZE_RULE_ID).map(row => row.incidentId);
   return manual.includes(incidentId) ? [incidentId, ...manual.filter(id => id !== incidentId)] : [incidentId];
 }
 
@@ -322,7 +324,13 @@ export function activeFreezeStatus(workspace: string, agentId?: string): {
   };
 }
 
-interface LiftFreezeParams { workspace: string; agentId?: string; incidentId: string; reason: string; liftedBy?: string }
+/** Where a person lifts, the first lift stays as it was signed: a second one would replace that person's name and words. */
+export class FreezeNotActive extends Error {
+  readonly code = "FREEZE_NOT_ACTIVE" as const;
+  constructor() { super("This stop has already ended. Check the agent again."); }
+}
+interface LiftFreezeParams { workspace: string; agentId?: string; incidentId: string; reason: string; liftedBy?: string;
+  /** Refuse a stop that has already ended. The library calls leave this out and keep their repeatable lift. */ once?: boolean }
 
 function prepareLift(input: LiftFreezeParams) {
   const params = { ...input }, agentId = resolveAgentId(params.workspace, params.agentId);
@@ -332,6 +340,7 @@ function prepareLift(input: LiftFreezeParams) {
   const incident = incidentSchema.parse(JSON.parse(sourceBytes.toString("utf8")));
   if (incident.incidentId !== params.incidentId || incident.agentId !== agentId || !verifyIncidentSignature(params.workspace, incident))
     throw new Error(`Incident signature invalid: ${params.incidentId}`);
+  if (params.once && isLifted(params.workspace, agentId, incident.incidentId)) throw new FreezeNotActive();
   const payload = { v: 1, incidentId: incident.incidentId, agentId, liftedTs: Date.now(),
     reason: params.liftedBy ? `Lifted by ${params.liftedBy}: ${params.reason}` : params.reason,
     ...(params.liftedBy ? { liftedBy: params.liftedBy } : {}) };

@@ -58,7 +58,7 @@ export function runtimeOperations(): Paths {
         data: object({ killId: id, mode: text, reason, incidentId: { anyOf: [id, { type: "null" }] } }, ["killId", "mode", "reason"]),
         body: object({ scope: object({ kind: { enum: ["workspace", "agent", "tool_class", "provider"] }, id }, ["kind", "id"]),
           mode: { enum: ["stop_new_effects", "stop_all"] }, reason, incidentId: id }, ["mode", "reason"]),
-        responses: { "400": { description: "Check the scope, mode, reason and incident ID." } } },
+        responses: { "400": { description: "KILL_REASON_REQUIRED or KILL_INVALID. A stop is refused when no action could ever match its scope." } } },
       { method: "POST", path: "/runtime/kill-switch/release", summary: "Release an active stop against its incident",
         sessionOnly: true, status: 201, description: "Sign in as an owner. Use the incident linked to the stop if one was recorded. Releasing an agent stop_all does not resume a suspended agent. Check its lifecycle before starting more work.",
         data: object({ killId: id, ...release, reason, release: { const: true } }, ["killId", "incidentId", "release"]),
@@ -78,7 +78,8 @@ export function runtimeOperations(): Paths {
       ...["fleet", "drift"].map(area => ({ method: "POST" as const, path: "/" + area + "/freeze/lift", sessionOnly: true,
         summary: "Lift an agent's manual stops or a specific rule stop",
         body: object({ ...agent, incidentId: id, reason }, ["agentId", "incidentId", "reason"]),
-        data: object({ lifted: flag, liftedIds: stringList }), responses: notFound })),
+        data: object({ lifted: flag, liftedIds: stringList }),
+        responses: { ...notFound, "409": { description: "FREEZE_NOT_ACTIVE" }, "503": { description: "FREEZE_LIFT_INCOMPLETE. Some stops ended. Read the status again." } } })),
       { method: "GET", path: "/governor/outcomes", summary: "Inspect action policy outcomes for an agent", query: agent }
     ]),
     ...protectedEndpoints("Run history", [

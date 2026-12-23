@@ -16134,6 +16134,7 @@ freeze
       reason: opts.reason
     });
     console.log(chalk.green(`Freeze lifted: ${out.liftPath}`));
+    if (out.liftedIds.length > 1) console.log(`Every stop of this agent made by a person ended with it (${out.liftedIds.length}).`);
   });
 
 const alerts = program.command("alerts").description("Signed drift alert configuration and dispatch");

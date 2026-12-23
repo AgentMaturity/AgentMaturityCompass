@@ -280,7 +280,9 @@ test.each(["fleet", "drift"] as const)("actual %s lift route preserves legacy fa
   const f = freezeFixture(), incident = freeze.createFreezeIncident(f.params()), spy = vi.spyOn(f.provider, "sign"), handler = route === "fleet" ? handleFleetRoute : handleDriftRoute;
   const path = `/api/v1/${route}/freeze/lift`, body = { agentId: "default", incidentId: incident.incidentId, reason: "owned route clear", revalidateAuthority: true, roles: ["OWNER"] };
   expect((await routed(handler, f.workspace, path, body)).status).toBe(200); expect(spy).not.toHaveBeenCalled();
-  expect((await routed(handler, f.workspace, path, body, () => true)).status).toBe(200); expect(spy).toHaveBeenCalledTimes(1);
+  expect((await routed(handler, f.workspace, path, body, () => true)).status).toBe(409); expect(spy).not.toHaveBeenCalled();
+  const next = freeze.createFreezeIncident(f.params());
+  expect((await routed(handler, f.workspace, path, { ...body, incidentId: next.incidentId }, () => true)).status).toBe(200); expect(spy).toHaveBeenCalledTimes(1);
   spy.mockClear(); const before = readFileSync(f.liftPath(incident.incidentId)); expect((await routed(handler, f.workspace, path, body, () => false)).status).toBe(403);
   expect(spy).not.toHaveBeenCalled(); expect(readFileSync(f.liftPath(incident.incidentId))).toEqual(before);
 });

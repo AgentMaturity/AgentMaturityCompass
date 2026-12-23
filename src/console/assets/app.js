@@ -1,4 +1,4 @@
-import { freezeText, stopText } from "./look/stops.js";
+import { observeStops } from "./look/stops.js";
 import { driftResult } from "./driftView.js";
 import { showDriftSetup } from "./driftSetup.js";
 import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } from "./experimentComparison.js";
@@ -1196,6 +1196,28 @@ function plainStatusLine({ readOnly, notaryBroken, transparencyOk, hasResult, la
 
 const readAgentStop = agentId => apiGet("/api/v1/fleet/freeze/status?agentId=" + encodeURIComponent(agentId)).then(result => result.data).catch(() => null);
 const freezeCount = status => !status?.incidents || status.incidentIds?.includes("integrity") ? "Unknown" : status.incidents.length;
+// The stops have reads of their own. Every paint of the banner starts with their newest answer, so no other read can hide it,
+// hold it back or put an older one over it.
+let stopLine = "";
+let stopAgent = "";
+let leaveStops = null;
+function watchStops(agentId) {
+  if (!bannerEl || stopAgent === agentId) return;
+  stopAgent = agentId;
+  leaveStops?.();
+  leaveStops = observeStops(apiGet, handler => subscribeOrgSse(handler, "stops"), async text => {
+    stopLine = text ? `<div class="danger" role="status">${htmlEscape(text)}</div>` : "";
+    // A read that the browser cancels on the way to another page is no answer.
+    if (navigationPending() && !await waitForPage()) return;
+    const place = bannerEl.querySelector("#stopLine");
+    if (place) {
+      if (place.textContent !== text) place.innerHTML = stopLine;
+    } else if (stopLine) {
+      bannerEl.innerHTML = `<div id="stopLine">${stopLine}</div>`;
+      bannerEl.hidden = false;
+    }
+  }, agentId);
+}
 async function refreshUnifiedBanner(assessment) {
   if (!bannerEl) {
     return;
@@ -1203,7 +1225,7 @@ async function refreshUnifiedBanner(assessment) {
   try {
     const status = await apiGet("/status");
     const transparency = await apiGet("/transparency/verify");
-    const agentId = assessment?.agentId ?? currentAgent();
+    const agentId = assessment?.agentId ?? (stopAgent || currentAgent());
     let integrity = null;
     let trustLabel = "N/A";
     let evidenceStatus = "NO RUN";
@@ -1229,17 +1251,11 @@ async function refreshUnifiedBanner(assessment) {
         claimEligible = false;
       }
     }
-    const [freeze, killEnvelope] = await Promise.all([assessment?.freeze ?? readAgentStop(agentId),
-      apiGet("/api/v1/runtime/kill-switch").catch(() => null)]);
-    const freezes = freezeCount(freeze);
-    const kill = stopText(killEnvelope?.data);
-    const killLine = kill ? `<div class="danger">${htmlEscape(kill)}</div>` : "";
+    const freezes = freezeCount(assessment?.freeze ?? await readAgentStop(agentId));
     const trustMode = status?.trust?.mode || "UNKNOWN";
     const trustOk = status?.trust?.ok === true;
-    // A freeze is a safety state like the kill switch: it stays in sight, outside Details.
-    const text = freezeText(freeze);
-    const freezeLine = text ? `<div class="danger">${htmlEscape(text)}</div>` : "";
-    bannerEl.innerHTML = `${killLine}${freezeLine}
+    // A stop is a safety state: it stays in sight, outside Details.
+    bannerEl.innerHTML = `<div id="stopLine">${stopLine}</div>
       ${plainStatusLine({ readOnly: status.readOnlyMode, notaryBroken: trustMode === "NOTARY" && !trustOk, transparencyOk: transparency.ok, hasResult: evidenceStatus !== "NO RUN",
         latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null, assessmentHeld, noLevel: confirmed?.level === null })}
       <details class="uc-details">
@@ -1266,7 +1282,7 @@ async function refreshUnifiedBanner(assessment) {
       // WebKit cancels the status read during navigation. Only fall back on a page that stays open.
       if (navigationPending() && !await waitForPage()) return;
       const snapshot = await fetch(withConsolePath("/snapshot")).then((res) => res.json());
-      bannerEl.innerHTML = `
+      bannerEl.innerHTML = `<div id="stopLine">${stopLine}</div>
         <strong>Unified Clarity (Offline Snapshot)</strong>
         <div class="row wrap">
           <span><strong>Studio:</strong> ${snapshot?.studio?.running ? "RUNNING" : "STOPPED"}</span>
@@ -1275,7 +1291,7 @@ async function refreshUnifiedBanner(assessment) {
       `;
       bannerEl.hidden = false;
     } catch {
-      bannerEl.innerHTML = `<strong>Unified Clarity</strong> <span class="muted">Unavailable.</span>`;
+      bannerEl.innerHTML = `<div id="stopLine">${stopLine}</div><strong>Unified Clarity</strong> <span class="muted">Unavailable.</span>`;
       bannerEl.hidden = false;
     }
   }
@@ -1412,6 +1428,7 @@ async function renderHome() {
   const agentsResp = await apiGet("/agents");
   // A linked Studio agent selection takes precedence over the host's CLI default.
   const agentId = qs("agent") || status.studio?.currentAgent || "default";
+  watchStops(agentId);
   const onboarding = await apiGet(`/onboarding/status?agentId=${encodeURIComponent(agentId)}`)
     .catch(() => ({ state: null, activation: null }));
   const benchmarkStats = await apiGet("/benchmarks/stats").catch(() => ({ count: 0, groups: [], scatter: [] }));
@@ -4017,9 +4034,12 @@ async function renderPage() {
   } else if (getAdminToken()) {
     setStatus("Using admin token session.");
   }
-  if (bannerEl && page !== "native-tasks") subscribeOrgSse(event => {
-    if (["KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "FREEZE_APPLIED", "FREEZE_LIFTED"].includes(event.type)) void refreshUnifiedBanner();
-  }, "stops");
+  if (page !== "native-tasks") {
+    watchStops(currentAgent());
+    subscribeOrgSse(event => {
+      if (["FREEZE_APPLIED", "FREEZE_LIFTED"].includes(event.type)) void refreshUnifiedBanner();
+    }, "banner");
+  }
   if (page === "native-tasks") { if (bannerEl) bannerEl.hidden = true; }
   else if (page !== "agent" && page !== "home") await refreshUnifiedBanner();
 

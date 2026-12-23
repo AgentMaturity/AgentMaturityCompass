@@ -284,7 +284,7 @@ const m = vi.hoisted(() => ({
   driftReportCli: vi.fn(async () => ({ markdown: "# drift" })),
   lastDriftCheckSummary: vi.fn(() => ({ summary: true })),
   freezeStatusCli: vi.fn(() => ({ active: true, incidentIds: ["inc-1"], actionClasses: ["WRITE"] })),
-  freezeLiftCli: vi.fn(() => ({ incidentId: "inc-1" })),
+  liftAgentStops: vi.fn(async () => ({ liftPath: "inc-1.lift.json", liftedIds: ["inc-1"] })),
   initAlertsConfig: vi.fn(() => ({ configPath: "alerts.yaml" })),
   initAlertsConfigAsync: vi.fn(async () => ({ configPath: "alerts.yaml" })),
   verifyAlertsConfigSignature: vi.fn(() => ({ valid: true })),
@@ -712,9 +712,9 @@ vi.mock("../src/fleet/registry.js", () => ({ loadFleetConfig: m.loadFleetConfig 
 vi.mock("../src/drift/driftCli.js", () => ({
   driftCheckCli: m.driftCheckCli,
   driftReportCli: m.driftReportCli,
-  freezeStatusCli: m.freezeStatusCli,
-  freezeLiftCli: m.freezeLiftCli
+  freezeStatusCli: m.freezeStatusCli
 }));
+vi.mock("../src/fleet/fleetActions.js", () => ({ liftAgentStops: m.liftAgentStops }));
 vi.mock("../src/drift/driftDetector.js", () => ({ lastDriftCheckSummary: m.lastDriftCheckSummary }));
 vi.mock("../src/drift/alerts.js", () => ({
   initAlertsConfig: m.initAlertsConfig,

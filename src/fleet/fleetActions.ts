@@ -3,12 +3,14 @@
  * observed, and the wording and window parser of `amc fleet trust-receipts`.
  */
 import { userInfo } from "node:os";
-import { createFreezeIncidentForAuthority, type FreezeIncident } from "../drift/freezeEngine.js";
+import { FreezeNotActive, MANUAL_FREEZE_RULE_ID, assertPersonLifts, createFreezeIncidentForAuthority, freezeLiftTargets,
+  liftFreeze, liftFreezeForAuthority, type FreezeIncident } from "../drift/freezeEngine.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { getProviderTemplateById } from "../providers/providerTemplates.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { ActionClass } from "../types.js";
+import { resolveAgentId } from "./paths.js";
 import { agentConfigSchema, buildAgentConfig, listAgents, loadAgentConfig, saveAgentConfig, scaffoldAgent } from "./registry.js";
 
 /** Shown wherever a freeze is offered or reported: what a freeze does and what it cannot do. */
@@ -17,7 +19,6 @@ export const FREEZE_SCOPE_NOTE =
 export const FLEET_AGENT_FROZEN = "FLEET_AGENT_FROZEN";
 /** Every action class above READ_ONLY: what "freeze now" holds. */
 const MANUAL_FREEZE_CLASSES: readonly ActionClass[] = ["WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
-const MANUAL_FREEZE_RULE_ID = "manual-freeze";
 const REASON_MAX = 500;
 const OWNER_MAX = 200;
 /** What an agent id may be before AMC uses it in a file path: no separators, no dots, no spaces. */
@@ -126,6 +127,48 @@ export async function freezeAgentNow(
     throw new Error(`Agent ${agentId} is frozen (incident ${incident.incidentId}), but AMC could not write the audit row that names who froze it: `
       + `${error instanceof Error ? error.message : String(error)}. The freeze stays in place.`);
   }
+}
+
+/** Some stops of the agent ended and then a step failed: neither "lifted" nor "nothing happened" would be true. */
+export class FreezeLiftIncomplete extends Error {
+  readonly code = "FREEZE_LIFT_INCOMPLETE" as const;
+  constructor(ended: number, cause: unknown) {
+    super(`AMC ended ${ended} ${ended === 1 ? "stop" : "stops"} of this agent, but could not finish. Check the agent again.`, { cause });
+  }
+}
+
+/**
+ * Ends one stop, and with a stop that a person made every other active stop of that agent made by a person. Each lift is
+ * signed with the name of the person and has its own row in the ledger. A stop by a rule ends only when it is named itself.
+ */
+export async function liftAgentStops(
+  input: { workspace: string; agentId?: string; incidentId: string; reason: string; liftedBy?: string; via: "cli" | "studio"; onLifted?: () => void },
+  guard?: () => void
+): Promise<{ liftPath: string; liftedIds: string[] }> {
+  const { workspace, agentId, reason, via } = input;
+  assertPersonLifts(workspace);
+  const liftedBy = input.liftedBy ?? (via === "cli" ? terminalUser() : undefined);
+  const liftedIds: string[] = [];
+  let liftPath = "";
+  try {
+    for (const incidentId of freezeLiftTargets(workspace, resolveAgentId(workspace, agentId), input.incidentId)) {
+      const lift = { workspace, agentId, incidentId, reason, liftedBy, once: true };
+      let path: string;
+      try { ({ liftPath: path } = guard ? await liftFreezeForAuthority(lift, guard) : liftFreeze(lift)); }
+      catch (error) {
+        // Somebody else ended this one in the meantime. Their words stay, and the rest still has to end.
+        if (error instanceof FreezeNotActive && incidentId !== input.incidentId) continue;
+        throw error;
+      }
+      liftPath ||= path;
+      liftedIds.push(incidentId);
+      appendOpsAuditEvent({ workspace, agentId: resolveAgentId(workspace, agentId), auditType: "FLEET_AGENT_FREEZE_LIFTED", severity: "HIGH",
+        payload: { incidentId, liftedBy, reason, via } });
+    }
+  } catch (error) {
+    throw liftedIds.length > 0 ? new FreezeLiftIncomplete(liftedIds.length, error) : error;
+  } finally { if (liftedIds.length > 0) input.onLifted?.(); }
+  return { liftPath, liftedIds };
 }
 
 export const TIME_OVERLAP_NOTE =
