@@ -2,6 +2,8 @@
 
 [Try the standard Python example with a local model](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). For a particular library or CLI, see the [launcher guides](adapters/README.md) and [SDK examples](agent-framework-compatibility.md).
 
+Check the [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) for the full list, version probes and limits.
+
 ## How Adapters Work
 
 1. Choose a trusted program. Use `amc adapters list` to see available IDs. A runtime probe with `amc adapters detect` can find a language interpreter even when the library is missing.

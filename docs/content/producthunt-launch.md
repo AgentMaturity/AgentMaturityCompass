@@ -27,7 +27,7 @@ Key features:
 🧭 L0-L5 maturity scoring across 5 dimensions
 🛡️ 142 assurance packs
 📋 EU AI Act / ISO 42001 compliance automation
-🔌 14 framework adapters (zero code changes)
+🔌 [Built-in launchers and their limits](../ADAPTER_COMPATIBILITY.md#built-in-declarations)
 🔐 Ed25519 + Merkle tree proof chains
 
 Everything is MIT licensed and free. Would love your feedback!

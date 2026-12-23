@@ -4,24 +4,7 @@ Use [one small task](https://github.com/AgentMaturity/AgentMaturityCompass/blob/
 
 ## Launcher registry
 
-| # | Adapter | Framework | Guide |
-|---|---------|-----------|-------|
-| 1 | `langchain-python` | LangChain (Python) | [langchain-python.md](langchain-python.md) |
-| 2 | `langchain-node` | LangChain (Node.js) | [langchain-node.md](langchain-node.md) |
-| 3 | `langgraph-python` | LangGraph | [langgraph-python.md](langgraph-python.md) |
-| 4 | `crewai-cli` | CrewAI | [crewai.md](crewai.md) |
-| 5 | `autogen-cli` | AutoGen (historical) | [autogen.md](autogen.md) |
-| 6 | `openai-agents-sdk` | OpenAI Agents SDK | [openai-agents-sdk.md](openai-agents-sdk.md) |
-| 7 | `llamaindex-python` | LlamaIndex | [llamaindex.md](llamaindex.md) |
-| 8 | `semantic-kernel` | Semantic Kernel (historical) | [semantic-kernel.md](semantic-kernel.md) |
-| 9 | `claude-cli` | Claude Code | [claude-code.md](claude-code.md) |
-| 10 | `gemini-cli` | Gemini CLI | [gemini.md](gemini.md) |
-| 11 | `openclaw-cli` | OpenClaw | [openclaw.md](openclaw.md) |
-| 12 | `openhands-cli` | OpenHands | [openhands.md](openhands.md) |
-| 13 | `python-amc-sdk` | Python launcher | [python-amc-sdk.md](python-amc-sdk.md) |
-| 14 | `generic-cli` | Any CLI Agent | [generic-cli.md](generic-cli.md) |
-| 15 | `deepseek-harness` | DeepSeek Harness headless capture (qualification pending) | [deepseek-harness.md](deepseek-harness.md) |
-| 16 | `hermes-cli` | Hermes Agent | [hermes.md](hermes.md) |
+See the [complete launcher table](../ADAPTER_COMPATIBILITY.md#built-in-declarations) for each command, version check, control and setup guide.
 
 Pi is connected through its `tool_call` hook rather than an adapter id: `amc connect hooks install --provider pi`. See [pi.md](pi.md) for what is enforced, for which Pi versions, and what is not covered.
 

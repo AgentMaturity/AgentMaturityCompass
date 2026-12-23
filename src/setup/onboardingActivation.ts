@@ -303,9 +303,11 @@ function hookArtifactsExist(status: HookIntegrationStatus): boolean {
 
 export function connectionReadiness(workspace: string, agentId: string): {
   ready: boolean;
+  piNotice?: string;
   reasons: OnboardingActivationReasonCode[];
 } {
   let ready = false;
+  let piNotice: string | undefined;
   const reasons = new Set<OnboardingActivationReasonCode>();
   const adapterSignature = verifyAdaptersConfigSignature(workspace);
   if (adapterSignature.signatureExists && !adapterSignature.valid) {
@@ -329,9 +331,13 @@ export function connectionReadiness(workspace: string, agentId: string): {
       reasons.add("HOOK_AGENT_MISMATCH");
       continue;
     }
+    if (provider === "pi" && status.mode === "control" && status.governance?.claim !== "enforced_at_pi_tool_call") {
+      piNotice = status.governance?.note;
+      continue;
+    }
     ready = true;
   }
-  return { ready, reasons: [...reasons] };
+  return { ready, ...(piNotice ? { piNotice } : {}), reasons: [...reasons] };
 }
 
 function milestone(
@@ -385,6 +391,13 @@ export function projectOnboardingActivation(input: {
   agentId: string;
 }): OnboardingActivationProjection {
   const readiness = connectionReadiness(input.workspace, input.agentId);
+  const projection = activation(input, readiness);
+  if (!readiness.piNotice) return projection;
+  const [connection, action, decision, proof] = projection.milestones;
+  return { ...projection, milestones: [{ ...connection, summary: readiness.piNotice + " " + connection.summary }, action, decision, proof] };
+}
+
+function activation(input: { workspace: string; agentId: string }, readiness: ReturnType<typeof connectionReadiness>): OnboardingActivationProjection {
   const reasons = new Set<OnboardingActivationReasonCode>(readiness.reasons);
   if (reasons.size > 0) return blockedProjection(input.agentId, reasons);
 

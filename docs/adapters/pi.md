@@ -5,6 +5,12 @@ Package export: `agent-maturity-compass/pi` (`createAmcPiExtension`)
 Qualified Pi: the `pi` CLI of `@earendil-works/pi-coding-agent` 1.0.2, 1.0.4 and 1.5.2 (see [Qualification](#qualification))  
 Support status: supported at the qualified versions in the [harness support matrix](SUPPORT_MATRIX.md), which is generated from [manifests/pi.json](manifests/pi.json)
 
+After installing control, start Pi in this folder with the extension loaded. Run `amc connect hooks health --provider pi`.
+“Installed. Not seen in Pi yet.” means that no checked start of Pi is recorded for this agent and this installation.
+“Watch and refuse” means that the newest start of Pi loaded AMC's extension, with a version of Pi that AMC was tried with. Pi reports each start and nothing after it.
+That start says nothing about other Pi processes. AMC cannot tell when Pi closes.
+For a long run, check its individual signed decisions. Restart Pi to register a new start.
+
 AMC ships an optional Pi extension. In control mode it sends every Pi `tool_call` to AMC's loopback hook control route, applies AMC's decision, and AMC records each decision as a signed receipt bound to an authorization record. In observe mode it records requested and finished tool calls without arguments or output. This page states exactly where that enforcement starts and ends.
 
 ## Warning: extensions run with full rights
@@ -78,7 +84,7 @@ What a registration is: registration made with the session lease and matching on
 - A call naming another Pi version than its session registered is denied.
 - Every call rechecks the installed `.pi/extensions/amc.js`, AMC's extension module and the bound Pi install against what the session registered. Each file is opened without following a final symlink and hashed from that descriptor; its digest is cached per process, with no expiry, only for exactly the descriptor's (device, inode, size, mtime, ctime) in nanoseconds. A changed, renamed, deleted, unreadable or symlinked file, or any stat or read error, denies the call as not governed, with an advisory receipt, never one marked enforced. Installing, removing and registering clear the cache.
 - A registration whose ledger row or receipt fails verification counts as none: the call is denied and `status` reports the workspace invalid.
-- `amc connect hooks status|health --provider pi` derive the claim from registrations under the current manifest: `enforced_at_pi_tool_call` when the installation's status is `installed` and at least one such session runs a qualified Pi, otherwise `not_governed` (observe installations read `observed`). A drifted, expired or invalid installation, or a reinstall no session has registered under yet, reads `not_governed`. They always add: AMC cannot see sessions where Pi did not load the extension; they are reported as not governed.
+- `amc connect hooks status --provider pi` and `amc connect hooks health --provider pi` show `enforced_at_pi_tool_call` only for an intact control installation with a verified start in this folder for this agent on a qualified version. Earlier starts stay in the counts. A new installation needs its own start. Observe mode shows `observed`. A program running without the extension can act without asking AMC.
 
 ## How a decision is made and bound
 

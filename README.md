@@ -473,24 +473,12 @@ The comparison badge displays local run results. It is not a certification mark,
 
 The registry includes launchers and historical entries. Look for a [working example](examples/frameworks/README.md) for your library. `amc adapters detect` checks local executables. `amc adapters run` with an explicit Python or Node file uses that program for matching library launchers. A host runtime can be installed even when an optional package is missing.
 
-| Adapter | Canonical ID | Version probe |
-|---------|--------------|---------------|
-| AutoGen (historical) | `autogen-cli` | CLI or host Python. Library unqualified |
-| Claude Code | `claude-cli` | Claude binary |
-| CrewAI | `crewai-cli` | CLI when present, otherwise host Python |
-| DeepSeek Harness (optional headless capture) | `deepseek-harness` | DSH binary; launch requires a signed, hash-pinned config |
-| Gemini CLI | `gemini-cli` | Gemini binary |
-| Generic CLI | `generic-cli` | Shell runtime only |
-| Hermes Agent | `hermes-cli` | Hermes binary |
-| LangChain Node | `langchain-node` | Host Node.js only |
-| LangChain Python | `langchain-python` | Host Python only |
-| LangGraph Python | `langgraph-python` | Host Python only |
-| LlamaIndex Python | `llamaindex-python` | Host Python only |
-| OpenAI Agents SDK | `openai-agents-sdk` | Host Node.js only |
-| OpenClaw | `openclaw-cli` | OpenClaw binary |
-| OpenHands | `openhands-cli` | OpenHands binary |
-| Python AMC SDK | `python-amc-sdk` | Installed package |
-| Semantic Kernel (historical) | `semantic-kernel` | Host Node.js only |
+See [adapter capabilities and setup guides](docs/ADAPTER_COMPATIBILITY.md#built-in-declarations) for each launcher’s version check and controls.
+
+Use `amc adapters list` to check IDs on your machine.
+
+- Programs and command lines include `claude-cli`, `gemini-cli`, `openclaw-cli`, `openhands-cli`, `hermes-cli`, `deepseek-harness` and `generic-cli`.
+- Framework launchers include `crewai-cli`, `langchain-node`, `langchain-python`, `langgraph-python`, `llamaindex-python`, `openai-agents-sdk` and `python-amc-sdk`. The registry also keeps `autogen-cli` and `semantic-kernel` for historical projects.
 
 Do not treat a detected runtime as proof of event/control coverage. Issue a portable signed receipt that separates declared from currently effective capabilities and records lossiness:
 

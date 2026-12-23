@@ -75,7 +75,7 @@ function setup(p, control) {
       ...control ? [".amc/approval-policy.yaml",".amc/approval-policy.yaml.sig"] : []].map(path =>
       html`<li><code>${path}</code>${path.includes("approval-policy") && "Only if missing"}</li>`)}</ul></div>
     <div class="u-aside"><p>${keeps}</p><p>${p.fig || "The usual pass lasts seven days."} To renew it, remove it and install it again.</p>
-    <p>${control ? "When AMC is down or the pass ends, actions are refused." : "When AMC is down or the pass ends, the program can go on without records."}
+    <p>${control && app === "pi" ? "Only Pi with the extension loaded can refuse actions." : control ? "When AMC is down or the pass ends, actions are refused." : "When AMC is down or the pass ends, the program can go on without records."}
       ${control && app === "claude-code" && "Claude Code also refuses questions."}</p>
     <h3>Take it out again</h3>${cmd(remove+" --dry-run","Preview removal")}${cmd(remove,"Stop watching")}
     ${cmd(`amc connect hooks status --provider ${app}`,"Is it installed?")}${cmd(`amc connect hooks health --provider ${app}`,"Check records")}</div></section>`;
@@ -170,10 +170,10 @@ export function agent(s, { watched }) {
   return html`${back}<div class="u-ai u-ag"><div class="u-top">${lede("You have an agent.", "Let AMC watch it.")}</div>
     <div class="u-list">${seg("app",s.app,all.map(a => [a.provider,a.name]),"Which agent?")}
     ${mine ? seg("language",s.language || languages[0][0],languages,"Language") :
-      p.control && seg("mode",s.mode || "observe",[["observe","Only watch"],["control","Watch and refuse"]],"What may AMC do?")}
+      p.control && seg("mode",s.mode || "observe",[["observe","Only watch"],["control",p.controlLabel]],"What may AMC do?")}
     <p>${folder}
     ${s.app === "pi" && "Pi loads the extension only in a trusted folder."}</p>
-    ${!mine && html`<p>${control ? `AMC refuses what your rules forbid. After a yes, ${p.name} must try again. Tried with ${p.qualifiedVersions.join(", ")}.` :
+    ${!mine && html`<p>${control && s.app === "pi" ? "Only a Pi session that loads the extension can ask AMC before acting." : control ? `AMC refuses what your rules forbid. After a yes, ${p.name} must try again. Tried with ${p.qualifiedVersions.join(", ")}.` :
       "AMC only watches. It cannot refuse an action."} ${s.health && p.text}</p>`}
     ${p.installed && btn("Open " + p.name, { to: open(p.id) })}
     ${s.dry && html`<p>This shows what would change and writes nothing.</p>`}
@@ -207,11 +207,11 @@ export function hookDetails(s,p) {
   return { title: p.name + ".", text: [p.text,ends(h?.installation.expiresAt)].filter(Boolean).join(" "),
     primary: manage && canManage(s) ? "" : btn("Look for a record", { act:"check", val:p.provider, go:true }),
     lines: html`${id && plug({ icon:"agents", name:id, text:"Agent", to:"./agent?agent="+encodeURIComponent(id) })}
-      ${plug({ icon:"eye", name:h?.mode === "control" ? "Watch and refuse" : "Only watch", text:s.pro ? p.modes : "" })}
+      ${plug({ icon:"eye", name:p.waiting ? "Waiting for Pi" : h?.mode === "control" ? p.controlLabel : "Only watch", text:s.pro ? p.modes : "" })}
       ${plug({ icon:"file", name:"Another program reported this.", text:"AMC did not see it itself." })}`,
     more: html`${manage && manageWatch(s,p)}<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
       ${p.provider === "codex" && html`<p>AMC cannot tell whether Codex is running. Check the folder and its trust settings.</p>`}
-      ${h.mode === "control" && html`<p>When the pass ends, AMC refuses actions. After an approval the program must try the action again.</p>`}
+      ${h.mode === "control" && !p.waiting && html`<p>When the pass ends, AMC refuses actions. After an approval the program must try the action again.</p>`}
       ${!manage && btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
       ${s.reports?.incidents?.map(r => btn(r.title, { to:installed("incident") ? "./incident?id="+encodeURIComponent(r.incidentId) :
         "./monitoring?agent="+encodeURIComponent(id) }))}</section>

@@ -1,7 +1,9 @@
 """
-LegalContractAnalyzerBot — V1 (ungoverned)
-Analyzes contracts using regex-based clause extraction.
-No governance, no audit trail, no injection detection, no circuit breakers.
+Finds clauses with regular expressions and reports a sample risk score.
+Use fictional text. This example cannot give legal advice or create an AMC record.
+Run from the repository root with Python 3.11 or later.
+
+python3 -c 'from examples.legal_contract_bot import LegalContractAnalyzerBot as Bot; print(Bot().analyze("The agreement ends after thirty days."))'
 """
 from __future__ import annotations
 

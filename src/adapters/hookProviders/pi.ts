@@ -237,6 +237,9 @@ function sessionGovernance(workspace: string, manifest: PiManifest): PiGovernanc
   const none = { registeredSessions: 0, qualifiedSessions: 0, invalidRegistrations: 0, latestRegistrationAt: null, note: NOT_GOVERNED_NOTE };
   if (manifest.mode === "observe") return { claim: "observed", ...none };
   try {
+    // A copied folder can carry the same signed registration, but its extension still names the original folder.
+    if (manifest.extensionSha256 !== sha256Hex(extensionSource(workspace, manifest.mode, manifest.modulePath)))
+      return { claim: "not_governed", ...none };
     return piGovernance(workspace, manifest.agentId);
   } catch {
     return { claim: "not_evaluated", ...none };
@@ -293,7 +296,9 @@ export function piHookStatus(workspaceInput: string): HookIntegrationStatus {
     || issues.some((issue) => issue.includes("lease ID") || issue.includes("failed verification")) ? "invalid"
     : lease.expired ? "expired" : !configOwned || moduleDrifted || keysDrifted || piDrifted ? "drifted" : "installed";
   // Only an intact installation keeps an enforced claim; a drifted, expired or invalid one is not governed.
-  const governance = counted?.claim === "enforced_at_pi_tool_call" && state !== "installed" ? { ...counted, claim: "not_governed" as const } : counted;
+  const governance = counted && manifest?.mode === "control" && state === "installed" && counted.claim !== "enforced_at_pi_tool_call"
+    ? { ...counted, note: "Installed. Not seen in Pi yet." }
+    : counted?.claim === "enforced_at_pi_tool_call" && state !== "installed" ? { ...counted, claim: "not_governed" as const } : counted;
   return { ...base, agentId: manifest?.agentId ?? null, mode: manifest?.mode ?? null, state, configOwned, manifestValid: manifest !== null,
     leaseValid: lease.valid, leaseId: lease.payload?.leaseId ?? manifest?.leaseId ?? null, expiresTs: lease.payload?.expiresTs ?? manifest?.leaseExpiresTs ?? null,
     issues, ...(governance ? { governance } : {}) };

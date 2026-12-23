@@ -91,7 +91,7 @@ function ways({ ports }) {
 }
 
 function nowWatching(p) {
-  if (!p.h || p.problem) return p.text;
+  if (!p.h || p.problem || p.waiting) return p.text;
   if (!p.installed) return "Not watched";
   const end = p.h.installation.expiresAt;
   return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
@@ -103,10 +103,10 @@ export function programs(list, now, pro) {
     ${table(["Program", "What AMC can do", pro ? "Watching now" : "Now", pro ? "Last verified event" : "Last action"], list.map(p => {
       const last = p.h?.evidence.lastEvent;
       const link = html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`;
-      if (!pro) return [link,p.control ? "Watch and refuse" : "Watch",nowWatching(p),
+      if (!pro) return [link,p.control ? p.controlLabel : "Watch",nowWatching(p),
         last ? `${last.eventType} · ${when(last.observedAt,now)}` : "None yet"];
       return [link, p.modes,
-        p.installed ? html`${p.h.mode === "control" ? "Watch and refuse" : "Only watch"} · ${p.text}` : p.text,
+        p.installed && !p.waiting ? html`${p.h.mode === "control" ? p.controlLabel : "Only watch"} · ${p.text}` : p.text,
         last ? `${last.eventType} · ${when(last.observedAt, now)}` : "No verified event"];
     }))}</section>`;
 }

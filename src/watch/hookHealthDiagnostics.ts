@@ -216,7 +216,8 @@ export function inspectAllHookHealth(workspace: string): HookReport {
     return file ? [file.ino, file.ctimeMs].join("/") : "-";
   }).join(":");
   const prior = cache.get(root);
-  if (prior?.stamp === stamp && checkedTs >= prior.report.checkedTs && checkedTs - prior.report.checkedTs < 10_000) return prior.report;
+  // Pi can register without changing an installation file.
+  if (prior?.stamp === stamp && !prior.report.hooks.some(h => h.provider === "pi" && h.mode === "control") && checkedTs >= prior.report.checkedTs && checkedTs - prior.report.checkedTs < 10_000) return prior.report;
   const hooks = inspectMany(root, codingHookProviders.map(p => p.provider));
   // Page commands with an AMC folder come from the direct-owner endpoint. Never show shell placeholders here.
   for (const hook of hooks) hook.repairCommands = hook.repairCommands.filter(line => !line.includes("<"));

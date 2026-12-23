@@ -35,7 +35,7 @@ const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and th
   + "Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.";
 
 interface FleetInventoryRuntime { runtime: string; version: string | null; qualified: boolean | null }
-interface FleetInventoryHook { provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
+interface FleetInventoryHook { piNotice?: string; provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
 export interface FleetInventoryCost {
   /** Estimated dollars for the priced calls; null when no call in the window could be priced. */
   estimatedUsd: number | null;
@@ -258,6 +258,8 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
       if (status.state === "not-installed") continue;
       const claim = status.governance?.claim ?? null;
       hooks.push({ agentId: status.agentId, provider, mode: status.mode, state: status.state,
+        ...(provider === "pi" && status.state === "installed" && status.mode === "control" && status.governance &&
+          claim !== "enforced_at_pi_tool_call" ? { piNotice: status.governance.note } : {}),
         controlVerified: status.state === "installed" && (claim === "enforced_at_claude_code_pretooluse" || claim === "enforced_at_pi_tool_call"),
         releaseWarning: status.issues.find((issue) => issue.includes(UNQUALIFIED_RELEASE_MARK)) ?? null });
     } catch { /* an unreadable hook install is reported by `amc connect hooks status`; the inventory leaves it out */ }

@@ -250,10 +250,12 @@ export interface PiGovernance {
  */
 export function piGovernance(workspace: string, agentId: string): PiGovernance {
   const manifestSha256 = fileSha256(manifestPath(workspace));
-  const ledger = openLedger(workspace);
+  const ledger = openLedger(workspace, { readonly: true });
   try {
     const rows = ledger.db.prepare("SELECT id, ts, meta_json FROM evidence_events WHERE event_type = 'audit' AND id LIKE 'pi_registration_%' ORDER BY ts ASC")
       .all() as Array<{ id: string; ts: number; meta_json: string }>;
+    // Pi reports each start of a session and nothing after it, so the newest start decides.
+    let current = false;
     let registered = 0, qualified = 0, invalidCount = 0, latest: number | null = null;
     for (const row of rows) {
       // Other agents' rows are skipped; an edited agent field can only hide a registration, which lowers the claim.
@@ -262,10 +264,11 @@ export function piGovernance(workspace: string, agentId: string): PiGovernance {
       if (found.status === "invalid") invalidCount += 1;
       if (found.status !== "registered" || found.record.manifestSha256 !== manifestSha256) continue;
       registered += 1;
-      if (found.record.qualified) qualified += 1;
+      current = found.record.qualified;
+      if (current) qualified += 1;
       latest = row.ts;
     }
-    return { claim: qualified > 0 ? "enforced_at_pi_tool_call" : "not_governed", registeredSessions: registered, qualifiedSessions: qualified,
+    return { claim: current && invalidCount === 0 ? "enforced_at_pi_tool_call" : "not_governed", registeredSessions: registered, qualifiedSessions: qualified,
       invalidRegistrations: invalidCount, latestRegistrationAt: latest === null ? null : new Date(latest).toISOString(), note: NOT_GOVERNED_NOTE };
   } finally {
     ledger.close();

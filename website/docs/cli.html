@@ -115,7 +115,7 @@
           <tr><td><code>amc up</code></td><td>Start Studio (gateway + dashboard)</td><td><code>amc up</code></td></tr>
           <tr><td><code>amc status</code></td><td>Show Studio and vault status</td><td><code>amc status</code></td></tr>
           <tr><td><code>amc evidence collect</code></td><td>Interactive evidence collection wizard</td><td><code>amc evidence collect</code></td></tr>
-          <tr><td><code>amc wrap</code></td><td>Wrap any agent CLI for evidence capture</td><td><code>amc wrap claude -- claude "hello"</code></td></tr>
+          <tr><td><code>amc wrap</code></td><td>Record a local command (legacy)</td><td><code>amc wrap any -- node agent.js</code></td></tr>
           <tr><td><code>amc adapters run</code></td><td>Run adapter with lease + gateway routing</td><td><code>amc adapters run --agent my-agent --adapter claude-cli -- claude</code></td></tr>
           <tr><td><code>amc adapters capabilities</code></td><td>Issue a signed declared/effective capability receipt</td><td><code>amc adapters capabilities --agent my-agent --adapter claude-cli --json</code></td></tr>
           <tr><td><code>amc policy controls</code></td><td>Inspect verified Scope, When, Then, and Status across existing signed controls</td><td><code>amc policy controls --json</code></td></tr>
@@ -233,7 +233,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc wrap &lt;name&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
+            <tr><td><code>amc wrap &lt;runtime&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
             <tr><td><code>amc supervise --route &lt;r&gt; -- &lt;cmd&gt;</code></td><td>Supervise with gateway routing</td></tr>
             <tr><td><code>amc sandbox run --agent &lt;id&gt; -- &lt;cmd&gt;</code></td><td>Run in a Docker sandbox</td></tr>
             <tr><td><code>amc monitor --stdin --runtime &lt;n&gt;</code></td><td>Record stdin stream as evidence</td></tr>

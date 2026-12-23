@@ -18,6 +18,8 @@ const events = [{ kind: "user", text: "Fictional input" }, { kind: "assistant", 
 test("a changed pack keeps an authenticated earlier reply and its evidence available without inheriting approval", () => {
   const html = trial.pastPack(project, [task], { task, events });
   expect(html).toContain("This pack changed");
+  expect(html).toContain("Made with an earlier version of this pack");
+  expect(trial.pastPack(project, [task], null, "current")).not.toContain("Made with an earlier version of this pack");
   expect(html).toContain("2026.10");
   expect(html).toContain("Clinic &lt;desk&gt;");
   expect(html).toContain('href="./a4?try=1&amp;project=' + project.projectId + "&amp;task=" + task.taskId);

@@ -26,9 +26,23 @@ Use this page to reach the shortest evidence-backed path for your task. AMC's pu
 - **Understand what to do after the first score** → [After First Score](AFTER_FIRST_SCORE.md)
 - **Interpret `VALID`, readiness, and claim eligibility** → [Evidence Trust](EVIDENCE_TRUST.md)
 - **Check a fresh install or initialized workspace** → [Doctor](DOCTOR.md)
+- **Find a reference** → [Commands, APIs, libraries, controls and deployment](#reference)
 - **Find a command** → [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
 - **Navigate the source by structure, not grep** → [Code Graph](CODE_GRAPH.md)
 - **Troubleshoot a blocked workflow** → [Troubleshooting](TROUBLESHOOTING.md)
+
+## Reference
+
+| Look up | References |
+| --- | --- |
+| Commands and settings | [CLI inventory](CLI_COMMAND_INVENTORY.md) · [Configuration layers](DECLARATIVE_CONFIG.md) · [Session storage commands](SESSION_SPILL_COMMANDS.md) |
+| Interfaces | [HTTP API](API_REFERENCE.md) · [OpenAPI surfaces](API_SURFACES.md) · [OpenAPI file](../website/openapi.yaml) · [Package exports](PACKAGE_API_REFERENCE.md) · [Execution API](sdk/EXECUTION_API.md) |
+| Program libraries | [SDK](SDK.md) · [TypeScript](sdk/TYPESCRIPT_SDK.md) · [Native agent](NATIVE_SDK.md) · [Runtime](RUNTIME_SDK.md) · [Versions](SDK_VERSIONING.md) |
+| Connections | [Launcher capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) · [Harness hooks](adapters/SUPPORT_MATRIX.md) · [AI routes](NATIVE_PROVIDERS.md) · [Model capabilities](providers/CAPABILITY_MATRIX.md) · [MCP server](MCP_SERVER.md) · [MCP tools](NATIVE_MCP.md) |
+| Controls and evidence | [Shield and Enforce](SHIELD_ENFORCE_REFERENCE.md) · [Database schemas](db-schemas.md) · [Shared trace references](SHARED_TRACE_REFERENCES.md) · [Receipts](RECEIPTS.md) · [Export a session](SESSION_EXPORT.md) |
+| Deployment | [Cloud architectures](CLOUD_REFERENCE_ARCHITECTURES.md) · [Topology](deploy/reference/TOPOLOGY.md) · [Install](deploy/reference/INSTALL.md) · [Compose](deploy/reference/COMPOSE.md) · [Add a tenant](deploy/reference/TENANT_ONBOARDING.md) |
+| Operations | [Monitoring](deploy/reference/MONITORING.md) · [API latency](deploy/reference/HOSTED_API_LATENCY.md) · [App checks](deploy/reference/GUI_CHECKLIST.md) · [Offline verification](deploy/reference/OFFLINE_VERIFICATION.md) · [Key service outage](deploy/reference/KEY_PROVIDER_OUTAGE.md) |
+| Updates and recovery | [Workspace migration](MIGRATION_RUNBOOK.md) · [Upgrade](deploy/reference/UPGRADE.md) · [Rollback](deploy/reference/ROLLBACK.md) · [Backups](deploy/reference/BACKUP_RESTORE.md) · [Recovery targets](deploy/reference/RECOVERY_TARGETS.md) · [Crash recovery](deploy/reference/CRASH_RECOVERY.md) |
 
 ## Choose Your Path
 

@@ -4,14 +4,17 @@ Use this checklist when upgrading AMC versions that may impact data, signatures,
 
 ---
 
-## SQLite ledger version 21
+## Before you open the folder with the update
 
-The first writable open builds a session index for recording and checking events in the order they arrived.
-It preserves the original events, timestamps and signatures. SQLite serializes writers during the build.
-Schedule a maintenance window, pause writers and measure build time and free space on a restored copy of
-your largest ledger first. Keep the backup from step 2. Older builds with the downgrade guard refuse writable opens of a newer ledger.
-To roll back, restore that backup into a separate workspace with the earlier build. Preserve the newer
-workspace and reconcile any later activity before switching traffic.
+**Make a copy first.** Keep the working AMC program and its version number. Stop Studio, jobs and all writers.
+Keep a private, offline copy of the entire stopped folder, including hidden files, at a separate location.
+Keep your existing AMC home, checkpoints, trusted public keys and passwords available separately.
+Never reset the computer's record of the latest evidence to make a copy pass.
+
+AMC updates the ledger on its first writable open. The session index keeps original events, times and signatures.
+Plan time and disk space for it. Updating key history also changes what the earlier program can read.
+Use the earlier AMC only with the pre-update copy. Once you save a new kind of chat, the earlier AMC
+can refuse the entire chat list on this computer. Work done after the copy stays in the updated folder.
 
 ## Signed captures and development captures
 
@@ -42,45 +45,63 @@ backup into a separate workspace, or start a fresh signed workspace and retain t
 An old role key can still verify a historical record. To extend the index, AMC requires a key authorized
 for artifact signing.
 
-## 1) Pre-migration checks
+## 1) Check and copy with the earlier program
+
+Run these commands from the original workspace in one terminal. Use a private, unused sibling directory
+on a protected volume. Keep a second copy off the machine. Unlock the vault and supply the backup password
+as described in [Backups](BACKUPS.md). Keep the same password for verification and recovery.
 
 ```bash
+original="$PWD"
+safe="$(mktemp -d "$(dirname "$original")/amc-before-update.XXXXXXXX")"
+amc --version
 amc status
-shasum -a 256 .amc/keys/monitor_ed25519.pub   # the monitor fingerprint: record it outside the workspace
-amc verify all --json --expect-monitor <monitor sha256>
-amc maintenance stats
+cp .amc/keys/auditor_ed25519.pub "$safe/auditor.pub"
+monitor="$(shasum -a 256 .amc/keys/monitor_ed25519.pub | cut -c1-64)"
+printf '%s\n' "$monitor" > "$safe/monitor.sha256"
+amc backup create --help
 ```
 
-The 1.1.1 CLI has no `--expect-monitor`; on 1.1.1 run `amc verify all --json` without it. In the current source
-build and from 2.0.0, `verify all` without a monitor pin (this flag, `AMC_EXPECTED_MONITOR_FINGERPRINT` or a trust
-list) reports the ledger UNANCHORED and exits 1.
-
-Record current:
-- AMC version
-- workspace path
-- active mode (`owner` / `agent`)
-- latest verification output location
-
----
-
-## 2) Backup and restore drill (mandatory)
-
-Create signed encrypted backup:
+Compare both public keys with records you trust. Stop on any mismatch or failed check.
+For AMC 1.0.0 and 1.1.1 use the following commands. The stopped copy below also gives the earlier
+restore command the original public keys it reads from the working directory.
 
 ```bash
-amc backup create --out .amc/backups/pre-migration-<ts>.amcbackup
-amc backup verify .amc/backups/pre-migration-<ts>.amcbackup --pubkey <recorded-auditor.pub>
+amc verify all --json
+amc backup create --out "$safe/before.amcbackup"
+amc backup verify "$safe/before.amcbackup" --pubkey "$safe/auditor.pub"
+cp -Rp "$original" "$safe/stopped"
 ```
 
-Restore to isolated path and verify:
-
-If the workspace's key records carry a named workspace id, as they do for a workspace created at a path that ends in `workspaces/<id>`, a restore into a plain folder such as `/tmp/amc-restore-<ts>` is refused before anything is written there, and the message names the id. Restore into a path that ends in `workspaces/<id>` instead, for example `/tmp/amc-restore-<ts>/workspaces/<id>`, and use that path in place of `/tmp/amc-restore-<ts>` in the commands below. See `docs/BACKUPS.md`, Restore Behavior.
+If help requires a workspace, use this sequence instead. Keep the original path for signed controls.
 
 ```bash
-amc backup restore .amc/backups/pre-migration-<ts>.amcbackup --to /tmp/amc-restore-<ts> --pubkey <recorded-auditor.pub>
+export AMC_EXPECTED_MONITOR_FINGERPRINT="$monitor"
+amc verify all --json
+amc backup create --workspace "$original" --out "$safe/before.amcbackup"
+amc backup verify "$safe/before.amcbackup" --pubkey "$safe/auditor.pub" --checkpoint-workspace "$original"
 ```
 
-Expected: restore succeeds and key files exist under the restore path.
+## 2) Rehearse the return before updating
+
+For the 1.0.0 and 1.1.1 commands, leave the stopped copy untouched except for this restore.
+Use a fresh destination each time. Keep any named workspace ending in `workspaces/<id>` as described in [Backups](BACKUPS.md).
+
+```bash
+cd "$safe/stopped"
+amc backup verify "$safe/before.amcbackup" --pubkey "$safe/auditor.pub"
+amc backup restore "$safe/before.amcbackup" --to "$safe/rehearsal"
+cd "$safe/rehearsal"
+amc status
+amc verify all --json
+cd "$original"
+```
+
+For the workspace option, use an initialized operator workspace on the same filesystem.
+Follow [the recovery procedure](deploy/reference/ROLLBACK.md) for the original path and checkpoints.
+An inspection restore in another folder can exit 2. Keep that copy offline.
+Check the original records, decisions, agent names, scores and active stops before continuing.
+The archive can predate the audit entry for its own creation.
 
 ---
 
@@ -108,10 +129,15 @@ If verification fails, stop.
 
 ## 5) Post-migration verification
 
-Run immediately after upgrade:
+Use the monitor fingerprint saved above. Run `amc doctor`. If it requests key history review,
+follow [Existing workspaces](KEY_HISTORY.md) for monitor, auditor, lease and session.
+Review each file and independently confirm any earlier keys before approving them. Then run
 
 ```bash
-amc verify all --json --expect-monitor <monitor sha256>
+export AMC_EXPECTED_MONITOR_FINGERPRINT="$(cat "$safe/monitor.sha256")"
+amc status
+amc verify all --json
+amc doctor
 amc retention verify
 amc transparency verify
 ```
@@ -133,11 +159,12 @@ Rollback immediately when:
 - readiness remains unhealthy beyond agreed SLO window
 - critical operator workflows fail (`run`, `verify`, `backup verify`)
 
-Rollback steps:
-1. Revert deployment to last known-good release
-2. Restore verified pre-migration backup if needed
-3. Re-run verification suite
-4. Escalate incident with evidence report and version delta
+Stop all writers. Preserve the updated workspace and the verification output. Account for later
+activity and stops before resuming work. Select the saved earlier program and confirm its version with
+`amc --version`. For the tagged versions, repeat step 2 with `"$safe/return"` in place of
+`"$safe/rehearsal"`. Stay in that recovered directory after verification. Use it only after all checks
+pass and the owner has reconciled newer work. For path-bound controls use the original-path recovery
+procedure above. Never point the old service at the updated store.
 
 ---
 

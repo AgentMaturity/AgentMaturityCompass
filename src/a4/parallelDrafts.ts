@@ -14,6 +14,8 @@ import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { assertActionPolicyWriterReady, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { reviewWindow } from "../studio/draftRecovery.js";
+import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
+import { SETTLE_MS } from "../studio/nativeTaskReads.js";
 import { readTrialReply } from "../studio/nativePractice.js";
 import { nativeTaskId, NativeTaskDescriptors, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
@@ -89,7 +91,7 @@ async function checkDelivery(level: Request["level"]) {
     throw a4Fail(409, "A4_DRAFT_ZIP_UNAVAILABLE", "Combining drafts needs Git 2.38 or newer on Mac or Linux. Keep the replies separate to continue.");
 }
 
-async function reply(route: A4Route, projectId: string, child: Plan["pair"][number], sessionId: string) {
+async function reply(route: A4Route, projectId: string, child: Plan["pair"][number], sessionId: string, settling = false) {
   const { taskId, actor, native, file, binding } = child;
   try {
     const signed = await native.service.trialManifest!(actor, taskId, sessionId, projectId);
@@ -109,7 +111,10 @@ async function reply(route: A4Route, projectId: string, child: Plan["pair"][numb
     if (!verdict || run.trial.check?.setup.checksDigest !== binding.checksDigest || verdict.textDigest !== replySha256 ||
         taskBodyHash(verdict.rules) !== taskBodyHash(matchReplyRules(text, child.checks))) throw changed();
     return { ...result, check: { status: verdict.status, claimed: verdict.claimed, rules: verdict.rules } };
-  } catch { throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined."); }
+  } catch (error) {
+    if (settling && error instanceof SessionHistoryRefused && error.code === "CHANGED") return null;
+    throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC could not verify both drafts for sharing. A reply may contain sensitive text. Check each run. No files were combined.");
+  }
 }
 
 // Codex gives no output ceiling. Until usage arrives, signed budgets can hold
@@ -216,7 +221,13 @@ async function handle(route: A4Route, projectId: string, action: string) {
     return { state: "working", parentTaskId };
   }
   const sessionIds: [string, string] = [a.sessionId, b.sessionId];
-  const children = await Promise.all([reply(route, projectId, pair[0], a.sessionId), reply(route, projectId, pair[1], b.sessionId)]);
+  // Poll only while the last close settles. A hard refusal from either child always wins.
+  const age = Date.now() - Math.max(a.updatedAt, b.updatedAt);
+  const settling = action === "read" && age >= 0 && age < SETTLE_MS;
+  const [first, second] = await Promise.all([reply(route, projectId, pair[0], a.sessionId, settling),
+    reply(route, projectId, pair[1], b.sessionId, settling)]);
+  if (!first || !second) return { state: "working", parentTaskId };
+  const children: [typeof first, typeof second] = [first, second];
   const mergeDigest = taskBodyHash(["amc/owner-reviewed-pair/v1", reviewDigest, children]);
   const delivery: DraftDelivery = { mergeDigest, children: [pair[0].taskId, pair[1].taskId],
     replies: [children[0].replySha256, children[1].replySha256] };

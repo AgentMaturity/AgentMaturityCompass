@@ -132,3 +132,12 @@ test("only records after applying count and every test result has its own meanin
   expect(notice({id:"ops",recovered:true,saved:false})).toContain("again");
   expect(notice({installed:false,manualRepair:true})).toContain("files");
 });
+
+test("Pi setup offers control but shows it only after a verified start", () => {
+  const status = { codingHookProviders: [{ provider: "pi", label: "Pi", control: true, qualifiedVersions: ["1.0.4"] }] };
+  const note = "Installed. Not seen in Pi yet.";
+  const read = (claim: string) => hooks({ status, health: { pi: { provider: "pi", mode: "control", status: "awaiting_first_event",
+    installation: { state: "installed", governance: { claim, note } } } } })[0];
+  expect(read("not_governed")).toMatchObject({ waiting: true, text: note, controlLabel: "Request control" });
+  expect(read("enforced_at_pi_tool_call")).toMatchObject({ waiting: false, controlLabel: "Watch and refuse" });
+});

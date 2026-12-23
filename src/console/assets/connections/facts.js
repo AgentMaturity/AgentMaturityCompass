@@ -110,10 +110,14 @@ export function hooks(s) {
     const h = s.health?.[p.provider], installed = h && h.installation.state !== "not-installed";
     const control = ["claude-code", "pi"].includes(p.provider) && p.control && p.qualifiedVersions.length > 0;
     const problem = ["expired", "invalid", "drifted"].includes(h?.installation.state);
-    return { ...p, control, installed, problem, h, name: p.label, id: `hook:${p.provider}`, kind: "hook", icon: "terminal",
+    const piControl = p.provider === "pi" && h?.mode === "control";
+    const verified = installed && !problem && (!piControl || h.installation.governance?.claim === "enforced_at_pi_tool_call");
+    const waiting = piControl && installed && !problem && !verified;
+    const controlLabel = p.provider !== "pi" || (piControl && verified) ? "Watch and refuse" : "Request control";
+    return { ...p, control, controlLabel, waiting, installed, problem, h, name: p.label, id: `hook:${p.provider}`, kind: "hook", icon: "terminal",
       modes: control ? `Watch or refuse with ${p.qualifiedVersions.join(", ")}`
         : p.control ? "Only watch. No qualified control version." : "Only watch. AMC cannot refuse here.",
-      text: s.health === undefined ? "Checking records…" : history(h, s.now), fig: installed && !problem && h.installation.expiresAt ? `Until ${when(h.installation.expiresAt, s.now, true)}` : "" };
+      text: s.health === undefined ? "Checking records…" : waiting ? h.installation.governance?.note || "AMC could not check Pi." : history(h, s.now), fig: verified && h.installation.expiresAt ? `Until ${when(h.installation.expiresAt, s.now, true)}` : "" };
   });
 }
 

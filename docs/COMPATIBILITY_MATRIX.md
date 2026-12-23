@@ -84,7 +84,8 @@ See [the framework matrix](agent-framework-compatibility.md) for each SDK, its l
 
 ### If you already run an agent framework
 Use:
-- `amc wrap <adapter> -- ...`
+- Choose a launcher from the [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) and sign its profile with `amc adapters configure`.
+- `amc adapters run --agent default --adapter generic-cli -- python3 my_agent.py`
 - `amc quickscore`
 - `amc assurance run --all`
 - `amc trace inspect`

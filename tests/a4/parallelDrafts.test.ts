@@ -333,7 +333,7 @@ test("a computer without draft ZIP support stops before submission and still ret
 test("keeping replies separate only permits viewing the two recorded texts, even after a policy change", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { body, send } = await project(f);
+    const { body, send, path } = await project(f);
     const input = { ...body, level: "separate" };
     const preview = await send("review", input);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
@@ -345,6 +345,20 @@ test("keeping replies separate only permits viewing the two recorded texts, even
     expect(seen.state, JSON.stringify(seen)).toBe("separate");
     expect(seen.children).toHaveLength(2);
     expect(seen).not.toHaveProperty("mergeDigest");
+    // Both polls succeeded. The sibling's last append lands during the sealed reply read.
+    const practice = await import(pathToFileURL(resolve("dist/studio/nativePractice.js")).href) as typeof import("../../src/studio/nativePractice.js");
+    const { SessionHistoryRefused } = await import(pathToFileURL(resolve("dist/session/sessionHistoryReader.js")).href) as typeof import("../../src/session/sessionHistoryReader.js");
+    const read = vi.spyOn(practice, "readTrialReply");
+    try {
+      read.mockImplementationOnce(() => { throw new SessionHistoryRefused("CHANGED", "Another writer appended."); });
+      const pending = await send("read", approved);
+      expect(pending.status).toBe(200);
+      expect(pending.body.data).toEqual({ state: "working", parentTaskId });
+      read.mockImplementationOnce(() => { throw new SessionHistoryRefused("TAMPERED", "Changed evidence."); });
+      const refusal = await f.request(path + "/trial/drafts/read", { body: approved });
+      expect(refusal.status).toBe(409);
+      expect(refusal.body.code).toBe("A4_EVIDENCE_UNAVAILABLE");
+    } finally { read.mockRestore(); }
     expect((await send("read", approved)).body.data).toEqual(seen);
     expect(taskQueue(f.workspace).read(parentTaskId)?.reason).toBe("DRAFTS_SEPARATE");
     const more = { ...approved, mergeDigest: "a".repeat(64) };

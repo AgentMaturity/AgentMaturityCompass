@@ -58,7 +58,7 @@ export function gateFacts(s) {
   const yes = no && full && !author && q.you === "decide" && Array.isArray(g.excludedKeys) &&
     approveOffer(r.allowed.decide, { ...current, ...g }, r, me)?.allowed === true;
   const kind = g.gate === "completion" ? "Sign-off" : g.gate === "policy" ? "Approval rules" : g.stage === "adapt" ? "New rules" : "Plan";
-  const failed = s.trials?.some(t => t.revisionNo === g.revisionNo && t.status === "did-not-pass");
+  const failed = s.trials?.some(t => !t.earlierPack && t.revisionNo === g.revisionNo && t.status === "did-not-pass");
   const subject = q?.askedBy?.username;
   return { title: kind + " for " + head.name, question: g.gate === "completion" ? "Sign off this version?" :
     g.stage === "adapt" ? "Approve these rules?" : "Approve this plan?", subject: subject ? subject + " asked for this review." : "Project review",
@@ -82,7 +82,7 @@ function tests(s) {
   return html`<article class="paper d-pad"><header class="d-ph"><h2>What the tests showed</h2></header>
     ${!s.trials ? "AMC could not show the tests for this project." : !s.trials.length ? "No tests are listed." :
       table(["Version", "Case", "Result"], s.trials.map(t => [t.revisionNo ?? "Unknown",
-        html`${t.caseId} · ${when(t.createdTs, s.now)}${t.sample && html`<p>Made-up data. No AI ran.</p>`}`,
+        html`${t.caseId} · ${when(t.createdTs, s.now)}${t.earlierPack && html`<p>Made with an earlier version of this pack</p>`}${t.sample && html`<p>Made-up data. No AI ran.</p>`}`,
         html`${status[t.status] || "Unknown"}${t.checks?.map(c => html`<p>${c.kind} · ${c.passed ? "Passed" : "Did not pass"}</p>`)}`]))}</article>`;
 }
 

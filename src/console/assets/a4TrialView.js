@@ -189,9 +189,9 @@ function reviewedPlan(approval) {
   </dl></details>`;
 }
 
-function previousRuns(project, previous, expanded = expandedRunIds(previous)) {
+function previousRuns(project, previous, expanded = expandedRunIds(previous), earlier = false) {
   return previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
-    `<li>${runLink(project, task, expanded, task.provider === "stub" ? "Sample reply" : modelName(task))}</li>`).join("")}</ul></details>` : "";
+    `<li>${runLink(project, task, expanded, task.provider === "stub" ? "Sample reply" : modelName(task))}${earlier ? "<p>Made with an earlier version of this pack</p>" : ""}</li>`).join("")}</ul></details>` : "";
 }
 
 export function connect(project, config, selection, draft, previous, suggestion, pair) {
@@ -396,7 +396,7 @@ export function pastPack(project, runs, poll, catalog = "changed", report) {
       ${project.deployedReleaseId ? "This project has a recorded release." : ""}
       ${catalog !== "current" ? `This pack changed. You’re reading earlier runs from ${esc(id)} · ${esc(version)}. Previous approvals stay with the original project.` : ""}
       ${project.deployedReleaseId || catalog === "current" ? "Return to the project to test this agent in a separate task." : "Start a new example to use the current rules."}</p>
-    ${previous.length ? previousRuns(project, previous, expanded) : "<p>No earlier runs were listed for this version.</p>"}
+    ${previous.length ? previousRuns(project, previous, expanded, catalog !== "current") : "<p>No earlier runs were listed for this version.</p>"}
     ${poll && !full ? '<p role="alert">This run does not match the saved project and pack.</p>' : ""}
     ${full ? `<div id="trialResult">${runTag(task, expanded.has(task.taskId))}<h3>${sample ? "Sample reply" : "Recorded reply"}</h3>
       ${output ? `<div class="try-text">${reviewText(output)}</div>` : "<p>A complete authenticated reply is unavailable. Check the full record.</p>"}
@@ -433,7 +433,7 @@ export function result(project, task, events, details) {
   const sameStage = approval ? latest?.stage === "activate" && current && current.planDigest === approval.planDigest &&
     current.registrySha256 === approval.registrySha256 && current.entrySha256 === approval.entrySha256 &&
     current.approvalRequestId === approval.approvalRequestId && current.model === task.model : latest?.stage === "aspire";
-  const matched = latest && !latest.hold && !latest.deployedReleaseId && sameStage && task.trial?.projectId === latest.projectId &&
+  const matched = (!latest?.industryPack || pack?.digest === latest.industryPack.digest) && latest && !latest.hold && !latest.deployedReleaseId && sameStage && task.trial?.projectId === latest.projectId &&
     task.trial?.answersDigest === latest.aspireAnswersDigest && task.trial?.packDigest === (latest.industryPack?.digest ?? null);
   const tools = singleTurn(task, events, incomplete);
   const checks = [[matched, approval ? "Matches the current approved plan" : "Matches the current draft"], [tools, task.provider === "codex" ? "One turn with no reported tools" : "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];

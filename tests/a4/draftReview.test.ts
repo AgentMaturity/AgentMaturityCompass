@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/publicTaskHttpFixture.js";
 import { localTaskModel } from "../helpers/localTaskModel.js";
@@ -417,12 +418,22 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
 test("an approver sees the case and result for a project version without the private trial text", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
-    const { path, ref, prompt } = await makeTrial(f, "sample", "a");
+    const { path, ref, prompt, packId } = await makeTrial(f, "sample", "a");
     const results = path + "/trial/results";
     expect((await f.request(results, { identity: "grace" })).status).toBe(403);
     const data = await ok(f.request(results, { identity: "ada" }));
     expect(data.items).toMatchObject([{ caseId: expect.any(String), revisionNo: expect.any(Number),
       provider: "stub", status: expect.stringMatching(/^(passed|did-not-pass)$/), checks: [{ kind: "include", passed: expect.any(Boolean) }] }]);
+    expect(data.items[0].earlierPack).toBe(false);
+    // The fixture serves the compiled catalog. Leave the signed project and the original reply untouched.
+    const catalog = await import(pathToFileURL(resolve("dist/domains/industryPacks.js")).href) as typeof import("../../src/domains/industryPacks.js");
+    const pack = catalog.getPackById(packId)!;
+    const version = pack.version;
+    try {
+      pack.version = "next";
+      const history = await ok(f.request(results, { identity: "ada" }));
+      expect(history.items).toEqual([{ ...data.items[0], earlierPack: true }]);
+    } finally { pack.version = version; }
     const shown = JSON.stringify(data);
     for (const hidden of [sheet, ref.sessionId, ref.taskId, prompt, answer]) expect(shown).not.toContain(hidden);
   } finally { await f.close(); }

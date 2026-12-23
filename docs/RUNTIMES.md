@@ -55,10 +55,12 @@ Use `argsTemplate` for harness mode if discovery fails in your environment.
 
 ## Adapter Run Examples
 
+Choose a signed profile for the matching [launcher](ADAPTER_COMPATIBILITY.md#built-in-declarations). Supply only arguments after `--` for an executable launcher. Give the generic launcher the whole command.
+
 ```bash
-amc adapters run --agent my-agent --adapter claude-cli -- claude
-amc adapters run --agent my-agent --adapter gemini-cli -- gemini --model gemini-flash
-amc adapters run --agent my-agent --adapter openclaw-cli -- openclaw run
+amc adapters run --agent my-agent --adapter claude-cli -- --help
+amc adapters run --agent my-agent --adapter gemini-cli -- --model gemini-flash
+amc adapters run --agent my-agent --adapter openclaw-cli -- run
 amc adapters run --agent my-agent --adapter generic-cli -- python my_agent.py
 ```
 
