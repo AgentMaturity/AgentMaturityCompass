@@ -4,6 +4,7 @@
  * loading…" placeholder stayed on every page that never loads the banner.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 import vm from "node:vm";
 import { describe, expect, test } from "vitest";
 import { CANONICAL_NAV, PAGE_NAMES, canonicalNavHtml, decorateNav, initShell, isSessionLine, renderCanonicalNav, renderNavSession, renderTopbar, reportNoAnswer, topbarHtml } from "../../src/console/assets/shell.js";
@@ -124,7 +125,8 @@ describe("every console page with a nav reaches the shell", () => {
     if (seen.has(script)) return false;
     seen.add(script);
     const source = readFileSync(`${assets}/${script}`, "utf8");
-    return [...source.matchAll(/(?:from\s+|import\s+)["']\.\/([\w/-]+\.js)["']/g)].some((match) => reachesShell(match[1]!, seen));
+    return [...source.matchAll(/(?:from\s+|import\s+)["'](\.{1,2}\/[\w./-]+\.js)["']/g)]
+      .some((match) => reachesShell(posix.join(posix.dirname(script), match[1]!), seen));
   };
 
   test("api.js takes the link before the shell, and loads the shell before all other page code", () => {
@@ -135,8 +137,8 @@ describe("every console page with a nav reaches the shell", () => {
     ]);
   });
 
-  test("each nav page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {
-    const navPages = readdirSync("src/console/pages").filter((file) => readFileSync(`src/console/pages/${file}`, "utf8").includes("<nav"));
+  test("each menu or tool page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {
+    const navPages = readdirSync("src/console/pages").filter((file) => /<nav|assets\/look\/tool\.css/.test(readFileSync(`src/console/pages/${file}`, "utf8")));
     expect(navPages.length).toBeGreaterThan(60);
     expect(navPages).toContain("ops.html"); // C-07: Maintenance (ops) is on the console shell now
     for (const file of navPages) {
@@ -306,7 +308,9 @@ describe("canonical navigation", () => {
       missing += lost.length;
       expect(lost, file).toEqual([]);
     }
-    expect(navPages.length).toBeGreaterThan(60);
+    const framed = readdirSync("src/console/pages").filter(file => file.endsWith(".html") &&
+      readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"'));
+    expect([...navPages, ...framed].sort()).toEqual(readdirSync("src/console/pages").filter(file => file.endsWith(".html")).sort());
     expect(missing).toBe(0);
   });
 

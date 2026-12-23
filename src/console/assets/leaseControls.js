@@ -17,7 +17,7 @@ export function leaseServices(state, agentId) {
 }
 
 export function leaseFields(available) {
-  return `<p>Give an external agent temporary access to one model through the AMC gateway. Choose the format your program uses. Check the destination below before granting access. This does not sign in or call a model.</p>
+  return `<p>This pass lets an outside program ask one AI through AMC. Granting access does not sign in or send a question.</p>
     <fieldset id="leaseFields" class="lease-fields" data-roles="OWNER">
       <legend>What can this agent use?</legend>
       <label>Message format<select id="leaseService">${available.map(({id, label}) => `<option value="${id}">${label}</option>`).join("")}</select></label>
@@ -25,9 +25,9 @@ export function leaseFields(available) {
       <label>Duration<select id="leaseMinutes">${[1, 5, 10, 15, 30, 60].map(n =>
         `<option value="${n}"${n === 5 ? " selected" : ""}>${n} ${n === 1 ? "minute" : "minutes"}</option>`).join("")}</select></label>
       <p class="lease-destination" id="leaseDestination" role="status"></p>
-      <small id="leaseModelHelp">Use the model ID shown by your service. Never enter a password or API key.</small>
+      <small id="leaseModelHelp">Use the model ID shown by your AI company. Never enter a password or API key.</small>
       <details><summary>Request limits</summary>
-        <p>AMC checks recent usage before each call. A single response can take usage over the token limit.</p>
+        <p>AMC checks usage before each question. One answer can take you over the text limit, measured in tokens.</p>
         <label>Requests per minute<input type="number" min="1" step="1" id="leaseRequests" value="6"></label>
         <label>Tokens per minute<input type="number" min="1" step="1" id="leaseTokens" value="8192"></label>
       </details>

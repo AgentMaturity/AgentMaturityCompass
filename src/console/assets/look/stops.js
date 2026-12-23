@@ -94,7 +94,7 @@ export function observeStops(read, url, draw, agentId) {
 }
 
 /** The message above the page. It says nothing until the first answer is there, and says so when no answer comes. */
-export function startStopBand(main, apiGet, withBase) {
+export function startStopBand(main, apiGet, withBase, subscribe) {
   const band = document.createElement("div");
   band.setAttribute("role", "status");
   band.className = "stop-band";
@@ -111,8 +111,9 @@ export function startStopBand(main, apiGet, withBase) {
   };
   main.prepend(band);
   const query = new URLSearchParams(location.search);
-  const start = () => observeStops(apiGet, withBase("/events/org"), draw, query.get("agentId") || query.get("agent") || "default");
+  const start = () => observeStops(apiGet, subscribe ?? withBase("/events/org"), draw, query.get("agentId") || query.get("agent") || "default");
   let leave = start();
+  window.addEventListener("amc-session-ended", () => { leave(); band.remove(); }, { once: true });
   window.addEventListener("pagehide", () => { leave(); band.hidden = true; last = undefined; });
-  window.addEventListener("pageshow", event => { if (event.persisted) leave = start(); });
+  window.addEventListener("pageshow", event => { if (event.persisted && band.isConnected) leave = start(); });
 }

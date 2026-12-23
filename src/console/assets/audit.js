@@ -53,9 +53,9 @@ export async function renderAuditPage(params) {
   ];
   params.root.innerHTML = [
     params.card("Share selected evidence", `
-      <p>Choose individual checks for review. Keep the rest of the workspace private.</p>
+      <p>Review each request before you share any checks.</p>
       <div class="row wrap">
-        <a class="button" href="./auditRequests">Evidence requests</a>
+        <a class="button btn go" href="./auditRequests">Evidence requests</a>
         <a href="./auditBinder">Check a saved report</a>
       </div>`),
     ...warnings.map(warning => `<p role="alert" class="card status-warn">${esc(warning)}</p>`),
@@ -71,7 +71,7 @@ export async function renderAuditPage(params) {
       </div>
       <details class="record"><summary>Rules and verification</summary>
       ${latest ? `<p>Trust rating ${renderControlStatusChip(trust?.trustLabel || "INSUFFICIENT_EVIDENCE")}</p>
-        <p>Last assurance check ${renderControlStatusChip(assurance?.lastCert?.status || "INSUFFICIENT_EVIDENCE")}</p>` : ""}
+        <p>Last test result ${renderControlStatusChip(assurance?.lastCert?.status || "INSUFFICIENT_EVIDENCE")}</p>` : ""}
       ${recordRows({
         ...(latest ? { binderId: latest.binderId, integrityIndex: trust?.integrityIndex, correlationRatio: trust?.correlationRatio,
           observedShare: trust?.evidenceCoverage?.observedShare, schedule: recurrence } : {}),

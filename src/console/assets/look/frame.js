@@ -7,6 +7,7 @@
 //   title   "Chat" makes the window say "Chat · AMC"
 //   place   which of the six places is marked (places.js). Leave it out when it is the page itself
 //   load    async ({ me }) => the first state. me is the person who is signed in
+//   keep    let load run the tool in its existing .page, with subscribe for a shared stop stream
 //   render  (state) => the whole page, a result of html`…` with one h1. The light stands behind data-lamp
 //   acts    what a press does: keep(value, button, api) for <button data-act="keep" data-val="7">, and for
 //           <form data-act="keep"> when it is sent. A second press does nothing until the first has ended
@@ -43,9 +44,9 @@ const EMPTY_THEMSELVES = ["chat", "approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
 const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect"];
 
-export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
+export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount, keep = false, subscribe = undefined }) {
   document.title = `${title} · AMC`;
-  const frame = drawFrame(place);
+  const frame = drawFrame(place, keep);
   const protectedPage = !EMPTY_THEMSELVES.includes(page);
   let watching = false;
   let state = Object.freeze({});
@@ -82,21 +83,27 @@ export async function start({ page, title, place = page, load = async () => ({})
   };
   const begin = async () => {
     const headline = html`<h1 class="sr">${title}</h1>`;
-    fill(frame.page, html`${headline}<p class="wait-note">One moment.</p>`);
+    if (!keep) fill(frame.page, html`${headline}<p class="wait-note">One moment.</p>`);
     try {
       me = await whoami();
+      if (state.signedOut) return;
       frame.showPerson(me);
       if (me && !me.thisComputer && !watching && page !== "stop-all") { // that page is the long form of the band
-        startStopBand(frame.main, apiGet, withBase);
+        startStopBand(frame.main, apiGet, withBase, subscribe);
         watching = true;
       }
       if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
         return accountPage();
       }
+      if (me && keep) {
+        await load(api);
+        return;
+      }
       if (me) return api.draw(await load(api));
       fill(frame.page, headline);
       showShellNotice("signedOut");
     } catch (error) {
+      if (state.signedOut) return;
       report(error);
       if (accountNeeded(error)) {
         accountPage();
@@ -105,14 +112,14 @@ export async function start({ page, title, place = page, load = async () => ({})
       fill(frame.page, signedOut(error) ? headline : html`${headline}${page === "stop-all" && html`<p>AMC did not answer. Start AMC again or end the agents’ own programs.</p>`}${trouble(error)}`);
     }
   };
-  listen({ ...acts, ...frameActs(api, frame, begin) }, api);
-  if (startReady && !await linkOpened(frame.page)) return;
+  listen({ ...acts, ...frameActs(api, frame, keep ? () => location.reload() : begin) }, api);
+  if (startReady && !await linkOpened(frame.page, keep)) return;
   await begin();
 }
 
-async function linkOpened(page) {
+async function linkOpened(page, keep) {
   startSheet(document);
-  fill(page, startView("loading", macApp()));
+  if (!keep) fill(page, startView("loading", macApp()));
   const failed = await startReady;
   if (!failed) return true;
   fill(page, startView(failed, macApp()));
@@ -141,7 +148,7 @@ const phoneBar = (now) => html`<nav class="tabs" aria-label="Places">${PLACES.fi
     ico("more")}<span>More</span></button></nav>`;
 
 /** Puts the bars, the light and the boxes around <main>. The page itself is drawn into .page, beside shared notices. */
-function drawFrame(now) {
+function drawFrame(now, keep) {
   document.documentElement.dataset.depth = readDetail();
   const main = document.querySelector("main");
   const world = document.createElement("div");
@@ -151,7 +158,7 @@ function drawFrame(now) {
     ${topBar(now)}${phoneBar(now)}`);
   world.querySelector(".tabs").before(main);
   main.tabIndex = -1;
-  fill(main, html`<div class="page"></div>`);
+  if (!keep) fill(main, html`<div class="page"></div>`);
   document.body.insertAdjacentHTML("afterbegin", String(html`<a class="skip" href="#main">Skip to main content</a>`));
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();

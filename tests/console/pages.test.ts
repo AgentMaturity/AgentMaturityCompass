@@ -62,6 +62,7 @@ describe("service worker precache", () => {
   test("every precached asset exists", () => {
     const assets = entries.filter((entry) => entry.startsWith("/console/assets/"));
     expect(assets.length).toBeGreaterThan(10);
+    expect(new Set(entries).size).toBe(entries.length);
     // Studio serves the built directory, including the generated A4 modules and shared tokens.
     expect(readFileSync("dist/console/assets/sw.js", "utf8")).toBe(worker);
     for (const entry of assets) expect(statSync(`dist${entry}`, { throwIfNoEntry: false })?.isFile(), entry).toBe(true);

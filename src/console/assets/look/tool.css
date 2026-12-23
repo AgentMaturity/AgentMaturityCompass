@@ -1,0 +1,118 @@
+/* Tools keep the controls and records of their page scripts. Their headings,
+   tables and disclosure arrows use parts/facts.css. */
+.page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  /* The existing chart and gauge use these names. */
+  --accent: var(--ink);
+  --line-strong: var(--edge);
+  --muted: var(--ink-2);
+  --surface-2: var(--sunk);
+}
+.page .lede { max-width: 100%; }
+.page .lede .dim, .page .muted, .page small { color: var(--ink-2); }
+.page .lede h1 > span + span, .page .sub { margin-top: 14px; }
+.page .sub { max-width: 68ch; font-size: 18px; }
+.page .back { text-decoration: underline; text-underline-offset: .22em; margin-bottom: 24px; }
+.page .lede h1:focus-visible { outline: 2px solid var(--focus); }
+.page :is(h2, h3, h4, h5) { margin: 0; line-height: 1.16; font-weight: 600; letter-spacing: -.02em; }
+.page :is(h2, h3) { font-size: clamp(23px, calc(2.1vw / var(--z)), 30px); }
+.page h4 { font-size: 21px; }
+.page :is(h5, legend) { font-size: 17px; }
+.page small { font-size: 15px; }
+.page a { text-underline-offset: .22em; }
+.page :is(.row, .empty-state) > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+
+.page > :is(.row, .banner, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
+.page > :is(.banner, .claim-strip):not([hidden], .claim-strip-empty) ~ #app,
+#app > * + :is(section, .card, h2, h3), .card > * + :is(h3, h4) { margin-top: 44px; }
+#pageLoading { margin-top: 24px; color: var(--ink-2); }
+.claim-strip-empty, .page pre:empty { display: none; }
+.page :is(.card, .pack-card, .empty-state, .grid, .table-wrap, pre), #offlineBanner { padding: 28px; }
+.page :is(.card, .grid, .row, fieldset, .pack-grid) > * { min-width: 0; }
+.page :where(.card, fieldset, .empty-state, .more-info-body, .pack-card, .group, .card > div, .page-intro) > * + * { margin-top: 14px; }
+.page :is(.card, .empty-state, fieldset, .card > div) > * + :is(.row, .grid, .table-wrap, .btn, .card, form, details, fieldset, pre),
+.page :is(p, .row) + .table-wrap, .page .group[open] > summary + *, .page .pack-grid { margin-top: 24px; }
+.page .group[open] { padding-bottom: 24px; }
+.page .group > summary { padding-block: 10px; }
+.page .group > summary > span { flex: 1; }
+.page .empty-state { border: 1px dashed var(--edge); }
+.page .row, .page .chip-row, .page .station-tiles, .page .pack-card-head, .page .pack-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.page .spaced, .page .pack-card-foot { justify-content: space-between; }
+.page .grid, .page .pack-grid, .page #budgetFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 24px;
+}
+.page .pack-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }
+.page :is(.grid, .row, .station-tiles, .chip-row) > * { margin: 0; }
+.page .tile-value { font-size: 21px; font-weight: 600; }
+.page .table-wrap, .page pre { max-width: 100%; overflow: auto; }
+.page table { line-height: 1.5; }
+.page :is(th, td) { padding: 14px; }
+.page tr:last-child > :is(td, th) { border-bottom: 0; }
+.page pre, .page code { font-size: 15px; }
+.page pre { white-space: pre-wrap; margin-bottom: 0; }
+.page .paper { color-scheme: light; }
+.page .table-wrap:focus-visible, .page pre:focus-visible { outline-offset: -5px; }
+.page .paper :is(th, .muted) { color: var(--ink-2); }
+.page .paper .glass { background: var(--sunk); }
+.page .paper .paper { box-shadow: none; }
+.page .empty-state > a.btn { margin: 12px; }
+.page .card .card { margin-top: 24px; }
+.page .card > .report + .report { margin-top: 14px; }
+.page :is(.danger, .status-bad, .status-warn, .pill.bad, .pill.warn):not(.paper) { background: var(--sunk); }
+.page :is(.status-bad, .bad, .danger), #offlineBanner { color: var(--stop); }
+.page :is(.status-warn, .warn) { color: var(--wait); }
+.page :is(.pill, .claim-badge, .status-ok, .status-bad, .status-warn):not(.card, pre) {
+  display: inline-block;
+  border: 1px solid currentColor;
+  padding: 6px 14px;
+  border-radius: var(--r-ctl);
+  font-size: 15px;
+}
+.page :is(.status-bad, .status-warn, .status-ok):empty { display: none; }
+.page .btn { white-space: normal; overflow-wrap: anywhere; max-width: 100%; padding-block: 10px; }
+.page .btn:disabled { color: var(--ink-2); background: var(--sunk); border-color: var(--edge); cursor: not-allowed; }
+.page .btn.danger { border-color: currentColor; }
+.page .btn[aria-pressed=true] { color: var(--ground); background: var(--ink); }
+.page :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--sunk);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-ctl);
+  padding: 10px 14px;
+  min-height: 46px;
+}
+.page :is(input:not([type=checkbox], [type=radio]), select, textarea) { display: block; width: 100%; margin-top: 8px; }
+.page textarea { font: 15px/1.5 var(--mono); resize: vertical; }
+.page label, .page legend { display: block; font-weight: 600; }
+.page .row:has(> label) { align-items: end; }
+.page .row > label { flex: 1 1 240px; }
+.page label:has(> :is([type=checkbox], [type=radio])) { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.page :is([type=checkbox], [type=radio]) { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--ink); }
+.page fieldset { min-inline-size: 0; border: 1px solid var(--line-2); border-radius: var(--r-card); padding: 28px; margin-inline: 0; }
+.page legend { max-width: 100%; padding-inline: 10px; }
+.page .pack-questions { list-style: none; padding: 0; }
+.page .pack-level { cursor: pointer; padding: 10px; border-radius: var(--r-ctl); }
+.page .pack-level:has(:checked) { background: var(--sunk); outline: 1px solid var(--edge); }
+.page .q-meta { display: block; font-size: 15px; color: var(--ink-2); }
+.page .station-tiles, .page-intro .chip-row { margin-top: 24px; }
+.page .station-tile[aria-pressed=true] small { color: inherit; }
+.page .pack-card { display: flex; flex-direction: column; gap: 14px; }
+.page .pack-card-line, .page .pack-card-foot { font-size: 15px; margin: 0; }
+.page .pack-card-foot { margin-top: auto; }
+.page .pack-card-head svg { flex: none; }
+@media (max-width: 860px) {
+  .page :is(.grid, .pack-grid, #budgetFields) { grid-template-columns: minmax(0, 1fr); }
+  .page .row > label { flex-basis: 100%; }
+}

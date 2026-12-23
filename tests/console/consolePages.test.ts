@@ -295,8 +295,8 @@ describe("Open Standard before any schema exists", () => {
 
   test("a bundle whose schema files were removed still says the check failed", async () => {
     const html = await render({ ok: false, errors: ["schema missing: a.json"], meta: { schemas: [{ name: "a.json" }] } });
-    expect(html).toContain("The schema bundle does not check out");
-    expect(html).not.toContain("No schemas yet");
+    expect(html).toContain("AMC could not verify the file rules");
+    expect(html).not.toContain("No rules yet");
   });
 
   test("it names the next step instead of a failed bundle check or raw ok=false", async () => {
@@ -314,7 +314,7 @@ describe("Open Standard before any schema exists", () => {
     } finally {
       [g.document, g.window] = saved;
     }
-    expect(root.innerHTML).toContain("No schemas yet: press Generate schemas to write them.");
+    expect(root.innerHTML).toContain("No rules yet. An owner can choose Create file rules to get started.");
     expect(root.innerHTML).not.toMatch(/NOT VERIFIED|ok=|meta\.json/);
   });
 });

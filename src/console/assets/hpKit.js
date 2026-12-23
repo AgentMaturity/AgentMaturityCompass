@@ -48,7 +48,7 @@ export const visible = (text) => String(text ?? "").replace(HIDDEN, (ch) => `[U+
 /** At most `max` characters, with an ellipsis when cut. */
 export const clip = (text, max) => { const value = String(text); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };
 
-export const card = (title, ...children) => el("section", { class: "card" }, el("h3", { text: title }), ...children);
+export const card = (title, ...children) => el("section", { class: "card" }, el(document.body?.dataset?.look === "new" ? "h2" : "h3", { text: title }), ...children);
 export const note = (text, cls = "muted") => el("p", { class: cls, text });
 export const code = (text) => el("code", { text });
 /** A sentence with one command in it: "lead", the command, "tail". */
@@ -190,10 +190,10 @@ export function problem(error, retry) {
  * Runs a page: signed out shows the sign-in link and nothing else; otherwise `render(app, me)` fills #app while it shows
  * "Loading…", and a failure becomes the no-permission or error state with a way to try again.
  */
-export async function bootPage(render) {
+export async function bootPage(render, signedIn) {
   const app = document.getElementById("app");
   const status = document.getElementById("status");
-  const me = await whoami().catch(() => null);
+  const me = signedIn ?? await whoami().catch(() => null);
   if (!me) {
     showSignIn(status);
     app.replaceChildren(el("div", { class: "card" }, note("Sign in to see this page.", "")));

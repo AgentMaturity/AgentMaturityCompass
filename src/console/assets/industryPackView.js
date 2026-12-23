@@ -34,19 +34,19 @@ export function industryPackDetailHtml(pack, saved = null, agent = "default") {
     .map(([level, text]) => `<label class="pack-level"><input type="radio" name="pack-q${i}" value="${level}" data-question="${esc(q.id)}"${savedLevel(q) === level ? " checked" : ""} />
       <span><strong>L${level}</strong> ${esc(text)}</span></label>`).join("");
   return `<div class="row spaced wrap">
-      <h3 id="industryPackHeading" tabindex="-1">${esc(pack.name)}</h3>
+      <h2 id="industryPackHeading" tabindex="-1">${esc(pack.name)}</h2>
       <button type="button" class="secondary" id="industryPackClose">Close</button>
     </div>
     <p class="muted">${esc(pack.id)}, station ${esc(pack.stationId)}, risk ${esc(pack.riskTier)}, ${questions.length} questions</p>
     <div class="chip-row">${noticeChip("AI-drafted, not legal advice", `Content: ${pack.contentStatus ?? "experimental"}, self-reported questionnaire. ${QUESTIONNAIRE_NOTICE}`)}</div>
     <p class="row wrap"><a class="button secondary" href="./a4?new=1&amp;pack=${encodeURIComponent(pack.id)}">Build an agent with this pack</a>
-      <a class="button secondary" href="./compliance?station=${encodeURIComponent(pack.stationId)}&amp;framework=&amp;agent=${encodeURIComponent(agent)}">Review evidence for this station</a></p>
-    <p class="muted">Choose a framework to review this agent’s recorded evidence. Questionnaire answers stay separate.</p>
+      <a class="button secondary" href="./compliance?station=${encodeURIComponent(pack.stationId)}&amp;framework=&amp;agent=${encodeURIComponent(agent)}">Review evidence for this field</a></p>
+    <p class="muted">Choose a set of rules to review this agent’s recorded evidence. Questionnaire answers stay separate.</p>
     ${moreInfo("About this pack", `${pack.description ? `<p>${esc(pack.description)}</p>` : ""}
       <p class="muted">Build an agent with this pack starts an agent project (A4 Forge preview) with this pack's sector, risk level and rules suggested. If the preview is off, that page says how to turn it on.</p>
-      <h4>Regulatory basis</h4>
+      <h3>Regulatory basis</h3>
       <ul>${(pack.regulatoryBasis ?? []).map((basis) => `<li>${esc(basis)}</li>`).join("")}</ul>
-      ${(pack.keyRisks ?? []).length ? `<h4>Key risks</h4><ol>${pack.keyRisks.map((risk) => `<li>${esc(risk)}</li>`).join("")}</ol>` : ""}`)}
+      ${(pack.keyRisks ?? []).length ? `<h3>Key risks</h3><ol>${pack.keyRisks.map((risk) => `<li>${esc(risk)}</li>`).join("")}</ol>` : ""}`)}
     ${moreInfo("How scoring works", `<p>Answer the questions below and choose Score, or run <code>amc domain pack run --pack ${esc(pack.id)}</code>.
       Unanswered questions are not evaluated. When you are signed in, your last scored answers are kept in this workspace,
       so they are here when you come back${saved && Object.keys(saved).length ? " (they are filled in below)" : ""}.</p>`)}
@@ -54,7 +54,7 @@ export function industryPackDetailHtml(pack, saved = null, agent = "default") {
       <ol class="pack-questions">${questions.map((q, i) => `
         <li><fieldset><legend><span class="q-meta">${esc(q.id)} ${esc(q.dimension)}</span>${esc(q.text)}</legend>${questionDetailHtml(pack, q)}${levels(q, i)}</fieldset></li>`).join("")}
       </ol>
-      <div class="row wrap pack-submit"><button type="submit">Score</button><button type="reset" class="secondary">Clear answers</button></div>
+      <div class="row wrap pack-submit"><button type="submit" class="btn go">Score</button><button type="reset" class="secondary">Clear answers</button></div>
     </form>
     <div id="industryPackResult" role="status" aria-live="polite"></div>`;
 }
@@ -64,7 +64,7 @@ export function industryPackResultHtml(result) {
   const { complete, answered, total } = result.selfAssessment ?? {};
   const evaluated = result.questionResults ?? [];
   const low = evaluated.filter((q) => q.percentage < 50);
-  return `<h4>Results</h4>
+  return `<h3>Results</h3>
     <p class="muted">${esc(result.claimLabel ?? "")}</p>
     <ul>
       <li>Self-reported score: ${result.percentage === null

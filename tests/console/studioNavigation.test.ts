@@ -177,7 +177,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(id).toMatch(/^clinic-records-[a-z0-9]+$/);
       await details.getByRole("link", { name: /Answer this pack/ }).click();
       expect(new URL(page.url()).searchParams.get("agent")).toBe(id);
-      const link = page.getByRole("link", { name: "Review evidence for this station" });
+      const link = page.getByRole("link", { name: "Review evidence for this field" });
       await link.waitFor({ timeout: 10000 });
       await link.click();
       await framework.waitFor();

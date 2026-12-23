@@ -203,7 +203,7 @@ export function packCatalogHtml(packs) {
   const count = (station) => all.filter((pack) => pack.domain === station).length;
   const stations = [`<button type="button" class="secondary station-tile" data-station="" aria-pressed="false">${icon("packs", { size: 22 })}<span>All</span><small>${all.length}</small></button>`,
     ...STATIONS.filter(count).map((station) => `<button type="button" class="secondary station-tile" data-station="${esc(station)}" aria-pressed="false">`
-      + `${icon(station, { size: 22 })}<span>${esc(cap(station))}</span><small>${count(station)}</small></button>`)].join("");
+      + `${icon(station, { size: 22 })}<span>${station === "governance" ? "Rules and oversight" : esc(cap(station))}</span><small>${count(station)}</small></button>`)].join("");
   const cards = all.map((pack) => `<article class="pack-card" hidden data-station="${esc(pack.domain ?? "")}">
       <div class="pack-card-head">${icon(STATIONS.includes(pack.domain) ? pack.domain : "packs", { size: 22 })}<strong>${esc(pack.name || pack.packId)}</strong></div>
       <p class="pack-card-line">${esc(shortLine(pack.description))}</p>

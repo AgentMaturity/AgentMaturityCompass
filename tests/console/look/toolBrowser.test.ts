@@ -1,0 +1,67 @@
+import type { Browser } from "@playwright/test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { withStudio } from "../withStudio.js";
+import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
+import { facts, names, type Tool } from "./toolData.js";
+
+const ready: Record<Tool, string> = {
+  ops: "#ready .table-wrap", trust: "#app .table-wrap", signatures: "#app .empty-state",
+  budgets: "#budgetFields input", leases: "#leaseFields", industrypacks: ".station-tile",
+  benchmarks: "#benchPubReqBtn", assurance: "#assuranceRunNow", audit: "#auditRefreshCache", standard: "#standardGenerateBtn"
+};
+test("each tool has a visible point at which the browser checks it", () => {
+  expect(Object.keys(ready).sort()).toEqual([...names].sort());
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the signed-in frame", { timeout: BUSY_MAC }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(async () => { await browser.close(); });
+  test.each(names)("%s fits the window and keeps its controls reachable", async name => {
+    await withLook(browser, async ({ page, console: base, trouble }) => {
+      await page.goto(base + "/" + name);
+      await page.locator(ready[name]).first().waitFor();
+      expect(await page.locator("h1").count()).toBe(1);
+      expect(await page.locator(".nav [data-place]").count()).toBe(6);
+      expect(await page.locator(".back").getAttribute("href")).toBe("./toolbox");
+      expect(await page.locator(".page .go").count()).toBeLessThanOrEqual(1);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        for (const width of [1920, 1440, 1366, 1024, 720]) {
+          await page.setViewportSize({ width, height: 900 });
+          const issues = await page.evaluate(() => {
+            const bad: string[] = [];
+            if (document.documentElement.scrollWidth > innerWidth + 1) bad.push("page overflow");
+            for (const el of document.querySelectorAll<HTMLElement>(".page .card, .page .table-wrap, .page .btn, .page summary")) {
+              const rect = el.getBoundingClientRect();
+              if (!rect.height) continue;
+              if (rect.left < -1 || rect.right > innerWidth + 1) bad.push(el.className);
+              if (el.matches(".btn, summary") && rect.height < 44) bad.push("small " + el.textContent);
+              if (el.matches(".card") && parseFloat(getComputedStyle(el).paddingLeft) < 28) bad.push("padding");
+            }
+            return bad;
+          });
+          expect(issues, name + " " + colorScheme + " " + width).toEqual([]);
+        }
+      }
+      await page.locator(".back").focus();
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible"))).toBe(true);
+      await page.evaluate(() => window.dispatchEvent(new Event("amc-session-ended")));
+      expect(await page.locator("#app").count()).toBe(0);
+      expect(await page.locator("#shellNotice").innerText()).toContain("signed out");
+      expect(trouble.filter(line => !line.includes("blocked by Playwright"))).toEqual([]);
+    }, {}, { instead: path => path in facts ? { status: 200, body: facts[path] } : false });
+  });
+
+  test("Studio opens Maintenance and shows the retention preview without deleting records", async () => {
+    await withStudio(async (page, base) => {
+      await page.goto(base + "/console/ops");
+      await page.locator("#retention-dry").click();
+      await page.locator("#out .status-ok").waitFor();
+      expect(await page.locator("#out").innerText()).toContain("nothing was removed");
+      await page.locator(".back").click();
+      await page.waitForURL("**/console/toolbox");
+    });
+  });
+});

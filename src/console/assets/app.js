@@ -201,7 +201,8 @@ function jsonDetails(summary, value) {
 }
 
 function card(title, body) {
-  return `<section class="card"><h3>${htmlEscape(title)}</h3>${body}</section>`;
+  const tag = globalThis.document?.body?.dataset?.look === "new" ? "h2" : "h3";
+  return `<section class="card"><${tag}>${htmlEscape(title)}</${tag}>${body}</section>`;
 }
 
 /**
@@ -350,6 +351,7 @@ function currentWorkspaceLabel() {
 }
 
 function decorateShell() {
+  if (document.body.dataset.look === "new") return;
   decorateNav(document.querySelector("nav"), page);
 
   renderTopbar(document, getCurrentUser(), () => logout()
@@ -2622,13 +2624,13 @@ async function renderIndustryPacks() {
   const entitlement = response.entitlement || {};
   const packs = response.packs || [];
   root.innerHTML = `
-    ${pageIntroHtml("Pick your field", "Questionnaires for regulated work: pick a field, then open a pack.", {
+    ${pageIntroHtml("Pick your field", "Choose a field, then open a set of questions.", {
       id: "packsIntro",
       chips: noticeChip("AI-drafted, not legal advice", `Pack content is experimental and self-reported. ${QUESTIONNAIRE_NOTICE}`)
         + noticeChip("Free to use", entitlement.message || "Industry Packs are free. Access never changes a result.")
     })}
     <section id="industryPackDetail" class="card" tabindex="-1" hidden></section>
-    <div id="industryPackRows">${packCatalogHtml(packs)}</div>
+    <div id="industryPackRows">${packs.length ? packCatalogHtml(packs) : '<div class="empty-state"><p>AMC found no examples for this workspace.</p><a class="btn" href="./a4">Start with your own job</a></div>'}</div>
   `;
   const rows = document.getElementById("industryPackRows");
   bindStationFilter(rows);
@@ -4039,7 +4041,7 @@ async function renderPage() {
     return;
   }
 
-  if (!(await ensureAuthenticated())) {
+  if (document.body.dataset.look !== "new" && !(await ensureAuthenticated())) {
     await renderAuthScreen();
     return;
   }
@@ -4055,7 +4057,7 @@ async function renderPage() {
     setStatus("Using admin token session.");
   }
   if (page !== "native-tasks") {
-    watchStops(currentAgent());
+    if (document.body.dataset.look !== "new") watchStops(currentAgent());
     subscribeOrgSse(event => {
       if (["FREEZE_APPLIED", "FREEZE_LIFTED"].includes(event.type)) void refreshUnifiedBanner();
     }, "banner");
@@ -4080,7 +4082,7 @@ async function renderPage() {
     // The claims strip sits under the page on the daily screens, so the page's own heading comes first.
     if (["agent", "evidence", "runtime", "approvals", "industrypacks"].includes(page)) {
       const strip = document.getElementById("claimStrip");
-      if (strip) document.querySelector("main")?.append(strip);
+      if (strip) root.parentElement.append(strip);
     }
     if (page === "agent") return await renderAgent();
     if (page === "evidence") return await renderEvidence();
@@ -4113,14 +4115,14 @@ async function renderPage() {
     if (page === "leases") {
       const agent = currentAgent(), leaseState = await apiGet("/leases/status");
       const services = leaseServices(leaseState, agent);
-      root.innerHTML = card("Leases", `
+      root.innerHTML = card("Access checks", `
         ${jsonDetails(leaseState.revocationSignatureValid
-          ? `Revocation list signature valid · ${Number(leaseState.revokedLeaseCount)} revoked ${leaseState.revokedLeaseCount === 1 ? "lease" : "leases"}.`
-          : "Revocation list unavailable. Check its signature before granting access.", leaseState)}
+          ? `AMC checked the signature on the list of passes that ended early · ${Number(leaseState.revokedLeaseCount)} revoked ${leaseState.revokedLeaseCount === 1 ? "lease" : "leases"}.`
+          : "AMC could not verify the list of cancelled passes. Check its signature before granting access.", leaseState)}
         <h3>Temporary access for ${htmlEscape(agent)}</h3>
         ${leaseFields(services)}
         <div class="row wrap">
-          <button type="button" id="leasePreview" data-roles="OWNER" ${leaseState.revocationSignatureValid ? "" : "disabled"}>Review access</button>
+          <button type="button" id="leasePreview" data-roles="OWNER" class="btn go" ${leaseState.revocationSignatureValid ? "" : "disabled"}>Review access</button>
         </div>
         <div id="leaseReview" hidden>
           <p id="leaseSummary" tabindex="-1"></p>
@@ -4128,7 +4130,7 @@ async function renderPage() {
         </div>
         <div id="leaseOut"></div>
 
-        <h3>Revoke a lease</h3>
+        <h3>End access early</h3>
         <label>Lease ID <input id="leaseRevokeId" data-roles="OWNER" autocomplete="off" maxlength="38"></label>
         <p>Enter the ID only. Keep the token private.</p>
         <button class="danger" id="revokeLeaseBtn" data-roles="OWNER">Revoke lease</button>
@@ -4184,13 +4186,13 @@ async function renderPage() {
     }
     if (page === "budgets") {
       const data = await apiGet(`/budgets?agentId=${encodeURIComponent(currentAgent())}`);
-      root.innerHTML = card("Budgets", `
-        <p>Limits for ${htmlEscape(data.agentId)}. Used amounts are unknown on this page. A blank dollar cap leaves count and token limits in force.</p>
+      root.innerHTML = card("Spending and request limits", `
+        <p>Limits for ${htmlEscape(data.agentId)}. Usage is unknown here. Leave the dollar amount blank to keep only the request and text limits.</p>
         <div class="row wrap" id="budgetFields"></div>
         <details><summary>Edit as JSON</summary>
-        <label for="budgetsDraft">Budgets config (JSON)</label>
+        <label for="budgetsDraft">All budget settings (JSON)</label>
         <textarea id="budgetsDraft" data-roles="OWNER" rows="18">${htmlEscape(JSON.stringify(data.config, null, 2))}</textarea></details>
-        <div class="row"><button id="applyBudgets" data-roles="OWNER">Apply budgets</button></div>
+        <div class="row"><button id="applyBudgets" data-roles="OWNER" class="btn go">Apply budgets</button></div>
         <div id="budgetOut" aria-live="polite"></div>
       `);
       bindBudgetFields(document, data.agentId);
@@ -4489,5 +4491,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   // The compliance page places each label beside its own result, including individual agents.
   if (page === "agent" || page === "home") agentStrip = installClaimStrip(page);
   else if (page !== "compliance") installClaimStrip(page, onClaims);
+  if (document.body.dataset.look === "new") {
+    const { startTool } = await import("./look/tool.js");
+    return startTool(renderPage, handler => subscribeOrgSse(handler, "stops"));
+  }
   await renderPage();
 });

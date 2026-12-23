@@ -74,7 +74,8 @@ export function installClaimStrip(page, onClaims) {
   strip.className = "card claim-strip";
   app.before(strip);
   // The legend renders once, so a reader who opened it keeps it open while more claims arrive.
-  strip.innerHTML = `<h3>Claims on this page</h3><p></p>${claimLegend()}`;
+  const tag = document.body?.dataset?.look === "new" ? "h2" : "h3";
+  strip.innerHTML = `<${tag}>Claims on this page</${tag}><p></p>${claimLegend()}`;
   const badgeLine = strip.querySelector("p");
   const seen = new Map();
   // A page with no labelled result has nothing to explain: the strip is not shown until one arrives (styles.css).

@@ -20,7 +20,7 @@ function pickSchema(list, preferred = "amcpass.schema.json") {
 
 export async function renderStandardPage(params) {
   const [schemas, status] = await Promise.all([
-    params.apiGet("/standard/schemas").catch(() => ({ schemas: [], verify: { ok: false, errors: ["standard schemas unavailable"] } })),
+    params.apiGet("/standard/schemas").catch(() => null),
     params.apiGet("/status").catch(() => null)
   ]);
   // L3: ask for a schema only once one exists, and show the one picked from the list (?schema=).
@@ -31,39 +31,39 @@ export async function renderStandardPage(params) {
     : await params.apiGet(`/standard/schemas/${encodeURIComponent(selected)}`).catch(() => null);
   const warnings = [];
   if (status?.passport?.policySignatureValid === false) {
-    warnings.push("<div class='card status-bad'><strong>PASSPORT POLICY UNTRUSTED</strong></div>");
+    warnings.push("<div class='card status-bad'><strong>AMC could not verify the passport rules.</strong></div>");
   }
   const rows = Array.isArray(schemas?.schemas) ? schemas.schemas : [];
   // Before the first Generate there is no bundle (no meta, no schemas): that is the empty state, not a failed check.
   const noBundle = schemas?.verify?.meta == null && rows.length === 0;
   if (schemas?.verify?.ok === false && !noBundle) {
-    warnings.push(`<div class='card status-warn'><strong>The schema bundle does not check out</strong>: ${esc((schemas.verify.errors || []).join(", "))}</div>`);
+    warnings.push(`<div class='card status-warn'><strong>AMC could not verify the file rules</strong>: ${esc((schemas.verify.errors || []).join(", "))}</div>`);
   }
 
   params.root.innerHTML = [
     ...warnings,
     params.card(
-      "Open Compass Standard",
+      "File rules",
       `
       <div class="row wrap">
-        <button id="standardGenerateBtn" data-roles="OWNER">Generate schemas</button>
-        <button id="standardVerifyBtn" class="secondary">Verify bundle</button>
+        <button id="standardGenerateBtn" data-roles="OWNER" class="btn go">Create file rules</button>
+        <button id="standardVerifyBtn" class="secondary">Check the rules</button>
       </div>
-      <div class="muted">${noBundle ? "No schemas yet: press Generate schemas to write them."
-        : `${esc(String(rows.length))} schemas; the bundle ${schemas?.verify?.ok ? "checks out" : "does not check out"}.`}</div>
+      <div class="muted">${!schemas ? "AMC could not read the file rules. Reload to try again." : noBundle ? "No rules yet. An owner can choose Create file rules to get started."
+        : `AMC found ${esc(String(rows.length))} file formats. The rules ${schemas?.verify?.ok ? "check out" : "do not check out"}.`}</div>
       <pre id="standardOut" class="scroll muted"></pre>
       `
     ),
     params.card(
-      "Schema List",
+      "File formats",
       rows.length > 0
-        ? `<table><thead><tr><th>Name</th><th>SHA256</th></tr></thead><tbody>${
+        ? `<table><thead><tr><th>Name</th><th>Fingerprint (SHA256)</th></tr></thead><tbody>${
           rows.map((row) => `<tr><td><a href="?schema=${encodeURIComponent(row.name)}"${row.name === selected ? ' aria-current="true"' : ""}><code>${esc(row.name)}</code></a></td><td><code>${esc(row.sha256)}</code></td></tr>`).join("")
         }</tbody></table>`
-        : "<div class='muted'>No schemas generated yet.</div>"
+        : schemas ? "<div class='muted'>No formats yet.</div>" : "<p>File formats are unavailable.</p>"
     ),
     selectedSchema ? renderSchemaViewer(selectedSchema)
-      : `<div class='card muted'>${rows.length === 0 ? "Generate the schemas to view one." : "Choose a schema from the list."}</div>`,
+      : rows.length ? '<p class="card status-warn">AMC could not read this format. Choose another or reload to try again.</p>' : "",
     renderVerifyPanel()
   ].join("");
 

@@ -55,8 +55,8 @@ function remember(event) {
   const control = event.target?.closest?.("button, input[type=submit]");
   if (!control || control.disabled || !control.closest("main") || control.closest("nav, .topbar, dialog")) return;
   if (OWN_FEEDBACK.test(control.ownerDocument.location?.pathname || "")) return;
-  // So does every page of the new look (look/frame.js).
-  if (control.ownerDocument.body.dataset.look === "new") return;
+  // The frame handles its own presses. Tools still use their original handlers.
+  if (control.ownerDocument.body.dataset.look === "new" && !control.closest("#app")) return;
   last = { control, at: Date.now(), requests: 0, failed: false };
   control.parentElement?.querySelectorAll(":scope > .action-done, :scope > .action-error[data-feedback]").forEach((old) => old.remove());
 }

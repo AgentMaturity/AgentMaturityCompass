@@ -16,10 +16,10 @@ export async function renderTrustPage(params) {
   const tail = trust?.notaryLogTail || { entries: [], ok: false, error: "unavailable" };
 
   params.root.innerHTML = `
-    ${params.card("Trust Mode", `
+    ${params.card("How AMC signs records", `
       <div class="grid">
         <div><div class="muted">Mode</div><div class="tile-value">${(params.plainCodeHtml || params.htmlEscape)(state.mode || "unknown")}</div></div>
-        <div><div class="muted">Setup checks pass</div><div class="tile-value">${state.ok ? "YES" : "NO"}</div></div>
+        <div><div class="muted">Setup checks passed</div><div class="tile-value">${state.ok ? "YES" : "NO"}</div></div>
         <div><div class="muted">Settings file signature</div><div class="tile-value">${signature.valid ? "VALID" : "INVALID"}</div></div>
         <div><div class="muted">Signing service reachable</div><div class="tile-value">${state.notaryReachable ? "YES" : "NO"}</div></div>
       </div>
@@ -34,8 +34,8 @@ export async function renderTrustPage(params) {
         lastAttestationTs: state.lastAttestationTs || null
       })}
     `)}
-    ${params.card("Notary Log Tail", `
-      <div class="muted">Hash-only view (no payloads)</div>
+    ${params.card("Recent signing activity", `
+      <div class="muted">Only fingerprints appear here. The signed content stays private.</div>
       ${rows(params, {
         ok: tail.ok,
         status: tail.status,

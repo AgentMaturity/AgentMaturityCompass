@@ -57,7 +57,7 @@ const views: [string, string, ...string[]][] = [
   ["leases", "Leases", "Review access", "Revoke lease"],
   ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
   ["drift", "Drift", "Check for drift now", "Review local rules", "Sign and save local rules"],
-  ["benchmarks", "Benchmarks", "Exports", "Imports", "Request publish"],
+  ["benchmarks", "Benchmarks", "Results saved here", "Results from elsewhere", "Ask to publish"],
   ["transparency", "Transparency log", "Merkle Root", "Last 100 Entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
   ["login", "Sign in", "Welcome back.", "Pair another device"]
