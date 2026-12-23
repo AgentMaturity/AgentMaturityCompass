@@ -2,6 +2,7 @@ import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { lede } from "../look/parts/facts.js";
+import { chatRole } from "../self/facts.js";
 import { issue, locked, workspace } from "../self/reads.js";
 
 export const get = path => apiNativeRequest("/api/v1/" + path, { signal: AbortSignal.timeout(60000) });
@@ -21,7 +22,7 @@ export function problem(error) {
 export async function loadMine(me, page, read) {
   if (!me) return { signedOut: true };
   if (me.thisComputer || !me.nativeCsrfToken || ["local-demo", "bootstrap-admin"].includes(me.userId)) return { account: true };
-  if (page !== "about-you" && !me.roles.includes("OWNER")) return { denied: true };
+  if (page !== "about-you" && !me.roles.includes("OWNER")) return { denied: true, instead: chatRole(me) };
   try {
     const [data, settings] = await Promise.all([read(), workspace()]);
     return { ...data, failure: "", readOnly: !!(settings.readOnly || settings.denied), now: Date.now(), at: Date.now() };
@@ -36,7 +37,7 @@ export function unavailable(s, title) {
   if (s.denied || s.account) return html`${lede(title, s.account ? "Sign in with your own account."
     : title === "Skills" ? "An owner looks after the skills." : "Only an owner can bring things over.")}
     <div class="actions" data-lamp>${s.account ? btn("Sign in", { to: "./login", go: true }) :
-      btn("Type / in Chat to use a ready skill", { to: "./chat", go: true })}</div>`;
+      s.instead ? btn(s.instead.label, { to: s.instead.to, go: true }) : btn("Type / in Chat to use a ready skill", { to: "./chat", go: true })}</div>`;
   if (s.failure) return html`${lede(title, "AMC could not open this.", s.failure)}
     <div class="actions" data-lamp>${btn(s.recovery ? "Check the change" : title === "Skills" ? "Open Skills" : "Try again",
       { to: s.recovery ? "./a4" : title === "Skills" ? "./skills" : undefined, act: "amc-again", go: true })}</div>`;

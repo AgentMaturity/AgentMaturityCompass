@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/mine/actions.js";
-import { loadMine, problem } from "../../../src/console/assets/mine/common.js";
+import { loadMine, problem, unavailable } from "../../../src/console/assets/mine/common.js";
 import { loadPaper, skillActs } from "../../../src/console/assets/skills/actions.js";
 import { bringActs } from "../../../src/console/assets/bring/actions.js";
 
@@ -28,7 +28,12 @@ afterEach(() => vi.unstubAllGlobals());
 test("the role gate makes no request for another person's skills", async () => {
   const read = vi.fn();
   expect(await loadMine(null, "skills", read)).toEqual({ signedOut: true });
-  expect(await loadMine({ ...me, roles: ["VIEWER"] }, "skills", read)).toEqual({ denied: true });
+  const places = { OPERATOR: "./chat", APPROVER: "./approvals", AUDITOR: "./evidence", VIEWER: "./evidence" };
+  for (const [role, to] of Object.entries(places)) {
+    const closed = await loadMine({ ...me, roles: [role] }, "skills", read);
+    expect(closed).toMatchObject({ denied: true });
+    expect(String(unavailable(closed, "Skills")).match(/href="([^"]+)"/)?.[1], role).toBe(to); // only a role that may chat is sent to Chat
+  }
   expect(await loadMine({ ...me, thisComputer: true }, "bring", read)).toEqual({ account: true });
   expect(read).not.toHaveBeenCalled();
 });
