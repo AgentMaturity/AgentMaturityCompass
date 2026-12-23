@@ -2,7 +2,6 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { read } from "../home/read.js";
 import { planUrl, stamp } from "../home/facts.js";
-import { family } from "../self/policy.js";
 import { stillHere } from "../self/reads.js";
 import { tab, update } from "./agent.js";
 import { action, after, boardRows, onlyReads, version } from "./facts.js";
@@ -17,7 +16,7 @@ const ROAD = {
 };
 
 function control(s, kind, prefix) {
-  const group = family(s.controls, prefix + "-policy");
+  const group = s.controls?.families?.find(entry => entry.familyId === prefix + "-policy");
   return group?.integrity === "trusted" && group.controls?.find(r => r.controlId === prefix + ":" + kind);
 }
 function reasons(s,r) {

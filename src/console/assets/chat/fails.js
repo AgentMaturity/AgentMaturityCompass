@@ -10,6 +10,7 @@ import { moment } from "./turns.js";
 const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
+const HOUSE = ["Open House rules", { to: "./house-rules" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
@@ -48,6 +49,12 @@ const FAILS = {
     `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
+  day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can change the limit in House rules.`, HOUSE],
+  minute: () => ["That was too much for one minute.", `${KEPT} Send them again in a minute.`, AGAIN],
+  unsized: () => ["AMC cannot tell how much an earlier question used, so it stopped here.",
+    html`${KEPT} An owner can look at it and go on in the terminal: <code>amc budgets reset --agent default --accept-unknown</code>`, AGAIN],
+  unpriced: ({ ai }) => [`AMC has no signed price for ${nameOf(ai)}, and this workspace has a limit in dollars.`,
+    `${KEPT} An owner can change the limit in House rules.`, HOUSE],
   toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
   signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
   thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
@@ -93,6 +100,7 @@ const KINDS = {
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
+  DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
 };

@@ -4,7 +4,7 @@ import { view as preferences } from "../../../src/console/assets/preferences/vie
 import { checks } from "../../../src/console/assets/preferences/facts.js";
 import { refresh, acts } from "../../../src/console/assets/people/acts.js";
 import { load, acts as rules } from "../../../src/console/assets/houseRules/acts.js";
-import { summarize } from "../../../src/console/assets/houseRules/facts.js";
+import { lastSet } from "../../../src/console/assets/houseRules/facts.js";
 import { person } from "./selfChecks.js";
 
 const me = { ...person, username: "ada", issuedTs: 1 };
@@ -32,7 +32,7 @@ test("an incomplete check or comparison cannot give an all-clear", () => {
   for (const data of [[{}], [null], [{ status: "PASS" }, { status: "unknown" }]]) {
     expect(checks(data)).toBe("The check did not finish.");
   }
-  for (const files of [[], [{}], [null]]) expect(summarize({ files })).toContain("cannot compare");
+  expect(lastSet(null)).toContain("cannot identify a previous rule set");
 });
 
 test("access must be explicit even after an incomplete reply", async () => {
