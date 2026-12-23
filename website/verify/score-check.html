@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-09owmowoFsgq96RI/1lGIOX2cbrQPhgI/1QWTp8p5YA='; style-src 'sha256-K9otU1NnSoNzMosK03oEAYo91niNANW6WGb1TF2W3SM='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-8Vs4oVCjWC9dQyYpHCBB4Ep5LxYGzZN06xXziNOdHu0='; style-src 'sha256-K9otU1NnSoNzMosK03oEAYo91niNANW6WGb1TF2W3SM='">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Check a signed record offline | AMC</title>
@@ -344,7 +344,7 @@ main.plain-page{padding:clamp(2rem,6vw,5rem) 0}
   };
   var manifestFiles = obj({ path: nonEmpty, sha256, size: int({ min: 0 }) });
 
-  // src/audit/caseArchive.ts
+  // src/trust/caseArchive.ts
   var caseLimit = 32 * 1024 * 1024;
   var UnsupportedCase = class extends Error {
   };

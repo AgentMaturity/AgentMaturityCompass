@@ -139,7 +139,7 @@
   };
   var manifestFiles = obj({ path: nonEmpty, sha256, size: int({ min: 0 }) });
 
-  // src/audit/caseArchive.ts
+  // src/trust/caseArchive.ts
   var caseLimit = 32 * 1024 * 1024;
   var UnsupportedCase = class extends Error {
   };

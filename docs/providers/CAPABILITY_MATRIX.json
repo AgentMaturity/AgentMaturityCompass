@@ -257,8 +257,8 @@
     {
       "route": "openai-responses",
       "protocol": "openai-responses",
-      "adapter": "openai-responses@4",
-      "encoder": "openai-responses@3",
+      "adapter": "openai-responses@5",
+      "encoder": "openai-responses@5",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
@@ -308,12 +308,12 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "tool-calls": {
