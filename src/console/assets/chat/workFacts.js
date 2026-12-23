@@ -37,6 +37,17 @@ export function callTitle(agent, tool) {
 }
 
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
+
+/** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
+export function stopped(step) {
+  const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
+  const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
+  if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
+  const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
+  return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
+    authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
+}
+
 export function stepLine(step) {
   const { text, status } = step;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];
@@ -46,7 +57,7 @@ export function stepLine(step) {
   if (simulated(step)) return "Preview only · " + text;
   if (status === "completed") return done + object + (name === "bash" ? ". It ended without an error." : "");
   if (status === "pending") return "Wants to " + verb + object;
-  const end = { failed: "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
+  const end = { failed: stopped(step) ? "not allowed" : "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
   return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
 }
 
@@ -75,11 +86,11 @@ export function summary(steps) {
   const counts = new Map();
   for (const step of steps) {
     const name = step.text.split(" ")[0];
-    const group = simulated(step) ? "preview" : step.status !== "completed" ? "unfinished or failed"
+    const group = simulated(step) ? "preview" : stopped(step) ? "not allowed" : step.status !== "completed" ? "unfinished or failed"
       : name === "fs.read" ? "read" : ["fs.edit", "fs.write"].includes(name) ? "change" : "";
     if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
   }
-  const number = (n, word) => `${n} ${word}${n === 1 || word === "unfinished or failed" ? "" : "s"}`;
+  const number = (n, word) => `${n} ${word}${n === 1 || word.endsWith("ed") ? "" : "s"}`;
   return [number(steps.length, "step"), [...counts].map(([k, n]) => number(n, k)).join(", ")].filter(Boolean).join(" · ");
 }
 

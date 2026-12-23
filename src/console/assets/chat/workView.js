@@ -1,12 +1,13 @@
 import { html } from "../look/html.js";
-import { checkWords, planLine, stepLine, summary } from "./workFacts.js";
+import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
 
 export function steps(list, finished = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details><summary><bdi>${stepLine(step)}</bdi></summary><p class="pro">${step.text} · ${step.status || "No status"}</p>
-      ${step.id && html`<code>${step.id}</code>`}
-      ${step.output && html`<pre tabindex="0">${step.output}</pre>`}</details></li>`)}</ol>`;
+    <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+      <p class="pro">${step.text} · ${step.status || "No status"}</p>
+      ${step.id && html`<code class="pro">${step.id}</code>`}
+      ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
     ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;

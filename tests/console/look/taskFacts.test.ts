@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { taskAddress, sample } from "../../../src/console/assets/chat/taskAddress.js";
-import { toolWords, stepLine, summary, planLine } from "../../../src/console/assets/chat/workFacts.js";
+import { toolWords, stepLine, stopped, summary, planLine } from "../../../src/console/assets/chat/workFacts.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
 
 test("bookmarks keep agent and project, and only a bare address starts with folder access", () => {
@@ -26,6 +26,14 @@ test("keep the call name when the result holds output and never infer success fr
   expect(summary(turn.steps)).toContain("1 step");
   expect(stepLine({ text: "external.tool", status: "failed" })).toContain("external.tool");
   expect(stepLine({ text: "fs.edit", status: "pending" })).toContain("Wants to change");
+  const step = (reason: string) => ({ text: "fs.write note.txt", status: "failed", output: "[amc] " + reason });
+  const unread = step('guard denied: edit requires reading "/home/mia/work/note.txt" first \u2014 read the file, then retry');
+  expect(stepLine(unread)).toBe("Change note.txt · not allowed");
+  expect(stopped(unread)).toBe("The AI had not read note.txt in this chat. AMC lets it change a file only after it has read it.");
+  expect(summary([unread, unread, { text: "ls", status: "completed" }])).toBe("3 steps · 2 not allowed");
+  expect(stopped(step("approval denied: approval denied"))).toBe("Somebody said no to this step.");
+  expect(stopped(step("approval denied: approval unavailable"))).toBe("This step needed a yes and did not get one.");
+  expect(stopped({ text: "bash npm test", status: "failed", output: "guard denied: words of a program" })).toBe("");
   expect(stepLine({ text: "bash", status: "unknown" })).toContain("unknown");
   expect(planLine("[completed] Read\n[in_progress] Compare\n[pending] Write")).toBe("Step 2 of 3 · Compare");
 });
