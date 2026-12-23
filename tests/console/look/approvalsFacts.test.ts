@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { queue, rowFacts, outcome, when } from "../../../src/console/assets/approvals/facts.js";
+import { previewOf, queue, rowFacts, outcome, when } from "../../../src/console/assets/approvals/facts.js";
 
 const now = new Date(2026, 11, 23, 10).getTime();
 const me = { username: "<b>", userId: "u", roles: ["OWNER"] };
@@ -60,10 +60,15 @@ test("the active list counts eligible starters and reports exactly who can still
   expect(String(rowFacts({ ...needsTwo, canDecide: undefined }, now).people)).not.toContain("Too few people");
 });
 
+test("the card of a file change starts with the file and its words", () => {
+  expect(previewOf(["New file: note.txt", "--- a/note.txt", "+++ b/note.txt", "@@ -0,0 +1 @@", "+Open at nine."])).toBe("New file: note.txt\n+Open at nine.");
+  expect(previewOf(["Command: ls", "--- a", "@@ x"])).toBe("Command: ls\n--- a\n@@ x");
+});
+
 test("a role limit is a small note, a failed read still changes the heading", () => {
   const limited = { ...sources, evidence: "not_allowed" };
   const result = (memory: string) => queue({ ...state, waiting: { ...waiting, items: [], sources: { ...limited, memory } } });
-  expect(result("ok")).toMatchObject({ title: "Nothing waits for you.", notes: ["Your role cannot see requests for evidence."] });
+  expect(result("ok")).toMatchObject({ title: "Nothing waits for you.", notes: [], limits: ["Your role cannot see requests for evidence."] });
   expect(result("partly").title).toBe("What AMC could read.");
 });
 

@@ -110,8 +110,9 @@ export function listView(s) {
     ${search(s)}
     ${safeId(id) && cmd("amc approvals list --agent " + id + " --status pending", "Open requests for this agent. J and K move between requests. Enter opens one.")}
     ${s.tab === "you" && s.waiting.person && html`<a class="d-row" data-assignments href="../trace-reviews">My review assignments</a>`}
-    <div class="d-links">${btn("Requests for evidence", { to: "./auditRequests" })}
+    <div class="d-links">${s.waiting.sources?.evidence !== "not_allowed" && btn("Requests for evidence", { to: "./auditRequests" })}
       ${btn("Held memory", { to: "./memory?agent=" + encodeURIComponent(id) })}
       ${btn("Warnings (experimental)", { to: "./advisories" })}${btn("Other problems", { to: "./operator-inbox" })}
-      ${btn("Connections", { to: "./integrations" })}</div></section>`;
+      ${btn("Connections", { to: "./integrations" })}</div>
+    ${q.limits.map(note => html`<p class="small">${note}</p>`)}</section>`;
 }

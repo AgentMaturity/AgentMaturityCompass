@@ -1,7 +1,7 @@
 import { apiGet, apiNativeRequest } from "../api.js";
 import { a4Projects } from "../a4Approvals.js";
 import { demo } from "../home/facts.js";
-import { activation, admin, digest, queue } from "./facts.js";
+import { activation, admin, digest, previewOf, queue } from "./facts.js";
 
 export const get = path => apiGet(path, { signal: AbortSignal.timeout(30000) });
 export const project = id => "/api/v1/a4/projects/" + encodeURIComponent(id);
@@ -117,7 +117,7 @@ export function mountList(main, api) {
     void get(one(front.id)).then(({ call, request, status }) => {
       if (!preview.isConnected || request?.approvalRequestId !== front.id || request.agentId !== front.agentId ||
           status !== "PENDING" || call?.withheld || call?.unavailable || !Array.isArray(call?.lines)) return;
-      const text = call.lines.join("\n").slice(0, 450);
+      const text = previewOf(call.lines);
       preview.textContent = text;
       api.set({ preview: { id: front.id, text } });
     }).catch(() => {});

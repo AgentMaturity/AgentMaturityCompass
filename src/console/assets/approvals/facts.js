@@ -104,6 +104,12 @@ function warnings(waiting, limits) {
   return [...new Set(notes)];
 }
 
+/** The first words of a call for its card. A change to a file starts with marks that only a program reads: the card skips them. */
+export function previewOf(lines) {
+  const change = /^(?:New file|Change to): /.test(lines[0]);
+  return lines.filter((line, i) => !(change && (i === 1 || i === 2 || line.startsWith("@@ ")))).join("\n").slice(0, 450);
+}
+
 const groupSize = 50;
 export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = "", group = 0 }) {
   const limits = [], notes = warnings(waiting, limits);
@@ -124,7 +130,6 @@ export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = ""
     : stopped ? "Agents are stopped." : notes.length || !person ? "What AMC could read." : open ? "Waiting for others." : "Nothing waits for you.";
   if (tab === "asked") title = open ? "You wait for " + (open === 1 ? "one answer." : open + " answers.") : "What you asked.";
   if (tab === "decided") title = "What you decided.";
-  notes.push(...limits);
   if (!person) notes.push(admin(me) ? "Sign in as a person to say yes." : "AMC could not check whose turn it is.");
   else if (!me.roles.some(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role))) notes.push("You can read this list. An approver decides.");
   // Rank the whole list, but format dates, names and links only for what is on the page.
@@ -134,6 +139,6 @@ export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = ""
   const ordered = tab === "you" ? mine.concat(rest) : all;
   const rows = ordered.slice(start, end).map(q => rowFacts(q, now, plans, person ? me.username : undefined));
   const split = Math.max(0, n - start);
-  return { mine: rows.slice(0, split), rest: rows.slice(split), all: rows, title, notes, stopped, personal: mine,
+  return { mine: rows.slice(0, split), rest: rows.slice(split), all: rows, title, notes, limits, stopped, personal: mine,
     group: current, last, range: (start + 1) + "–" + end + " of " + all.length };
 }
