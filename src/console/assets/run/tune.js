@@ -16,16 +16,17 @@ export const title = "Tests";
 const look = status => status === "passed" ? "on" : ["failed","did-not-pass"].includes(status) ? "no" : "unknown";
 const changed = c => look(c.before) === "no" && look(c.status) === "on";
 
+const tryUrl = p => "./a4?try=1" + (p ? "&project=" + enc(p.projectId) : "");
+
 function firstTest(s,a) {
   const p = a.project;
   const canTry = role(s,"OWNER") && !a.watched && !s.offline && s.kill?.active === false && s.freeze?.active === false &&
     (!p || !allowed(s,s.detail));
-  const url = "./a4?try=1" + (p ? "&project=" + enc(p.projectId) : "");
   return html`<section class="pane r-lamps r-dashed" data-lamp="1">
     <div class="r-six" aria-hidden="true">${Array.from({length:6},() =>
       html`<div class="r-case"><i class="r-lamp"></i></div>`)}</div>
     <h2>No test yet</h2><p>Give the agent a made-up example and write the answer you expect.</p>
-    ${canTry ? btn("Write the first test",{to:url,go:true}) :
+    ${canTry ? btn("Write the first test",{to:tryUrl(p),go:true}) :
       a.watched ? html`<p>AMC only watches this program.</p>` :
       !p && html`<p>An owner can write the first test when work is open.</p>`}</section>`;
 }
@@ -117,6 +118,7 @@ async function attacks(id) {
 export function view(s) {
   return tab(s,title,a => {
     const t = taskRows(s).filter(t => t.trial && (!a.project || t.trial.projectId === a.project.projectId));
+    const open = a.project && !allowed(s,s.detail); // a job of this person that is still being written
     const first = !!s.tasks && !t.length && !s.cases?.length && !s.previews && !s.writing && !s.trials?.items?.length;
     return html`<div class="r-lead"><header class="lede"><h1>Tests</h1>
       <p>Tests do not raise the score. A text check cannot judge the whole answer.</p></header>
@@ -134,7 +136,8 @@ export function view(s) {
         html`<form class="card" data-act="comment">${field("tell","Suggest a change to the job")}
         <p>Project members can read your comment. It does not change the job or end a request.</p>${submit("Leave a comment")}</form>`}
       <div class="actions">${btn("More tests and comparisons",{act:"extras"})}
-      ${(!first || (a.project && allowed(s,s.detail))) && btn("Try a job in the builder",{to:"./a4?try=1"})}</div>
+      ${open ? !first && btn("Try this job in the builder",{to:tryUrl(a.project)}) :
+        (!first || a.project) && btn("Try a job in the builder",{to:tryUrl()})}</div>
       ${s.extras && html`${comparison(s)}<h2>Attack tests</h2>
         ${s.attack?.unchecked && html`<p>AMC has not checked the saved reports in this list.</p>`}
         ${s.attack?.runs?.map(r => html`<p>${stamp(r.generatedTs ?? r.ts)} · ${r.status}</p>`)}

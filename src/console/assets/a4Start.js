@@ -42,16 +42,16 @@ const toAcknowledge = (readiness) => list(readiness?.items).filter((item) => ite
   && !list(item.reasonCodes).includes("REGULATED_READY_PLAN_ONLY")
   && item.acknowledged === null && list(readiness?.allowed?.requestGate?.reasonCodes).includes(item.id));
 
+/** The cards that stay in sight: the one a link names (?card=), and the change that waits for its yes. */
+export function projectCardsToKeep(card, stage, step) {
+  const named = card === "members" ? [".a4-members"] : /^[a-z-]{1,40}$/.test(card ?? "") ? [`[data-card="${card}"]`] : [];
+  return stage === "adapt" && step === "reviewed" ? [...named, '[data-card="activation"]'] : named;
+}
+
 /**
  * What the viewed stage needs now and the one action that does it: `{ now, why?, act? }`. `act.press` names a page button
  * (data-a4-action) the primary action presses; `act.focus` a field it moves to; `act.href` a link. Pure, so it is tested.
  */
-export function projectCardsToKeep(card, stage, step) {
-  const cards = card === "members" ? [".a4-members"] : [];
-  if (stage === "adapt" && (card === "activation" || step === "reviewed")) cards.push('[data-card="activation"]');
-  return cards;
-}
-
 export function nextMove(ctx) {
   const move = rawMove(ctx);
   if (move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.mode === "apply") {
