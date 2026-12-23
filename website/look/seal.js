@@ -3,7 +3,7 @@ const bytes = text => new TextEncoder().encode(text);
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(text))),
   byte => byte.toString(16).padStart(2, "0")).join("");
 
-const damaged = "This file was changed or damaged.";
+const damaged = "Do not rely on this file. It was changed or damaged.";
 function canonical(value) {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   if (!value || typeof value !== "object") return JSON.stringify(value);

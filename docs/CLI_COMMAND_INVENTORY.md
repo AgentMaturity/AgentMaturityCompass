@@ -346,9 +346,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc dag` | Orchestration DAG capture and scoring | - | - |
 | `amc dag capture` | Capture orchestration DAG for agents | `--json` | - |
 | `amc dag score` | Score DAG governance | `--json` | - |
-| `amc dashboard` | Compass Console and legacy offline reports | - | - |
+| `amc dashboard` | AMC in the browser, and older offline reports | - | - |
 | `amc dashboard build` | Build responsive offline dashboard for an agent | `--agent <agentId>`<br>`--out <dir>` | - |
-| `amc dashboard open` | Open the Compass Console on loopback | `--agent <agentId>`<br>`--port <port>`<br>`--view <view>`<br>`--no-open` | - |
+| `amc dashboard open` | Open AMC in the browser on this computer | `--agent <agentId>`<br>`--port <port>`<br>`--view <view>`<br>`--no-open` | - |
 | `amc dashboard serve` | Serve dashboard locally | `--agent <agentId>`<br>`--port <port>`<br>`--out <dir>` | - |
 | `amc dashboard view` | Build and open web UI showing maturity scores, test results, and comparison matrix with shareable URLs | `--agent <agentId>`<br>`--port <port>`<br>`--out <dir>`<br>`--no-open` | - |
 | `amc dataset` | Manage evaluation datasets (golden sets) — curate business-specific test cases | - | - |
@@ -1315,7 +1315,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc strategy show` | Inspect an inference strategy comparison run | `--agent <agentId>`<br>`--json` | - |
 | `amc studio` | Studio API helpers | - | - |
 | `amc studio healthcheck` | Health/readiness probe for deployment runtime | `--workspace <path>` | - |
-| `amc studio lan` | LAN mode controls for Compass Console | - | - |
+| `amc studio lan` | Let other devices in your network open AMC | - | - |
 | `amc studio lan disable` | Disable LAN mode and revert to localhost-only | - | - |
 | `amc studio lan enable` | Enable LAN mode with pairing gate | `--bind <host>`<br>`--port <port>`<br>`--cidr <cidr...>` | - |
 | `amc studio ping` | Ping local Studio API /health endpoint | - | - |

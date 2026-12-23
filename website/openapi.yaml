@@ -3278,6 +3278,10 @@ components:
                 - AI_REFUSED
                 - KEY_REFUSED
                 - QUOTA
+                - DAY_LIMIT
+                - MINUTE_LIMIT
+                - SIZE_UNKNOWN
+                - NO_PRICE
                 - OLD_SPENDING_LIMIT
                 - DEVICE_LENGTH
                 - DEVICE_MARK
