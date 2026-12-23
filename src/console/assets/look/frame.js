@@ -207,7 +207,8 @@ function redraw(page, content) {
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
   if (result && result.textContent !== told) {
-    say(result.innerText);
+    // A live result already has its own voice, including alerts and status messages.
+    if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.innerText);
     result.scrollIntoView({ block: "nearest" });
   }
   if (!focused) return;

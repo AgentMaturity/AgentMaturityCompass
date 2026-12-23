@@ -11,7 +11,7 @@
 .h-lines li:first-child{font-size:15px;color:var(--ink-3)}
 .h-rest{margin-top:30px;display:grid;gap:18px;align-content:start}
 .h-then .row{min-height:70px;padding:12px 4px 12px 0;gap:16px}
-.h-then .row:last-child{border-bottom:1px solid var(--line)}
+.h-then li:last-child .row{border-bottom:1px solid var(--line)}
 .h-then a.row:hover{background:linear-gradient(90deg,transparent,var(--hover) 16%,var(--hover) 84%,transparent)}
 .h-then .row-main{display:grid;gap:1px}
 .h-then .row-main span{font-size:15px;color:var(--ink-2);text-wrap:balance}
@@ -200,5 +200,5 @@
 #a4Finder,#welcomeGuide {color:var(--ink);background:var(--solid);border:1px solid var(--edge);border-radius:var(--r-card);width:min(660px,92%);padding:28px}
 #a4Finder a,#a4Finder input {display:block;min-height:44px;padding:12px;color:var(--ink);background:var(--ground)}
 .page .h-chat small {color:var(--on-lume)}
-#homeMore h3 {margin-top:24px}
+#homeMore h2 {margin-top:24px;font-size:1.17em;font-weight:bold;letter-spacing:normal;line-height:inherit}
 #homeMore p {max-width:68ch;margin-bottom:12px}

@@ -1,5 +1,5 @@
 import { startTool } from "./look/tool.js";
-import { recordDetails, showResult } from "./pageKit.js";
+import { card, recordDetails, showResult } from "./pageKit.js";
 import { apiGet, apiPost, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 
@@ -10,10 +10,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 function parseJson(value) {

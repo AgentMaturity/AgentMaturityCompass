@@ -16,12 +16,12 @@ function map(list) {
 }
 
 function group(title, list) {
-  return list.length > 0 && html`<div><h2>${title}</h2>${list.map(a => html`<a class="row" href="${agentUrl(a.agentId)}">
+  return list.length > 0 && html`<div><h2>${title}</h2><ul>${list.map(a => html`<li><a class="row" href="${agentUrl(a.agentId)}">
     ${a.done !== null && !a.watched ? dial({ done: a.done, size: 50, id: a.agentId, look: a.stopped ? "stopped" : "",
       wait: a.pending && a.done < 32 ? [a.done] : [] }) : ico(a.watched ? "eye" : "agents", 32)}
     <span class="row-main"><strong>${a.name}</strong><span>${a.job}</span>
       ${a.done !== null && html`<span class="tiny">${a.live && a.done < 32 && "New version · "}${a.done} of 32</span>`}</span>
-    <span class="chip">${a.say}</span></a>`)}</div>`;
+    <span class="chip">${a.say}</span></a></li>`)}</ul></div>`;
 }
 
 function expert(list) {

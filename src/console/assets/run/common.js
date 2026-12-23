@@ -58,7 +58,7 @@ export function requireWords(root) {
   }
 }
 export const field = (id, label, max = 500) => html`<label for="${id}">${label}</label>
-  <textarea id="${id}" name="${id}" maxlength="${max}" rows="3" required data-needs></textarea>
-  <p class="small soft">Keep private information out of the record.</p>`;
-export const result = s => html`<p role="status" ${s.message && html`data-result`}>${s.message}</p>`;
+  <textarea id="${id}" name="${id}" maxlength="${max}" rows="3" required data-needs aria-describedby="${id}-hint"></textarea>
+  <p id="${id}-hint" class="small soft">Enter text to continue. Keep private information out of the record.</p>`;
+export const result = s => html`<p${s.message && html` data-result`}>${s.message}</p>`;
 export const submit = (label, go = false) => html`<button class="btn${go ? " go" : ""}" type="submit">${label}</button>`;

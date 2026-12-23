@@ -36,9 +36,9 @@ function shelf(s) {
 }
 
 function others(list, now) {
-  return list.length > 0 && html`<section class="h-then" aria-label="Also waiting">${list.map(q =>
-    html`<a class="row" href="${q.to}">${ico(q.icon, 24)}<span class="row-main"><strong>${q.title}</strong>
-    <span>${q.note || q.votes}</span></span><span class="tiny">${deadline(q.expiresTs, now)}</span></a>`)}</section>`;
+  return list.length > 0 && html`<ul class="h-then" aria-label="Also waiting">${list.map(q =>
+    html`<li><a class="row" href="${q.to}">${ico(q.icon, 24)}<span class="row-main"><strong>${q.title}</strong>
+    <span>${q.note || q.votes}</span></span><span class="tiny">${deadline(q.expiresTs, now)}</span></a></li>`)}</ul>`;
 }
 
 function scene(q, now) {
@@ -142,14 +142,14 @@ function activation(setup, id) {
   const command = a.nextAction?.command;
   const allowed = command === `amc connect --agent ${id} --mode supervise` ||
     command === `amc connect hooks install --provider <claude-code|gemini-cli|pi> --agent ${id} --mode control`;
-  return html`<h3>What AMC could check</h3>
+  return html`<h2>What AMC could check</h2>
     <p>${a.progress.completed} of ${a.progress.total} complete. Ready means the setup is in place. Complete means AMC checked the result.</p>
-    ${a.milestones.map(row => {
+    <ul>${a.milestones.map(row => {
       const path = row.evidence?.studioPath;
-      return html`<div><strong>${row.label} · ${row.status.toLowerCase()}</strong><p>${row.summary}</p>
+      return html`<li><strong>${row.label} · ${row.status.toLowerCase()}</strong><p>${row.summary}</p>
         ${row.evidence?.standIn && html`<p>Made-up data. No AI ran.</p>`}
-        ${path?.startsWith("/console/evidence?") && btn("View the signed record", { to: "." + path.slice(8) })}</div>`;
-    })}
+        ${path?.startsWith("/console/evidence?") && btn("View the signed record", { to: "." + path.slice(8) })}</li>`;
+    })}</ul>
     ${a.nextAction && html`<p>${a.nextAction.label}</p>${allowed && cmd(command, a.nextAction.label)}`}`;
 }
 

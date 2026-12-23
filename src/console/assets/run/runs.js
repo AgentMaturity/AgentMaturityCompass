@@ -217,6 +217,10 @@ function walk(api,value) {
   const rows = steps(api.state), slot = indexOf(rows,value);
   const range = document.getElementById("walk");
   if (!range || !rows.length) return;
+  if (value < 0 || value >= rows.length) {
+    api.say(value < 0 ? "This is the first step." : "This is the last step.");
+    return;
+  }
   api.set({slot});
   range.value = slot+1;
   range.setAttribute("aria-valuetext", `Step ${slot+1} of ${rows.length} · ${rows[slot].name}`);
@@ -224,7 +228,11 @@ function walk(api,value) {
 }
 export function mount(root,api) {
   const range = root.querySelector("#walk");
-  if (range) { walk(api,api.state.slot); range.oninput = () => walk(api,Number(range.value)-1); }
+  if (range) {
+    range.value = range.defaultValue;
+    api.set({slot: Number(range.value)-1});
+    range.oninput = () => walk(api,Number(range.value)-1);
+  }
   const t = api.state.poll?.task;
   const providers = api.state.providers;
   const watch = providers?.length && setInterval(() => void health(api,providers),60000);

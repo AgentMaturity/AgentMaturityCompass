@@ -2,7 +2,7 @@ import { stamp } from "./home/facts.js";
 import { startTool } from "./look/tool.js";
 import { apiGet, apiPost } from "./api.js";
 import { renderSimBandChart } from "./components/simBandChart.js";
-import { recordDetails } from "./pageKit.js";
+import { card, recordDetails } from "./pageKit.js";
 
 function esc(value) {
   return String(value ?? "")
@@ -11,10 +11,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 async function resolvePlanId() {

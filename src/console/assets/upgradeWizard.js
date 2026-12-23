@@ -1,7 +1,7 @@
 import { stamp } from "./home/facts.js";
 import { startTool } from "./look/tool.js";
 import { apiGet, apiPost, applyRoleGates } from "./api.js";
-import { recordDetails } from "./pageKit.js";
+import { card, recordDetails } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
 import { renderPlanTimeline } from "./components/planTimeline.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
@@ -13,10 +13,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 async function latestPlan() {
@@ -79,7 +75,7 @@ async function main() {
   document.getElementById("requestApprovalBtn")?.addEventListener("click", async () => {
     const reason = document.getElementById("approvalReason")?.value?.trim() || "";
     if (!reason) {
-      out.innerHTML = `<p class="status-bad" role="alert">Say why, so the approvers know what they are approving.</p>`;
+      out.innerHTML = `<p class="status-bad">Say why, so the approvers know what they are approving.</p>`;
       return;
     }
     try {
@@ -89,7 +85,7 @@ async function main() {
       });
       out.innerHTML = `<p class="status-ok">Approvals requested. They are listed on the <a href="./approvals">Approvals</a> page.</p>${recordDetails(requested)}`;
     } catch (error) {
-      out.innerHTML = `<p class="status-bad" role="alert">${esc(plainErrorText(error))}</p>`;
+      out.innerHTML = `<p class="status-bad">${esc(plainErrorText(error))}</p>`;
     }
   });
 
@@ -100,7 +96,7 @@ async function main() {
       });
       out.innerHTML = `<p class="status-ok">Finished. Each step and its result are in the record below.</p>${recordDetails(executed)}`;
     } catch (error) {
-      out.innerHTML = `<p class="status-bad" role="alert">${esc(plainErrorText(error))}</p>`;
+      out.innerHTML = `<p class="status-bad">${esc(plainErrorText(error))}</p>`;
     }
   });
 }

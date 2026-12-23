@@ -50,7 +50,7 @@ function roster(s, active, chosen) {
   return html`${chosen && html`<section class="pane y-bar"><div class="y-who" role="group" aria-label="The people">
     ${active.map(p => html`<button type="button" data-act="who" data-val="${p.username}" aria-pressed="${String(p === chosen)}"
     aria-label="${p.username === s.me.username ? "You, " : ""}${p.username}">${face(p.fullName || p.username, 44)}<span>${p.fullName || p.username}</span></button>`)}</div>
-    <p class="y-tell" data-tell role="status"><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(chosen.roles)}</p>
+    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(chosen.roles)}</p>
     <div class="y-do">${actions(chosen, s, true)}</div></section>`}
     <section class="block"><div class="head"><h2>Users</h2>
     ${!s.readOnly && owner(s.me) && btn("Add", { act: "add" })}</div><div class="card table-wrap">

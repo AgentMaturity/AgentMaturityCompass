@@ -93,7 +93,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, folder = tr
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = [], folder = false, settings = {} }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, settings = {} }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>

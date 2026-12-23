@@ -36,6 +36,7 @@ start({
   render(state) {
     log.push("render " + state.count);
     return html\`<h1>Probe</h1><p id="count">\${state.count}</p>\${state.told && html\`<p data-result>\${state.told}</p>\`}
+      \${state.alert && html\`<p data-result role="alert">\${state.alert}</p>\`}
       <input id="name"><textarea id="long" rows="4"></textarea><details id="part"><summary>A part</summary>Its words</details>
       \${btn("One more", { act: "more", val: "a" })}\${btn("One more", { act: "more", val: "b" })}
       \${btn("Ask", { act: "ask" })}\${btn("Break", { act: "break" })}\${btn("Slow", { act: "slow" })}\${btn("Read", { act: "read" })}
@@ -147,6 +148,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     expect(await look.page.locator("#live").innerText()).toBe("");
   }));
 
+  test("a live result is not repeated in the shared voice", () => probe(async (look) => {
+    await button(look, "Slow").waitFor();
+    await look.page.evaluate(() => {
+      const api = (window as unknown as { api: { draw: (patch: object) => void } }).api;
+      api.draw({ alert: "The change failed." });
+    });
+    expect(await look.page.getByRole("alert").innerText()).toBe("The change failed.");
+    await look.page.waitForTimeout(200);
+    expect(await look.page.locator("#live").innerText()).toBe("");
+  }));
+
   test("an act that fails says why in words that stay until they are closed, and the page goes on", () => probe(async (look) => {
     await button(look, "Break").click();
     const note = look.page.locator("#toast");
@@ -200,6 +212,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     await look.page.keyboard.press("Escape");
     await expect.poll(focused).toBe("Ask");
     expect((await log(look)).filter((line) => line.startsWith("more"))).toEqual(["more box BUTTON"]);
+  }));
+
+  test("a box skips disabled controls and returns to main if the opener disappeared", () => probe(async (look) => {
+    await button(look, "Ask").focus();
+    await look.page.evaluate(`Promise.all(["boxes", "html"].map(name => import("./assets/look/" + name + ".js"))).then(([{show}, {html}]) => {
+      const opener = document.activeElement;
+      show(html(['<button disabled>Wait</button><select aria-label="Choice"><option>A</option></select>']), { label: "Pick" });
+      opener.remove();
+    })`);
+    expect(await look.page.evaluate(() => document.activeElement?.tagName)).toBe("SELECT");
+    await look.page.keyboard.press("Escape");
+    await expect.poll(() => look.page.evaluate(() => document.activeElement?.id)).toBe("main");
   }));
 
   test("a closed box holds nothing: what a person typed there is gone from the page", () => probe(async (look) => {

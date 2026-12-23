@@ -21,8 +21,8 @@ function question(api, lift) {
     reasons.map(t => btn(t, { act: "stopNow", val: t }))}
     <form data-act="${lift ? "lift" : "stopReason"}" id="reasonForm">
       <label for="found">${lift ? "What did you find?" : "Or give your own reason"}</label>
-      <input id="found" name="reason" required maxlength="500" autocomplete="off">
-      <p class="tiny">Keep private information out of the record.</p>
+      <input id="found" name="reason" required maxlength="500" autocomplete="off" aria-describedby="reasonHint">
+      <p id="reasonHint" class="tiny">Enter a reason to continue. Keep private information out of the record.</p>
       <button class="btn" id="confirmStop" type="submit" disabled>${lift ? "Let it work again" : "Stop it"}</button>
     </form>${btn(lift ? "Keep it stopped" : "Let it go on", { act: "amc-shut", quiet: true })}`);
   const field = document.getElementById("found");

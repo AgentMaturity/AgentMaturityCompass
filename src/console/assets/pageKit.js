@@ -16,6 +16,11 @@ export function esc(value) {
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+/** A top-level section below the tool title. The caller supplies the body markup. */
+export function card(title, body) {
+  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
+}
+
 /** A host path inside the workspace's .amc folder reads as `.amc/...` (the rest of the path says nothing to a reader). */
 export function workspacePath(text) {
   return /^(?:\/|[A-Za-z]:\\).*[\\/]\.amc[\\/]/.test(text) ? text.slice(text.search(/[\\/]\.amc[\\/]/) + 1).replaceAll("\\", "/") : text;
@@ -142,10 +147,10 @@ export function showResult(target, value, words = `Done at ${stamp(Date.now())}.
   if (el.tagName === "PRE") {
     const div = el.ownerDocument.createElement("div");
     div.id = el.id;
-    div.setAttribute("aria-live", "polite");
     el.replaceWith(div);
     el = div;
   }
+  if (!el.closest('[aria-live], [role="status"], [role="alert"]')) el.setAttribute("aria-live", "polite");
   el.innerHTML = `<p class="status-ok">${esc(words)}</p>${recordRows(value)}`;
 }
 

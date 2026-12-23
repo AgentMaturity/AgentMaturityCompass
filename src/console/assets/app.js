@@ -2096,7 +2096,7 @@ async function renderUsers() {
   root.innerHTML = `
     ${card("Users", `
       <div class="scroll"><table class="users-table"><thead><tr><th>Username</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead><tbody id="userRows"></tbody></table></div>
-      <h4>Add a person</h4>
+      <h3 class="tool-subhead">Add a person</h3>
       <p class="muted">A username is 1 to 64 letters, digits, dots, dashes, underscores or @, with no spaces.</p>
       <div class="row wrap">
         <label>Username <input id="addUserName" autocomplete="off" maxlength="64" pattern="[\p{L}\p{N}._@\-]{1,64}" /></label>
@@ -2232,6 +2232,7 @@ async function renderPolicyPacks() {
       </div>
       <div id="evidenceLogicGateList" class="muted"></div>
       <div id="evidenceLogicAlternativeGroups"></div>
+      <p class="muted" id="logicHint">To apply a change, preview it, enter its exact compile ID and acknowledge any alternatives if asked.</p>
       <div class="row wrap">
         <label>
           <span class="muted">Exact compile ID</span>
@@ -2241,9 +2242,9 @@ async function renderPolicyPacks() {
           <input id="evidenceLogicAcknowledge" type="checkbox" />
           <span>Acknowledge alternatives</span>
         </label>
-        <button id="evidenceLogicApply" data-roles="OWNER" disabled>Apply</button>
+        <button id="evidenceLogicApply" data-roles="OWNER" disabled aria-describedby="logicHint">Apply</button>
       </div>
-      <pre id="evidenceLogicOut" class="muted scroll">${htmlEscape(initialEvidenceEnvelope?.evidenceLogicError || "")}</pre>
+      <div id="evidenceLogicOut" class="muted scroll" role="status">${htmlEscape(initialEvidenceEnvelope?.evidenceLogicError || "")}</div>
     `)}
     ${card("Reusable scopes", `
       <div class="row wrap">
@@ -2261,14 +2262,15 @@ async function renderPolicyPacks() {
         </label>
         <button id="scopePreview" class="secondary">Preview</button>
       </div>
+      <p class="muted" id="scopeHint">To apply a change, preview it and enter its exact compile ID.</p>
       <div class="row wrap">
         <label>
           <span class="muted">Exact compile ID</span>
           <input id="scopeConfirm" type="text" placeholder="scope-compile-..." autocomplete="off" spellcheck="false" />
         </label>
-        <button id="scopeApply" data-roles="OWNER" disabled>Apply</button>
+        <button id="scopeApply" data-roles="OWNER" disabled aria-describedby="scopeHint">Apply</button>
       </div>
-      <pre id="scopeOut" class="muted scroll"></pre>
+      <div id="scopeOut" class="muted scroll" role="status"></div>
     `)}
     ${card("Sets of rules", `
       <div id="packRows" class="scroll" aria-label="Policy packs"></div>
@@ -3610,25 +3612,25 @@ async function renderOrg() {
       <div id="orgNodeBanner"></div>
       <div class="grid">
         <div>
-          <h4>Layers</h4>
+          <h3 class="tool-subhead">Layers</h3>
           <canvas id="orgLayerBars" width="520" height="160" role="img" aria-label="Organization node layer maturity bar chart."></canvas>
         </div>
         <div>
-          <h4>Distribution (P10/P50/P90)</h4>
+          <h3 class="tool-subhead">Distribution (P10/P50/P90)</h3>
           <canvas id="orgDistLine" width="520" height="160" role="img" aria-label="Organization node distribution line chart showing P10, P50, and P90 scores."></canvas>
         </div>
       </div>
       <div class="grid">
         <div>
-          <h4>Top Risks</h4>
+          <h3 class="tool-subhead">Top Risks</h3>
           <ul id="orgRiskList"></ul>
         </div>
         <div>
-          <h4>Top Gaps</h4>
+          <h3 class="tool-subhead">Top Gaps</h3>
           <ul id="orgGapList"></ul>
         </div>
       </div>
-      <h4>67-Question Heatmap (median vs target)</h4>
+      <h3 class="tool-subhead">67-Question Heatmap (median vs target)</h3>
       <div class="scroll">
         <table>
           <thead><tr><th>Question</th><th>Median</th><th>Target</th><th>Gap</th></tr></thead>
@@ -3802,11 +3804,11 @@ async function renderSystemic() {
           ${risks.map((row) => `<tr><td>${htmlEscape(row.id)}</td><td>${Number(row.score0to100 || 0).toFixed(2)}</td></tr>`).join("")}
         </tbody>
       </table>
-      <h4>Questions behind these risks</h4>
+      <h3 class="tool-subhead">Questions behind these risks</h3>
       <ul>
         ${topRows(enterprise.topGapQuestions || [], 10).map((row) => `<li>${htmlEscape(row.questionId)} gap ${Number(row.gap || 0).toFixed(2)}</li>`).join("")}
       </ul>
-      <h4>Four ways to reduce the risk</h4>
+      <h3 class="tool-subhead">Four ways to reduce the risk</h3>
       <ul>
         <li>Describe the task and say how you will measure success.</li>
         <li>Check that agents can report mistakes and question instructions.</li>

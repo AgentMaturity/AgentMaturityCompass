@@ -24,6 +24,6 @@ export function agentHead(page, s, a) {
     </div>
     <nav class="a-tabs" aria-label="Agent pages">${visible.map(([key, label, to]) =>
       html`<a href="${to || workLink(key, id)}" ${key === page && html`aria-current="page"`}>${label}</a>`)}</nav>
-    <p id="status" role="status" ${s.message && html`data-result`}>${s.message}</p>
+    <p id="status" ${s.message ? html`data-result` : html`role="status"`}>${s.message}</p>
   </header>`;
 }

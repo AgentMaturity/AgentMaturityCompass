@@ -8,7 +8,7 @@ function itemHtml(item, titles) {
 
 export function renderRequestCard(request, actions, titles) {
   if (request.status === "HELD") return `<article class="card">
-    <h3>Request on hold</h3>
+    <h2>Request on hold</h2>
     <p role="alert">AMC could not verify this request. Its contents are hidden. Ask an owner to check the original signed files.</p>
     <p>File ID <code>${esc(request.requestId)}</code></p>
   </article>`;
@@ -26,7 +26,7 @@ export function renderRequestCard(request, actions, titles) {
   const scope = request.scope.type === "WORKSPACE" ? "Whole workspace" :
     (request.scope.type === "AGENT" ? "Agent " : "Team or group ") + request.scope.id;
   return `<article class="card">
-    <h3>${esc(scope)}</h3>
+    <h2>${esc(scope)}</h2>
     <p>${esc(step)}</p>${count}
     <ul>${request.requestedItems.map(item => `<li>${itemHtml(item, titles)}</li>`).join("")}</ul>
     ${actions}

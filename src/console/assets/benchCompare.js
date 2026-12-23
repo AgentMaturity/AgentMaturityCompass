@@ -1,22 +1,9 @@
 import { startTool } from "./look/tool.js";
-import { showResult } from "./pageKit.js";
+import { card, showResult } from "./pageKit.js";
 import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderBenchPercentileTable } from "./components/benchPercentileTable.js";
 import { renderBenchWarnings } from "./components/benchWarnings.js";
-
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
-}
 
 async function loadLatest() {
   return apiGet("/bench/comparison/latest").catch(() => ({ latest: null, exists: false }));

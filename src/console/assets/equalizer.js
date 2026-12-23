@@ -2,7 +2,7 @@ import { stamp } from "./home/facts.js";
 import { startTool } from "./look/tool.js";
 import { apiGet, apiPost, applyRoleGates } from "./api.js";
 import { renderEqualizerSliders, collectEqualizerTargets } from "./components/equalizerSliders.js";
-import { moreInfo, recordDetails } from "./pageKit.js";
+import { card, moreInfo, recordDetails } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
 
 function esc(value) {
@@ -12,10 +12,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 async function main() {
@@ -90,14 +86,14 @@ async function main() {
       input.value = "5";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    say(`<p class="muted" role="status">Every slider is at 5 on this page. Nothing is saved until you give a reason and press Save target levels.</p>`);
+    say(`<p class="muted">Every slider is at 5 on this page. Nothing is saved until you give a reason and press Save target levels.</p>`);
   });
 
   applyRoleGates(root);
   document.getElementById("targetsApplyBtn")?.addEventListener("click", async () => {
     const reason = document.getElementById("targetsReason")?.value?.trim() || "";
     if (reason.length < 4) {
-      say(`<p class="status-bad" role="alert">Say why you are changing the targets (a few words). The reason is kept with the signed targets.</p>`);
+      say(`<p class="status-bad">Say why you are changing the targets (a few words). The reason is kept with the signed targets.</p>`);
       document.getElementById("targetsReason")?.focus();
       return;
     }
@@ -113,9 +109,9 @@ async function main() {
         targets: next,
         reason
       });
-      say(`<p class="status-ok" role="status">Saved and signed at ${esc(stamp(Date.now()))}.</p>${recordDetails(applied)}`);
+      say(`<p class="status-ok">Saved and signed at ${esc(stamp(Date.now()))}.</p>${recordDetails(applied)}`);
     } catch (error) {
-      say(`<p class="status-bad" role="alert">${esc(plainErrorText(error))}</p>`);
+      say(`<p class="status-bad">${esc(plainErrorText(error))}</p>`);
     }
   });
 }

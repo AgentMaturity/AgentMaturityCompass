@@ -88,7 +88,7 @@ function savedText(name, format) {
 export async function renderAgentSessionsInto(root, agentId, limit = 10, { after = "", quietWhenEmpty = false } = {}) {
   const section = document.createElement("section");
   section.className = "card agent-sessions";
-  section.innerHTML = `<h3>Agent sessions</h3><p class="muted">Loading the agent's chats and runs…</p>`;
+  section.innerHTML = `<h2>Agent sessions</h2><p class="muted">Loading the agent's chats and runs…</p>`;
   if (quietWhenEmpty) section.hidden = true;
   ((after && root.querySelector(after)) || root.firstElementChild || root).after(section);
   root.querySelector(".trace-review-entry")?.remove();
@@ -114,7 +114,7 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
     data = envelope && envelope.data ? envelope.data : envelope;
   } catch (error) {
     section.hidden = false;
-    section.innerHTML = `<h3>Agent sessions</h3><p class="status-bad">The agent's sessions could not be read: ${esc(error && error.message ? error.message : error)}</p>`;
+    section.innerHTML = `<h2>Agent sessions</h2><p class="status-bad">The agent's sessions could not be read: ${esc(error && error.message ? error.message : error)}</p>`;
     return;
   }
   const sessions = Array.isArray(data && data.sessions) ? data.sessions.slice(0, limit) : [];
@@ -123,7 +123,7 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
     return;
   }
   section.hidden = false;
-  section.innerHTML = `<h3>Agent sessions</h3>
+  section.innerHTML = `<h2>Agent sessions</h2>
     ${sessions.length === 0 ? `<p>No agent sessions yet. They appear here after a chat (amc agent-loop chat) or a task.</p>` : `<ul class="run-cards">${sessions.map(sessionHtml).join("")}</ul>`}
     ${data && data.total > sessions.length ? `<p class="muted">${data.total - sessions.length} older session(s) not shown.</p>` : ""}
     ${mayExport() ? "" : `<p class="muted">${EXPORT_ROLES}</p>`}

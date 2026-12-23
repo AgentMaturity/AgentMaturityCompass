@@ -65,7 +65,7 @@ export function view(s) {
     if (watch && (s.watching || s.watchExpiry)) return html`<div class="l-page">${started(s)}</div>`;
     const to = "hook:" + s.app;
     return html`<div class="l-page">${back}${lede(watch ? "Watching a program" : "Messages to people")}
-      <section class="paper l-result" data-result role="status"><p>${s.result}</p>
+      <section class="paper l-result" data-result><p>${s.result}</p>
         ${s.host && html`<p>${s.host}</p>`}
       </section><div class="actions">
         ${btn(watch ? "Open the program" : "Messages to people",{to:watch ? "./integrations?open="+encodeURIComponent(to) : "./integrations?view=messages",go:true})}
@@ -78,7 +78,7 @@ export function view(s) {
     ${(s.failure || s.statusError) && problem({...s,failure:s.failure || s.statusError})}
     ${s.status?.noticeWarning && html`<p role="status">${s.status.noticeWarning}</p>`}
     ${s.offerChat && btn("Ask it something", { to:"./chat?chat=new" })}
-    ${s.result && html`<p class="l-result" role="status" data-result>${s.result}</p>`}
+    ${s.result && html`<p class="l-result" data-result>${s.result}</p>`}
     ${data.missing.length > 0 && html`<p role="status">AMC could not read ${data.missing.join(", ")}.
       ${btn("Try again", { act:"amc-again", quiet:true })}</p>`}
     ${(s.stop === null || s.stop?.unverifiable > 0) && html`<p>AMC cannot check the stop. It treats everything as stopped.</p>`}

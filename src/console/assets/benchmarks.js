@@ -1,22 +1,9 @@
 import { startTool } from "./look/tool.js";
-import { showResult, recordRows } from "./pageKit.js";
+import { card, showResult, recordRows } from "./pageKit.js";
 import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { benchCard } from "./components/benchCard.js";
 import { requestBenchPublish, executeBenchPublish } from "./components/benchPublishFlow.js";
-
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
-}
 
 async function loadData() {
   const [exportsRes, importsRes, comparisonRes] = await Promise.all([

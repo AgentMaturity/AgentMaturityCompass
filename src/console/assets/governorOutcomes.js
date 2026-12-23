@@ -18,7 +18,7 @@ export async function renderGovernorOutcomes(agentId) {
     const envelope = await apiGet(`/api/v1/governor/outcomes?agentId=${encodeURIComponent(agentId)}`);
     data = envelope && envelope.data ? envelope.data : envelope;
   } catch (error) {
-    return `<section class="card"><h3>Governor</h3><p class="status-bad">What the agent may do could not be read: ${esc(error && error.message ? error.message : error)}</p></section>`;
+    return `<section class="card"><h2>Governor</h2><p class="status-bad">What the agent may do could not be read: ${esc(error && error.message ? error.message : error)}</p></section>`;
   }
   const outcomes = Array.isArray(data && data.outcomes) ? data.outcomes : [];
   const intro = data && data.policy === "not configured"
@@ -29,7 +29,7 @@ export async function renderGovernorOutcomes(agentId) {
   const rows = outcomes.map((row) => `<tr><th scope="row">${esc(plainCode(row.actionClass))}</th>${COLUMNS.some(([key]) => key === row.outcome)
     ? COLUMNS.map(([key, label, cls]) => `<td class="governor-cell${row.outcome === key ? ` ${cls} on` : ""}">${row.outcome === key ? `<span class="state-dot" aria-hidden="true"></span> <span class="governor-word">${esc(label)}</span>` : ""}</td>`).join("")
     : `<td colspan="${COLUMNS.length}" class="muted">No signed Action Policy holds this back here; the tool allowlist and approvals still apply.</td>`}</tr>`).join("");
-  return `<section class="card governor-outcomes"><h3>What the agent may do here</h3>
+  return `<section class="card governor-outcomes"><h2>What the agent may do here</h2>
     <p class="muted">${esc(intro)} Agent: ${esc((data && data.agentId) || agentId)}.</p>
     <div class="scroll"><table class="governor-grid"><thead><tr><th>Kind of action</th>${COLUMNS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}</tr></thead>
     <tbody>${rows}</tbody></table></div>

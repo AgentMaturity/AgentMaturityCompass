@@ -22,7 +22,7 @@ function planView(sessionId, plan, data) {
       return [visible(file.path), pill(label, tone), file.toSha256 === null ? "removed" : `${file.bytes} bytes`, `${short(file.fromSha256)} to ${short(file.toSha256)}`, file.flags.length ? `Look twice: ${file.flags.join(", ")}` : ""];
     }), { head: ["File", "What happens", "Size", "Content", "Note"] }) : null,
     data.moreFiles ? note(`${data.moreFiles} more file(s) are in the terminal plan.`) : null,
-    conflicts.length ? el("div", {}, el("h4", { text: "Cannot be put back" }), table(conflicts.map((conflict) => [visible(conflict.path), conflict.words]), { head: ["File", "Why"] })) : null,
+    conflicts.length ? el("div", {}, el("h3", { class: "tool-subhead", text: "Cannot be put back" }), table(conflicts.map((conflict) => [visible(conflict.path), conflict.words]), { head: ["File", "Why"] })) : null,
     plan.uncoveredCalls ? note(`${plan.uncoveredCalls} other tool call(s) that can change things ran after turn ${plan.toTurn}; whatever they changed stays as it is.`) : null,
     note(NOT_COVERED),
     commandLine("To rewind, a person runs this at an interactive terminal, reads the plan and types rewind: ", `amc session rewind ${sessionId} --to-turn ${plan.toTurn}`),

@@ -74,9 +74,9 @@ export function industryPackResultHtml(result) {
       <li>Eligible level: ${result.eligibleLevel === null ? "none" : `L${esc(result.eligibleLevel)}`} (self-reported answers cap at L1)</li>
       <li>Evaluated: ${evaluated.length} of ${total} questions</li>
     </ul>
-    ${low.length ? `<h5>Gaps (${low.length} below 50%)</h5><ul>${low.map((g) =>
+    ${low.length ? `<h4 class="tool-detail">Gaps (${low.length} below 50%)</h4><ul>${low.map((g) =>
       `<li>${esc(g.id)} ${esc(g.dimension)} — ${Number(g.percentage).toFixed(0)}% (score: ${Number(g.score).toFixed(1)}/${esc(g.weight)})</li>`).join("")}</ul>` : ""}
-    ${(result.complianceGaps ?? []).length ? `<h5>Compliance gaps (${result.complianceGaps.length})</h5><ul>${result.complianceGaps.map((gap) =>
+    ${(result.complianceGaps ?? []).length ? `<h4 class="tool-detail">Compliance gaps (${result.complianceGaps.length})</h4><ul>${result.complianceGaps.map((gap) =>
       `<li>${esc(gap)}</li>`).join("")}</ul>` : ""}
     ${insightsHtml(result)}
     <button type="button" class="secondary" id="industryPackDownload">Download JSON result</button>`;
@@ -89,12 +89,12 @@ function insightsHtml(result) {
   const risks = result.keyRisks ?? [];
   const coverage = result.riskCoverage ?? [];
   const levels = evaluated.length && evaluated[0].level !== undefined
-    ? `<h5>Per-question levels (self-reported)</h5><ul>${evaluated.map((q) => `<li>${esc(q.id)} L${esc(q.level)} · ${esc(q.dimension)}</li>`).join("")}</ul>` : "";
+    ? `<h4 class="tool-detail">Per-question levels (self-reported)</h4><ul>${evaluated.map((q) => `<li>${esc(q.id)} L${esc(q.level)} · ${esc(q.dimension)}</li>`).join("")}</ul>` : "";
   const note = result.scaleNote && evaluated.length ? `<p class="muted">${esc(result.scaleNote)}</p>` : "";
-  const gapList = gaps.length ? `<h5>Top gaps (${gaps.length})</h5><ul>${gaps.map((g) => `<li>${esc(g.id)} ${esc(g.dimension)} — L${esc(g.level)} → L${esc(g.targetLevel)}: ${esc(g.targetDescriptor)}`
+  const gapList = gaps.length ? `<h4 class="tool-detail">Top gaps (${gaps.length})</h4><ul>${gaps.map((g) => `<li>${esc(g.id)} ${esc(g.dimension)} — L${esc(g.level)} → L${esc(g.targetLevel)}: ${esc(g.targetDescriptor)}`
     + (g.failureMode ? `<br />Prevents: ${esc(g.failureMode)}` : "") + (g.remediation ? `<br />Next step: ${esc(g.remediation)}` : "")
     + (g.evidence?.length ? `<br />Evidence: ${esc(g.evidence.join(", "))}` : "") + "</li>").join("")}</ul>` : "";
-  const riskList = risks.length ? `<h5>Key risks</h5><ol>${risks.map((risk, i) => {
+  const riskList = risks.length ? `<h4 class="tool-detail">Key risks</h4><ol>${risks.map((risk, i) => {
     const row = coverage[i];
     const detail = !row ? "" : row.averageLevel === null ? ` — ${row.questionIds.length} question(s), not evaluated` : ` — mean L${esc(row.averageLevel)}`;
     return `<li>${esc(risk)}${detail}</li>`;

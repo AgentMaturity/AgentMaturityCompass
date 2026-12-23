@@ -16,7 +16,7 @@ export async function renderValueAgentPage(params) {
   params.root.innerHTML = `
     ${renderValueEvidenceBanner(snapshot)}
     <section class="card">
-      <h3>Value for agent <code>${esc(agentId)}</code></h3>
+      <h2>Value for agent <code>${esc(agentId)}</code></h2>
       <p class="muted">This agent's value figures, how much they matter to the business, and whether the records are enough to back them.</p>
       <div class="row wrap">
         <a href="./value">Value for the whole workspace</a>

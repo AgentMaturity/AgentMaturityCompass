@@ -18,9 +18,9 @@ export function renderPluginDiff(container, diff) {
   }
   container.innerHTML = `
     <div class="grid">
-      <div class="card"><h4>Added</h4>${recordRows(diff.added || [])}</div>
-      <div class="card"><h4>Changed</h4>${recordRows(diff.changed || [])}</div>
-      <div class="card"><h4>Removed</h4>${recordRows(diff.removed || [])}</div>
+      <div class="card"><h3 class="tool-subhead">Added</h3>${recordRows(diff.added || [])}</div>
+      <div class="card"><h3 class="tool-subhead">Changed</h3>${recordRows(diff.changed || [])}</div>
+      <div class="card"><h3 class="tool-subhead">Removed</h3>${recordRows(diff.removed || [])}</div>
     </div>
   `;
 }

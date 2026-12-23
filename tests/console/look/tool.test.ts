@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 import { banner, facts, freeze, names, tools } from "./toolData.js";
+import { checkPageMarkup } from "../pageAccessibility.js";
 import { FakeDocument, FakeElement } from "../fakeDom.js";
 // Only the DOM operations missing from the console stand-in. Layout is covered by toolBrowser.
 class ToolElement extends FakeElement {
@@ -128,6 +129,7 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
     expect(doc.querySelector(".back")?.textContent).toBe("All tools");
   }, { timeout: 3000 });
   expect(doc.getElementById("app")).toBe(app);
+  checkPageMarkup(doc.querySelector("main")!);
   expect(doc.querySelectorAll("h1")).toHaveLength(1);
   expect(doc.querySelector("h1")!.textContent).toContain(file.match(/<title>(.*?) · AMC/)![1]);
   expect(doc.querySelector(".back")!.getAttribute("href")).toBe("./toolbox");
@@ -236,6 +238,12 @@ async function expert(page: string, replies: Record<string, unknown>) {
   await vi.waitFor(() => expect(app.querySelector(".card")).toBeTruthy());
   return app;
 }
+
+test("shared risks groups its questions under the team score", async () => {
+  const app = await expert("systemic", { "/org/scorecards/latest": { summary: { enterpriseRollup: { name: "Example", nodeId: "team" } } } });
+  expect(app.textContent).toContain("Questions behind these risks");
+  checkPageMarkup(app.ownerDocument.body);
+});
 
 const insufficient = { status: "INSUFFICIENT_EVIDENCE", reasons: ["OBSERVED_RUNS_BELOW_MIN:0<4"],
   series: { maturityOverall: { points: [{ ts: 1, value: 0 }] }, indices: { RiskAssuranceRisk: { points: [{ ts: 1, value: 100 }] } } },

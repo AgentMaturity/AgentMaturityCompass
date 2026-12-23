@@ -207,7 +207,8 @@ function controls(state, n) {
   return html`${feedback(state)}${!asked && reminder(state.pending)}
     ${warning && html`<p role="status">${warning} ${btn("Look again", { act: asked ? "again" : "look" })}</p>`}
     <div class="actions">${btn(n === 1 ? "Read the paper" : `Read the ${count(n, "paper")}`, { act: "paper", val: sequence(preview)[0], go: !go && !expired })}</div>
-    <label class="f-tick"><input id="f-read" name="read" type="checkbox"${go && html` checked`}${!ready && html` disabled`}>I read what goes out</label>
+    ${!expired && !state.blocked && html`<p id="f-read-hint" class="soft">Read each paper and the list of fingerprints, then tick the box to continue.</p>`}
+    <label class="f-tick"><input id="f-read"${!expired && !state.blocked && html` aria-describedby="f-read-hint"`} name="read" type="checkbox"${go && html` checked`}${!ready && html` disabled`}>I read what goes out</label>
     ${asked && state.blocked ? html`<p class="f-note">Work is stopped or AMC could not check it. Look again before deciding.</p>
       ${btn("Look again", { act: "again" })}` : asked ? html`<label class="labelled">Reason<input id="f-reason" name="reason" maxlength="1000"></label>
       <div class="actions">${btn("Say yes", { act: "yes", off: !go, go })}${btn("Say no", { act: "no", off: expired })}</div>

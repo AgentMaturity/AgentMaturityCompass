@@ -105,9 +105,10 @@ export function show(content, { label, look = "" }) {
   // A page behind an open box is silent and dead. So the note and the voice move into the box.
   pop.append(part("toast"), part("live"));
   // First what the box is about, so that Enter does not answer a question which nobody has read yet.
-  const first = pop.querySelector("[autofocus]") ?? pop.querySelector("h2[tabindex]")
-    ?? pop.querySelector("a[href], button, input, textarea");
-  first?.focus();
+  const panel = pop.querySelector(".pop-in");
+  const first = panel.querySelector("[autofocus]:not(:disabled)") ?? panel.querySelector("h2[tabindex]")
+    ?? panel.querySelector('a[href], button:enabled, input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary');
+  (first ?? pop).focus();
 }
 
 export function shut() {
@@ -131,7 +132,12 @@ export function startBoxes() {
     // The browser gives the focus back by itself. Only when the page was drawn anew behind the box, its old place is
     // gone, and the focus still stands in the closed box.
     const now = document.activeElement;
-    if (now === document.body || pop.contains(now)) opener()?.focus({ preventScroll: true });
+    if (now === document.body || pop.contains(now)) {
+      opener()?.focus({ preventScroll: true });
+      if (document.activeElement === document.body || pop.contains(document.activeElement)) {
+        document.getElementById("main")?.focus({ preventScroll: true });
+      }
+    }
     fill(pop.querySelector(".pop-in"), html``); // nothing that a person typed into a box stays in the page
   });
 }

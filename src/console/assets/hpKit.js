@@ -180,7 +180,7 @@ export function problem(error, retry) {
   if (error?.status === 403) {
     const said = plainErrorText(error);
     // The plain words of a role refusal already name the Users page; say it once.
-    return el("div", { class: "card", role: "alert" }, el("h3", { text: "You cannot see this" }), note(said, ""),
+    return el("div", { class: "card", role: "alert" }, el("h2", { text: "You cannot see this" }), note(said, ""),
       /Users page/.test(said) ? null : note("A workspace owner can give your account the role it needs on the Users page."));
   }
   return el("div", { class: "card status-bad", role: "alert" }, el("p", { text: plainErrorText(error) }),

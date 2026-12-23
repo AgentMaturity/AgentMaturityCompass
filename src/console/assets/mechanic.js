@@ -3,7 +3,7 @@ import { startTool } from "./look/tool.js";
 import { apiGet } from "./api.js";
 import { renderGapTable } from "./components/gapTable.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
-import { moreInfo, recordRows } from "./pageKit.js";
+import { card, moreInfo, recordRows } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
 
 function esc(value) {
@@ -13,10 +13,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 function renderDimensionBars(rows) {

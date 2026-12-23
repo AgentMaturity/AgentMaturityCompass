@@ -149,11 +149,11 @@ export function started(s) {
   return html`${back}<div class="u-ai u-ag">
     <div class="u-top">${lede("Watching " + name + ".", "", ends(s.watchExpiry))}</div>
     <div class="u-list"><ol class="u-steps">
-      <li class="l-done">The file is in the folder.</li>
-      <li class="${s.arrived ? "l-done" : ""}">${codex ?
+      <li class="l-done"><span class="sr">Done. </span>The file is in the folder.</li>
+      <li class="${s.arrived ? "l-done" : ""}">${s.arrived && html`<span class="sr">Done. </span>`}${codex ?
         html`Open Codex in that folder and trust the hooks: type <code>/hooks</code>. ${btn("Copy",{act:"amc-copy",val:"/hooks",icon:"copy"})}` :
         "Open Claude Code in that folder."}</li>
-      <li class="${s.arrived ? "l-done" : ""}" role="status" data-result>${s.arrived ? s.result :
+      <li class="${s.arrived ? "l-done" : ""}" data-result>${s.arrived ? s.result :
         html`Ask ${name} something.<p class="soft">${s.waitUntil ? "Nothing has arrived yet." : s.result}</p>`}</li>
     </ol><div class="actions">${s.arrived && btn("Open Evidence",{to:"./evidence",go:true})}
       ${btn("Open the program",{to:open("hook:"+s.app),go:!s.arrived})}</div></div>

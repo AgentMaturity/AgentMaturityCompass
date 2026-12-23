@@ -31,7 +31,7 @@ function stairs(score) {
     ${level >= 0 && html`<span class="s-here" style="--x:${pct(x(level) + 69, 756)};--y:${pct(y(level) - 8, 412)}"><b>${score.toFixed(2)}</b>●</span>`}
     </div><ol aria-label="Five levels">${labels.map((label, k) => html`<li class="${k < level ? "on" : k === level ? "next" : ""}"
       style="--x:${pct(x(k + 1), 756)};--y:${pct(y(k + 1), 412)};--w:${pct(118, 756)}">
-      <b>${k + 1}</b><span>${label}</span></li>`)}</ol></div>`;
+      <b>${k + 1}</b><span>${label}${level >= 0 && html`<span class="sr">${k < level ? " · Reached" : k === level ? " · Next level" : ""}</span>`}</span></li>`)}</ol></div>`;
 }
 
 function area({ layerName, total, seen, reported }) {
