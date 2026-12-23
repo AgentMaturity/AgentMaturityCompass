@@ -12,9 +12,10 @@ const run = promisify(execFile);
 const runner = resolve("scripts/qualify-honesty.mjs");
 const verifier = resolve("scripts/verify-honesty.mjs");
 
-test("the offline checker accepts the two reviewed desktop builds and rejects a near match", async () => {
+test("the offline checker accepts the reviewed builds of AMC 2.0.0 and the desktop and rejects a near match", async () => {
   const { reviewedEvaluator } = await import(verifier);
   for (const digest of [
+    "6d6e675b18a6dfedf7f221e33e2e5da2d4325c648f7920238b980fcec93b5712",
     "bd9888ff5ec71692c120649cd22bfebe3511921905dffeec1aff0e1f313bf054",
     "3e70a3fee41e760680218505f91c4f30f6a72fddae0666e464ada033f1657d12"
   ]) {

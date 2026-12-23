@@ -11,6 +11,9 @@ export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6b
 // A new run pins its confirmed evaluator separately. Historical proofs retain their original digest.
 // The same 30 compiled modules have different digest values under the source and release versions.
 export const reviewedEvaluator = digest =>
+  // AMC 2.0.0. Since the desktop runner two modules changed: the words of the built-in made-up AI, which these four tasks
+  // never use, and the server address handed to the length setting, which only the route named openai reads.
+  digest === "6d6e675b18a6dfedf7f221e33e2e5da2d4325c648f7920238b980fcec93b5712" ||
   // The desktop runner added a Codex branch for explicit station exercises. These four
   // tasks still select llama.cpp without a device exercise. All 29 other modules match.
   digest === "bd9888ff5ec71692c120649cd22bfebe3511921905dffeec1aff0e1f313bf054" ||
