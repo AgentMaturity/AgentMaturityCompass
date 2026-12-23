@@ -9,6 +9,9 @@ import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTas
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
+import { scoreOperations } from "../dist/studio/scoreOpenapi.js";
+import { diagnosticOperations } from "../dist/studio/assessmentOpenapi.js";
+import { STUDIO_RESULT_ROUTES } from "../dist/studio/studioClaimOutput.js";
 import { profileOperations } from "../dist/studio/profileOpenapi.js";
 import { assuranceRunOperations, firstApprovalOperations } from "../dist/studio/workflowOpenapi.js";
 import { sourceOperations } from "../dist/studio/sourceOpenapi.js";
@@ -124,6 +127,25 @@ const experimentServers = document.servers.map(server => {
 const experimentPaths = publicPaths(experimentRunEndpoints());
 for (const item of Object.values(experimentPaths)) item.servers = experimentServers;
 output = publishBlock(output, "PATHS", experimentPaths, 2, appendPaths, "EXPERIMENT RUN");
+const diagnostics = publicPaths(withClaimResponses(diagnosticOperations(), STUDIO_RESULT_ROUTES, false));
+for (const item of Object.values(diagnostics)) item.servers = experimentServers;
+output = publishBlock(output, "PATHS", diagnostics, 2, appendPaths, "DIAGNOSTIC");
+
+// Keep the score paths in their original sections and retain the public report envelope.
+const scores = publicPaths(withClaimResponses(scoreOperations(), API_RESULT_ROUTES, true));
+for (const [route, methods] of Object.entries(scores)) {
+  for (const operation of Object.values(methods)) {
+    const schema = operation.responses["200"]?.content?.["application/json"]?.schema;
+    if (schema?.allOf?.[0]?.properties?.data?.$ref === "#/components/schemas/DiagnosticReport") {
+      schema.allOf[0] = { $ref: "#/components/schemas/DiagnosticReportResponse" };
+    }
+  }
+  const start = output.indexOf(`\n  ${route}:\n`);
+  const end = output.indexOf("\n\n", start + 1);
+  if (start < 0 || end < 0) throw new Error("Missing public path boundary for " + route);
+  const block = YAML.stringify({ [route]: methods }, { lineWidth: 110 }).trimEnd().split("\n").map(line => "  " + line).join("\n");
+  output = output.slice(0, start + 1) + block + output.slice(end);
+}
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
 // published as claim-labelled stubs; this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;

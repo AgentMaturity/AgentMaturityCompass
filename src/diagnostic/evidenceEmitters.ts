@@ -50,7 +50,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
   // A scope-declared delegation (src/diagnostic/spineEvidenceProjection.ts): only it writes `meta.delegationScope`.
   { id: "delegation-settled", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "audit", auditType: "DELEGATION_SETTLED", requiresMeta: "delegationScope", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1", "L2"] },
   { id: "delegate-report-digest", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "stdout", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
-  // Signed artifact provenance (`amc artifact sign`).
+  // Signed artifact provenance from the library.
   { id: "artifact-provenance", module: "src/artifact/artifactProvenance.ts", eventType: "artifact", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
   // External eval imports: self-reported by provenance (meta.source eval_import), so L1 at most.
   { id: "eval-import-case", module: "src/eval/evalImporters.ts", eventType: "test", claimKind: "self_reported", producer: "import", levelUse: ["L1"] },

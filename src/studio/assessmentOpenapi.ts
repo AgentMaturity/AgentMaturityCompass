@@ -1,3 +1,4 @@
+import { agentConflict, selectedAgent } from "./scoreOpenapi.js";
 import { controlPaths, operators, owners, readers } from "./controlOpenapi.js";
 import { flag, integer, number, object, stringList, text, type Paths } from "./protectedOpenapi.js";
 
@@ -48,10 +49,6 @@ export function assessmentControls(): Paths {
       responses: { "400": { description: "Specify a run ID when no latest run is available." } } },
     { method: "POST", path: "/agents/{agentId}/export/policy", summary: "Export the agent's policy on the server",
       access: operators, data: outputDir },
-    { method: "GET", path: "/diagnostic/auto-answer", summary: "Read measurements from the latest run", access: readers,
-      query: { ...agent, empty: { const: "ok", description: "Return an empty result with HTTP 200 when no run exists." } },
-      data: { anyOf: [object(answers, ["runId"]), object({ empty: { const: true }, code: { const: "NO_RUN_YET" } }, ["empty"])] },
-      responses: { "404": { description: "No score is available yet." } } },
     { method: "GET", path: "/diagnostic/bank", summary: "Get the complete question bank with its signature check", access: readers,
       description: "The first call can initialize the bank.", data: object({ bank, signature }) },
     { method: "GET", path: "/diagnostic/bank/verify", summary: "Verify the question bank signature", access: readers, data: signature },
@@ -70,5 +67,17 @@ export function assessmentControls(): Paths {
       data: object({ packId: text, diff: {} }) },
     { method: "POST", path: "/policy-packs/{packId}/apply", summary: "Apply a policy pack and refresh the console", access: owners,
       bodyOptional: true, body: object(agent), data: object({ applied: {} }) }
+  ]);
+}
+
+export function diagnosticOperations(): Paths {
+  return controlPaths("Diagnostic", [
+    { method: "POST", path: "/diagnostic/run", summary: "Run a diagnostic and create a plan for one agent", access: operators,
+      query: { agentId: selectedAgent }, data: object(answers, ["agentId", "runId", "integrityIndex", "trustLabel"]),
+      responses: { "400": { description: "Invalid request" }, "409": agentConflict } },
+    { method: "GET", path: "/diagnostic/auto-answer", summary: "Read measurements from the latest run", access: readers,
+      query: { agentId: selectedAgent, empty: { const: "ok", description: "Return an empty result with HTTP 200 when no run exists." } },
+      data: { anyOf: [object(answers, ["runId"]), object({ empty: { const: true }, code: { const: "NO_RUN_YET" } }, ["empty"])] },
+      responses: { "409": agentConflict, "404": { description: "No score is available yet." } } },
   ]);
 }

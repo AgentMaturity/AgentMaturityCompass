@@ -31,11 +31,11 @@ function dimensionIdForQuestion(questionId: string): "DIM-1" | "DIM-2" | "DIM-3"
   return "DIM-5";
 }
 
-function summarizeReadiness(integrityIndex: number, correlationRatio: number, trustLabel: string): "READY" | "NEEDS_EVIDENCE" | "UNTRUSTED" {
+function summarizeReadiness(integrityIndex: number, correlationRatio: number | null, trustLabel: string): "READY" | "NEEDS_EVIDENCE" | "UNTRUSTED" {
   if (trustLabel.includes("UNRELIABLE")) {
     return "UNTRUSTED";
   }
-  if (integrityIndex < 0.85 || correlationRatio < 0.9) {
+  if (integrityIndex < 0.85 || correlationRatio === null || correlationRatio < 0.9) {
     return "NEEDS_EVIDENCE";
   }
   return "READY";
@@ -45,7 +45,7 @@ export function buildGapAnalysis(params: {
   workspace: string;
   scope: MechanicTargets["mechanicTargets"]["scope"];
   targets: MechanicTargets;
-  measured: AutoAnswerOutput;
+  measured: Pick<AutoAnswerOutput, "unknownReasons" | "measuredScores" | "evidenceCoverage" | "integrityIndex" | "trustLabel">;
   readForecast?: () => Pick<ReturnType<typeof getForecastLatestForApi>, "series">;
 }): MechanicGapReport {
   const unknownMap = new Map(params.measured.unknownReasons.map((row) => [row.questionId, row.reasons]));
@@ -132,7 +132,8 @@ export function buildGapAnalysis(params: {
     }
   }
 
-  const readiness = summarizeReadiness(params.measured.integrityIndex, valueNow(latestForecast, "integrityIndex") ?? params.measured.evidenceTrustCoverage.observed, params.measured.trustLabel);
+  const correlationRatio = valueNow(latestForecast, "correlationRatio");
+  const readiness = summarizeReadiness(params.measured.integrityIndex, correlationRatio, params.measured.trustLabel);
 
   return mechanicGapReportSchema.parse({
     v: 1,
@@ -144,7 +145,8 @@ export function buildGapAnalysis(params: {
     global: {
       upgradeReadiness: readiness,
       integrityIndex: Number(params.measured.integrityIndex.toFixed(6)),
-      correlationRatio: Number((valueNow(latestForecast, "integrityIndex") ?? 0).toFixed(6)),
+      correlationRatio: correlationRatio === null ? null : Number(correlationRatio.toFixed(6)),
+      ...(correlationRatio === null ? { correlationRatioReason: "not measured" } : {}),
       strategyFailureRisks,
       valueDimensions
     }

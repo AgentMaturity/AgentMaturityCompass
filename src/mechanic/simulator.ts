@@ -47,7 +47,7 @@ export function simulateMechanicPlan(params: {
   workspace: string;
   plan: MechanicUpgradePlan;
   integrityIndex: number;
-  correlationRatio: number;
+  correlationRatio: number | null;
 }): {
   simulation: MechanicSimulation;
   path: string;

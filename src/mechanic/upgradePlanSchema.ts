@@ -45,7 +45,8 @@ export const mechanicPlanSchema = z.object({
     gapPointsTotal: z.number().nonnegative(),
     unknownQuestionsCount: z.number().int().nonnegative(),
     integrityIndex: z.number().min(0).max(1),
-    correlationRatio: z.number().min(0).max(1),
+    correlationRatio: z.number().min(0).max(1).nullable(),
+    correlationRatioReason: z.literal("not measured").optional(),
     readiness: z.enum(["READY", "NEEDS_EVIDENCE", "UNTRUSTED"])
   }),
   phases: z.array(

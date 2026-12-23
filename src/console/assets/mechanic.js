@@ -74,7 +74,7 @@ async function main() {
       <div class="grid">
         <div><div class="muted">Readiness</div><div class="tile-value">${esc(gap.readiness)}</div></div>
         <div><div class="muted">Integrity</div><div class="tile-value">${Number(gap.global?.integrityIndex || 0).toFixed(3)}</div></div>
-        <div><div class="muted">Correlation</div><div class="tile-value">${Number(gap.global?.correlationRatio || 0).toFixed(3)}</div></div>
+        <div><div class="muted">Correlation</div><div class="tile-value">${typeof gap.global?.correlationRatio === "number" ? gap.global.correlationRatio.toFixed(3) : "not measured"}</div></div>
         <div><div class="muted">Next Forecast Refresh</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? new Date(scheduler.scheduler.nextRefreshTs).toISOString() : "n/a"}</div></div>
       </div>
     `

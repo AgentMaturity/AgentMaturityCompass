@@ -435,7 +435,8 @@ export function registerLiteScoreCommands(program: Command): void {
           console.log(`    ${cat.padEnd(16)} ${bar} ${avg.toFixed(1)}/5`);
         }
         
-        console.log(chalk.dim("\n  Tip: Use 'amc quickscore' for full agent-level assessment with all 118 questions.\n"));
+        const { questionBank } = await import("./diagnostic/questionBank.js");
+        console.log(chalk.dim(`\n  Run 'amc quickscore' to answer all ${questionBank.length} questions.\n`));
       } catch (e: any) {
         console.error(chalk.red(e.message));
         process.exit(1);

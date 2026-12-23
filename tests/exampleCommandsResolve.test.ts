@@ -223,16 +223,13 @@ describe("documented commands resolve", () => {
   });
 
   it("every amc command that AMC itself prints exists", { timeout: 60_000 }, () => {
-    /** Texts that start with "amc" and are sentences, and one module whose help no command registers. */
+    /** Texts that start with "amc" and are sentences. */
     const notACommand = /^(?:connect needs|indices requires|acp refused)/;
-    const unregistered = new Set(["src/steer/thermostatCLI.ts"]);
-    /** A value inside a signed record keeps its form: src/artifact/artifactProvenanceSupport.ts names the producer. */
-    const recordValues = new Set(["src/artifact/artifactProvenanceSupport.ts"]);
     const wrong: string[] = [];
     let seen = 0;
     for (const path of walk(join(process.cwd(), "src"))) {
       const file = relative(process.cwd(), path);
-      if (!/\.ts$/.test(file) || unregistered.has(file) || recordValues.has(file)) continue;
+      if (!/\.ts$/.test(file)) continue;
       const source = readFileSync(path, "utf8");
       if (!/["'`(]\s*amc /.test(source)) continue;
       const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.ES2022);
@@ -264,7 +261,7 @@ describe("documented commands resolve", () => {
       "docs/adr/015-f2-blueprints.md": /^blueprint/
     };
     /** Plans, history and drafts: not instructions for a person who uses this version. */
-    const notAGuide = /^docs\/(?:archive|program|mandate[^/]*|releases|content|internal|research|source-reviews)\//;
+    const notAGuide = /^docs\/(?:archive|program|mandate[^/]*|releases|internal|research|source-reviews)\//;
     const guides = ["docs", "integrations", "examples", "amc-action", "sdk", "vscode-extension", "website"]
       .flatMap((dir) => walk(join(process.cwd(), dir))).map((path) => relative(process.cwd(), path))
       .filter((file) => (/\.(?:md|ya?ml)$/.test(file) || /^website\/.*\.(?:html|js)$/.test(file)) && !notAGuide.test(file));

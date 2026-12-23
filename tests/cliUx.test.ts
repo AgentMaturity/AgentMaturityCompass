@@ -104,6 +104,13 @@ describe("the built CLI with an unknown top-level command (run `npm run build` f
   const amc = (...args: string[]) => spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), ...args],
     { cwd: mkdtempSync(join(tmpdir(), "amc-unknown-command-")), encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
 
+  it("eval run names the workspace configuration it reads", () => {
+    const result = amc("eval", "run", "--help");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(".amc/amc.config.yaml");
+    expect(result.stdout).not.toContain("amcconfig.yaml");
+  });
+
   it.each([["scor", "score"], ["frobnicate", null]])("amc %s names the unknown command, suggests, and exits non-zero", (token, suggestion) => {
     const result = amc(token);
     expect(result.status).not.toBe(0);

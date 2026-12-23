@@ -2462,7 +2462,7 @@ program
     if (process.stdin.isTTY) {
       console.log("");
       console.log(chalk.bold("  🧭 AMC Improve — Let's find your biggest wins"));
-      console.log(chalk.gray("  Answer 5 quick questions so I can prioritize your improvements."));
+      console.log(chalk.gray(`  Answer ${questions.length} quick questions so I can prioritize your improvements.`));
       console.log("");
 
       for (const question of questions) {
@@ -2676,7 +2676,7 @@ program
       if (!opts.quick && process.stdin.isTTY && !opts.json) {
         console.log("");
         console.log(chalk.bold("  🧭 AMC Guide — Personalized improvement plan"));
-        console.log(chalk.gray("  Answer 5 quick questions to generate your guide. Self-reported levels stop at L1."));
+        console.log(chalk.gray(`  Answer ${questions.length} quick questions to generate your guide. Self-reported levels stop at L1.`));
         console.log("");
 
         for (const question of questions) {
@@ -3145,13 +3145,13 @@ program
 
 program
   .command("quickscore")
-  .description("Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence")
+  .description("Full default interactive diagnostic — or use --rapid for a shorter survey, --auto for ledger evidence")
   .option("--json", "emit JSON output", false)
   .option("--quiet", "suppress non-JSON output (use with --json for clean piping)", false)
   .option("--answers <jsonOrFile>", "score from inline JSON answers or a JSON answer file without prompting")
   .option("--eu-ai-act", "point to the EU AI Act risk classification and evidence report (a maturity level is not an EU AI Act assessment)", false)
   .option("--auto", "auto-score from ledger evidence (no questions asked)", false)
-  .option("--rapid", "rapid 5-question assessment (original quickscore)", false)
+  .option("--rapid", "short self-assessment", false)
   .option("--agent <agentId>", "agent ID for auto mode")
   .option("--share", "output shareable markdown badge + summary after scoring", false)
   .action(async (opts: { json: boolean; quiet: boolean; answers?: string; euAiAct: boolean; auto: boolean; rapid: boolean; agent?: string; share: boolean }) => {
@@ -3251,7 +3251,7 @@ program
       }
     }
 
-    // ── Rapid mode: original 5-question assessment ──
+    // ── Rapid mode: short self-assessment ──
     const survey = surveyScope(process.cwd(), opts.agent ?? activeAgent(program));
     if (opts.rapid) {
       const { getRapidQuestions, scoreRapidAssessment } = await import("./diagnostic/rapidQuickscore.js");
@@ -3317,7 +3317,7 @@ program
         console.log(chalk.gray("   or use: amc quickscore --auto  (scores from captured evidence)"));
         console.log("");
       } else {
-        console.log("No ledger setup required. This is a preliminary score from 5 high-signal questions.");
+        console.log(`No ledger setup required. This is a preliminary score from ${questions.length} high-signal questions.`);
       }
       console.log(`Points: ${result.totalScore}/${result.maxScore} (${result.percentage}%), 0-5 per question; the level scale is L0-L5`);
       console.log(`Preliminary maturity: ${result.preliminaryLevel} (self-reported)`);
@@ -7178,7 +7178,7 @@ evalCmd
 
 evalCmd
   .command("run")
-  .description("One-shot evaluation: read amcconfig.yaml, run all diagnostic tests, output results")
+  .description("Read .amc/amc.config.yaml and run a full diagnostic")
   .option("--format <format>", "output format: json | html | terminal", "terminal")
   .option("--output <path>", "write report to file (format inferred from extension if --format omitted)")
   .option("--window <window>", "evidence window", "30d")
@@ -19526,11 +19526,14 @@ program
   .command("confidence-components")
   .description("Show per-component confidence breakdown")
   .option("--agent <id>", "agent ID")
-  .action(async (opts: { agent?: string }) => {
-    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
+  .option("--run <runId>", "diagnostic run ID (defaults to latest)")
+  .action(async (opts: { agent?: string; run?: string }) => {
+    const agent = opts.agent ?? namedAgent(program);
     const { computeComponentConfidence, renderComponentConfidenceMarkdown } = await import("./diagnostic/componentConfidence.js");
     const workspace = process.cwd();
-    const report = loadRunReport(workspace, agentId);
+    const report = opts.run && opts.run !== "latest"
+      ? namedRunForDisplay(workspace, opts.run, agent)
+      : latestRunForDisplay(workspace, chosenAgentId(workspace, agent));
     if (!report) {
       console.log(chalk.yellow("No diagnostic run found."));
       return;
@@ -23606,10 +23609,10 @@ program
     } catch (error) { console.error(chalk.red(toErrorMessage(error))); process.exitCode = 1; return; }
 
     // Step 2: Quick Score
-    console.log(chalk.hex('#4AEF79')("\nStep 2: Quick Score Assessment (10 questions)\n"));
     if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), false)) return;
     const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
     const questions = getQuestionsForTier("quick");
+    console.log(chalk.hex('#4AEF79')(`\nStep 2: Quick Score Assessment (${questions.length} questions)\n`));
     const answers: Record<string, number> = {};
 
     if (process.stdin.isTTY) {

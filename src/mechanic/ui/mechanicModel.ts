@@ -18,7 +18,7 @@ export interface MechanicQuestionSummary {
 export interface MechanicDashboardModel {
   readiness: "READY" | "NEEDS_EVIDENCE" | "UNTRUSTED";
   integrityIndex: number;
-  correlationRatio: number;
+  correlationRatio: number | null;
   dimensions: MechanicDimensionSummary[];
   questions: MechanicQuestionSummary[];
 }

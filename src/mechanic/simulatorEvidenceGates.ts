@@ -1,6 +1,6 @@
 export function mechanicSimulatorGate(params: {
   integrityIndex: number;
-  correlationRatio: number;
+  correlationRatio: number | null;
   minIntegrity?: number;
   minCorrelation?: number;
 }): { ok: boolean; reasons: string[] } {
@@ -10,7 +10,9 @@ export function mechanicSimulatorGate(params: {
   if (params.integrityIndex < minIntegrity) {
     reasons.push(`integrity index below threshold (${params.integrityIndex.toFixed(3)} < ${minIntegrity.toFixed(3)})`);
   }
-  if (params.correlationRatio < minCorrelation) {
+  if (params.correlationRatio === null) {
+    reasons.push("correlation ratio not measured");
+  } else if (params.correlationRatio < minCorrelation) {
     reasons.push(`correlation ratio below threshold (${params.correlationRatio.toFixed(3)} < ${minCorrelation.toFixed(3)})`);
   }
   return {

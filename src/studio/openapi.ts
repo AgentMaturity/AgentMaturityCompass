@@ -31,7 +31,8 @@ import { signInOperations } from "./signInOpenapi.js";
 import { hostOperations } from "./hostOpenapi.js";
 import { localControlOperations } from "./localControlOpenapi.js";
 import { accountAndApprovalOperations } from "./accountAndApprovalOpenapi.js";
-import { assessmentControls } from "./assessmentOpenapi.js";
+import { scoreOperations } from "./scoreOpenapi.js";
+import { assessmentControls, diagnosticOperations } from "./assessmentOpenapi.js";
 import { toolControls } from "./toolControlOpenapi.js";
 import { traceControls } from "./traceControlOpenapi.js";
 import { complianceReadOperations } from "./complianceReadOpenapi.js";
@@ -130,20 +131,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/diagnostic/run": {
-      post: {
-        summary: "Run diagnostic for an agent",
-        "x-amc-roles": ["OPERATOR", "OWNER"],
-        tags: ["Studio", "Diagnostic"],
-        security: [{ adminToken: [] }, { sessionCookie: [] }],
-        parameters: [{ name: "agentId", in: "query", schema: { type: "string" } }],
-        description: "An operator or owner runs the automatic diagnostic and creates a plan for the selected agent.",
-        responses: {
-          "200": jsonResponse("Diagnostic run result", "#/components/schemas/StudioDiagnosticResult"),
-          "400": errJson("Invalid request"),
-        },
-      },
-    },
+    ...diagnosticOperations(),
     "/runs/{runId}/report": {
       get: {
         summary: "Load a diagnostic report with derived evidence readiness",
@@ -2066,6 +2054,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...localControlOperations(),
     ...accountAndApprovalOperations(),
     ...assessmentControls(),
+    ...scoreOperations(),
     ...toolControls(),
     ...traceControls(),
     ...complianceReadOperations(),
