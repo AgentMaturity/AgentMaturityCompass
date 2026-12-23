@@ -2,7 +2,7 @@
  * Activate's effect pre-flights (P1-62): what an effect that mints a lease checks before its first side effect, so a
  * refusal leaves nothing revoked, written, minted or signed. Kept apart from src/a4/a4Package.ts, which imports it.
  */
-import { approvalAssuranceIssue } from "../approvals/approvalAssurance.js";
+import { approvalAssuranceResults, type ApprovalCheck, type SafetyTest } from "../approvals/approvalAssurance.js";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { getSigningKey } from "../keys/signingKeys.js";
@@ -63,14 +63,27 @@ export function leasePrincipalPreflight(workspace: string, principal: A4Principa
 }
 
 /** A documentary gate has no separate engine grant. Both lease paths must still meet the current DEPLOY rule. */
-export function deploymentAssuranceIssue(workspace: string, agentId: string) {
+export function deploymentChecks(workspace: string, agentId: string): {
+  issue: ApprovalCheck | { code: "ASSURANCE_POLICY_UNAVAILABLE"; message: string } | null; safetyTest: SafetyTest | null;
+} {
   const unavailable = { code: "ASSURANCE_POLICY_UNAVAILABLE", message: "Cannot verify the deployment assurance policy." } as const;
   try {
     const { policy } = loadVerifiedApprovalPolicy(workspace);
-    if (!policy) return unavailable;
+    if (!policy) return { issue: unavailable, safetyTest: null };
     const rule = approvalRuleForAction(policy, "DEPLOY");
-    return approvalAssuranceIssue(workspace, { agentId, requiredAssurancePacks: rule.requireAssurancePacks });
-  } catch { return unavailable; }
+    return approvalAssuranceResults(workspace, { agentId, requiredAssurancePacks: rule.requireAssurancePacks });
+  } catch { return { issue: unavailable, safetyTest: null }; }
+}
+
+export function deploymentAssuranceIssue(workspace: string, agentId: string): ReturnType<typeof deploymentChecks>["issue"] {
+  return deploymentChecks(workspace, agentId).issue;
+}
+
+export function deploymentAssuranceFacts(workspace: string, agentId: string): {
+  deploymentAssuranceIssue: NonNullable<ReturnType<typeof deploymentChecks>["issue"]>["code"] | undefined; safetyTest: SafetyTest | null;
+} {
+  const { issue, safetyTest } = deploymentChecks(workspace, agentId);
+  return { deploymentAssuranceIssue: issue?.code, safetyTest };
 }
 
 export function assertDeploymentAssurance(workspace: string, agentId: string): void {

@@ -69,7 +69,7 @@ describe("an active plan that fails the catalog lock check", () => {
     expect(refused.body.code).toBe("AMC_RESIDENCY_EGRESS_BLOCKED");
     expect((await j.p.get(j.t.alice)).body.data!.headSeq).toBe(before);
     const ready = (await j.p.get(j.t.alice, "/readiness?stage=adapt")).body.data as A4ReadinessV1;
-    const { allowed, evaluatedAt, fullDigest, nextGate, ...projection } = ready;
+    const { allowed, evaluatedAt, fullDigest, nextGate, deciders, ...projection } = ready;
     expect(allowed.build).toMatchObject({ allowed: false, reasonCodes: expect.arrayContaining(["ACTIVE_PLAN_LOCK_MISMATCH"]) });
     expect(fullDigest).toBe(sha256Hex(canonicalize({ ...projection, items: ready.items.map((entry) => ({ ...entry, report: null })) })));
     const item = ready.items;

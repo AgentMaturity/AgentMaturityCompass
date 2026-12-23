@@ -36,7 +36,14 @@ export function sendA4Error(res: ServerResponse, error: unknown, projectId: stri
   // Client input is parsed through parseInput (400); a ZodError here is a stored row or record that does not parse.
   if (error instanceof ZodError) return send(409, "A4_INTEGRITY_FAILED", A4_UNPARSED_RECORD);
   if (isEgressRefusal(error)) return send(403, error instanceof EgressBlocked ? "AMC_RESIDENCY_EGRESS_BLOCKED" : error.code, error.message);
-  if (error instanceof A4TransitionPublicationError) return send(error.status, error.code, error.message, { detail: error.detail });
+  if (error instanceof A4TransitionPublicationError) {
+    // Async gate publication wraps assertAllowed. Keep its public item summary alongside publication progress.
+    const refusal = error.code === "A4_NOT_READY" && error.cause instanceof A4StoreError ? error.cause.detail : null;
+    const detail = refusal && typeof refusal === "object" && "reasonCodes" in refusal && Array.isArray(refusal.reasonCodes)
+      && "items" in refusal && Array.isArray(refusal.items)
+      ? { ...error.detail, reasonCodes: refusal.reasonCodes, items: refusal.items } : error.detail;
+    return send(error.status, error.code, error.message, { detail });
+  }
   if (error instanceof A4StoreError) {
     const stale = error.code === "A4_STALE_HEAD" && projectId !== null
       ? { head: error.detail ?? null, diff: `${A4_API_PREFIX}/projects/${projectId}/transitions` } : {};

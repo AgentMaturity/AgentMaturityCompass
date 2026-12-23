@@ -30,10 +30,10 @@ import { eraseProjectPrivate } from "./a4Erasure.js";
 import { liveLedgerRowAgent } from "./a4Evidence.js";
 import { LEDGER_BACKEND_INCOMPLETE_MESSAGE, ledgerBackendGap } from "./a4LedgerBackend.js";
 import { A4_EVENT_WINDOW, a4Events } from "./a4Events.js";
-import {
-  acknowledgeItem, assertAllowed, autoHold, changeGatePolicy, evaluateFor, holdProject, loadA4State, reopenStage, requestGateAsync, resumeProject, retireProject,
-  resolvedRevisionOf, signedA4Floor, storedSpecOf, tuneProject, type A4Call
-} from "./a4Gates.js";
+import { deploymentChecks } from "./a4Preflight.js";
+import { acknowledgeItem, assertAllowed, autoHold, changeGatePolicy, evaluateFor, holdProject, loadA4State, reopenStage, requestGateAsync, resumeProject, retireProject,
+  resolvedRevisionOf, signedA4Floor, storedSpecOf, tuneProject, type A4Call } from "./a4Gates.js";
+import { gateRules } from "./a4GateRules.js";
 import { captureA4RequestActor, gateRequestActor } from "./a4TransitionSigning.js";
 import { memberCandidates, resolveA4Principal } from "./a4Identity.js";
 import { catalogTerms } from "./spec/adapt.js";
@@ -49,8 +49,8 @@ import { assertTuneMechanicPlan } from "./a4Mechanic.js";
 import { handleA4StageRoute, STAGE_CHOICES, STAGE_QUESTIONS } from "./a4RouterStages.js";
 import {
   A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
-  type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage
-} from "./a4Schema.js";
+  type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage } from "./a4Schema.js";
+import { revisionSummaries } from "./a4PlanNumber.js";
 import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { openA4RouteStore, withA4StoreAccess } from "./a4RouteStore.js";
 import { planStorageView } from "./a4StorageView.js";
@@ -515,10 +515,10 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
     assertQuery(params, []);
     const { readiness, query } = evaluatedAt(headStage(state.project)); // returns no allowed/nextGate: one build-session read (buildRefusal)
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
-    const aspire = aspireSpecOf(state);
+    const aspire = aspireSpecOf(state), safetyTest = query.live.safetyTest === undefined ? deploymentChecks(route.workspace, state.project.agent_id).safetyTest : query.live.safetyTest;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
-      aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
-      industryPack: state.chain.find(link => link.kind === "CREATED")?.body.industryPack ?? null,
+      gateRules: gateRules(state, query), aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
+      safetyTest, industryPack: state.chain.find(link => link.kind === "CREATED")?.body.industryPack ?? null,
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
@@ -542,8 +542,8 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   }
   if (rest === "/revisions") {
     assertQuery(params, []);
-    apiSuccess(route.res, { revisions: state.revisions.map((row) => ({ revisionNo: row.revision_no, stage: row.stage, parentRevisionNo: row.parent_revision_no,
-      specDigest: row.spec_digest, resourceDigestsSha256: row.resource_digests_sha256, createdByKey: row.created_by_key, ts: row.ts })) });
+    const revisions = revisionSummaries(state);
+    apiSuccess(route.res, { revisions });
     return true;
   }
   if (rest === "/revisions/diff") {

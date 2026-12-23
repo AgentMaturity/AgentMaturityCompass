@@ -80,6 +80,10 @@ export function verifiedPackWindow(input: Window, files: string[], ledger?: Ledg
     provenance.close();
   }
   const byPack = new Map<string, AssurancePackResult>();
-  if (!unreadable) for (const [id, row] of latest) if (!blocked.has(id)) byPack.set(id, row.pack);
-  return { byPack, unverifiedReports: [...refused], auditCounts };
+  const completedAt = new Map<string, number>();
+  if (!unreadable) for (const [id, row] of latest) if (!blocked.has(id)) {
+    byPack.set(id, row.pack);
+    completedAt.set(id, row.ts);
+  }
+  return { byPack, completedAt, unverifiedReports: [...refused], auditCounts };
 }

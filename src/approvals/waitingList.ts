@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AfterYes } from "./afterYes.js";
+import { deciderNames } from "../a4/a4Deciders.js";
 import { livePrincipal, memberCandidates } from "../a4/a4Identity.js";
 import type { A4Principal } from "../a4/a4Schema.js";
 import type { ApiRouteContext } from "../api/index.js";
@@ -223,9 +224,8 @@ export const waitingList: (workspace: string, context?: ApiRouteContext, forecas
     } catch { reader.problem("memory", ["MEMORY_UNAVAILABLE"]); result.sources.memory = "unavailable"; }
   }
   result.items = result.items.map(item => {
-    const names = item.you === "unknown" ? [] : (reader.eligible.get(item.id) ?? []).map(p => p.username).sort();
-    const show = item.askedBy.you || item.you === "decide" || principal?.roles.some(role => role === "OWNER" || role === "AUDITOR");
-    return { ...item, canDecide: show ? names : names.length };
+    const people = item.you === "unknown" ? [] : reader.eligible.get(item.id) ?? [];
+    return { ...item, canDecide: deciderNames(principal, item.askedBy.you, item.you === "decide", people) ?? people.length };
   });
   if (query.view) {
     const decided = query.view === "decided";

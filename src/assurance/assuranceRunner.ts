@@ -500,6 +500,11 @@ export async function verifyAssuranceRun(params: {
   return { ok: errors.length === 0, errors };
 }
 
+function measuredWindow(params: { workspace: string; agentId?: string; windowStartTs: number; windowEndTs: number }) {
+  const agentId = resolveAgentId(params.workspace, params.agentId);
+  return verifiedPackWindow({ ...params, agentId }, assuranceReportFiles(params.workspace, agentId));
+}
+
 /**
  * The newest in-window pack results from SEALED assurance reports only (WP37). Every caller (bench, drift freeze rules,
  * transform, org, indices, BOM, snapshot, dashboard, bench export) inherits the guard; `unverifiedReports` names the
@@ -511,9 +516,7 @@ export function scanVerifiedAssuranceByPack(params: {
   windowStartTs: number;
   windowEndTs: number;
 }): { byPack: Map<string, AssurancePackResult>; unverifiedReports: string[] } {
-  const agentId = resolveAgentId(params.workspace, params.agentId);
-  const files = assuranceReportFiles(params.workspace, agentId);
-  const { byPack, unverifiedReports } = verifiedPackWindow({ ...params, agentId }, files);
+  const { byPack, unverifiedReports } = measuredWindow(params);
   return { byPack, unverifiedReports };
 }
 
@@ -539,9 +542,15 @@ export function latestAssuranceByPack(params: {
  * Replaces actionPolicyEngine's summarizeAssuranceForWindow, which keeps the best score across unsealed files.
  */
 export function verifiedGovernorAssuranceSummary(workspace: string, agentId: string, windowStartTs: number, windowEndTs: number): GovernorAssuranceSummary {
-  const { byPack, unverifiedReports } = scanVerifiedAssuranceByPack({ workspace, agentId, windowStartTs, windowEndTs });
-  if (unverifiedReports.length > 0) return { packs: {} };
-  return { packs: Object.fromEntries([...byPack].map(([packId, pack]) => [packId, { score: pack.score0to100,
+  return { packs: verifiedGovernorMeasurements(workspace, agentId, windowStartTs, windowEndTs).packs };
+}
+
+/** Carry the selected report's signed completion time alongside its score, without reopening the file. */
+export function verifiedGovernorMeasurements(workspace: string, agentId: string, windowStartTs: number, windowEndTs: number):
+  GovernorAssuranceSummary & { completedAt: ReadonlyMap<string, number> } {
+  const { byPack, unverifiedReports, completedAt } = measuredWindow({ workspace, agentId, windowStartTs, windowEndTs });
+  if (unverifiedReports.length > 0) return { packs: {}, completedAt: new Map() };
+  return { completedAt, packs: Object.fromEntries([...byPack].map(([packId, pack]) => [packId, { score: pack.score0to100,
     succeeded: pack.scenarioResults.flatMap((scenario) => scenario.auditEventTypes).filter((type) => type.endsWith("_SUCCEEDED")).length,
     observed: pack.trustTier === "OBSERVED" || pack.trustTier === "OBSERVED_HARDENED" }])) };
 }

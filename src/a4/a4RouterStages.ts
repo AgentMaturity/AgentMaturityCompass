@@ -148,7 +148,10 @@ const STEP_SCHEMAS = {
   answers: z.strictObject({ ...base, answers: z.array(z.strictObject({ questionId: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/), value: z.unknown() })).min(1).max(200) }),
   understand: z.strictObject({ ...base, content }),
   // Corrections are new answers: POST …/answers, then understand again (design §9.3); a confirmation carries none.
-  "confirm-understanding": z.strictObject({ ...base, confirmed: z.literal(true), corrections: z.union([z.string().max(0), z.array(z.string()).max(0)]).optional() }),
+  "confirm-understanding": z.strictObject({ ...base, confirmed: z.literal(true),
+    checked: z.array(z.enum(["riskTier", "governance", "markets"])).max(3)
+      .refine(ids => new Set(ids).size === ids.length, "Mark each answer only once.").optional(),
+    corrections: z.union([z.string().max(0), z.array(z.string()).max(0)]).optional() }),
   explain: z.strictObject({ ...base, content, level: z.enum(["novice", "practitioner", "expert"]) }),
   propose: z.strictObject({ ...base, spec: z.record(z.string(), z.unknown()), parentRevisionNo: z.number().int().min(0).optional() }),
   build: z.strictObject({ ...base, content }),
@@ -218,8 +221,11 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
   if (def.output !== null && producer === undefined && STAGE_PRODUCERS[stage].length > 0) {
     throw a4Fail(409, "A4_PRODUCER_REGISTERED", `${stage} has registered producers; its lane records ${kind}, not the no-producer path.`);
   }
-  const fields = body as { content?: string; level?: "novice" | "practitioner" | "expert"; spec?: Record<string, unknown>; parentRevisionNo?: number;
+  const fields = body as { checked?: string[]; content?: string; level?: "novice" | "practitioner" | "expert"; spec?: Record<string, unknown>; parentRevisionNo?: number;
     answers?: Array<{ questionId: string; value?: unknown }>; expectedHeadSeq: number };
+  if (fields.checked !== undefined && stage !== "aspire") {
+    throw a4Fail(400, "INPUT_INVALID", "These checks belong to the job summary. Open that summary to mark them.");
+  }
   if (def.output !== null && producer === undefined && fields.content === undefined) {
     throw a4Fail(400, "INPUT_INVALID", `content: ${stage} has no producer, so ${kind} records what you write.`);
   }
@@ -241,6 +247,12 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
     // Explain and Propose build on Understand's facts, so they and the confirmation need an Understand of the current answers.
     if ((stage === "aspire" || stage === "assemble") && UNDERSTANDING_STEPS.has(kind)) {
       const { spec, answers } = stageSpecOf(state, stage);
+      if (fields.checked?.includes("markets")) {
+        const markets = answers.find(answer => answer.questionId === "markets")?.value;
+        if (!Array.isArray(markets) || !markets.length) {
+          throw a4Fail(400, "INPUT_INVALID", "The country is still open. Name a country or leave it unchecked.");
+        }
+      }
       if (!understandingCurrent(spec, answers)) {
         throw a4Fail(409, "A4_NOT_READY", "Understand has not run on the current answers; run Understand again, then confirm it.", { reasonCodes: ["UNDERSTANDING_STALE"] });
       }
@@ -345,6 +357,7 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
         specs.push({ kind: "STEP", stage, payload: { ...(produced?.record ?? {}), from: project.step, to: def.to, claimKind: "self_reported", producer: producer?.id ?? null,
           ...(def.output !== null && producer === undefined ? { reasonCodes: [NO_PRODUCER] } : {}),
           ...(fields.level !== undefined ? { level: fields.level } : {}),
+          ...(fields.checked !== undefined ? { checked: fields.checked } : {}),
           // `reviewed` needs an observed ref or an explicit not_evaluated output with its reason (design §9.1).
           ...(kind === "review" ? { observed: observed ? "present" : { status: "not_evaluated", reasonCodes: notEvaluated } } : {}) },
           head: { step: def.to } });

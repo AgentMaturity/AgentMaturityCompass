@@ -52,24 +52,24 @@ export function localDeciders(state: A4ReadinessState, live: A4LiveFacts): Set<s
 export function reviewerAvailability(state: A4ReadinessState, live: A4LiveFacts, options: {
   regulated: boolean; excluded: ReadonlySet<string>; rolesAllowed: readonly string[]; requiredReviews: readonly A4RequiredReview[];
   gate?: A4GateStatus;
-}): { eligible: number | null; missingRoleVotes: UserRole[] } {
+}): { eligible: number | null; keys: string[] | null; missingRoleVotes: UserRole[] } {
   const { excluded, rolesAllowed, requiredReviews, gate, regulated } = options;
   // A regulated project needs explicit members. The local check cannot speak for host sessions on other projects.
   const candidates = regulated ? projectDeciders(state) : localDeciders(state, live);
   // A request that already has a host vote stays bound to that source even after the host session ends.
   if (!candidates || !live.localRoles || gate?.counted.some((row) => row.auth_source !== "LOCAL_USER"))
-    return { eligible: null, missingRoleVotes: [] };
+    return { eligible: null, keys: null, missingRoleVotes: [] };
   const missing = new Set<UserRole>();
   for (const review of requiredReviews) if (review.kind === "role_vote" && review.role) missing.add(review.role);
   const voted = new Set(gate ? state.decisions.filter((decision) => decision.gate_id === gate.row.gate_id).map((decision) => decision.approver_key) : []);
   const permitted: readonly string[] = ROLE_CLASSES.approver[1];
-  let eligible = gate?.approvals ?? 0;
+  const keys: string[] = [];
   for (const key of candidates) {
     if (excluded.has(key) || voted.has(key)) continue;
     const roles = live.localRoles.get(key);
     if (!roles?.some((role) => permitted.includes(role)) || !roles.some((role) => rolesAllowed.includes(role))) continue;
-    eligible++;
+    keys.push(key);
     for (const role of roles) missing.delete(role);
   }
-  return { eligible, missingRoleVotes: [...missing] };
+  return { eligible: (gate?.approvals ?? 0) + keys.length, keys, missingRoleVotes: [...missing] };
 }
