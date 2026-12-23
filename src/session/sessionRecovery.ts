@@ -771,21 +771,23 @@ function closeRecoveredSession(store: SessionEventStore, appender: SyntheticAppe
   const turnCount = events.filter((event) => event.event_type === "turn/start").length;
   const closeId = randomUUID();
 
-  appender.append({
-    eventType: "session/close",
-    typeMeta: {
-      reason: "recovered",
-      turnCount,
-      sealCount: sealHashes.length,
-      sessionMerkleRoot: merkleRoot(sealHashes),
-      finalEventId: closeId
-    },
-    surface: { op: "none" },
-    turn: null,
-    step: null,
-    id: closeId
-  });
-
-  store.sealSession(sessionId);
+  const end = (): void => {
+    appender.append({
+      eventType: "session/close",
+      typeMeta: {
+        reason: "recovered",
+        turnCount,
+        sealCount: sealHashes.length,
+        sessionMerkleRoot: merkleRoot(sealHashes),
+        finalEventId: closeId
+      },
+      surface: { op: "none" },
+      turn: null,
+      step: null,
+      id: closeId
+    });
+    store.sealSession(sessionId);
+  };
+  if (store.together) store.together(end); else end();
   return true;
 }

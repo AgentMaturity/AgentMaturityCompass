@@ -16,7 +16,9 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { openLedger, type AppendEvidenceInput, type Ledger } from "../ledger/ledger.js";
 import { ledgerFullFsync } from "../ledger/ledgerDurability.js";
-import { sqliteStoreHistory } from "../session/ledgerHeadAnchor.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { recordLedgerHead, sqliteStoreHistory } from "../session/ledgerHeadAnchor.js";
+import { completeSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
 import { nativeStartTarget } from "../session/sessionNativeStart.js";
 import {
   SESSION_STORE_READ_ONLY,
@@ -158,6 +160,15 @@ export class SqliteSessionEventStore implements SessionEventStore {
       finalEventHash: after.session_final_event_hash,
       sealSig: after.session_seal_sig
     };
+  }
+
+  together<T>(work: () => T): T {
+    this.assertWritable();
+    const result = runImmediateTransaction(this.ledger.db, work);
+    // A seal inside a transaction leaves these two to whoever commits it (Ledger.sealSession).
+    completeSqliteSessionSealBoundary(this.workspace);
+    recordLedgerHead(this.workspace, "sqlite");
+    return result;
   }
 
   close(): void {
