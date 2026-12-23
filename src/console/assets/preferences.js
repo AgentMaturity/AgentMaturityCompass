@@ -17,7 +17,7 @@ function mount(_, api) {
   if (api.state.signedOut) return;
   const update = () => {
     api.set(choices());
-    if (api.state.depth === "pro" && api.state.config === undefined) {
+    if (!api.me?.thisComputer && api.state.depth === "pro" && api.state.config === undefined) {
       api.set({ config: "loading" });
       void configuration().then(config => api.draw({ config }));
     }
@@ -25,6 +25,8 @@ function mount(_, api) {
   const observer = new MutationObserver(update);
   observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-depth"] });
   update();
+  // Without an account there is only the look of this browser. The server keeps the rest for people with a name.
+  if (api.me?.thisComputer) return () => observer.disconnect();
   if (canMeasure(api.me) && !api.state.fetching && api.state.copy === undefined) {
     api.set({ fetching: true });
     void backup().then(copy => api.draw({ copy }));
@@ -44,4 +46,4 @@ function mount(_, api) {
 }
 
 void start({ page: "settings", title: "Preferences", place: "", acts, mount, render: view,
-  load: async ({ me }) => ({ me, origin: location.origin, ...choices(), at: Date.now(), version: await version() }) });
+  load: async ({ me }) => ({ me, origin: location.origin, ...choices(), at: Date.now(), version: me.thisComputer ? "" : await version() }) });
