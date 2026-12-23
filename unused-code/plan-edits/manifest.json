@@ -3,6 +3,13 @@
   "decision": "D-15",
   "files": [
     {
+      "path": ".oxlintrc.json",
+      "issue": "BASE-287ce8acb99fc89130fca4b26b3e01c6889edbe2",
+      "baseCommit": "287ce8acb99fc89130fca4b26b3e01c6889edbe2",
+      "archivePath": "unused-code/plan-edits/BASE-287ce8acb99fc89130fca4b26b3e01c6889edbe2/.oxlintrc.json.landed",
+      "sha256": "9b76abe409fe9ef1b72d0a68ce051e3c0860b9ca472d6174b6e47ad9e6d1c450"
+    },
+    {
       "path": "dist/experiments/governedOptimizer.d.ts",
       "issue": "GAP-WP38",
       "baseCommit": "2eb8d7e2fbffa3487c51bf0d961167829bfa0a18",
