@@ -123,7 +123,7 @@
     {
       "siteId": "src/bench/benchRegistryClient.ts:fetch:d265ca4d5a661b42:1",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 35,
+      "line": 36,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -133,7 +133,7 @@
     {
       "siteId": "src/bench/benchRegistryClient.ts:fetch:d265ca4d5a661b42:2",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 52,
+      "line": 53,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -163,7 +163,7 @@
     {
       "siteId": "src/bootstrap/bootstrap.ts:httpRequest:4b488e761fc39405:1",
       "path": "src/bootstrap/bootstrap.ts",
-      "line": 217,
+      "line": 218,
       "call": "httpRequest",
       "source": "const req = httpRequest(endpoint, requestOptions, (res) => {",
       "status": "gated",
@@ -173,7 +173,7 @@
     {
       "siteId": "src/bridge/bridgeServer.ts:residencyFetch:84b145c90c21675d:1",
       "path": "src/bridge/bridgeServer.ts",
-      "line": 237,
+      "line": 244,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(params.workspace, \"bridge\", target, {",
       "status": "gated",
@@ -193,7 +193,7 @@
     {
       "siteId": "src/cli-eval-dataset-commands.ts:fetch:52a91bd3cf189c33:1",
       "path": "src/cli-eval-dataset-commands.ts",
-      "line": 180,
+      "line": 182,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -203,7 +203,7 @@
     {
       "siteId": "src/cli-late-stage-commands.ts:fetch:89702a96ce28c5ec:1",
       "path": "src/cli-late-stage-commands.ts",
-      "line": 316,
+      "line": 308,
       "call": "fetch",
       "source": "await fetch(`${gatewayUrl.replace(/\\/$/, \"\")}/local/v1/models`);",
       "status": "blocked-pending",
@@ -213,7 +213,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:1",
       "path": "src/cli-trace-commands.ts",
-      "line": 354,
+      "line": 371,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -223,7 +223,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:2",
       "path": "src/cli-trace-commands.ts",
-      "line": 427,
+      "line": 444,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -233,7 +233,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:3",
       "path": "src/cli-trace-commands.ts",
-      "line": 478,
+      "line": 495,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -243,7 +243,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 872,
+      "line": 903,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 901,
+      "line": 903,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -263,7 +263,7 @@
     {
       "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:64b96eb5efe846af:1",
       "path": "src/compliance/regulatoryAutomation.ts",
-      "line": 358,
+      "line": 359,
       "call": "fetchImpl",
       "source": "const response = await fetchImpl(feed.url, {",
       "status": "gated",
@@ -273,7 +273,7 @@
     {
       "siteId": "src/console/assets/api.js:fetch:6881b8ae4454cb3a:1",
       "path": "src/console/assets/api.js",
-      "line": 242,
+      "line": 264,
       "call": "fetch",
       "source": "response = await fetch(withBase(path), {",
       "status": "blocked-pending",
@@ -283,7 +283,7 @@
     {
       "siteId": "src/console/assets/api.js:fetch:d3c59bd2b2b94d74:1",
       "path": "src/console/assets/api.js",
-      "line": 465,
+      "line": 509,
       "call": "fetch",
       "source": "const response = await fetch(withBase(path), { credentials: \"include\", headers: buildHeaders(), cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -293,7 +293,7 @@
     {
       "siteId": "src/console/assets/app.js:fetch:a4bd1d996040de01:1",
       "path": "src/console/assets/app.js",
-      "line": 1256,
+      "line": 1301,
       "call": "fetch",
       "source": "const snapshot = await fetch(withConsolePath(\"/snapshot\")).then((res) => res.json());",
       "status": "blocked-pending",
@@ -303,7 +303,7 @@
     {
       "siteId": "src/console/assets/app.js:EventSource:51ac4aac10f8cf9d:1",
       "path": "src/console/assets/app.js",
-      "line": 2948,
+      "line": 3058,
       "call": "EventSource",
       "source": "const stream = new EventSource(orgEventsPath(), { withCredentials: true });",
       "status": "blocked-pending",
@@ -313,7 +313,7 @@
     {
       "siteId": "src/console/assets/chat/live.js:EventSource:fe2998b31f7d3846:1",
       "path": "src/console/assets/chat/live.js",
-      "line": 19,
+      "line": 81,
       "call": "EventSource",
       "source": "const stream = new EventSource(liveAddress(id));",
       "status": "blocked-pending",
@@ -333,7 +333,7 @@
     {
       "siteId": "src/console/assets/look/stops.js:EventSource:62f2663120e970a0:1",
       "path": "src/console/assets/look/stops.js",
-      "line": 50,
+      "line": 75,
       "call": "EventSource",
       "source": "stream = new EventSource(url, { withCredentials: true });",
       "status": "blocked-pending",
@@ -373,7 +373,7 @@
     {
       "siteId": "src/console/assets/shell.js:fetch:3983d780f4be2781:1",
       "path": "src/console/assets/shell.js",
-      "line": 507,
+      "line": 549,
       "call": "fetch",
       "source": "const reply = await fetch(\"/healthz\", { cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -403,7 +403,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:26f437593db59a87:1",
       "path": "src/console/assets/sw.js",
-      "line": 93,
+      "line": 497,
       "call": "fetch",
       "source": "const snapshot = await fetch(snapshotPath);",
       "status": "blocked-pending",
@@ -413,7 +413,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:1",
       "path": "src/console/assets/sw.js",
-      "line": 136,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -423,7 +423,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:2",
       "path": "src/console/assets/sw.js",
-      "line": 155,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -433,7 +433,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:3",
       "path": "src/console/assets/sw.js",
-      "line": 176,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -563,7 +563,7 @@
     {
       "siteId": "src/drift/alerts.ts:requestImpl:e3d57010becd15d1:1",
       "path": "src/drift/alerts.ts",
-      "line": 395,
+      "line": 397,
       "call": "requestImpl",
       "source": "const req = requestImpl(",
       "status": "gated",
@@ -653,7 +653,7 @@
     {
       "siteId": "src/gateway/server.ts:impl:6beb549ac58f8de6:1",
       "path": "src/gateway/server.ts",
-      "line": 263,
+      "line": 264,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
@@ -663,7 +663,7 @@
     {
       "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
       "path": "src/gateway/server.ts",
-      "line": 872,
+      "line": 881,
       "call": "netConnect",
       "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
       "status": "gated",
@@ -673,7 +673,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1590,
+      "line": 1602,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
@@ -793,7 +793,7 @@
     {
       "siteId": "src/llm/companyRequest.ts:fetch:489a2cc9ef7bcf42:1",
       "path": "src/llm/companyRequest.ts",
-      "line": 46,
+      "line": 56,
       "call": "fetch",
       "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
@@ -863,7 +863,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:78583a58bcda1c6c:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 164,
+      "line": 165,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(encryptedPath, encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -873,7 +873,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 166,
+      "line": 167,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -883,7 +883,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1138789a59b63af3:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 208,
+      "line": 209,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -893,7 +893,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 224,
+      "line": 225,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -903,7 +903,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:7dc48af7c9836c6b:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 225,
+      "line": 226,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(keysDir, \"auditor.pub\"), Buffer.from(policySigner.publicKeyPem, \"utf8\"), 0o644);",
       "status": "blocked-pending",
@@ -913,7 +913,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 237,
+      "line": 238,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "blocked-pending",
@@ -923,7 +923,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:f2b65572b1cb2598:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 439,
+      "line": 440,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);",
       "status": "blocked-pending",
@@ -933,7 +933,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 444,
+      "line": 445,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -943,7 +943,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 445,
+      "line": 446,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -953,7 +953,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 456,
+      "line": 457,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.json\"), manifestBytes, 0o644);",
       "status": "blocked-pending",
@@ -963,7 +963,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 461,
+      "line": 462,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -973,7 +973,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:ce8ce8286765a60e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 462,
+      "line": 463,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"keys\", \"auditor.pub\"), policySigner.publicKeyPem, 0o644);",
       "status": "blocked-pending",
@@ -983,7 +983,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 480,
+      "line": 481,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "blocked-pending",
@@ -993,7 +993,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:c8ecda9d6080c2fe:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 703,
+      "line": 704,
       "call": "writeFileAtomic",
       "source": "for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);",
       "status": "blocked-pending",
@@ -1043,7 +1043,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:1b9f6948e055c34d:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 19,
+      "line": 109,
       "call": "renameSync",
       "source": "renameSync(stage, target);",
       "status": "blocked-pending",
@@ -1053,7 +1053,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:6c1a76085347d3ef:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 29,
+      "line": 119,
       "call": "renameSync",
       "source": "renameSync(live, join(aside, name));",
       "status": "blocked-pending",
@@ -1063,7 +1063,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:a2c5bbe305769365:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 32,
+      "line": 122,
       "call": "renameSync",
       "source": "renameSync(join(stage, name), live);",
       "status": "blocked-pending",
@@ -1073,7 +1073,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:f6d0a58d31ba6160:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 37,
+      "line": 127,
       "call": "renameSync",
       "source": "for (const [from, to] of moved.reverse()) renameSync(from, to);",
       "status": "blocked-pending",
@@ -1673,7 +1673,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:writeFileAtomic:21a03b931c3aad8b:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 91,
+      "line": 92,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(chainIdPath(workspace), `${JSON.stringify({ v: 1, chainId }, null, 2)}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -1693,7 +1693,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:d0770d609f2932ee:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 165,
+      "line": 170,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1703,7 +1703,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:65f73ad2fdb79311:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 188,
+      "line": 194,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1713,7 +1713,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:362d6db308590980:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 211,
+      "line": 217,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1 FOR UPDATE\", [this.chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1723,7 +1723,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:729b51409ff08d9e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 214,
+      "line": 220,
       "call": "this.client.query",
       "source": "if (this.client.query(\"SELECT 1 AS hit FROM evidence_events WHERE id = $1 AND chain_id <> $2 LIMIT 1\", [id, this.chainId]).rows.length > 0) {",
       "status": "blocked-pending",
@@ -1733,7 +1733,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:36bfdbd2e03321b1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 220,
+      "line": 226,
       "call": "this.client.query",
       "source": "const retry = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows.length > 0;",
       "status": "blocked-pending",
@@ -1743,7 +1743,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:4fec2d95ff2f03b0:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 228,
+      "line": 234,
       "call": "this.client.query",
       "source": "const last = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1753,7 +1753,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:39ab75275894dfe1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 240,
+      "line": 246,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1763,7 +1763,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:575769b04205d2ce:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 244,
+      "line": 250,
       "call": "this.client.query",
       "source": "const moved = this.client.query(",
       "status": "blocked-pending",
@@ -1773,7 +1773,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:0f6bba6a1d509c46:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 263,
+      "line": 269,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq ASC`, [this.chainId, sessionId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1783,7 +1783,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:16c660bb42cc9d85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 269,
+      "line": 275,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 ORDER BY chain_seq ASC`, [this.chainId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1793,7 +1793,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:05ec7a3ba7d05c85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 275,
+      "line": 281,
       "call": "this.client.query",
       "source": "const row = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1803,7 +1803,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:fc10742a3c3c599e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 282,
+      "line": 288,
       "call": "this.client.query",
       "source": "const record = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2 FOR UPDATE`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1813,7 +1813,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:8835d6bad83d2b61:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 285,
+      "line": 291,
       "call": "this.client.query",
       "source": "const last = this.client.query(`SELECT event_hash FROM evidence_events WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1823,7 +1823,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:619a61bb08f0e0ba:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 292,
+      "line": 298,
       "call": "this.client.query",
       "source": "const sealed = this.client.query(",
       "status": "blocked-pending",
@@ -1833,7 +1833,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:6305b2d811488a17:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 345,
+      "line": 352,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1\", [chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1843,7 +1843,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:31df429376ad0734:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 346,
+      "line": 353,
       "call": "this.client.query",
       "source": "const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(\", \")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])",
       "status": "blocked-pending",
@@ -1853,7 +1853,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:46e7cb4c5ede0540:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 348,
+      "line": 355,
       "call": "this.client.query",
       "source": "const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);",
       "status": "blocked-pending",
@@ -1863,7 +1863,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:12374044a691aa0e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 368,
+      "line": 375,
       "call": "this.client.query",
       "source": "this.client.query(begin);",
       "status": "blocked-pending",
@@ -1873,7 +1873,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:f19d0b1edb4fcb31:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 371,
+      "line": 378,
       "call": "this.client.query",
       "source": "this.client.query(\"COMMIT\");",
       "status": "blocked-pending",
@@ -1883,7 +1883,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:81e94b3e2a53181d:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 375,
+      "line": 382,
       "call": "this.client.query",
       "source": "this.client.query(\"ROLLBACK\");",
       "status": "blocked-pending",
@@ -1893,7 +1893,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:1fab6fee32b22c0e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 330,
+      "line": 337,
       "call": "this.client.query",
       "source": "const tip = this.client.query(\"SELECT chain_seq, event_hash FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq DESC LIMIT 1\", [chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1953,7 +1953,7 @@
     {
       "siteId": "src/persistence/sqliteSessionEventStore.ts:openLedger:bea1210af1163598:1",
       "path": "src/persistence/sqliteSessionEventStore.ts",
-      "line": 51,
+      "line": 54,
       "call": "openLedger",
       "source": "this.ledger = openLedger(workspace, { readonly: this.readOnly });",
       "status": "blocked-pending",
@@ -1963,7 +1963,7 @@
     {
       "siteId": "src/plugins/pluginRegistryClient.ts:fetch:d265ca4d5a661b42:1",
       "path": "src/plugins/pluginRegistryClient.ts",
-      "line": 65,
+      "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -1973,7 +1973,7 @@
     {
       "siteId": "src/plugins/pluginRegistryClient.ts:fetch:d265ca4d5a661b42:2",
       "path": "src/plugins/pluginRegistryClient.ts",
-      "line": 83,
+      "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -2013,7 +2013,7 @@
     {
       "siteId": "src/residency/checkEgress.ts:fetch:1ef20d049ac676f9:1",
       "path": "src/residency/checkEgress.ts",
-      "line": 187,
+      "line": 191,
       "call": "fetch",
       "source": "return fetch(url, { ...init, redirect: init.redirect === \"error\" ? \"error\" : \"manual\", signal: init.signal ?? AbortSignal.timeout(30_000) });",
       "status": "gated",
@@ -2352,7 +2352,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 189,
+      "line": 194,
       "call": "writeFileAtomic",
       "source": "publishDefaultBlob(workspace, row(), privateKeyPem!, postgres, () => writeFileAtomic(fullPath, encoded, 0o600));",
       "status": "blocked-pending",
@@ -2362,7 +2362,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:2",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 193,
+      "line": 198,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(fullPath, encoded, 0o600); published.push(storedPath);",
       "status": "blocked-pending",
@@ -2372,7 +2372,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:09418f280a6554cf:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 194,
+      "line": 199,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexPath(workspace), `${final.indexBytes?.toString(\"utf8\") ?? \"\"}${JSON.stringify(final.row)}\\n`, 0o644); published.push(\".amc/blobs/index.jsonl\");",
       "status": "blocked-pending",
@@ -2382,7 +2382,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:e1a5aea3285aa835:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 195,
+      "line": 200,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(final.signature, null, 2), 0o644); published.push(\".amc/blobs/index.jsonl.sig\");",
       "status": "blocked-pending",
@@ -2392,7 +2392,7 @@
     {
       "siteId": "src/storage/blobs/blobVerify.ts:openLedger:defdd81fa6a3a746:1",
       "path": "src/storage/blobs/blobVerify.ts",
-      "line": 74,
+      "line": 71,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace);",
       "status": "blocked-pending",
@@ -2462,7 +2462,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:cd35e8f07d392168:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 210,
+      "line": 211,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
@@ -2472,7 +2472,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:openLedger:d793028d8418743a:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 224,
+      "line": 225,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace, { readonly: true });",
       "status": "blocked-pending",
@@ -2482,7 +2482,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:78ff97717e3ec62b:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 299,
+      "line": 300,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
@@ -2492,7 +2492,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 526,
+      "line": 528,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
@@ -2502,7 +2502,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:2",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 578,
+      "line": 580,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
@@ -2512,7 +2512,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:fetch:547b442cf5ef458c:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 595,
+      "line": 596,
       "call": "fetch",
       "source": "const reply = await fetch(`http://${host}:${state.apiPort}/healthz`, {",
       "status": "non-data-exempt",
@@ -2571,7 +2571,7 @@
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",
       "path": "src/trust/trustConfig.ts",
-      "line": 211,
+      "line": 212,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -2610,7 +2610,7 @@
     {
       "siteId": "src/wire/wireListener.ts:connect:b09672751b099209:1",
       "path": "src/wire/wireListener.ts",
-      "line": 243,
+      "line": 244,
       "call": "connect",
       "source": "const probe = connect(socketPath);",
       "status": "non-data-exempt",
