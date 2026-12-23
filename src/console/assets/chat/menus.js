@@ -11,7 +11,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
-import { audio, folderOptions, workingRules } from "./setup.js";
+import { audio, checkWeb, folderOptions, folderRule, webAccess, workingRules } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -58,10 +58,10 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
   picked = pick;
   const known = usable(can), own = small(can).filter((ai) => !known.some((one) => same(one, ai)));
   const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
-  const more = can.providers.filter(({ id, credential }) => id === PLAN || (Object.hasOwn(COMPANIES, id) && credential?.configured)
+  const more = can.providers.filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
-    line("list", `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
+    line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
 }
 
 export const anotherAi = (act) => line("plus", "Connect another AI", { act, text: "A key, or an AI on this computer" });
@@ -116,6 +116,11 @@ export function leavesNow({ turns }, ai) {
  */
 export async function take(api, ai) {
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
+  if (view.web && !webAccess(view.can, ai).available && (task || fail)) {
+    offered = [ai];
+    return api.ask("Start a new chat", webAccess(view.can, ai).text + " The new chat will use Only this chat.",
+      btn("Start a new chat", { act: "take-new", val: 0 }));
+  }
   const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
   if ((!task && !fail) || same(ai, was ?? fail.ai)) return goOnWith(api, ai, "");
   offered = [ai];
@@ -147,6 +152,7 @@ const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. 
 async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
+  checkWeb(api, ai);
   if (noFolder(api.state, ai)) api.set({ folder: null });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false });
@@ -165,44 +171,53 @@ async function takeNew(index, _, api) {
 
 /* ---- what the AI may use ---- */
 
-const FOLDER = "The AI can ask to use files here. AMC asks for permission before each step.";
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
 const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+  if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
-  if (message.includes("amc firewall enable")) return "Only this chat is available.";
+  if (message.includes("amc firewall enable")) return "Folder access is off.";
   const [, command] = /run: (.+)$/.exec(message) ?? [];
   return command ? `Not switched on yet. An owner can do it in the terminal: ${command}`
     : "The folder is not ready to be used right now.";
 };
 
 function may(_, button, api) {
-  const { can, chat, ai } = api.state, folder = Boolean(now(api.state).folder), other = chat && " This needs a new chat.";
+  const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
+  const locked = Boolean(chat || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
-    ${line("chat", "Only this chat", {
-    act: "use", val: "chat", on: !folder, text: `The AI gets this chat. AMC opens no folder for it.${folder && other || ""}`
-  })}${line("folder", "A folder", {
-    act: "use", val: "folder", on: folder, off: !ready, text: ready ? `${FOLDER}${!folder && other || ""}` : notReady(api.state)
-  })}${workingRules(api.state)}${(folder || api.state.work) && folderOptions(now(api.state))}`);
+    ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
+      text: "The AI gets this chat. AMC opens no folder for it." })}
+    ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
+      text: ready ? folderRule : notReady(api.state) })}
+    ${locked && btn("Start a new chat", { act: "new-access" })}
+    ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
 
-/** A chat keeps what it started with. Another choice begins a new one, and the words in the field go along. */
-async function use(what, _, api) {
-  const folder = what === "folder" ? api.state.can.scope.digest : null;
+/** Keep the unsent words when the person starts over to change access. */
+async function newAccess(_, __, api) {
+  const { open, ai } = api.state, value = field()?.value;
   api.shut();
-  if (Boolean(folder) === Boolean(now(api.state).folder)) return;
-  const { value } = field();
-  if (api.state.chat) {
-    keepDraft(api.state.open, "");
-    await openChat(api, "new");
-    if (value) {
-      write(value);
-      keepDraft("new", value);
-    }
+  await openChat(api, "new");
+  if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
+  api.draw({ ai });
+  if (value) {
+    keepDraft(open, "");
+    write(value);
+    keepDraft("new", value);
   }
-  api.draw({ folder, settings: {}, work: Boolean(folder) || api.state.work });
+  field()?.focus();
+}
+
+function use(what, _, api) {
+  const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
+  api.shut();
+  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return;
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return;
+  api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -269,7 +284,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  who, models, named, may, "folder-settings": may, use, add, pick, drop, skill,
+  who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew
