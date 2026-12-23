@@ -1,0 +1,58 @@
+import { existsSync } from "node:fs";
+import { expect, test } from "vitest";
+import { view } from "../../../src/console/assets/home/view.js";
+import { acts } from "../../../src/console/assets/home/actions.js";
+
+const me = { username: "<b>", userId: "one", roles: ["OWNER"] };
+const waiting = { person: me, sources: { approvals: "ok", evidence: "ok", projects: "ok", memory: "ok" }, items: [] };
+const base = { me, id: "default", now: 60000, waiting, kill: { active: false, kills: [], unverifiable: 0 }, projects: { projects: [] },
+  options: { workspace: { readOnly: false } }, inventory: { lastSeenKnown: true, agents: [], unregistered: [] } };
+const items = Array.from({ length: 100 }, (_, i) => ({ id: String(i), agentId: "notes", agentName: "<b>" + "a".repeat(1000),
+  kind: "call", toolName: "save", you: "decide", required: 2, received: 1, expiresTs: 80000 }));
+test("day one opens the sample and permits a new job only in writable projects", () => {
+  const page = String(view(base));
+  expect(page).toContain('id="homeRunTile" href="./native-tasks?agent=default&amp;sample=1"');
+  expect(page).toContain('id="homeBuildTile" href="./a4?new=1"');
+  for (const roles of [["VIEWER"], ["AUDITOR"], ["APPROVER"]]) expect(String(view({ ...base, me: { ...me, roles } }))).not.toContain("homeBuildTile");
+  expect(String(view({ ...base, options: null }))).not.toContain("homeBuildTile");
+});
+test("the earliest decision gets the only primary action, names are escaped", () => {
+  const page = String(view({ ...base, waiting: { ...waiting, items } }));
+  expect(page).toContain("100 things need you.");
+  expect(page).toContain("approval=0");
+  expect(page).toContain("approval=99");
+  expect(page).toContain("&lt;b&gt;");
+  expect(page).not.toContain("<b>aaa");
+});
+test("all day views have complete controls and valid destinations", () => {
+  for (const patch of [{}, { waiting: { ...waiting, items } }, { waiting: { ...waiting, items: items.slice(0, 1) } },
+    { kill: { active: true, kills: [{ scope: { kind: "workspace" } }] } }, { waiting: null }, { inventory: null },
+    { loading: true }, { offline: true }, { signedOut: true }, { me: { ...me, roles: ["VIEWER"] } }]) {
+    const page = String(view({ ...base, ...patch }));
+    expect(page.match(/<h1\b/g)).toHaveLength(1);
+    expect(page.match(/class="btn go/g)?.length ?? 0).toBeLessThanOrEqual(1);
+    expect(page).not.toMatch(/undefined|null|NaN|\[object|<h\d[^>]*>\s*<\/h/);
+    for (const [, act] of page.matchAll(/data-act="(?!amc-)([^"]+)"/g)) expect(acts).toHaveProperty(act!);
+    for (const [, link] of page.matchAll(/href="\.\/([\w-]+)/g)) expect(existsSync(`src/console/pages/${link}.html`), link).toBe(true);
+  }
+});
+
+test("busy, quiet and stopped days explain their records and costs", () => {
+  const usage = { known: true, window: { until: "2026-10-04T08:00:00Z" }, note: "Questions of your own programs are not counted.",
+    day: [], model: [], company: [], leftOut: 0, total: { requests: 2, usd: 1, unknownRequests: 1 } };
+  const s = { ...base, usage, inventory: { ...base.inventory, agents: [{ agentId: "one", lastSeenTs: 1 }] },
+    tasks: { tasks: [{ taskId: "id", updatedAt: 2, provider: "stub", agentId: "default" }] } };
+  const page = String(view(s));
+  expect(page).toContain("Nothing needs you.");
+  expect(page).toContain("No AI ran.");
+  expect(page).toContain("$1.00 and 1 call without a price");
+  expect(page).toContain(usage.note);
+  const kill = { active: true, kills: [{ scope: { kind: "workspace" }, mode: "stop_new_effects", signature: "yes", reason: "<b>", issuedBy: "user" }] };
+  const stopped = String(view({ ...s, kill }));
+  expect(stopped).toContain("Changes through AMC are stopped.");
+  expect(stopped).toContain("&lt;b&gt;");
+  expect(stopped).not.toContain("Nothing needs you.");
+  const setup = { activation: { progress: { completed: 1, total: 4 },
+    milestones: [{ label: "Record", status: "COMPLETE", evidence: { studioPath: "/console/evidence?agent=default", standIn: true } }] } };
+  expect(String(view({ ...s, setup }))).toContain('href="./evidence?agent=default"');
+});

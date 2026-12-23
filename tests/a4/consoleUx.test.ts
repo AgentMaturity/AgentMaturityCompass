@@ -96,10 +96,10 @@ describe("Home's build card", () => {
     expect(html).not.toContain("<form");
   });
 
-  test("home.html carries the card before the rest of Home, and a4.js fills it", () => {
+  test("Home opens the project form from the first-day shelf", () => {
     const home = readFileSync("src/console/pages/home.html", "utf8");
-    expect(home.indexOf('id="a4HomeCard"')).toBeLessThan(home.indexOf('id="app"'));
-    expect(readFileSync("src/console/assets/a4.js", "utf8")).toContain("start.homeCardHtml({ projects, waiting, industryHtml");
+    expect(home).toContain('src="./assets/home.js"');
+    expect(readFileSync("src/console/assets/home/view.js", "utf8")).toContain('id="homeBuildTile" href="./a4?new=1"');
   });
 });
 

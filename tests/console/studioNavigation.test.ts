@@ -31,6 +31,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.goto(base + "/console/agent");
       const draft = { id: "local-draft", description: "First draft" };
       expect((await page.request.post(base + "/api/v1/agents/proposals", { data: draft })).status()).toBe(403);
+      await page.locator("#agentTools > summary").click();
       await page.getByLabel("New preset ID").fill(draft.id, { timeout: 6000 });
       await page.getByLabel("Preset description").fill(draft.description);
       await page.getByRole("button", { name: "Preview preset" }).click();
@@ -625,7 +626,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await picker.selectOption("second");
       await page.waitForURL("**/console/agent?agent=second");
       const dial = page.locator(".agent-score .dial-value");
-      await page.getByText("Level withheld.", { exact: true }).waitFor();
+      await page.getByText("No level yet.", { exact: true }).waitFor();
       expect(await dial.count()).toBe(0);
       expect(await picker.inputValue()).toBe("second");
       const readiness = evaluateDiagnosticEvidenceReadiness(report);
@@ -633,7 +634,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       for (const route of ["agent", "home"]) {
         if (route === "home") {
           await page.goto(base + "/console/home?agent=second");
-          await page.locator("#homeMore").waitFor({ state: "attached" });
+          await page.locator("#homeAssessment").filter({ hasNotText: "Reading the score…" }).waitFor({ state: "attached" });
           expect.soft(await page.locator("#homeAssessment").textContent()).toContain(readiness.label);
         }
         expect.soft(await page.locator("#claimStrip .claim-badge").allTextContents()).toEqual([expect.stringMatching(/not evaluated/i)]);
@@ -673,7 +674,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect.soft(await page.locator("#ucBanner").innerHTML()).toContain("Code: ELIGIBLE");
       const home = async () => {
         await page.goto(base + "/console/home?agent=second");
-        await page.locator("#homeMore").waitFor({ state: "attached" });
+        await page.locator("#homeAssessment").filter({ hasNotText: "Reading the score…" }).waitFor({ state: "attached" });
         expect.soft(await page.locator("#overallTrend, #integrityTrend").count()).toBe(0);
         return page.locator("#homeAssessment").allTextContents();
       };
@@ -691,7 +692,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         expect.soft(await page.locator("#ucBanner").innerHTML()).not.toMatch(/Code: (ELIGIBLE|READY)|Records check out/);
         expect.soft(await observed.count()).toBe(0);
         await page.goto(base + "/console/agent?agent=second");
-        await page.getByText("Level withheld.", { exact: true }).waitFor();
+        await page.getByText("AMC could not check the records behind this score.", { exact: true }).waitFor();
         expect(await dial.count()).toBe(0);
         expect.soft(await observed.count()).toBe(0);
         expect.soft(await page.locator("#ucBanner").innerHTML()).not.toMatch(/Code: (ELIGIBLE|READY)|Records check out/);

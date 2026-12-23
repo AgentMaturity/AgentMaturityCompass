@@ -6,7 +6,7 @@ const restoreWatch = new WeakMap();
 
 // The views that show task, session and approval state. Other pages may hold input not sent yet (an industry pack's
 // answers, a form), which a reload would throw away; the task page pauses itself on a restore instead.
-const RESTORED_VIEWS = new Set(["home", "runtime", "evidence", "approvals"]);
+const RESTORED_VIEWS = new Set(["home", "runtime", "evidence", "approvals", "agent", "fleet"]);
 
 /** Whether a page restored from the back-forward cache should read its data again. */
 export function reloadsWhenRestored(page) {

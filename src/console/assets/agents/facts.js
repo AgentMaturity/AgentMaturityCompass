@@ -1,0 +1,92 @@
+import { QUARTERS } from "../look/parts/dial.js";
+import { carry, clock, cost, projects, records, request, workspaceStop } from "../home/facts.js";
+
+const stages = ["aspire", "assemble", "adapt", "activate"];
+const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
+const next = ["Check the job", "Read the explanation", "Read the plan", "Check the approval",
+  "Carry out the plan", "Look at it once more", "Check the sign-off", "See the way to live work"];
+
+export function progress(project, inbox) {
+  const quarter = stages.indexOf(project?.stage), step = steps.indexOf(project?.step);
+  if (quarter < 0 || step < 0 || step === 0 && !inbox?.blockers) return null;
+  return quarter * 8 + step + (step === 0 && inbox.blockers.some(b => b.id === "ask_complete") ? 0 : 1);
+}
+
+function nextStep(p, inbox) {
+  if (!p) return "";
+  const blockers = inbox?.blockers ?? [];
+  if (blockers.some(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))) return "Make a new version";
+  const missing = blockers.find(b => b.id === "ask_complete")?.reasonCodes?.filter(c => /^ANSWER_(MISSING|STALE):/.test(c));
+  if (missing?.length) return `Answer ${missing.length} question${missing.length === 1 ? "" : "s"}`;
+  if (carry(inbox)) return "Carry out the plan";
+  if (p.step === "direction_approved" && !inbox?.allowed?.build?.allowed) return "An owner carries out the plan";
+  return next[steps.indexOf(p.step)] ?? "Open the plan";
+}
+
+export function manualIds(freeze) {
+  return freeze?.active ? (freeze.incidentIds ?? []).filter(id => id.startsWith("incident_")) : [];
+}
+
+function state(a, s) {
+  if (a.stopped) {
+    const by = a.stop?.frozenBy;
+    return by ? `Stopped by ${by === s.me?.username ? "you" : by} at ${clock(a.stop.createdTs)}` : "Stopped";
+  }
+  if (a.watched) {
+    if (a.hooks.every(h => h.state === "expired")) return "Connection ended";
+    if (a.hooks.every(h => h.state !== "installed")) return "Connection changed";
+    return a.last;
+  }
+  if (a.freeze === null && a.registered) return "AMC cannot tell if this agent is stopped.";
+  if (a.project?.hold) return "On hold";
+  if (a.limit?.ok === false) return "Check its limit";
+  if (!a.live && a.next === "Make a new version") return a.next;
+  if (a.pending) {
+    if (a.pending.stopped) return "A request is on hold";
+    if (a.pending.you === "decide") return "Waits for you";
+    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return "Waits for someone else";
+    return "A request is open";
+  }
+  if (a.project && !a.live) return a.next;
+  if (s.runtime?.tasks?.some(t => t.agentId === a.agentId && t.alive === true)) return "Working";
+  return a.last;
+}
+
+export function describe(s, row, project, inbox, requests = []) {
+  const agentId = row?.agentId ?? project.agentId;
+  const freeze = s.id === agentId && s.freeze !== undefined ? s.freeze : row?.freeze;
+  const watched = !!row?.hooks?.length && row.hooks.every(h => !h.controlVerified);
+  const live = !!project?.deployedReleaseId;
+  const scoped = s.kill?.kills?.some(k => k.scope.kind === "agent" && k.scope.id === agentId);
+  const ids = manualIds(freeze);
+  const stopped = !watched && !!(workspaceStop(s.kill) || scoped || ids.length || freeze?.incidentIds?.includes("integrity"));
+  const pending = requests.find(q => q.you === "decide" && !q.stopped) ?? requests[0];
+  const price = s.usage?.known && s.usage.agent.find(b => b.key === agentId);
+  const last = records(s.inventory?.lastSeenKnown ? row?.lastSeenTs : undefined, s.now);
+  const alert = row?.limit?.ok === false ? "Check its limit." :
+    s.inventory?.lastSeenKnown && row?.quietKnown && row.quiet?.overdueSinceTs != null
+      ? `${last}. Its owner asked for a record every ${row.quiet.everyHours} hours.` : "";
+  const a = { ...row, agentId, project, inbox, watched, live, stopped, freeze, last, alert,
+    stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
+    job: row?.primaryTask || row?.primaryTasks?.[0] || row?.role || row?.domain || "",
+    field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? "At work",
+    done: progress(project, inbox), next: nextStep(project, inbox), pending: pending && request(pending),
+    price: s.usage?.known && !price ? "No calls counted" : cost(price) };
+  return { ...a, say: state(a, s) };
+}
+
+export function agents(s) {
+  const plans = new Map(projects(s).map(p => [p.agentId, p]));
+  const rows = new Map((s.inventory?.agents ?? []).map(a => [a.agentId, a]));
+  for (const a of s.inventory?.unregistered ?? []) if (plans.has(a.agentId) || a.hooks?.length) rows.set(a.agentId, a);
+  const inbox = new Map((s.inbox?.items ?? []).map(i => [i.projectId, i]));
+  const requests = new Map();
+  for (const q of s.waiting?.items ?? []) {
+    if (!requests.has(q.agentId)) requests.set(q.agentId, []);
+    requests.get(q.agentId).push(q);
+  }
+  return [...new Set([...rows.keys(), ...plans.keys()])].map(id => {
+    const p = plans.get(id);
+    return describe(s, rows.get(id), p, inbox.get(p?.projectId), requests.get(id));
+  });
+}

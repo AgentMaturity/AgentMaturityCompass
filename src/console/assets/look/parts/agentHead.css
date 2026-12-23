@@ -1,0 +1,18 @@
+.a-head .a-tabs{margin-top:22px}
+.a-name{display:flex;align-items:center;gap:20px}
+/* One head on all five pages of an agent, so the tabs never jump. */.a-name h1,.a-title{font-size:clamp(28px,2.4vw,34px);line-height:1.06;font-weight:500;letter-spacing:-.034em}
+.a-name>.chip{margin-left:auto}
+.a-head .title-row {margin-bottom:20px}
+.a-name>div {min-width:0}
+.a-name .chip {flex:none;max-width:32%;padding:10px 16px;background:var(--solid);border-radius:var(--r-card)}
+.a-name .btn {flex:none}
+.a-tabs {display:flex;flex-wrap:wrap;gap:14px 28px;border-bottom:1px solid var(--line-2)}
+.a-tabs a {display:flex;align-items:center;text-decoration:none;padding:12px 0;border-bottom:3px solid transparent}
+.a-tabs a[aria-current] {border-color:var(--mark-2)}
+.a-tabs a:hover {text-decoration:underline}
+#status:not(:empty) {padding:16px 0;color:var(--ink)}
+#agentPicker {max-width:min(320px,100%)}
+@media(max-width:980px){.a-name{flex-wrap:wrap}.a-name .chip{margin-left:0;max-width:100%}}
+.a-over,.a-head {overflow-wrap:anywhere}
+.a-head label {display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:100%}
+.a-head .a-stop {color:var(--stop);border-color:var(--stop)}

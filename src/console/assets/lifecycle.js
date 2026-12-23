@@ -5,8 +5,7 @@ import { apiGet, apiPost } from "./api.js";
 import { routeTrack } from "./pageKit.js";
 import { plainCodeHtml, plainErrorText } from "./plainError.js";
 
-const panel = document.getElementById("lifecyclePanel");
-const agentId = new URLSearchParams(location.search).get("agent") || "default";
+export function mountLifecycle(panel, agentId, mayChange) {
 const API = `/api/v1/lifecycle/agents/${encodeURIComponent(agentId)}`;
 const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&#39;");
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -35,13 +34,14 @@ async function render(message) {
     ${fold(`Reassessments (${list(reassessments).length})`, table(["Opened", "Trigger", "Changed", "Invalidated controls", "Required tests", "Status", "Envelope"], list(reassessments).map((row) =>
       [when(row.createdTs), row.trigger, list(row.changed).join(", "), list(row.invalidatedControls).join(", "), list(row.requiredTests).join(", "), row.status, row.envelopeId ?? ""]),
       "No reassessment recorded."))}
-    ${fold("Change its state", `<form id="lifecycleForm"><h3>Transition (owner)</h3>
+    ${!mayChange ? "" : fold("Change its state", `<form id="lifecycleForm"><h3>Transition (owner)</h3>
       <p class="muted">Approving, resuming and approving a migrated agent need an approval bound to this agent, target, manifest and plan, decided by people other than you.</p>
       <label>To <select id="lifecycleTo">${["proposed", "approved", "active", "suspended", "retired"].map((to) => `<option>${to}</option>`).join("")}</select></label>
       <label>Approval id <input id="lifecycleApproval" maxlength="200" autocomplete="off" /></label>
       <label>Note <input id="lifecycleNote" maxlength="2000" autocomplete="off" /></label>
       <label><input id="lifecycleRequest" type="checkbox" /> Request the approval instead</label>
       <button type="submit" class="secondary">Submit</button></form>`)}`;
+  if (!mayChange) return;
   document.getElementById("lifecycleForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const approvalId = document.getElementById("lifecycleApproval").value.trim();
@@ -58,4 +58,5 @@ async function render(message) {
 }
 
 // Signed out: the page's sign-in form says what to do; the panel stays empty instead of repeating it as an error.
-if (panel) render().catch((error) => { panel.hidden = error?.status === 401; panel.textContent = plainErrorText(error); });
+void render().catch((error) => { panel.hidden = error?.status === 401; panel.textContent = plainErrorText(error); });
+}

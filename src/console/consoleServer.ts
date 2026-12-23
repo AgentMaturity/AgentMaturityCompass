@@ -109,7 +109,9 @@ export function serveConsolePath(pathname: string, res: ServerResponse, consoleB
     // Keep the workspace prefix and the selected agent, never credentials from the old URL.
     const page = pathname === "/console/score" ? "agent" : "home";
     res.statusCode = 308;
-    res.setHeader("location", `./${page}${agent ? "?agent=" + encodeURIComponent(agent) : ""}`);
+    const params = agent ? "?agent=" + encodeURIComponent(agent) : "";
+    const score = page === "agent" ? (params ? "&" : "?") + "tab=score" : "";
+    res.setHeader("location", `./${page}${params}${score}`);
     res.end();
     return true;
   }

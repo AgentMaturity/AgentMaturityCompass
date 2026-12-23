@@ -1,0 +1,101 @@
+import { canCreate, isOwner } from "../a4Who.js";
+
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const number = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] ?? String(n);
+export const clock = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "time unknown";
+export const stamp = ts => Number.isFinite(ts) ? new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "time unknown";
+export const demo = me => me?.userId === "local-demo";
+export const owner = me => isOwner(me) && !demo(me);
+export const builder = s => !demo(s.me) && !s.offline && canCreate(s.me, s.options) && Array.isArray(s.projects?.projects);
+export const agentUrl = id => "./agent?agent=" + encodeURIComponent(id);
+export const planUrl = p => `./a4Project?project=${encodeURIComponent(p.projectId)}${p.stage ? "&stage=" + encodeURIComponent(p.stage) : ""}`;
+export const workspaceStop = kill => kill?.unverifiable > 0 || (kill?.active && !kill.kills?.length) || (kill?.active && kill.kills?.find(k => k.scope.kind === "workspace"));
+export const projects = s => s.projects?.projects?.filter(p => p.stage !== "retired") ?? [];
+
+export function records(ts, now) {
+  if (ts === null) return "No record yet";
+  if (!Number.isFinite(ts)) return "Last record time unknown";
+  const minutes = Math.floor((now - ts) / 60000);
+  if (minutes < 0) return "Last record is ahead of this clock";
+  if (minutes === 0) return "Last record just now";
+  if (minutes >= 1440) return "Last record on " + stamp(ts);
+  return `Last record ${minutes < 60 ? count(minutes, "minute") : count(Math.floor(minutes / 60), "hour")} ago`;
+}
+
+export function deadline(ts, now) {
+  if (!Number.isFinite(ts)) return "No end time given";
+  const left = Math.ceil((ts - now) / 60000);
+  if (left <= 0) return "Time is up";
+  return (left >= 1440 ? count(Math.floor(left / 1440), "day")
+    : left >= 60 ? count(Math.floor(left / 60), "hour") : count(left, "minute")) + " left";
+}
+
+export function cost(bucket) {
+  if (!bucket) return "Cost is not known";
+  if (bucket.requests === 0) return "No calls counted";
+  if (!Number.isFinite(bucket.usd)) return "No price reported";
+  const partial = bucket.unknownRequests ? ` and ${count(bucket.unknownRequests, "call")} without a price` : "";
+  return (bucket.usd > 0 && bucket.usd < 0.01 ? "Under $0.01" : "$" + bucket.usd.toFixed(2)) + partial;
+}
+
+export function request(q) {
+  const name = q.projectName || q.agentName || q.agentId;
+  const agent = encodeURIComponent(q.agentId);
+  const details = {
+    memory: [`${name} wants to remember something`, `./memory?agent=${agent}`, "memory"],
+    evidence: [`A request for evidence from ${name}`, "./auditRequests", "evidence"],
+    call: [`${name} wants to use ${q.toolName || "a tool"}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
+  };
+  const [title, to, icon] = q.projectId ? [`${name} needs a review`, planUrl(q), "file"]
+    : details[q.kind] ?? [`A request from ${name}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "approvals"];
+  const state = { terminal: "Decide in the terminal.", decided: "You already answered.", only_no: "You cannot say yes.",
+    no_role: "Someone else decides.", blocked: "This request is on hold.", unknown: "AMC cannot tell whose turn it is." };
+  const effect = { simulated: "AMC only simulates it here.", next_step: "Another step follows approval.",
+    refused: "AMC would refuse this action.", runs: "The action can run after approval." };
+  const votes = q.required > 0 ? `${q.received} of ${q.required} approvals recorded.` : "";
+  const note = q.stopped ? "This agent is stopped." : state[q.you] || effect[q.afterYes] || "";
+  return { ...q, title, to, icon, votes, note, button: q.you === "decide" && !q.stopped ? "Read it and decide" : "Read the request" };
+}
+
+const sourceNames = { approvals: "requests", projects: "plans", evidence: "requests for evidence", memory: "notes" };
+
+function decisions(s) {
+  const list = (s.waiting?.items ?? []).map(request);
+  const person = s.waiting?.person && s.me?.userId !== "bootstrap-admin";
+  const expired = q => Number.isFinite(q.expiresTs) && q.expiresTs <= s.now;
+  const mine = list.filter(q => person && q.you === "decide" && !q.stopped && !expired(q));
+  const notes = list.some(expired) ? ["A deadline has passed. Look again to check what still needs you."] : [];
+  const missing = Object.keys(sourceNames).filter(k => !["ok", "not_allowed", "off"].includes(s.waiting?.sources?.[k]));
+  if (!s.waiting) notes.push("AMC could not check what waits for you.");
+  else for (const k of missing) notes.push(`AMC could not check all the ${sourceNames[k]}.`);
+  const unknown = list.filter(q => q.you === "unknown").length;
+  const terminal = list.filter(q => q.you === "terminal").length;
+  if (unknown) notes.push(`For ${count(unknown, "request")} AMC cannot tell whose turn it is.`);
+  if (terminal) notes.push(`${count(terminal, "request")} to decide in the terminal.`);
+  if (!person && s.waiting) notes.push("Sign in as a person to answer requests.");
+  const first = mine[0];
+  return { notes, first, list, rest: [...mine.slice(1), ...list.filter(q => !mine.includes(q))],
+    incomplete: !!missing.length, partial: !!missing.length || !!unknown || list.some(expired), person, n: mine.length };
+}
+
+export function carry(row) {
+  return row?.gates?.direction?.status === "QUORUM_MET" && row.allowed?.progress?.allowed && row.allowed?.build?.allowed && !row.hold;
+}
+
+export function day(s) {
+  const d = decisions(s);
+  const result = (kind, title, extra = {}) => ({ ...d, kind, title, ...extra });
+  if (workspaceStop(s.kill)) return result("stop", "Find out what went wrong.");
+  if (d.n) return result("busy", (d.incomplete ? "At least " + d.n : number(d.n)) + (d.n === 1 ? " thing needs you." : " things need you."));
+  const step = owner(s.me) && s.inbox?.items?.find(row => carry(row) && projects(s).some(p => p.projectId === row.projectId));
+  if (step) return result("step", "One step is ready for you.", { step });
+  if (demo(s.me)) return result("first", s.me.a4Preview ? "Try the example." : "Your workspace");
+  if (d.incomplete || !s.kill) return result("partial", "Check what’s waiting.");
+  if (!d.person) return result("partial", d.list.length === 1 ? "1 request is open." : `${d.list.length} requests are open.`);
+  if (d.partial) return result("partial", "Check what’s waiting.");
+  if (!d.list.length && !s.kill.active && s.inventory?.lastSeenKnown && s.projects?.projects?.length === 0 &&
+      [...s.inventory.agents, ...s.inventory.unregistered].every(a => a.lastSeenTs === null && !a.freeze?.active)) {
+    return result("first", "What do you need?");
+  }
+  return result("quiet", s.me.roles?.every(r => r === "VIEWER") ? "Nothing waits for your decision." : "Nothing needs you.");
+}

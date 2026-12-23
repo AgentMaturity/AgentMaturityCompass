@@ -84,8 +84,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
       await route.fulfill({ response, json });
     }, { times: 1 });
     await go("home");
-    await check(page.locator("#homeBuildTile")).toHaveAttribute("href", "./a4", { timeout: 3500 });
-    await check(page.locator("#homeBuildTile")).toContainText("View A4 projects");
+    await check(page.locator("#a4NavLink")).toHaveAttribute("href", "./a4", { timeout: 3500 });
+    await check(page.locator("#homeBuildTile")).toHaveCount(0);
     await check(page.locator("#homePackStart")).toHaveCount(0);
     await page.route("**/api/v1/a4/options", route =>
       route.fulfill({ status: 404, contentType: "application/json", body: "{}" }), { times: 1 });

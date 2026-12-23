@@ -1,0 +1,20 @@
+import { apiPost } from "../api.js";
+import { refresh } from "./read.js";
+
+export const acts = {
+  again() { location.reload(); },
+  async baseline(_, button, api) {
+    if (api.state.writing || api.state.offline || api.state.host || api.state.signedOut ||
+      api.me.userId === "local-demo" || !api.me.roles.some(r => ["OWNER", "OPERATOR"].includes(r))) return;
+    api.set({ writing: true, ticket: null });
+    button.disabled = true;
+    try {
+      await apiPost("/onboarding/run", {});
+      api.toast("Baseline finished.");
+    } finally {
+      button.disabled = false;
+      api.set({ writing: false });
+      await refresh(api, ["setup", "assessment", "inventory"]);
+    }
+  }
+};

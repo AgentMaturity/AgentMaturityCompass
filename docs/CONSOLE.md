@@ -17,9 +17,9 @@ amc status
 
 Open the console address AMC prints. It listens on your computer by default and tries the last port, then 3212, then a free port. You can also run `amc dashboard open`. The [offline report](DASHBOARD.md) is available separately.
 
-On **Home**, choose **Try a sample task** for a first look or **Build an agent** to write your own instructions and limits. Once you have a record, choose **Check my agent**. A returning workspace can show **Run a task** in place of the sample. Use **How AMC works** for a short tour. On a phone, open **More** for the rest of the menu.
+On **Home**, choose **See an agent at work** for a sample task. An owner or operator can choose **Give an agent a job** to write instructions and set limits. Choose **Check my agent** to see the selected agent or **How AMC works** for a short tour.
 
-To work with an existing agent, look under **Other ways in** for **Watch an agent I already use** and follow [Connect](CONNECT.md). Check which actions actually pass through AMC before relying on its controls.
+Choose **Watch an agent I already use** on Home for the terminal commands and follow [Connect](CONNECT.md). Check which actions pass through AMC before relying on its controls.
 
 ## Accounts
 
@@ -101,12 +101,12 @@ Four things to know:
 
 These names and controls are for a local workspace. What you can change depends on your role and the rules in force. **Claims on this page** explains the evidence behind a result. The hosted console directs you to the workspace terminal to run a score. The view-only demo disables changes.
 
-- **Home** offers **Try a sample task**, **Build an agent** and **Check my agent** in a new workspace. **Waiting for you** can include requests another person must decide.
+- **Home** shows what needs your decision and what is waiting for someone else. Choose **See an agent at work** for a sample or **Check my agent** for its next step. Open **Workspace setup and score** to check the baseline.
 - **Chat** is new and not finished. It opens with **What do you need?** and ideas such as **Plan my week**. It cannot send your words yet. Use **Run a task** to ask an AI today.
 - **Sign in** opens the **Welcome back.** page. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.
-- **My agent** shows your selected agent. Choose **Run the full score** and read the evidence, coverage and gaps beside the result. Studio hides a score if its seal fails. **All agents** opens Fleet.
+- **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **All agents** opens the list.
 - **Connections** shows **Provider Hook Health**. Compare the installed mode with what your tool supports. **Copy command** copies the setup instructions. An earlier event cannot tell you whether the connection is still working. [Check which tools AMC can observe or control](adapters/CONTROL_MATRIX.md).
 - **Target levels** explains **What the sliders change**. **Save target levels** sets the goal. Your score still depends on evidence.
 - **Governor** lists **What the agent may do here** under the current action policy. Use **Show the reasons** to understand which actions can run, need approval, allow a dry run or are blocked.

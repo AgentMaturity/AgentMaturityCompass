@@ -184,10 +184,10 @@ describe("top bar", () => {
 describe("before the scripts start", () => {
   test.each(["home", "login"])("%s.html says Starting AMC, has a noscript line and a delayed help note, no static auth text", (name) => {
     const html = readFileSync(`src/console/pages/${name}.html`, "utf8");
-    expect(html).toContain('<div id="ucBanner" class="card banner muted">Starting AMC…</div>');
+    expect(html).toContain(name === "home" ? '<p class="boot-start">Starting AMC…</p>' : '<div id="ucBanner" class="card banner muted">Starting AMC…</div>');
     expect(html).not.toContain("Authentication required.");
     expect(html).toMatch(/<noscript>[\s\S]*JavaScript[\s\S]*<\/noscript>/);
-    expect(html).toContain('<p class="boot-note muted">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>');
+    expect(html).toContain(`<p class="boot-note${name === "login" ? " muted" : ""}">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>`);
   });
 
   test("the note appears by CSS after a delay and the shell removes it once scripts run", () => {

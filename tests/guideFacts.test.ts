@@ -35,7 +35,7 @@ test("the Python guide, guide menu and bare invocation avoid superseded claims",
 // One short guide entry per view. The mandatory check links claims to concrete page names.
 // The opt-in check reads each label from that view in an empty, authenticated local Studio.
 const views: [string, string, ...string[]][] = [
-  ["home", "Home", "Try a sample task", "Build an agent", "Check my agent", "Waiting for you"],
+  ["home", "Home", "See an agent at work", "Check my agent", "Workspace setup and score"],
   ["chat", "Chat", "What do you need?", "Plan my week"],
   ["a4", "Build an agent", "Choose who approves actions", "Save these approval rules"],
   ["native-tasks", "Run a task", "What should your agent do?", "Run task", "Close and verify", "Your tasks"],

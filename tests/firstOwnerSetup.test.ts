@@ -287,8 +287,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       const me = await page.request.get(base + "/auth/me");
       expect((await me.json()).roles).toEqual(["OWNER"]);
       expect((await claim(base, code)).status).toBe(403);
-      const sample = page.locator("#homeStart .picture-grid a").first();
-      await page.locator("#homeRunTile").filter({ hasText: "Try a sample task" }).waitFor({ timeout: 12000 });
+      const sample = page.locator("#homeStart .w-shelf a").first();
+      await page.locator("#homeRunTile").filter({ hasText: "See an agent at work" }).waitFor({ timeout: 12000 });
       expect(await sample.getAttribute("id")).toBe("homeRunTile");
       await sample.click();
       await page.waitForFunction(() => (document.querySelector("#nativeTaskPrompt") as HTMLTextAreaElement | null)?.value,

@@ -328,7 +328,7 @@ describe("a page restored from the back-forward cache", () => {
   });
 
   test("only the views that show task and approval state reload; a page holding unsent input keeps it", () => {
-    for (const page of ["home", "runtime", "evidence", "approvals"]) expect(reloadsWhenRestored(page), page).toBe(true);
+    for (const page of ["home", "runtime", "evidence", "approvals", "agent", "fleet"]) expect(reloadsWhenRestored(page), page).toBe(true);
     for (const page of ["native-tasks", "industrypacks", "users", "budgets"]) expect(reloadsWhenRestored(page), page).toBe(false);
   });
 });

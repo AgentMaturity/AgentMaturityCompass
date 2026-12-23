@@ -125,14 +125,18 @@ function download(doc, name, type, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadInventory(doc, type, inventory) {
+  if (type === "csv") download(doc, "amc-fleet-inventory.csv", "text/csv", String(inventory.csv || ""));
+  else { const { csv: _csv, ...rest } = inventory; download(doc, "amc-fleet-inventory.json", "application/json", JSON.stringify(rest, null, 2)); }
+}
+
 /** Wires the downloads and the "Freeze now" buttons. `actions` is { apiPost, reload }. */
 export function wireFleetInventory(container, actions, inventory) {
   const doc = container.ownerDocument;
   for (const button of container.querySelectorAll("[data-fleet-download]")) {
     button.addEventListener("click", () => {
       if (!inventory) return;
-      if (button.dataset.fleetDownload === "csv") download(doc, "amc-fleet-inventory.csv", "text/csv", String(inventory.csv || ""));
-      else { const { csv: _csv, ...rest } = inventory; download(doc, "amc-fleet-inventory.json", "application/json", JSON.stringify(rest, null, 2)); }
+      downloadInventory(doc, button.dataset.fleetDownload, inventory);
     });
   }
   for (const button of container.querySelectorAll("[data-fleet-freeze]")) {

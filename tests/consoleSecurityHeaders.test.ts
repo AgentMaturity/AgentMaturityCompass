@@ -37,8 +37,9 @@ test("old Studio links keep the workspace prefix and only the encoded agent sele
     expect(serve(path)).toMatchObject({ status: 308, headers: { location: "./home" } });
   }
   expect(serve("/console/score", "one&next=two")).toMatchObject({
-    status: 308, headers: { location: "./agent?agent=one%26next%3Dtwo" }
+    status: 308, headers: { location: "./agent?agent=one%26next%3Dtwo&tab=score" }
   });
+  expect(serve("/console/score").headers.location).toBe("./agent?tab=score");
   expect(serve("/console/score.html").status).toBe(200);
 });
 

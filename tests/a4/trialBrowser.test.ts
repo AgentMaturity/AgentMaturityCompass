@@ -156,17 +156,17 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a Home operato
       await route.fulfill({ status: 403, json: { ok: false, code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
     });
     await page.goto(f.base + "/console/");
-    const card = page.locator("#a4HomeCard");
-    await check(card.locator("#a4HomeForm")).toHaveCount(1, { timeout: 15_000 });
     await page.locator("#homeBuildTile").click();
-    await card.locator('[name="name"]').fill("Home desk");
-    await card.locator('button[type="submit"]').click();
+    await check(page).toHaveURL(/a4\?new=1/);
+    const card = page.locator("#app");
+    await check(card.locator("#a4CreateForm")).toHaveCount(1, { timeout: 15_000 });
+    await card.locator('#a4CreateForm [name="name"]').fill("Home desk");
+    await card.locator('#a4CreateForm button[type="submit"]').click();
     await check(card).toContainText("did not confirm");
     await card.getByRole("button", { name: "Retry", exact: true }).click();
     await check(card.locator("#a4StorageHold")).toBeVisible();
     await check(card).toContainText("did not confirm");
     await check(card.locator("form, button")).toHaveCount(0);
-    await check(page.locator("#app #a4StorageHold")).toHaveCount(0);
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toMatchObject({ name: "Home desk", clientRequestId: expect.any(String) });
     expect(attempts[1]).toEqual(attempts[0]);
@@ -379,7 +379,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await submitFixtureLogin(page, f.identities.owner);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     await page.goto(f.base + "/console/home");
-    await page.locator("#homeBuildTile").click({ timeout: 15_000 });
+    await page.locator("#homeTrial").click({ timeout: 15_000 });
     await check(page).toHaveURL(/a4\?try=1/);
     await check(page.locator("[data-trial-station]")).toHaveCount(8, { timeout: 10_000 });
     await page.locator("#trialDrafts summary").click({ timeout: 10_000 });
@@ -916,7 +916,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await check(page.getByRole("link", { name: "Try this draft", exact: true })).toHaveCount(0);
       }
       await page.goto(f.base + "/console/home");
-      await page.locator("#homeBuildTile").click({ timeout: 15_000 });
+      await page.locator("#homeTrial").click({ timeout: 15_000 });
       await page.locator("#trialDrafts summary").click({ timeout: 15_000 });
       await page.locator("#trialDrafts").getByRole("link", { name: "Health records desk", exact: true }).click();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });

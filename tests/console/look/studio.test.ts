@@ -55,7 +55,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     const trouble = watch(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => localStorage.setItem("amc-theme", "light"));
-    await page.goto(`${base}/console/fleet`);
+    await page.goto(`${base}/console/score.html`);
+    expect(await page.locator("link[href*='assets/look/']").count()).toBe(0);
     await page.locator("nav a[href='./chat']").first().click();
     await page.waitForURL(/\/console\/chat$/);
     await page.locator("#c-in").waitFor();
@@ -65,12 +66,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await page.locator(".nav").getByRole("link", { name: "Agents" }).click();
     await page.waitForURL(/\/console\/fleet$/);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
-    expect(await page.locator("link[href*='assets/look/']").count()).toBe(0);
+    await page.locator("link[href='./assets/look/agents.css']").waitFor({ state: "attached" });
+    await page.locator(".a-page h1").waitFor();
 
     await page.goBack();
     await page.waitForURL(/\/console\/chat$/);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
     expect(await page.locator("h1").innerText()).toBe("What do you need?");
+    await page.goBack();
+    await page.waitForURL(/\/console\/score\.html$/);
+    await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
+    expect(await page.locator("link[href*='assets/look/']").count()).toBe(0);
     expect(trouble).toEqual([]);
   }));
 
