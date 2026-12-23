@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { expect, test } from "vitest";
@@ -20,7 +21,7 @@ test("console pages, assets and misses carry the security headers", () => {
     ["/console/assets/a4Examples.js", 200], ["/console/assets/a4LocalChecks.js", 200], ["/console/assets/a4RecordHint.js", 200],
     ["/console/assets/a4SentenceHint.js", 200], ["/console/assets/a4RecordHint.ts", 404],
     ["/console/assets/a4LocalChecks.ts", 404], ["/console/assets/a4Examples.d.ts", 404],
-    ["/console/assets/check-evidence.html", 200], ["/console/missing", 404]] as const) {
+    ["/console/missing", 404]] as const) {
     const { status: actual, headers } = serve(pathname);
     expect(actual, pathname).toBe(status);
     expect(headers, pathname).toMatchObject({
@@ -30,6 +31,16 @@ test("console pages, assets and misses carry the security headers", () => {
       "referrer-policy": "same-origin"
     });
   }
+});
+
+test("the checker, whose script stands in the page, may run that script and nothing else", () => {
+  const { status, headers, body } = serve("/console/assets/check-evidence.html"), policy = headers["content-security-policy"]!;
+  const script = body.split("<script>")[1]!.split("</script>")[0]!;
+  expect(status).toBe(200);
+  expect(policy).toContain(`script-src 'sha256-${createHash("sha256").update(script).digest("base64")}';`);
+  expect(policy).toMatch(/^default-src 'none';/);
+  expect(policy).toMatch(/; frame-ancestors 'none'$/);
+  expect(headers).toMatchObject({ "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "same-origin" });
 });
 
 test("old Studio links keep the workspace prefix and only the encoded agent selection", () => {

@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { serveConsolePath } from "../../../src/console/consoleServer.js";
 import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
 
 /** The page for a person who has a file, a code and no AMC: opened from the disk, without any network. */
@@ -66,6 +69,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("check a file", { time
     expect(await barriers(page)).toEqual([]);
     await picture(page, `checker-fits-${colorScheme}`);
   }, { colorScheme }));
+
+  test("opened in AMC it answers too", async () => {
+    const server = createServer((req, res) => { if (!serveConsolePath(new URL(req.url!, "http://a").pathname, res)) res.end(); });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const page = await browser.newPage();
+    try {
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/console/assets/check-evidence.html`);
+      await put(page, FILE, CODE);
+      expect(await page.getByRole("status").innerText()).toMatch(/^The file and the code fit\./);
+    } finally { await page.close(); server.close(); }
+  });
 
   test("one more letter in the code empties the whole answer", () => open(async (page) => {
     await put(page, FILE, CODE);
