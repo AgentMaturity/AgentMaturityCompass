@@ -1,27 +1,14 @@
-import { z } from "zod";
 import type { DispatchSession } from "../auth/dispatchSession.js";
 import jcs from "canonicalize";
 import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
-import { matchesTrialConnection, STUDIO_TRIAL_CONNECTIONS, supportsTrialPractice } from "../llm/studioProviders.js";
+import { matchesTrialConnection, supportsTrialPractice } from "../llm/studioProviders.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
+import { trialBinding, type TrialBinding } from "./nativeTrialBinding.js";
 import { NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
-
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const trialConnection = z.enum(STUDIO_TRIAL_CONNECTIONS);
-export const trialBinding = z.strictObject({
-  projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
-  answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,
-  approvedPlan: z.strictObject({
-    approvalRequestId: z.string().regex(/^apprreq_[a-f0-9]{32}$/), entrySha256: digest, registrySha256: digest,
-    planDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), model: z.string().min(1).max(200), aspireRevision: z.number().int().positive()
-  }).optional(),
-  practice: z.string().regex(/^[0-9a-f]{24}$/).optional(), checksDigest: digest.optional(), priceDigest: digest.optional(), repeatOf: digest.optional()
-});
-export type TrialBinding = z.infer<typeof trialBinding>;
 
 /** In-process only. A key is handed to one tool-free child, never stored in a task or supplied as an argument. */
 export interface TrialLaunch {

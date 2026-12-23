@@ -196,7 +196,7 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     expect(await promptSchedulerRunNowForApiAsync({ workspace, agent: String(project.agentId) })).toMatchObject({ built: [{ agentId: project.agentId }] });
     expect(readFileSync(packFile).equals(approvedPack)).toBe(false);
     expect((await j.p.get(alice)).body.data).toMatchObject({ approvedExample: { ...approval, model: device.ON_DEVICE_MODEL } });
-    const { trialBinding } = await import("../../src/studio/nativeTrial.js");
+    const { trialBinding } = await import("../../src/studio/nativeTrialBinding.js");
     const { verifyApprovedExample } = await import("../../src/a4/a4DeviceReview.js");
     const binding = trialBinding.strip().parse(result.body.data);
     const { bindDispatchSession } = await import("../../src/auth/dispatchSession.js");

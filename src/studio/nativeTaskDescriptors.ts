@@ -10,7 +10,7 @@ import { acquireControlFileLock, ControlFileLockError, withControlFileLock } fro
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
-import { trialBinding } from "./nativeTrial.js";
+import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
 const id = z.string().uuid();

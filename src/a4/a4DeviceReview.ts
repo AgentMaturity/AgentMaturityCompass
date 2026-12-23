@@ -10,7 +10,7 @@ import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { declaredStorageDestination } from "../residency/checkEgress.js";
 import { loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile } from "../residency/destinationRegistry.js";
 import { reviewedDeviceModel } from "../residency/deviceDestination.js";
-import type { TrialBinding } from "../studio/nativeTrial.js";
+import type { TrialBinding } from "../studio/nativeTrialBinding.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { driftedSlots, loadA4State, signedA4Floor } from "./a4Gates.js";

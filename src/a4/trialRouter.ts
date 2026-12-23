@@ -15,7 +15,8 @@ import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/n
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
-import { matchesTrialConnection, trialChecksDigest, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { matchesTrialConnection, trialChecksDigest, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { trialConnection } from "../studio/nativeTrialBinding.js";
 import { supportsTrialPractice } from "../llm/studioProviders.js";
 import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { checkIndustryBinding } from "./industryBinding.js";

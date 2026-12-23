@@ -3,7 +3,8 @@ import { compareGuidedRuns } from "../attest/compareGuidedRuns.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { z } from "zod";
 import type { NativeTaskActor, NativeTaskService, NativeTaskView } from "../studio/nativeTaskTypes.js";
-import { trialChecksDigest, type TrialBinding } from "../studio/nativeTrial.js";
+import { trialChecksDigest } from "../studio/nativeTrial.js";
+import type { TrialBinding } from "../studio/nativeTrialBinding.js";
 import { projectComments } from "./a4Comments.js";
 import { a4Fail, type A4Route } from "./a4Router.js";
 
