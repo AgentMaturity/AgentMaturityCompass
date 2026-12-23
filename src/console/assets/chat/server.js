@@ -1,5 +1,5 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
-import { apiNativeRequest, withBase } from "../api.js";
+import { apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { PLAN } from "./ais.js";
 
 const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you", AGENT = "agentId=default";
@@ -69,7 +69,7 @@ export async function modelsOf(provider) {
 
 const missing = new Set();
 async function maybe(part, work, otherwise) {
-  if (missing.has(part)) return otherwise;
+  if (getCurrentUser()?.thisComputer || missing.has(part)) return otherwise;
   try {
     return await work();
   } catch (error) {

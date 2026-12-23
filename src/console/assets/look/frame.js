@@ -41,7 +41,7 @@ import { PLACES, workspaceName } from "./places.js";
 /** When a session ends, the frame empties every page. These see to it themselves: a chat keeps the draft of the same person. */
 const EMPTY_THEMSELVES = ["chat", "approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
-const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations"];
+const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect"];
 
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
   document.title = `${title} · AMC`;

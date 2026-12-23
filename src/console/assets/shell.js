@@ -105,6 +105,7 @@ export const PAGE_NAMES = {
   benchCompare: "Compare benchmarks",
   benchPortfolio: "Benchmark portfolio",
   benchRegistry: "Benchmark registries",
+  connect: "Connect something",
   contextGraph: "Context graph",
   diagnosticView: "Diagnostic",
   evidenceDrilldown: "Evidence drilldown",

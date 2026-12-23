@@ -1,0 +1,75 @@
+import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { ais, hooks, tools, when } from "./facts.js";
+import { again, back, lede, seat } from "./parts.js";
+import { board } from "./board.js";
+import { aiDetails, chooser, shelf } from "./ai.js";
+import { channelDetails, channels, messages } from "./messages.js";
+import { agent, bring, hookDetails, tool, toolDetails, wall } from "./plug.js";
+
+function facts(s) {
+  const ai = ais(s), watched = hooks(s), places = tools(s), list = channels(s);
+  const missing = [], signature = s.status?.signature, integrity = s.tools?.integrity;
+  const known = [
+    !!s.can && s.keys?.store !== "locked" && (!s.me.roles.includes("OWNER") && !s.me.thisComputer || Boolean(s.keys && s.plan)),
+    Boolean(s.health && s.status && watched.every(p => p.h)),
+    !!s.can && Boolean(integrity?.status === "trusted" || integrity?.reasonCodes?.includes("TOOL_CONTEXT_CONFIG_MISSING")),
+    Boolean(signature?.valid || signature?.reason === "integrations config missing")
+  ];
+  if ((!s.can && s.view !== "bring") || (!known[0] && s.keys !== undefined)) missing.push("your AIs");
+  if (s.status === null) missing.push("programs and messages");
+  if (s.status && !known[3]) missing.push("the signed list of destinations");
+  if (s.tools !== undefined && !known[2]) missing.push("the signed list of tools");
+  if (s.health && !s.open && s.view !== "agent") missing.push(...watched.filter(p => !p.h).map(p => p.name));
+  if (s.about === null || s.about?.damaged) missing.push("your choices");
+  if (s.usage === null || s.usage?.known === false) missing.push("what AI costs");
+  if (s.stop === null || s.stop?.unverifiable) missing.push("which stops apply");
+  return { ai, watched, places, channels:list, known, missing };
+}
+
+function one(s,data) {
+  const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open);
+  if (s.removed) return html`${back}${lede(s.removed, "AMC keeps the old records.")}
+    ${btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
+  if (!c || (c.kind === "hook" && !c.h)) {
+    const loading = s.open?.startsWith("hook:") && !s.health;
+    return html`${back}${lede(loading ? "Checking records…" : data.missing.length ? "AMC could not read this connection." :
+      "AMC does not know this connection.")}${again()}`;
+  }
+  const details = ({ hook:hookDetails, tools:toolDetails, channel:channelDetails })[c.kind] ?? aiDetails;
+  const d = details(s,c);
+  return html`${back}<div class="l-one l-board"><svg class="l-wires" aria-hidden="true"></svg>
+    <div class="l-words">${lede(d.title, "", d.text)}<div class="actions">${d.primary}</div></div>
+    ${seat(c)}<div class="l-bank">${d.lines}</div></div>
+    ${s.models && html`<section data-result><h2>Which model?</h2>
+      ${s.models.complete === false && html`<p>AMC could only read part of this list.</p>`}
+      ${!s.models.models.length && html`<p>No models found. Start the program and look again.</p>`}
+      <div class="actions">${s.models.models.map((m,i) => btn(`${m.name || m.id}${m.leaves === true ? " · Your words leave this computer" :
+        m.leaves === false ? " · Your words stay here" : ""}`, { act:"take", val:i }))}</div></section>`}
+    ${d.more}`;
+}
+
+const screens = { messages, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
+export function view(s) {
+  if (s.signedOut) return html`${lede("You are signed out.")}${btn("Sign in", { to:"./login", go:true })}`;
+  if (!s.me || s.loading) return html`${lede("Your connections.")}<p role="status">Checking connections…</p>`;
+  if (s.me.thisComputer && (["messages","tool","agent","bring"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
+    return html`${back}${lede("This needs an account.", "", "You can already connect an AI and chat.")}
+      ${btn("Keep my work", { act:"amc-account", go:true })}`;
+  }
+  if (!s.can && (s.view === "ai" || (s.status === null && !s.tools))) return html`${lede("Your connections.")}<p>AMC could not read your choices.</p>${again()}`;
+  const data = facts(s), render = Object.hasOwn(screens,s.view) ? screens[s.view] : board;
+  return html`<div class="l-page">
+    ${s.offline && html`<p role="alert">AMC did not answer. As of ${when(s.now,s.now)}.</p>${again()}`}
+    ${s.offerChat && btn("Ask it something", { to:"./chat?chat=new" })}
+    ${s.result && html`<p class="l-result" role="status" data-result>${s.result}</p>`}
+    ${s.can?.demo && html`<p>This is the demo. It changes nothing.</p>`}
+    ${data.missing.length > 0 && html`<p role="status">AMC could not read ${data.missing.join(", ")}.
+      ${btn("Try again", { act:"amc-again", quiet:true })}</p>`}
+    ${(s.stop === null || s.stop?.unverifiable > 0) && html`<p>AMC cannot check the stop. It treats everything as stopped.</p>`}
+    ${s.keys?.store === "locked" && html`<p>${s.keys.reason}</p>`}
+    ${s.keyError === "A4_VAULT_LOCKED" && html`<p>AMC is locked. An owner opens it with the passphrase.</p>`}
+    ${s.keyError === "A4_PREVIEW_DISABLED" && html`<p>Connecting an AI is switched off on this computer.</p>`}
+    ${s.remote && html`<p>Only the owner can connect an AI, on the computer where AMC runs.</p>`}
+    ${s.offline ? html`<div inert>${render(s,data)}</div>` : render(s,data)}</div>`;
+}

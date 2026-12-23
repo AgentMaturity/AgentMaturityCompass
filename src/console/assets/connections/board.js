@@ -1,0 +1,110 @@
+import { html } from "../look/html.js";
+import { btn, cmd, seg } from "../look/kit.js";
+import { needle } from "../look/icons.js";
+import { table } from "../look/parts/table.js";
+import { installed } from "../home/routes.js";
+import { amount, buckets, count, skills, stopped, when } from "./facts.js";
+import { lede, plug } from "./parts.js";
+import { skillBox, twoBoxes } from "./art.js";
+
+const groups = [
+  ["AIs that AMC asks", "key", "An AI", "./connect?what=ai"],
+  ["Helpers that work by themselves", "terminal", "An agent I already have", "./connect?what=agent"],
+  ["What agents may use", "folder", "A tool for agents", "./connect?what=tool"],
+  ["How AMC tells people", "bell", "Messages to people", "./integrations?view=messages"]
+];
+
+function group(i, list, known, s) {
+  const [title, icon, name, to] = groups[i], side = i ? "out" : "in";
+  return html`<section aria-labelledby="l-g-${i}"><h2 id="l-g-${i}">${title}</h2>
+    ${list.map(c => plug(c, side))}
+    ${!list.length && (known ? plug({ icon, name, to, text: !i && !s.keys ? "Only an owner can connect an AI here." : "Connect", free: true }, side)
+      : html`<p class="soft">${i === 1 && !s.health ? "Checking records…" : "Not known."}</p>`)}</section>`;
+}
+
+function strip(list) {
+  return html`<section class="l-strip"><span class="l-mini" aria-hidden="true">${list.slice(0,6).map(() => html`<i></i>`)}
+    ${list.length < 2 && html`<i class="l-no-ai"></i>`}</span>
+    <h2>${list[0]?.rank === 1 ? `Your first choice is ${list[0].ai}.` : "Your AIs"} <span>For your own chats.</span></h2>
+    ${btn("Put them in order", { to: "./integrations?view=ais" })}</section>`;
+}
+
+const byKind = [["company", "AI company"], ["model", "Model"], ["agent", "Agent"], ["day", "Day"]];
+function money({ usage, by = "company", now }) {
+  if (!usage?.known) return html`<p class="soft">${usage?.reason ?? "The cost is not known."}</p>`;
+  const days = [...usage.day].sort((a,b) => a.key.localeCompare(b.key));
+  const high = Math.max(0, ...days.map(d => d.usd ?? 0));
+  const rows = by === "company" ? buckets(usage.company) : usage[by] ?? [];
+  const since = new Date(usage.window?.since ?? now);
+  const first = !Number.isFinite(since.getTime()) ? "" : `${since.getFullYear()}-${String(since.getMonth()+1).padStart(2, "0")}-01`;
+  return html`<section class="l-money pane"><div class="l-sum"><h2>AI cost, day by day</h2>
+    <p class="l-big num">${amount(usage.total)}</p><p>This month${usage.window && ` through ${when(usage.window.until, now)}`}</p></div>
+    ${days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
+      ${days.map(d => html`<i class="${d.usd == null ? "unknown" : ""}" style="grid-column:${Number(d.key.slice(-2))};--v:${high && d.usd/high}"
+        data-tip="${d.key} · ${amount(d)}"></i>`)}</div><div class="l-axis">${first}</div></div>`}
+    <p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}
+    Test runs, work AMC only watches and questions from your own programs are left out.</p>
+    <div class="pro l-by">${seg("by", by, byKind, "Show the cost by")}
+    ${table([byKind.find(([k]) => k === by)[1], "Questions", "This month", "Share of known cost"], rows.map(r => [
+      r.key, r.requests, amount(r), usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
+    ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
+}
+
+function ways({ ports }) {
+  const { host, apiPort, gatewayPort } = ports?.studio ?? {};
+  const at = host?.includes(":") ? `[${host}]` : host;
+  return html`<section class="pro block"><h2>Ways in for your own programs</h2>
+    ${host && apiPort && gatewayPort ? table(["Address", "What it is for", "What it needs"], [
+      [`${at}:${gatewayPort}`, "Ask an AI", "A pass for AI questions"],
+      [`${at}:${apiPort}/toolhub`, "Ask for a tool", "A pass for tools"],
+      [`${at}:${apiPort}/v1/traces`, "Report what a program did. AMC did not see it itself.", "A pass for traces"],
+      [`${at}:${apiPort}/api/v1`, "Read AMC’s records", "A person’s sign-in"]
+    ]) : html`<p>${ports === null ? "AMC could not read the addresses." : "Checking addresses…"}</p>`}
+    <div class="actions">${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give a program a pass by hand", { to: "./leases" })}
+    ${btn("Plugins", { to: "./plugins" })}</div>
+    ${cmd("amc credentials list", "Names of keys")}${cmd("amc connect hooks status --provider codex", "Is Codex connected?")}
+    ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;
+}
+
+export function programs(list, now) {
+  return html`<section class="block l-programs"><h2>Programs AMC can watch</h2>
+    <p class="soft">Another program reported these actions. AMC did not see them itself.</p>
+    ${table(["Program", "What AMC can do", "Watching now", "Last verified event"], list.map(p => {
+      const last = p.h?.evidence.lastEvent;
+      return [html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`, p.modes,
+        p.installed ? html`${p.h.mode === "control" ? "Watch and refuse" : "Only watch"} · ${p.text}` : p.text,
+        last ? `${last.eventType} · ${when(last.observedAt, now)}` : "No verified event"];
+    }))}</section>`;
+}
+
+function boxes(s) {
+  return html`<section class="l-shelf" aria-label="What all your AIs can use">
+    ${installed("skills") && html`<a class="l-thing" href="./skills">${skillBox(s.skills?.skills?.filter(k => k.state !== "refused") ?? [])}
+      <span class="l-wayt"><strong>${skills(s.skills?.skills)}</strong>Open the box</span></a>`}
+    <a class="l-thing" href="${installed("bring") ? "./bring" : "./connect?what=bring"}">${twoBoxes(false)}
+      <span class="l-wayt"><strong>Bring your things from another assistant.</strong>Skills and settings. See what can come first.</span></a></section>`;
+}
+
+export function board(s, { ai, watched, places, channels, missing, known }) {
+  const groupsNow = [ai, watched.filter(p => p.installed), places, channels.filter(c => c.enabled)];
+  const total = groupsNow.flat().length, partial = missing.length || !known.every(Boolean) || s.me.thisComputer;
+  const first = !partial && total === 0;
+  const heading = partial ? "Your connections." : first ? "Nothing is connected yet." : `${count(total,"connection")}.`;
+  const stop = stopped(s);
+  const notice = stop === "Stopped" ? "No agent may use them now." :
+    stop === "Only reading" ? "Agents may read and ask an AI. AMC refuses every change." : "";
+  const start = !ai.length && s.keys && !s.can?.demo;
+  return html`<div class="title-row l-top">${lede(notice || heading, !notice && first && "Start with an AI.", !notice && first ? "Each dotted line is a free place." :
+    "AMC works between your agents and what they use. Open a connection to see the details.")}
+    ${btn(start ? "Connect an AI" : "Connect something", { to: start ? "./connect?what=ai" : "./connect", go: true, icon: "plus" })}</div>
+    <div class="l-board"><svg class="l-wires" aria-hidden="true"></svg>
+    <div class="l-bank l-in">${group(0, ai, known[0], s)}</div>
+    <div class="l-mid"><div class="l-hub" aria-hidden="true"><span class="l-lamp" data-lamp="1"></span>${needle(112)}</div>
+    <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
+    <div class="l-bank">${s.me.thisComputer ? btn("Keep my work", { act: "amc-account" }) :
+      [1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${strip(ai)}</div>
+    <div class="actions">${btn("Ask it something", { to: "./chat?chat=new" })}${!s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
+    ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
+    ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p>To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
+      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now)}${ways(s)}`}`;
+}

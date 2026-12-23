@@ -39,7 +39,7 @@ const list = (sheet) => html`${
   sheet.waiting && html`<p class="u-kept"><q>${sheet.waiting}</q><small>Your words are kept.</small></p>`}${
   sheet.mine ? connecting(sheet) : asking(sheet)}${
   offerOf(sheet.can, { provider: "stub" }) && html`<hr>${
-    way("eye", "Look first, with made-up answers", "No AI runs. AMC shows prepared words.", "stub", "way-ready")}`}`;
+    way("eye", "Look first, with made-up answers", "No AI runs. AMC repeats your question.", "stub", "way-ready")}`}`;
 
 /* ---- the box ---- */
 
@@ -104,7 +104,7 @@ function closedStore({ locked }) {
 function key(sheet) {
   if (sheet.locked) return closedStore(sheet);
   return html`${ALL}${box(keyThing("Your key"), html`<form data-act="way-in"><label class="u-field"><span>Your key</span>
-    <input type="password" id="u-key" autofocus placeholder="Paste it here" autocomplete="off" autocapitalize="off"
+    <input type="password" id="u-key" name="key" maxlength="16384" autofocus placeholder="Paste it here" autocomplete="off" autocapitalize="off"
       spellcheck="false" aria-describedby="u-say"></label></form>
     <div class="u-say" id="u-say" role="status">${keyWords(sheet, NOTHING)}</div>
     <div class="u-do" id="u-do">${keyDoes(sheet, NOTHING)}</div>
@@ -117,10 +117,10 @@ const untested = ({ provider, said }) => html`${ALL}${box(keyThing(companyOf({ p
     btn("Use an AI on this computer", { act: "way", val: "local", quiet: true })}`)}${
   facts(`Go to ${companyOf({ provider })}`, "You pay for what you use", "Yes")}`, "on")}`;
 
-const pickOne = (models, chosen) => html`<span class="u-pick"><select id="u-name"${!chosen && html` autofocus`}>${
+const pickOne = (models, chosen) => html`<span class="u-pick"><select id="u-name" name="model"${!chosen && html` autofocus`}>${
   models.map(({ id, name }) => html`<option value="${id}"${id === chosen && html` selected`}>${name}</option>`)}</select>${
   ico("down", 20)}</span>`;
-const typeOne = html`<input id="u-name" autofocus required maxlength="200" autocomplete="off" autocapitalize="off"
+const typeOne = html`<input id="u-name" name="model" autofocus required maxlength="200" autocomplete="off" autocapitalize="off"
   spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9.\\/:_+@\\-]*">`;
 
 /** Where AMC has no list, or no usual AI, the person says which one. */
@@ -194,7 +194,7 @@ function wait({ way: id, link, opened }) {
       opened ? "Open the page again" : `Open ${company}'s page`}</span></a>`))}`;
 }
 
-const STAY = html`<label class="u-keep"><input type="checkbox" id="u-stay" checked><span>Keep me signed in on this computer</span></label>`;
+const STAY = html`<label class="u-keep"><input type="checkbox" id="u-stay" name="keep" checked><span>Keep me signed in on this computer</span></label>`;
 const plan = ({ said, state }) => html`${ALL}${box(page(PAGES[PLAN]), html`${
   front(said ? "Nothing was connected." : "You sign in on OpenAI's page.",
     said || "OpenAI shows you what you share. AMC never sees your password or your old chats.", STAY,

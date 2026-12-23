@@ -710,13 +710,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
     await withStudio(async (page, base) => {
       await page.goto(base + "/console/integrations");
       await page.getByText("amc integrations init", { exact: true }).waitFor();
-      expect(await page.locator("#integrationTestBtn").count()).toBe(0);
+      expect(await page.locator('button[data-act="message"]').count()).toBe(0);
       for (const name of ["Claude Code", "Gemini CLI", "Pi", "Codex"]) {
-        const row = page.locator("#app tbody tr").filter({ hasText: name });
-        await row.waitFor();
-        expect(await row.innerText()).toMatch(name === "Codex" ? /observe only/i : /control.*observe/i);
-        if (name === "Gemini CLI") expect(await row.innerText()).toMatch(/no qualified control version/i);
-        expect(await row.innerText()).toMatch(/not installed/i);
+        const row = page.locator(".l-programs tbody tr").filter({ hasText: name });
+        await row.getByText("AMC does not watch it.", { exact: true }).waitFor();
+        const mode = name === "Codex" ? "Only watch. AMC cannot refuse here." :
+          name === "Gemini CLI" ? "Only watch. No qualified control version." : "Watch or refuse with ";
+        expect(await row.innerText()).toContain(mode);
+        expect(await row.innerText()).toContain("No verified event");
       }
     });
   }, 90_000);

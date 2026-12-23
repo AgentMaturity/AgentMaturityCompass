@@ -83,16 +83,21 @@ async function readKeys() {
 /**
  * Opens the sheet.
  * @param {object} api of the page
- * @param {{ can: object, waiting?: string, way?: string, title?: string, done: (ai: object) => unknown }} wish
+ * @param {{ can: object, waiting?: string, way?: string, provider?: string, title?: string, done: (ai: object) => unknown }} wish
  *   can: what AMC offers now (`options`). waiting: words that a person wants to send. way: "key" or "chatgpt", when it is
  *   known already which one is needed. done: gets { provider, model, name, leaves, pictures } as soon as an AI can answer
  */
-export async function openWays(api, { can, waiting = "", way = "", title = "Which AI should answer?", done }) {
-  const facts = await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
+export async function openWays(api, { can, waiting = "", way = "", provider = "", title = "Which AI should answer?", done }) {
+  const facts = api.me && !api.me.thisComputer && !api.me.roles.includes("OWNER")
+    ? { mine: false, companies: [], locked: "" } : await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
   const signIn = facts.mine && plan("status").then(({ state }) => state, () => null); // an AMC without it has no such row
   const state = await Promise.race([signIn, late]);
   sheet = { ...facts, can, waiting, title, done, plan: state, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
+  if (provider) {
+    if (facts.mine) return choose(api, provider);
+    return show(api, { step: "name", provider, models: [] });
+  }
   if (way && facts.mine) await open(api, way); else show(api);
   if (state === undefined) void signIn.then((plan) => {
     if (!plan || sheet?.done !== done) return; // an AMC without the plan, or a sheet that is closed
@@ -240,6 +245,7 @@ async function follow(api) {
   while (sheet?.run === run) {
     await new Promise((wake) => setTimeout(wake, LOOK_EVERY));
     if (sheet?.run !== run) return;
+    if (document.hidden) continue;
     const seen = await HOW_IT_STANDS[way]().catch((error) => ({ state: error?.status === 401 ? "out" : "waiting" }));
     if (sheet?.run !== run || seen.state === "out") return;
     if (seen.state === "waiting") continue;

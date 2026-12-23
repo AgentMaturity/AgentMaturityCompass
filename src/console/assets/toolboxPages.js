@@ -58,6 +58,7 @@ export const toolboxPages = [
   ["compliance", "Records for one law", "Show your records", "Which records fit it. AMC cannot say that you follow it.", "regulation standard framework eu act gdpr hipaa iso nist soc", "Compliance"],
   ["settings", "Preferences", "Look after AMC", "Look, copies, version, and where things are.", "theme dark light glass update motion transparency", "Workspace settings"],
   ["users", "People and roles", "Look after AMC", "Who may decide what. Invite someone, or take someone out.", "team member password approver auditor owner", "Users"],
+  ["connect", "Connect something", "Look after AMC", "Connect an AI, a program, a tool or messages.", "chatgpt key ollama teams watch", "Connect something"],
   ["integrations", "Connections", "Look after AMC", "Your AIs, agents, tools and messages.", "hook api teams jira slack notify", "Connections"],
   ["trust", "Keys for signing", "Look after AMC", "Where the keys are that sign your records.", "security signature", "Trust"],
   ["ops", "Health and copies", "Look after AMC", "If AMC is ready, and how old your last copy is.", "backup restore space clean doctor", "Maintenance"],

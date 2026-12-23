@@ -446,7 +446,8 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
     });
     expect(workspaceSnapshot(unconfiguredWorkspace)).toEqual(before);
 
-    const app = readFileSync("src/console/assets/app.js", "utf8");
+    const app = ["data", "facts", "board", "plug"].map(name =>
+      readFileSync(`src/console/assets/connections/${name}.js`, "utf8")).join("\n");
     const styles = readFileSync("src/console/assets/styles.css", "utf8");
     const openApi = readFileSync("website/openapi.yaml", "utf8");
     const internalOpenApi = readFileSync("src/studio/openapi.ts", "utf8");
@@ -454,7 +455,7 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
     const sourceReview = readFileSync("docs/source-reviews/AMC-1480-hook-health-diagnostics.md", "utf8");
     const ledger = readFileSync("docs/internal/agent-control-agentapprove-competitive-response.md", "utf8");
 
-    expect(app).toContain("status.codingHookProviders");
+    expect(app).toContain("status?.codingHookProviders");
     expect(app).toContain('/api/v1/watch/hooks/${provider}/health');
     expect(app).toContain("Last verified event");
     expect(app).toContain("amc integrations init");

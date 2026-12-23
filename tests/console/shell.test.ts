@@ -261,7 +261,7 @@ describe("canonical navigation", () => {
     "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js",
     a4Project: "assets/a4ListPage.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
-    benchPortfolio: "pages/benchmarks.html", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
+    benchPortfolio: "pages/benchmarks.html", connect: "assets/connections/board.js", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
     evidenceDrilldown: "assets/components/questionCard.js", forecastAgent: "pages/forecast.html", forecastNode: "pages/forecast.html",
     portfolioForecast: "pages/forecast.html", mechanic: "pages/equalizer.html", simulator: "pages/equalizer.html",
     upgradeWizard: "pages/equalizer.html", "operator-plan": "pages/operator-inbox.html", "review-packet": "pages/operator-inbox.html",

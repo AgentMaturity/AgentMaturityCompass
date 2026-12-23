@@ -62,6 +62,11 @@ export function recall() {
   }
 }
 
+/** A program taken out of the personal order must also leave this browser’s recent choices. */
+export function forgetProgram(provider) {
+  if (Object.hasOwn(PROGRAMS, provider)) store(KEPT, JSON.stringify(recall().filter(ai => ai.provider !== provider)));
+}
+
 export const same = (one, two) => one.provider === two.provider && (madeUp(one) || (one.model ?? null) === (two.model ?? null));
 
 /**
