@@ -3,7 +3,8 @@ import { alive, costOf, dayOf, timesOf, turnsOf, wordsOnly } from "../../../src/
 
 let cursor = 0;
 const event = (kind: string, text: string, more = {}) => ({ cursor: cursor += 1, kind, text, evidence: "committed", ...more });
-const view = (more = {}) => ({ sessionId: "s-1" as string | null, state: "idle", turnEndReason: "complete", provider: "ollama", model: "small:4b", history: { status: "authenticated" }, ...more });
+const view = (more = {}) => ({ sessionId: "s-1" as string | null, state: "idle", turnEndReason: "complete", provider: "ollama", model: "small:4b", history: { status: "authenticated" },
+  trial: null, queue: null, pendingLeaseRetirement: null, ...more });
 
 describe("the questions and answers of a chat", () => {
   test("every question stands with its answer, and an answer that came in two parts is one", () => {

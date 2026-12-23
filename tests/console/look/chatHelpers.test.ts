@@ -30,7 +30,7 @@ test("one list keeps the two ID spaces separate and a helper gives plain answers
   const native = { taskId: id, provider: "stub", state: "idle", updatedAt: task.updatedAt - 10 };
   const chats = put([native], task);
   expect(chats).toEqual([task, native]);
-  const state = { can, chats, names: {}, programs: { words: { answer: "Only the exchange." } }, ...stateFor({ can }, { task, events }) };
+  const state = { can, chats, names: {}, archived: false, programs: { words: { answer: "Only the exchange." } }, ...stateFor({ can }, { task, events }) };
   const view = now(state);
   expect(String(list(state))).toContain("Helper");
   expect(turnsOf(events, task)).toMatchObject([{ you: "Hello", say: "**Hi** <b>", record: "a" }]);
