@@ -39,5 +39,5 @@ screen("house-rules", ".y-pill", () => {
   await press(page, "Keep the rules I have");
 }, async page => {
   await page.locator('[data-val="asks"]').first().click();
-  await page.getByText("How often may one agent ask an AI in one day?").waitFor();
+  await page.getByRole("heading", { name: "How often may one agent ask an AI in one day?" }).waitFor();
 });
