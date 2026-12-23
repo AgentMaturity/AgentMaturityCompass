@@ -19,6 +19,8 @@
         "src/console/assets/profile.js", "src/console/assets/preferences.js", "src/console/assets/toolbox.js",
         "src/console/assets/houseRules.js", "src/console/assets/people.js",
         "src/console/assets/home.js", "src/console/assets/agents.js", "src/console/assets/agentPage.js",
+        "src/console/assets/approvals.js", "src/console/assets/evidence.js", "src/console/assets/caseFile.js",
+        "src/console/assets/login.js", "src/console/assets/operator.js",
         "src/console/assets/benchCompare.js", "src/console/assets/benchPortfolio.js",
         "src/console/assets/benchRegistry.js", "src/console/assets/benchmarks.js",
         "src/console/assets/equalizer.js", "src/console/assets/mechanic.js", "src/console/assets/ops.js",
