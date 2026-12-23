@@ -320,7 +320,9 @@ test("later waits from a repeated minute reach the next summary and queue damage
   const { initApprovalPolicy } = await import("../src/approvals/approvalPolicyEngine.js");
   const { createApprovalForIntent } = await import("../src/approvals/approvalEngine.js");
   const { reconcileNotices, noticeWarning } = await import("../src/integrations/connectionNotices.js");
+  const { initActionPolicy } = await import("../src/governor/actionPolicyStore.js");
   initApprovalPolicy(workspace);
+  initActionPolicy(workspace);
   const since = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(since);
   function raise() {

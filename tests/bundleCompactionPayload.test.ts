@@ -56,6 +56,12 @@ function compactedSession(): string {
   return session.sessionId;
 }
 
+const experimentReport = (agentId: string, experimentId: string, ts: number): ExperimentReport => ({
+  experimentId, agentId, ts, mode: "sandbox", casebookId: "cases", baselineConfigId: "a", candidateConfigId: "b", runId: "run_1", cases: [],
+  baselineSuccessRate: 0.5, candidateSuccessRate: 0.25, upliftSuccessRate: -0.25, baselineValuePointsAvg: 0, candidateValuePointsAvg: 0, upliftValuePoints: 0,
+  baselineCostPerSuccess: null, candidateCostPerSuccess: null, confidenceInterval95: null, effectSize: null, reportJsonSha256: "", reportSealSig: ""
+});
+
 describe("evidence bundles carry every payload a bundled row references", () => {
   it("a workspace holding a compacted session exports a bundle that verifies", async () => {
     compactedSession();
@@ -80,11 +86,7 @@ describe("evidence bundles carry every payload a bundled row references", () => 
     const run = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" });
     initOutcomeContract(workspace, "default");
     const outcome = runOutcomeReport({ workspace, window: "14d" });
-    const experiment: ExperimentReport = {
-      experimentId: "exp_1", agentId: run.agentId, ts: 1, mode: "sandbox", casebookId: "cases", baselineConfigId: "a", candidateConfigId: "b", runId: "run_1", cases: [],
-      baselineSuccessRate: 0.5, candidateSuccessRate: 0.25, upliftSuccessRate: -0.25, baselineValuePointsAvg: 0, candidateValuePointsAvg: 0, upliftValuePoints: 0,
-      baselineCostPerSuccess: null, candidateCostPerSuccess: null, confidenceInterval95: null, effectSize: null, reportJsonSha256: "", reportSealSig: ""
-    };
+    const experiment = experimentReport(run.agentId, "exp_1", 1);
     const paths = getAgentPaths(workspace, run.agentId), runs = join(paths.rootDir, "experiments", "exp_1", "runs");
     mkdirSync(runs, { recursive: true });
     writeFileSync(join(runs, "run_1.json"), JSON.stringify(experiment));
@@ -109,15 +111,15 @@ describe("evidence bundles carry every payload a bundled row references", () => 
     for (const [experiment, ts] of [["exp_f00000000001", 1_000], ["exp_a00000000002", 2_000], ["exp_c00000000003", 1_500]] as const) {
       const runs = join(getAgentPaths(workspace, run.agentId).rootDir, "experiments", experiment, "runs");
       mkdirSync(runs, { recursive: true });
-      writeFileSync(join(runs, "report.json"), JSON.stringify({ experimentId: experiment, ts }));
-      writeFileSync(join(runs, "report.md"), `# ${experiment}\n`);
+      writeFileSync(join(runs, "report.json"), JSON.stringify(experimentReport(run.agentId, experiment, ts)));
+      writeFileSync(join(runs, "report.md"), "another text\n");
     }
     const bundle = join(workspace, "..", "newest.amcbundle"), dir = join(workspace, "..", "extract-newest");
     exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
     mkdirSync(dir);
     expect(spawnSync("tar", ["-xzf", bundle, "-C", dir]).status).toBe(0);
     expect(JSON.parse(readFileSync(join(dir, "experiments", "report.json"), "utf8"))).toMatchObject({ experimentId: "exp_a00000000002" });
-    expect(readFileSync(join(dir, "experiments", "report.md"), "utf8")).toBe("# exp_a00000000002\n");
+    expect(readFileSync(join(dir, "experiments", "report.md"), "utf8")).toContain("exp_a00000000002");
   });
 
   it("a bundle with one payload removed fails verification, naming that payload", async () => {

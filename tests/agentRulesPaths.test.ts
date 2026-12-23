@@ -13,6 +13,7 @@ import { createFinanceOpsTools } from "../src/lighthouse/finance/financeOpsTools
 import { financePaymentBindingFields } from "../src/lighthouse/finance/financePaymentContext.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import type { ActionClass } from "../src/types.js";
+import { fileReview } from "../src/tools/builtin/fileApproval.js";
 import { initWorkspace } from "../src/workspace.js";
 import { prepared, save, sayYes, smallChangesNeedNobody, textOf, WAYS, written, YES } from "./helpers/agentWays.js";
 import { agentId } from "./helpers/claudeCodeHookFixtures.js";
@@ -124,7 +125,8 @@ describe("one yes, two calls with other content", () => {
         const call = (which: string, approvalRequestIds: string[]) => toolset.pipeline.execute({ name: toolName, agentId, arguments: args(which), requestedMode: "EXECUTE", authority: { approvalRequestIds } });
         const intent = toolset.pipeline.authorizationIntent({ name: toolName, agentId, arguments: args("one"), requestedMode: "EXECUTE", parentToken: null });
         if (intent?.ok !== true) throw new Error("the call is not bound");
-        const { request } = createApprovalForIntent({ workspace: dir, agentId, intentId: "one-yes", toolName, actionClass, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "low", intentPayload: intent.payload });
+        const { request } = createApprovalForIntent({ workspace: dir, agentId, intentId: "one-yes", toolName, actionClass, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "low", intentPayload: intent.payload,
+          files: fileReview({ workspace: dir, name: toolName, arguments: args("one") }).reviewFiles?.() });
         expect((await call("one", [])).denied, "no yes at all").toMatchObject({ stage: "authorization" });
         sayYes(dir, agentId, request.approvalRequestId);
         expect((await call("two", [request.approvalRequestId])).denied, "the yes was for the first").toMatchObject({ stage: "authorization" });

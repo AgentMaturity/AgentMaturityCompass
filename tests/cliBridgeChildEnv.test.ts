@@ -29,5 +29,5 @@ test("a bridged child, even for the admin token or an OWNER, cannot unlock the v
   const result = await execCliCommand(workspace, { command: "status", timeout: 60_000 }, "full");
 
   expect(result.ok, result.stderr).toBe(true);
-  expect(result.stdout).toContain("Vault: exists=yes unlocked=no");
+  expect(result.stdout).toContain("Signing keys: locked");
 }, 90_000);
