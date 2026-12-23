@@ -825,7 +825,7 @@ async function renderEvidence() {
       `)}
       ${moreInfo(`Imports (${neutralImports.length})`, `
         <div class="row wrap">
-          <input id="neutralImportPath" placeholder="/path/to/traces-or-run-dir" style="min-width:280px" />
+          <label>Path to the traces or run folder<input id="neutralImportPath" placeholder="/path/to/traces-or-run-dir" /></label>
           <button id="neutralImportDryRun" data-roles="OWNER,OPERATOR" class="secondary">Review import</button>
           <button id="neutralImportApply" data-roles="OWNER,OPERATOR" disabled>Apply reviewed import</button>
         </div>
@@ -3404,11 +3404,10 @@ async function renderFirewall() {
   root.innerHTML = `
     <section class="hero-panel compact">
       <div>
-        <h2>Firewall</h2>
         <p>Protect live agent traffic with one mode: observe, warn, or block.</p>
       </div>
       <div class="hero-actions">
-        <span class="pill ${status.enabled ? "ok" : "warn"}">${status.enabled ? "On" : "Off"}</span>
+        <span class="pill ${status.enabled ? "ok" : "warn"}">${status.enabled === true ? "Firewall on" : status.enabled === false ? "Firewall off" : "Firewall status unknown"}</span>
         ${status.enabled && status.mode ? `<span class="pill">${htmlEscape(status.mode)}</span>` : ""}
       </div>
     </section>
@@ -3866,25 +3865,25 @@ async function renderPlugins() {
     ${card("Where add-ons come from", `<div id="registryTable"></div>`)}
     ${card("Find an add-on", `
       <div class="row wrap">
-        <input id="pluginRegistryId" placeholder="registry id" />
-        <input id="pluginQuery" placeholder="search query" />
+        <label>Registry ID<input id="pluginRegistryId" placeholder="registry id" /></label>
+        <label>Search terms<input id="pluginQuery" placeholder="search query" /></label>
         <button id="pluginBrowseBtn">Browse</button>
       </div>
       <pre id="pluginBrowseOut" class="scroll muted"></pre>
     `)}
     ${card("Install / Upgrade / Remove", `
       <div class="row wrap">
-        <input id="pluginActionRegistry" placeholder="registry id" />
-        <input id="pluginRef" placeholder="pluginId@version" />
+        <label>Registry ID<input id="pluginActionRegistry" placeholder="registry id" /></label>
+        <label>Add-on ID and version<input id="pluginRef" placeholder="pluginId@version" /></label>
         <button id="pluginInstallBtn" data-roles="OWNER">Install</button>
         <button id="pluginUpgradeBtn" data-roles="OWNER" class="secondary">Upgrade</button>
       </div>
       <div class="row wrap">
-        <input id="pluginRemoveId" placeholder="pluginId" />
+        <label>Add-on ID<input id="pluginRemoveId" placeholder="pluginId" /></label>
         <button id="pluginRemoveBtn" data-roles="OWNER" class="secondary">Remove</button>
       </div>
       <div class="row wrap">
-        <input id="pluginApprovalExecute" placeholder="approvalRequestId" />
+        <label>Approval request ID<input id="pluginApprovalExecute" placeholder="approvalRequestId" /></label>
         <button id="pluginExecuteBtn" data-roles="OWNER">Run approved action</button>
       </div>
       <pre id="pluginActionOut" class="scroll muted"></pre>
@@ -3892,9 +3891,9 @@ async function renderPlugins() {
     ${card("About this add-on", `<div id="pluginDetail"></div>`)}
     ${card("Changes to this add-on", `
       <div class="row wrap">
-        <input id="pluginDiffCurrent" placeholder="current version (e.g. 1.0.0)" />
-        <input id="pluginDiffCandidate" placeholder="candidate version (e.g. 1.1.0)" />
-        <input id="pluginDiffId" placeholder="plugin id" />
+        <label>Current version<input id="pluginDiffCurrent" placeholder="current version (e.g. 1.0.0)" /></label>
+        <label>Proposed version<input id="pluginDiffCandidate" placeholder="candidate version (e.g. 1.1.0)" /></label>
+        <label>Add-on ID<input id="pluginDiffId" placeholder="plugin id" /></label>
         <button id="pluginDiffBtn">Show local diff hint</button>
       </div>
       <div id="pluginDiffOut"></div>

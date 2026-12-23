@@ -95,7 +95,7 @@ function overview(a, s) {
     ${a.watched ? html`<section><h2>${a.hooks.map(h => h.provider).join(", ")}</h2>
       <p>AMC cannot stop this program.</p>
       <p>AMC keeps the tool name and, for a command, the program name. It also keeps the time, a fingerprint and the model when reported. These records leave out your prompts, the rest of the command and your text.</p></section>` : whole(a)}
-    ${today && html`<section><h2>Its day</h2>${lanes(s, [{ ...today, name: a.name, say: a.say, to: workLink("agent-runs", a.agentId) }])}</section>`}
+    ${today && html`<section><h2>Its day</h2>${lanes(s, [{ ...today, name: a.name, say: a.say }], () => workLink("agent-runs", a.agentId))}</section>`}
     ${!a.watched && html`<section class="a-two">${rules(a, s)}${works(a, s)}</section>`}`;
 }
 

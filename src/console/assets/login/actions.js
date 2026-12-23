@@ -1,4 +1,4 @@
-import { apiGet, apiPost, checkOwner, login, logout, setAdminToken, whoami } from "../api.js";
+import { apiGet, checkOwner, login, logout, setAdminToken, whoami } from "../api.js";
 import { safeNextPage } from "../loginView.js";
 import { copy, shut } from "../look/boxes.js";
 import { showAccount } from "../look/parts/account.js";
@@ -74,19 +74,9 @@ async function admin(form, api) {
   }
 }
 
-async function pair() {
-  const out = document.getElementById("authOut");
-  try {
-    const created = await apiPost("/pair/create", { ttlSeconds: 600 });
-    out.textContent = `Pairing code: ${created.code}. Expires ${new Date(created.expiresTs).toLocaleString()}.`;
-  } catch {
-    out.textContent = "AMC could not create a pairing code. Sign in as an owner and check that LAN mode is on.";
-  }
-}
-
 /** @type {Record<string, Function>} */
 export const acts = {
-  login: signIn, check: confirm, admin, pair,
+  login: signIn, check: confirm, admin,
   keep: (_, api) => showAccount("Keep my work", api.state.me),
   "amc-shut": shut,
   reload: () => location.reload(),

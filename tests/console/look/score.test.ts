@@ -31,9 +31,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("An agent’s score", 
         await page.reload();
         await page.getByText("AMC could not check the records behind this score.").waitFor();
         expect(await page.locator(".s-here").count()).toBe(0);
+        const copy = page.locator('[data-act="amc-copy"][data-val="amc trust pin-monitor"]');
+        expect(await copy.count()).toBe(0);
+        f.data["/agents/notes/status"] = { agentId: "notes", state: "untrusted", reason: "MONITOR_UNPINNED", latest: null, comparison: null };
+        await page.reload();
+        await copy.waitFor();
+        await layout(page, "score-unpinned-" + colorScheme);
         answers.me = { userId: "approver", username: "owner", roles: ["APPROVER"] };
         await page.reload();
         await page.getByText("Only an owner or operator can run the full score.").waitFor();
+        await page.getByText("Ask an owner to confirm the recording key.").waitFor();
+        expect(await copy.count()).toBe(0);
         expect(await page.locator("#agentRunScore").count()).toBe(0);
       }, { colorScheme });
     } finally { await browser.close(); }

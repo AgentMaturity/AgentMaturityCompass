@@ -56,7 +56,7 @@ The LAN config is signed at `.amc/studio/lan.yaml` (`.sig` beside it). The signe
 
 When LAN pairing is required:
 
-1. An owner runs `amc pair create --ttl 10m` in the workspace and gives the code privately. The sign-in form shows **Create pairing code** under **Pair another device (LAN mode)**. That action needs an owner sign-in, and the signed-in screen hides the form. Use the terminal to issue the code.
+1. A signed-in owner opens **Your profile** and chooses **Create pairing code** under **Pair another device**. An owner can also run `amc pair create --ttl 10m` in the workspace. Give the ten-minute code privately to the person signing in.
 2. On the other device, open **Advanced: pairing code** on the sign-in page. Enter the code and your own account details. Choose **Sign in**.
 3. AMC claims the code with `POST /pair/claim` and sets a pairing cookie before `/auth/login`.
 

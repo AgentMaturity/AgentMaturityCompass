@@ -56,7 +56,7 @@ function render(root, registriesPayload) {
         <select id="benchRegistryId" aria-label="Registry"${registries.length ? "" : " disabled"}>
           ${registries.map((row) => `<option value="${esc(row.id)}">${esc(row.id)}</option>`).join("")}
         </select>
-        <input id="benchRegistryQuery" placeholder="Search (optional)" aria-label="Search the source (optional)" />
+        <label>Search the source (optional)<input id="benchRegistryQuery" placeholder="Search (optional)" /></label>
         <button class="btn go" id="benchRegistryBrowse"${registries.length ? "" : " disabled"}>Browse</button>
       </div>
       <div class="row wrap">${registries.length ? "" : '<p class="muted">Add a registry above first; then you can browse it here.</p>'}

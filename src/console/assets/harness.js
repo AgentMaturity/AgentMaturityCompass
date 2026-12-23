@@ -34,7 +34,7 @@ const toneOf = (value) => (value === null || value === undefined || (Array.isArr
 /** A grid of tiles, one per part, coloured by `toneFor(name)`; the table after it says the same in words. */
 function grid(names, toneFor, title) {
   const w = chartWidth(), cols = w < 600 ? 2 : 3, tileW = w / cols, tileH = 34;
-  return el("figure", { style: "margin:0 0 12px;max-width:100%" }, svg("svg", { viewBox: `0 0 ${w} ${Math.ceil(names.length / cols) * tileH + 4}`, width: String(w), style: { maxWidth: "100%", height: "auto" }, role: "img", "aria-label": title },
+  return el("figure", { style: "margin-inline:0;max-width:100%" }, svg("svg", { viewBox: `0 0 ${w} ${Math.ceil(names.length / cols) * tileH + 4}`, width: String(w), style: { maxWidth: "100%", height: "auto" }, role: "img", "aria-label": title },
     svg("title", {}, title),
     names.map((name, at) => {
       const x = (at % cols) * tileW + 2, y = Math.floor(at / cols) * tileH + 2;

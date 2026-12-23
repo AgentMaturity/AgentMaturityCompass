@@ -31,7 +31,12 @@ export async function renderForecastScopePage(params) {
   const advisories = await apiGet(`/advisories?${query.toString()}`).catch(() => ({ advisories: [] }));
   const forecastAdvisories = Array.isArray(advisories.advisories) ? advisories.advisories : advisories;
   const status = latest.status || "INSUFFICIENT_EVIDENCE";
-  const latestMaturity = latest?.series?.maturityOverall?.points?.at(-1)?.value ?? null;
+  const trend = points => status === "OK" && Array.isArray(points)
+    ? points.filter(p => Number.isFinite(p?.ts) && Number.isFinite(p.value)) : [];
+  const maturity = latest.series?.maturityOverall;
+  const maturityPoints = trend(maturity?.points);
+  const integrityPoints = trend(latest.series?.integrityIndex?.points);
+  const latestMaturity = maturity?.points?.at(-1)?.value ?? null;
   const integrity = latestIntegrity(latest?.series);
   const latestCorrelation = latest?.series?.correlationRatio?.points?.at(-1)?.value ?? null;
 
@@ -48,8 +53,8 @@ export async function renderForecastScopePage(params) {
                <div><div class="muted">Correlation</div><div class="tile-value">${latestCorrelation === null ? "Not measured yet" : Number(latestCorrelation).toFixed(3)}</div></div>
              </div>`
       }
-      <canvas id="forecastMaturityBand" width="680" height="180" role="img" aria-label="Forecast maturity band chart with observed and forecast points."></canvas>
-      <canvas id="forecastIntegrityMini" width="680" height="120" role="img" aria-label="Forecast integrity index trend chart."></canvas>
+      ${maturityPoints.length >= 2 ? '<canvas id="forecastMaturityBand" width="680" height="180" role="img" aria-label="Forecast maturity band chart with observed and forecast points."></canvas>' : ""}
+      ${integrityPoints.length >= 2 ? '<canvas id="forecastIntegrityMini" width="680" height="120" role="img" aria-label="Forecast integrity index trend chart."></canvas>' : ""}
     `)}
     ${card("What affects the estimate", `<div id="forecastIndicators"></div>`)}
     ${card("When the target could be reached", `<div id="forecastEta"></div>`)}
@@ -60,16 +65,15 @@ export async function renderForecastScopePage(params) {
     })}`)}
   `;
 
-  renderChartBand(
+  if (maturityPoints.length >= 2) renderChartBand(
     document.getElementById("forecastMaturityBand"),
-    latest?.series?.maturityOverall?.points || [],
-    latest?.series?.maturityOverall?.forecast || null
+    maturityPoints, maturity.forecast
   );
-  renderChartMini(
+  if (integrityPoints.length >= 2) renderChartMini(
     document.getElementById("forecastIntegrityMini"),
-    latest?.series?.integrityIndex?.points?.map((p) => p.value) || []
+    integrityPoints.map(p => p.value)
   );
   renderIndicatorList(document.getElementById("forecastIndicators"), latest.leadingIndicators || []);
-  renderEtaCard(document.getElementById("forecastEta"), latest.etaToTarget);
+  renderEtaCard(document.getElementById("forecastEta"), status === "OK" ? latest.etaToTarget : { status, reasons: [status, ...(latest.reasons || [])] });
   renderAdvisoryCards(document.getElementById("forecastAdvisories"), forecastAdvisories);
 }

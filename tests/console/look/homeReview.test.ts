@@ -105,9 +105,9 @@ test("a late response cannot undo a newer read", async () => {
 });
 
 test("the activity link comes from the agent id alone", () => {
-  const today = { agents: [{ agentId: "agent0", to: "https://invalid.test/" }] };
+  const today = { agents: [{ agentId: "other&tab=score", to: "https://invalid.test/" }] };
   const html = String(view({ ...s, today, inventory: null }));
-  expect(html).toContain('class="h-row" href="./agent?agent=agent0"');
+  expect(html).toMatch(/<a [^>]*href="\.\/agent\?agent=other%26tab%3Dscore"[^>]*>\s*<span[^>]*><strong>other&amp;tab=score<\/strong>/);
   expect(html).not.toContain("invalid.test");
 });
 

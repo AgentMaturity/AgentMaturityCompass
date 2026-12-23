@@ -1,3 +1,4 @@
+import { actionErrors } from "../actionErrors.js";
 import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
@@ -9,7 +10,7 @@ const verbs = { yes: "approve", no: "deny", change: "request-changes" };
 const labels = { yes: "You said yes.", no: "You said no.", change: "You asked for a change.", dry: "You chose a dry run only.",
   cancel: "You took the question back.", accept: "You accepted the note.", reject: "You refused the note." };
 const messages = {
-  MEMORY_HIDDEN_TEXT: "AMC cannot show the whole note. Read the original in a terminal.",
+  MEMORY_HIDDEN_TEXT: actionErrors.MEMORY_HIDDEN_TEXT,
   MEMORY_UNCONFIRMED: "Check the signed record before trying again.",
   APPROVAL_CALL_INCOMPLETE: "AMC could not show all of this call, so it cannot take a yes here. Read it in the terminal, or say no.",
   APPROVAL_CHANGED: changed, MEMORY_CHANGED: changed, A4_GATE_STALE: changed, A4_STALE_HEAD: changed, A4_GATE_SEQ_MISMATCH: changed,

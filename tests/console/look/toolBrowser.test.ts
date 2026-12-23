@@ -30,6 +30,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
         row.querySelectorAll(":scope > .go").length <= 1))).toBe(true);
       expect(await page.locator("#status").innerText()).not.toContain("Signed in as");
       expect(await page.locator(".empty-state thead:visible").count()).toBe(0);
+      expect(await page.locator(".page [placeholder]").evaluateAll(fields => fields.filter(field =>
+        !(field as HTMLInputElement).labels?.[0]?.textContent?.trim()).map(field => field.id))).toEqual([]);
+      if (name === "runtime") {
+        await page.locator(".project-trace-entry").waitFor();
+        const gap = await page.locator(".project-trace-entry").evaluate(link =>
+          link.getBoundingClientRect().left - link.previousElementSibling!.getBoundingClientRect().right);
+        expect(gap).toBeCloseTo(14, 0);
+      }
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         for (const width of [1920, 1440, 1366, 1024, 720]) {
@@ -60,6 +68,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
       const key = path.split("?")[0]!;
       if (key in facts) return { status: 200, body: facts[key] };
       return tools[name].some(url => url.split("?")[0] === key) ? { status: 200, body: {} } : false;
+    } });
+  });
+
+  test("a target change keeps the unseen levels, and setting every level includes them", async () => {
+    const targets = Object.fromEntries(Array.from({ length: 51 }, (_, i) => ["q" + String(i).padStart(2, "0"), 3]));
+    await withLook(browser, async ({ page, console: base }) => {
+      await page.goto(base + "/equalizer");
+      const sliders = page.getByRole("slider");
+      await sliders.first().waitFor();
+      expect(await sliders.count()).toBe(25);
+      await sliders.first().press("ArrowRight");
+      await page.getByRole("button", { name: "Show more" }).click();
+      expect(await sliders.count()).toBe(50);
+      await page.fill("#targetsReason", "Review the current levels");
+      const save = async () => {
+        const sent = page.waitForRequest(request => request.url().endsWith("/mechanic/targets/apply"));
+        await page.locator("#targetsApplyBtn").click();
+        return (await sent).postDataJSON().targets.mechanicTargets.targets;
+      };
+      expect(await save()).toEqual({ ...targets, q00: 4 });
+      await page.locator("#targetsExcellenceBtn").click();
+      expect(await save()).toEqual(Object.fromEntries(Object.keys(targets).map(id => [id, 5])));
+      await page.getByRole("button", { name: "Show more" }).click();
+      expect(await sliders.last().inputValue()).toBe("5");
+      expect(await page.getByRole("button", { name: "Show more" }).count()).toBe(0);
+    }, { viewport: { width: 720, height: 900 } }, { instead: path => {
+      if (path === "/mechanic/targets") return { status: 200, body: { targets: { mechanicTargets: { targets } } } };
+      if (path === "/mechanic/targets/apply") return { status: 200, body: { ok: true } };
+      return path in facts ? { status: 200, body: facts[path] } : false;
     } });
   });
 

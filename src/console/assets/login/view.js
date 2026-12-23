@@ -2,6 +2,7 @@ import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { seal } from "../look/parts/seal.js";
 import { dial, startView } from "../look/parts/start.js";
+import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
 import { accountName, recoveryCode, remaining, setupCommand } from "./facts.js";
@@ -43,8 +44,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
   <details><summary>Pair another device (LAN mode)</summary>
     <p>An owner turns on access on this network with <code>amc studio lan enable</code>.
       Open this address on the other device and enter the pairing code.</p>
-    <div id="pairQr"></div><button type="button" class="btn" id="pairCodeCreateBtn" data-act="pair">Create pairing code</button>
-    <p id="authOut" aria-live="polite"></p></details>`;
+    <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
 function password({ step, host, demo }) {
   const command = step === "command";
@@ -135,7 +135,8 @@ export function view(data) {
       ${btn("Back to Chat", { to: "./chat", quiet: true })}${signOut}`);
     case "signed": return lock("Signed in as " + accountName(me), html`<p>${me.roles?.join(", ") || "No roles"}
       ${me.roles?.length && me.roles.every(role => role === "VIEWER") ? " (view only)" : ""}</p>
-      ${btn("Back to Home", { go: true, to: "./home" })}${signOut}`, me.username, 32);
+      ${btn("Back to Home", { go: true, to: "./home" })}
+      ${owner(me) && btn("Pair another device", { to: "./profile#pair" })}${signOut}`, me.username, 32);
     default: return lock("AMC could not check your sign-in.", html`<p>Try again in a moment.</p>${retry}`);
   }
 }

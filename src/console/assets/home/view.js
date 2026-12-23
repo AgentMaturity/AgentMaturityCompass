@@ -102,10 +102,10 @@ function money(u) {
 }
 
 const at = ts => { const t = new Date(ts); return (t.getHours() * 60 + t.getMinutes()) / 14.4; };
-export function lanes(s, list) {
+export function lanes(s, list, link = agentUrl) {
   return html`<div class="h-lanes" style="--now:${at(s.now)}"><p class="h-clock num"><b>${clock(s.now)}</b></p>
     <ul>${!list.length && s.today?.complete && html`<li class="h-row"><span class="h-who">Nothing happened yet today.</span>
-      <span class="h-lane"><span class="h-bar"></span></span></li>`}${list.map(a => html`<li><a class="h-row" href="${a.to || agentUrl(a.agentId)}">
+      <span class="h-lane"><span class="h-bar"></span></span></li>`}${list.map(a => html`<li><a class="h-row" href="${link(a.agentId)}">
       <span class="h-who"><strong>${a.name || a.agentId}</strong><span>${a.say || records(a.lastSeenTs, s.now)}</span></span>
       <span class="h-lane"><span class="h-bar" style="--h:${at(s.now)}">${(a.spans ?? []).map(span =>
         html`<i style="--a:${at(span.from)};--b:${at(span.to)}"><span class="sr">${clock(span.from)} to ${clock(span.to)}</span></i>`)}</span></span>

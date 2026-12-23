@@ -9,7 +9,7 @@ screen("toolbox", "#yFind", () => ({}), async ({ page }) => {
   await page.getByRole("button", { name: /Set limits/ }).click();
   await page.locator(".y-names").getByText("What needs a yes").waitFor();
   await page.locator("#yFind").fill("pine<b>apple");
-  await page.getByText(/Nothing is called/).waitFor();
+  await page.getByRole("heading", { name: /Nothing is called/ }).waitFor();
   await page.locator("#yFind").fill("agent cost");
   expect(await page.locator(".y-names mark").count()).toBeGreaterThan(1);
   await page.keyboard.press("Enter");

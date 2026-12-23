@@ -11,6 +11,7 @@ class ToolElement extends FakeElement {
   get value() { return this.getAttribute("value") ?? this.textContent; }
   set value(value: string) { this.setAttribute("value", value); }
   getContext() { return null; }
+  focus() { this.setAttribute("data-focused", "true"); }
   after(node: FakeElement) {
     const parent = this.parent!;
     parent.insertBefore(node, parent.children[parent.children.indexOf(this) + 1] ?? null);
@@ -222,4 +223,76 @@ test.each(["budgets", "leases", "audit", "assurance"])("%s keeps assessment noti
     expect(doc.getElementById("claimStrip")).toBeNull();
     expect(doc.getElementById("claim-legend")).toBeNull();
   }
+});
+
+async function expert(page: string, replies: Record<string, unknown>) {
+  const { doc, events } = open(page, { userId: "owner", username: "Owner", roles: ["OWNER"] }, { ...facts, ...replies });
+  const file = readFileSync("src/console/pages/" + page + ".html", "utf8");
+  doc.body.innerHTML = file.split(/<body[^>]*>/)[1]!.split("</body>")[0]!;
+  if (page === "equalizer") await import("../../../src/console/assets/equalizer.js");
+  else await import("../../../src/console/assets/app.js");
+  events.dispatchEvent(new Event("DOMContentLoaded"));
+  const app = doc.getElementById("app")!;
+  await vi.waitFor(() => expect(app.querySelector(".card")).toBeTruthy());
+  return app;
+}
+
+const insufficient = { status: "INSUFFICIENT_EVIDENCE", reasons: ["OBSERVED_RUNS_BELOW_MIN:0<4"],
+  series: { maturityOverall: { points: [{ ts: 1, value: 0 }] }, indices: { RiskAssuranceRisk: { points: [{ ts: 1, value: 100 }] } } },
+  etaToTarget: { status: "OK", expectedDays: 0, optimisticDays: 0, conservativeDays: 0 } };
+
+test("a forecast without enough evidence explains the missing date and omits empty charts", async () => {
+  const app = await expert("forecast", { "/forecast/latest": insufficient, "/advisories": { advisories: [] } });
+  expect(app.querySelector("#forecastEta")?.textContent).toContain("Not known yet");
+  expect(app.querySelector("#forecastEta")?.textContent).toContain("Not enough evidence yet");
+  expect(app.textContent).not.toContain("0.00 days");
+  expect(app.querySelector("canvas")).toBeNull();
+});
+
+test("Compass separates a measured zero from unknown questions and unavailable forecasts", async () => {
+  const app = await expert("compass", { "/forecast/latest": insufficient,
+    "/diagnostic/auto-answer": { measuredScores: { a: 0, b: 0 }, unknownReasons: [{ questionId: "b" }] },
+    "/diagnostic/render": { questions: [{ qId: "a", dimensionId: 1 }, { qId: "b", dimensionId: 2 }, { qId: "c", dimensionId: 3 }] } });
+  expect(app.textContent).not.toContain("100.0");
+  expect(app.textContent).toContain("MaturityNot measured yet");
+  expect(app.textContent).toContain("Dimension 10.00");
+  expect(app.textContent).toContain("Dimension 2Not measured yet");
+  expect(app.textContent).toContain("Dimension 3Not measured yet");
+});
+
+test("add-on fields have visible labels and firewall status names what is off", async () => {
+  const plugins = await expert("plugins", { "/plugins/installed": { items: [] } });
+  expect(plugins.querySelectorAll("label > input")).toHaveLength(9);
+  const firewall = await expert("firewall", { "/api/v1/firewall/status": { ok: true, data: { enabled: false } } });
+  expect(firewall.querySelector(".pill")?.textContent).toBe("Firewall off");
+  expect(firewall.querySelectorAll("h2").map(h => h.textContent)).not.toContain("Firewall");
+});
+
+test("target levels open in groups of 25", async () => {
+  const targets = Object.fromEntries(Array.from({ length: 51 }, (_, i) => ["q" + i, 3]));
+  const app = await expert("equalizer", { "/mechanic/targets": { targets: { mechanicTargets: { targets } } } });
+  expect(app.querySelectorAll("[data-qid]")).toHaveLength(25);
+  expect(app.querySelector("#targetsMore")?.textContent).toBe("Show more");
+  app.querySelector("#targetsMore")!.click();
+  expect(app.querySelectorAll("[data-qid]")).toHaveLength(50);
+  expect(app.querySelector("[data-focused]")).toBe(app.querySelectorAll("[data-qid]")[25]);
+  app.querySelector("#targetsMore")!.click();
+  expect(app.querySelectorAll("[data-qid]")).toHaveLength(51);
+});
+
+test("a measured zero stays visible when the forecast only lacks history", async () => {
+  const series = { ...insufficient.series, integrityIndex: { points: [{ ts: 1, value: 0 }] } };
+  const app = await expert("compass", { "/forecast/latest": { ...insufficient, series },
+    "/diagnostic/auto-answer": { measuredScores: {}, unknownReasons: [] }, "/diagnostic/render": { questions: [] } });
+  expect(app.textContent).toContain("Maturity0.00");
+  expect(app.textContent).toContain("Integrity0.000");
+});
+
+test("a supported forecast keeps both charts and a real target date", async () => {
+  const points = [{ ts: 1, value: 1 }, { ts: 2, value: 2 }];
+  const series = { maturityOverall: { points }, integrityIndex: { points } };
+  const app = await expert("forecast", { "/forecast/latest": { status: "OK", series,
+    etaToTarget: { status: "OK", optimisticDays: 1, expectedDays: 2, conservativeDays: 3 } }, "/advisories": { advisories: [] } });
+  expect(app.querySelector("#forecastEta")?.textContent).toContain("2.00 days");
+  expect(app.querySelectorAll("canvas")).toHaveLength(2);
 });

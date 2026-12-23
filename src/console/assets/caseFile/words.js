@@ -1,3 +1,4 @@
+import { actionErrors } from "../actionErrors.js";
 // The words of a case file: what lies in it, what the check of its seal says, and why AMC did not make one.
 import { clock, count, day } from "../evidence/words.js";
 import { plainCode, plainErrorText } from "../plainError.js";
@@ -113,7 +114,7 @@ export function sealWords(verify, binderId) {
 
 const REFUSED = {
   VAULT_LOCKED: "AMC is locked. An owner opens it with amc vault unlock.",
-  BINDER_CHANGED: "Something changed since you read it. Read it again.",
+  BINDER_CHANGED: actionErrors.BINDER_CHANGED,
   SHARE_PENDING: "Two people must say yes. Wait for both answers and look again.",
   SHARE_DENIED: "Someone said no or cancelled the request. Start a new request.",
   SHARE_EXPIRED: "Time ran out. Start a new request.",

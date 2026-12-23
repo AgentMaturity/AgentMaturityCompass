@@ -10,6 +10,8 @@ screen("profile", ".y-badge", () => {
   const me = { userId: "owner", username: "owner", roles: ["OWNER"], issuedTs: 0, createdTs: 1, fullName: "" };
   let sessions = [true,false,false].map((here,i) => ({ here, since: i, until: i + 60000, id: String(i).repeat(64) }));
   return { me, instead(path, method) {
+    if (path === "/pair/create" && method === "POST") return ok({ mode: "LAN_LOGIN", pairingId: "stand-in",
+      expiresTs: Date.now() + 600000, code: String(Math.floor(1e8 + Math.random() * 1e8)) });
     if (path === "/auth/sessions") return ok(sessions);
     if (path === "/auth/logout" && method === "POST") {
       sessions = sessions.slice(0,-1);
@@ -27,6 +29,13 @@ screen("profile", ".y-badge", () => {
     return false;
   } };
 }, async ({ page }) => {
+  const [pair] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/pair/create")), press(page, "Create pairing code")]);
+  expect(pair.postDataJSON()).toEqual({ ttlSeconds: 600 });
+  const dialog = page.getByRole("dialog", { name: "Pair another device" });
+  await dialog.getByText(/It expires on/).waitFor();
+  expect(await dialog.locator("strong").count()).toBe(1);
+  await press(page, "Done");
+  await page.locator("#pop strong").waitFor({ state: "detached" });
   await press(page, "Set my name for signatures");
   await page.getByText(/only once/).waitFor();
   await page.fill("#signatureName", "Jo Kay");

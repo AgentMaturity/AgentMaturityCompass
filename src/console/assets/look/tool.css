@@ -24,11 +24,12 @@
 .page :is(h5, legend) { font-size: 17px; }
 .page small { font-size: 15px; }
 .page a { text-underline-offset: .22em; }
+.page :where(:not(.row, .chip-row, .station-tiles, .pack-card-head, .pack-card-foot, .grid, .cmd)) > :is(a, button) + :is(a, button) { margin-inline-start: 14px; }
 .page :is(.row, .empty-state) > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
 
 .page > :is(.row, .banner, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
 .page > :is(.banner, .claim-strip):not([hidden], .claim-strip-empty) ~ #app,
-#app > * + :is(section, .card, h2, h3), .card > * + :is(h3, h4) { margin-top: 44px; }
+#app > * + :is(section, .card, h2, h3), .card > * + :is(h3, h4) { margin-top: 24px; }
 #pageLoading { margin-top: 24px; color: var(--ink-2); }
 .claim-strip-empty, .page pre:empty { display: none; }
 .page :is(.card, .pack-card, .empty-state, .grid, .table-wrap, pre), #offlineBanner { padding: 28px; }
@@ -61,7 +62,7 @@
 .page .cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .page .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page .studio-terminal-line { display: flex; gap: 14px; flex-wrap: wrap; justify-content: space-between; }
-.page .audit-selection > * + *, .page #app + section, .page .hero-panel + .grid { margin-top: 44px; }
+.page .audit-selection > * + *, .page #app + section, .page .hero-panel + .grid { margin-top: 24px; }
 .page .card .grid > .card { margin-top: 0; }
 .page .row > .btn:not(.go, .danger, [aria-pressed=true]) { background: var(--btn); }
 .page .row > .btn:not(.go, .danger, [aria-pressed=true]):hover { border-color: var(--ink); }
@@ -95,6 +96,7 @@
 .page .paper .paper { box-shadow: none; }
 .page .empty-state > a.btn { margin: 12px; }
 .page .card .card { margin-top: 24px; }
+.page .card > :is(h2, h3, h4, h5) + * { margin-top: 14px; }
 .page .card > .report + .report { margin-top: 14px; }
 .page :is(.danger, .status-bad, .status-warn, .pill.bad, .pill.warn):not(.paper) { background: var(--sunk); }
 .page :is(.status-bad, .bad, .danger), #offlineBanner { color: var(--stop); }

@@ -1,7 +1,7 @@
 import { html } from "../look/html.js";
 import { agentHead } from "../look/parts/agentHead.js";
 import { btn, cmd } from "../look/kit.js";
-import { blocked, notices, update } from "../home/common.js";
+import { blocked, notices, recordingKeyHelp, update } from "../home/common.js";
 import { builder, stamp } from "../home/facts.js";
 import { workLink } from "../home/routes.js";
 import { plainCode } from "../plainError.js";
@@ -77,7 +77,7 @@ export function scoreView(s) {
     <p>${d.text}</p><p>Build an agent of your own so AMC can record its work and score it.</p>
     ${builder(s) && btn("Start with its job", { go: true, to: "./a4?new=1" })}</div>${stairs(null)}</section>`;
   return html`<div class="score">${head}${notices(s)}
-    <section class="s-hero"><div><h1>${d.title}</h1><p>${d.text}</p>
+    <section class="s-hero"><div><h1>${d.title}</h1>${d.text && html`<p>${d.text}</p>`}${!s.example && recordingKeyHelp(s)}
     ${d.row && html`<p class="soft">${d.row.label} · ${stamp(d.row.ts)}</p>
     ${Number.isFinite(d.row.windowStartTs) && Number.isFinite(d.row.windowEndTs) && html`<p>Records from ${stamp(d.row.windowStartTs)} to ${stamp(d.row.windowEndTs)}.</p>`}
     ${d.row.reasons?.map(reason => html`<p>${plainCode(reason)}</p>`)}

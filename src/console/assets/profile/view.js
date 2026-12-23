@@ -76,6 +76,9 @@ export function view(state) {
     ${personal && html`<div class="y-two">${ways(isOwner)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
     ${btn("Connect an AI", { to: "./connect?what=ai" })}</section></div>
+    ${isOwner && html`<section id="pair" class="block"><h2>Pair another device</h2>
+      <p>When this workspace requires pairing on your network (LAN), make a single-use code for the other device. It lasts ten minutes.</p>
+      ${btn("Create pairing code", { act: "pair" })}</section>`}
     ${aboutYou(state)}${signIns(state, person)}
     ${state.message && html`<p data-result>${state.message}</p>`}
     <section class="block pro"><h2>What AMC keeps about you</h2><div class="card">${table(["What", "Value"], rows)}</div></section>
@@ -103,6 +106,22 @@ async function end(api, id) {
 
 export const acts = {
   ...signature,
+  async pair(_, button, api) {
+    if (!owner(api.me) || api.state.saving) return;
+    api.set({ saving: true });
+    try {
+      if (!await stillHere(api)) return;
+      const created = await apiPost("/pair/create", { ttlSeconds: 600 });
+      if (created?.mode !== "LAN_LOGIN" || typeof created.code !== "string" || !/^\d{8,10}$/.test(created.code) || !time(created.expiresTs) || created.expiresTs <= Date.now()) {
+        return api.toast("AMC could not confirm the code. Check LAN pairing and try again.", { stay: true });
+      }
+      if (!await stillHere(api)) return;
+      api.ask("Pair another device", html`Keep this code private. On the other device, open the sign-in page for this workspace.
+        Choose Advanced: pairing code and enter <strong>${created.code}</strong>. It expires on ${time(created.expiresTs)}.`, close("Done"));
+    } catch (error) {
+      api.toast(error.status === 400 ? "Check that LAN mode is on and requires pairing, then try again." : issue(error), { stay: true });
+    } finally { api.set({ saving: false }); }
+  },
   endSession: (id, _, api) => end(api, id),
   endOthers: (_, button, api) => end(api),
   how(value, _, { ask, me }) {

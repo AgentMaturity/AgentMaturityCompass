@@ -1,6 +1,7 @@
 import { dial } from "../look/parts/dial.js";
 import { html } from "../look/html.js";
-import { btn } from "../look/kit.js";
+import { btn, cmd } from "../look/kit.js";
+import { owner } from "../self/facts.js";
 import { clock, demo, workspaceStop } from "./facts.js";
 import { reportedLevel } from "../firstScore.js";
 
@@ -29,6 +30,13 @@ export function notices(s) {
 export const update = s => html`<div class="actions h-update"><span class="soft">As of ${clock(s.now)}</span>
   <button id="lookAgain" class="btn quiet" type="button" data-act="again">Look again</button></div>`;
 
+export function recordingKeyHelp(s) {
+  if (s.assessment?.state !== "untrusted" || s.assessment.reason !== "MONITOR_UNPINNED") return "";
+  if (!owner(s.me)) return html`<p>Ask an owner to confirm the recording key.</p>`;
+  return html`<p>Confirm the key that AMC uses to record. Type this once in the terminal:</p>
+    ${cmd("amc trust pin-monitor", null)}`;
+}
+
 export function summary(s, digits = 1) {
   const a = s.assessment;
   const row = a?.state === "reported" && a.latest;
@@ -39,6 +47,7 @@ export function summary(s, digits = 1) {
   const claim = row && a.confirmed !== false && (level !== null || row.statusDimensions?.result === "not_evaluated") && row.claimKind;
   return html`<div class="${level === null ? "score-note" : "agent-score"}">
     ${level === null ? html`<p>${text}</p>` : html`<p><strong class="dial-value">${level.toFixed(digits)}</strong> / 5</p>`}
+    ${recordingKeyHelp(s)}
     ${a?.sealFailed && html`<p>This run’s record does not pass its seal check.</p>`}
     ${a?.state === "untrusted" && html`<p>No confirmed maturity level</p>`}
     ${row && html`<p>${a.confirmed === false ? "No confirmed maturity level" : row.label}</p>`}

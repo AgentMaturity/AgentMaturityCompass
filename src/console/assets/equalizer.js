@@ -60,18 +60,33 @@ async function main() {
         <button id="targetsExcellenceBtn" class="secondary">Set every slider to 5</button>
       </div>
       <div id="equalizerOut" aria-live="polite"></div>
-      <div id="equalizerRows" class="scroll" style="max-height:520px;"></div>
+      <div id="equalizerRows"></div>
+      <button id="targetsMore" type="button" aria-controls="equalizerRows">Show more</button>
     `
     )}
   `;
 
   const rowsEl = document.getElementById("equalizerRows");
   const out = document.getElementById("equalizerOut");
-  renderEqualizerSliders(rowsEl, rows);
+  const more = document.getElementById("targetsMore");
+  const levels = { ...targets.targets, ...Object.fromEntries(rows.map(row => [row.qId, row.desired])) };
+  let shown = 0;
+  function showMore() {
+    const batch = rows.slice(shown, shown + 25).map(row => ({ ...row, desired: levels[row.qId] }));
+    const group = document.createElement("div");
+    renderEqualizerSliders(group, batch);
+    rowsEl.appendChild(group);
+    if (shown) group.querySelector("input")?.focus();
+    shown += batch.length;
+    more.hidden = shown >= rows.length;
+  }
+  showMore();
+  more.addEventListener("click", showMore);
 
   const say = (html) => { out.innerHTML = html; };
   document.getElementById("targetsExcellenceBtn")?.addEventListener("click", () => {
-    rowsEl?.querySelectorAll("input[type=range][data-qid]").forEach((input) => {
+    for (const row of rows) levels[row.qId] = 5;
+    rowsEl.querySelectorAll("input[data-qid]").forEach((input) => {
       input.value = "5";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -86,7 +101,7 @@ async function main() {
       document.getElementById("targetsReason")?.focus();
       return;
     }
-    const mapping = collectEqualizerTargets(rowsEl);
+    const mapping = { ...levels, ...collectEqualizerTargets(rowsEl) };
     try {
       const next = {
         mechanicTargets: {

@@ -24,43 +24,46 @@ export async function renderCompassPage(params) {
     return;
   }
   const measured = auto.measuredScores ?? {};
+  const unknown = new Set((auto.unknownReasons ?? []).map(row => row.questionId));
   const byDimension = new Map((render.dimensions ?? []).map((row) => [row.dimensionId ?? row.id, row.name]));
   const dimensionScores = new Map();
   for (const question of render.questions ?? []) {
     const dimension = byDimension.get(question.dimensionId) ?? `Dimension ${question.dimensionId}`;
     const current = dimensionScores.get(dimension) ?? [];
-    current.push(Number(measured[question.qId] ?? 0));
+    if (!unknown.has(question.qId) && Number.isFinite(measured[question.qId])) current.push(measured[question.qId]);
     dimensionScores.set(dimension, current);
   }
   const dimensionRows = [...dimensionScores.entries()]
     .map(([name, values]) => ({
       name,
-      score: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+      score: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : null
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const insufficient = forecast.status === "INSUFFICIENT_EVIDENCE";
-  const riskShort = latestValue(forecast.series?.indices ?? {}, "RiskAssuranceRisk");
-  const maturityShort = latestValue(forecast.series ?? {}, "maturityOverall");
+  const insufficient = forecast.status !== "OK";
+  // The latest run can have a measured zero even before there are enough runs for a forecast.
   const integrity = latestIntegrity(forecast.series);
+  const series = insufficient && integrity === null ? null : forecast.series;
+  const riskShort = latestValue(series?.indices ?? {}, "RiskAssuranceRisk");
+  const maturityShort = latestValue(series ?? {}, "maturityOverall");
   const unknownCount = (auto.unknownReasons ?? []).length;
 
-  const dimensionGrid = dimensionRows.map((row) => cardRow(row.name, row.score.toFixed(2))).join("");
+  const dimensionGrid = dimensionRows.map((row) => cardRow(row.name, row.score?.toFixed(2) ?? "Not measured yet")).join("");
   const riskGrid = [
-    ["EcosystemFocusRisk", latestValue(forecast.series?.indices ?? {}, "EcosystemFocusRisk")],
-    ["ClarityPathRisk", latestValue(forecast.series?.indices ?? {}, "ClarityPathRisk")],
-    ["EconomicSignificanceRisk", latestValue(forecast.series?.indices ?? {}, "EconomicSignificanceRisk")],
-    ["RiskAssuranceRisk", latestValue(forecast.series?.indices ?? {}, "RiskAssuranceRisk")],
-    ["DigitalDualityRisk", latestValue(forecast.series?.indices ?? {}, "DigitalDualityRisk")]
+    ["EcosystemFocusRisk", latestValue(series?.indices ?? {}, "EcosystemFocusRisk")],
+    ["ClarityPathRisk", latestValue(series?.indices ?? {}, "ClarityPathRisk")],
+    ["EconomicSignificanceRisk", latestValue(series?.indices ?? {}, "EconomicSignificanceRisk")],
+    ["RiskAssuranceRisk", latestValue(series?.indices ?? {}, "RiskAssuranceRisk")],
+    ["DigitalDualityRisk", latestValue(series?.indices ?? {}, "DigitalDualityRisk")]
   ]
     .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "Not measured yet"))
     .join("");
   const valueGrid = [
-    ["EmotionalValue", latestValue(forecast.series?.value ?? {}, "EmotionalValue")],
-    ["FunctionalValue", latestValue(forecast.series?.value ?? {}, "FunctionalValue")],
-    ["EconomicValue", latestValue(forecast.series?.value ?? {}, "EconomicValue")],
-    ["BrandValue", latestValue(forecast.series?.value ?? {}, "BrandValue")],
-    ["LifetimeValue", latestValue(forecast.series?.value ?? {}, "LifetimeValue")]
+    ["EmotionalValue", latestValue(series?.value ?? {}, "EmotionalValue")],
+    ["FunctionalValue", latestValue(series?.value ?? {}, "FunctionalValue")],
+    ["EconomicValue", latestValue(series?.value ?? {}, "EconomicValue")],
+    ["BrandValue", latestValue(series?.value ?? {}, "BrandValue")],
+    ["LifetimeValue", latestValue(series?.value ?? {}, "LifetimeValue")]
   ]
     .map(([label, value]) => cardRow(keyWords(label), typeof value === "number" ? value.toFixed(1) : "Not measured yet"))
     .join("");
@@ -75,7 +78,7 @@ export async function renderCompassPage(params) {
         ${cardRow("Questions without enough evidence", unknownCount)}
         ${cardRow("Next update", scheduler?.nextRefreshTs ? stamp(scheduler.nextRefreshTs) : "Not measured yet")}
       </div>
-      ${insufficient ? `<p class="muted"><strong>Not enough records yet.</strong> The forecast numbers are for information only.</p>` : ""}
+      ${insufficient ? `<p class="muted"><strong>Not enough records yet.</strong> Record more runs to see a forecast.</p>` : ""}
     `)}
     ${params.card("Scores by area", `<div class="grid">${dimensionGrid}</div>`)}
     ${params.card("Where the plan could fail", `<div class="grid">${riskGrid}</div>`)}

@@ -1,3 +1,4 @@
+import { actionErrors } from "../actionErrors.js";
 import { stillHere } from "../self/reads.js";
 import { apiPost } from "../api.js";
 import { html } from "../look/html.js";
@@ -51,6 +52,7 @@ export function failure(error) {
   }
   if (/not registered/.test(error.message)) return "AMC does not control this agent yet.";
   if (/agent mode/.test(error.message)) return "An owner must change agent mode at the terminal.";
+  if (Object.hasOwn(actionErrors, error.code)) return actionErrors[error.code];
   if (error.code === "FREEZE_REASON_REQUIRED") return "Give a short reason without private information.";
   if (!error.status) return "AMC did not answer. Check the result before trying again.";
   return "Something went wrong in AMC. Check the result before trying again.";

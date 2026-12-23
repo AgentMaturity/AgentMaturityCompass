@@ -57,6 +57,7 @@ const prohibitedPublicCapabilityClaims = [
 ];
 
 const allowedQuickscoreOptional = new Set([
+  "src/console/assets/home/view.js", // Optional Pro example for POST /api/v1/score/quickscore.
   "README.md",
   "docs/GETTING_STARTED.md",
   "docs/QUICKSTART.md",

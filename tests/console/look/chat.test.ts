@@ -53,7 +53,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
       const [bar, line] = [await page.locator(".c-bar").boundingBox(), await page.getByText("Kept on this computer.").boundingBox()];
       expect(line!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
       await page.getByRole("button", { name: "Keep my work" }).click();
-      expect(await page.getByRole("dialog").innerText()).toContain("Type amc account in the terminal.");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Type this in the terminal. AMC then opens a page for your name and a password.", { exact: true }).waitFor();
+      expect(await dialog.locator("code").innerText()).toBe("amc account");
       expect(trouble).toEqual([]);
     }, { role: "FIRST" }).then(() => firstDay(browser, {}, async ({ page }) => {
       expect(await page.getByRole("button", { name: "Keep my work" }).count()).toBe(0);

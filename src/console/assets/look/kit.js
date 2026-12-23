@@ -63,8 +63,8 @@ export function face(name, size = 40) {
   return html`<span class="face" style="--h:${tint};--sz:${size}px" aria-hidden="true">${letters || ico("person", size * 0.56)}</span>`;
 }
 
-/** A command that does the same in the terminal. It shows only with the detail "Pro". */
+/** Use a null label when the command itself is the next step, including in Simple. */
 export function cmd(command, label) {
-  return html`<div class="cmd pro"><code>${command}</code><span class="tiny">${label}</span><button type="button" class="icon-btn"
+  return html`<div class="${label === null ? "cmd" : "cmd pro"}"><code>${command}</code>${label !== null && html`<span class="tiny">${label}</span>`}<button type="button" class="icon-btn"
     data-act="amc-copy" data-val="${command}" aria-label="Copy the command">${ico("copy", 18)}</button></div>`;
 }

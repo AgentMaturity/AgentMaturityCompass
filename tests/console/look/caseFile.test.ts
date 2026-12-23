@@ -170,7 +170,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a case file", { timeo
       return path === "/audit/binder/export" ? { status: 409, body: { code: "BINDER_CHANGED", error: EVIL } } : undefined;
     });
     return open(data, "?agent=claims", async ({ page }) => {
-      await page.getByLabel("For", { exact: true }).selectOption("authority");
+      await page.getByRole("combobox", { name: "For", exact: true }).selectOption("authority");
       await page.getByLabel("Reader’s name").fill("North");
       await page.getByLabel("Which days").selectOption("custom");
       await page.getByLabel("From", { exact: true }).fill("2025-03-09");

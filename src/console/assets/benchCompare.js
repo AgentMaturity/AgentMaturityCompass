@@ -34,8 +34,8 @@ function render(root, latest) {
           <option value="node">team</option>
           <option value="agent">agent</option>
         </select>
-        <input id="benchScopeId" aria-label="Workspace, team or agent ID" placeholder="Workspace, team or agent ID" />
-        <input id="benchAgainst" aria-label="Results to compare with" placeholder="imported or registry:<id>" value="imported" />
+        <label>Workspace, team or agent ID<input id="benchScopeId" placeholder="Workspace, team or agent ID" /></label>
+        <label>Results to compare with<input id="benchAgainst" placeholder="imported or registry:<id>" value="imported" /></label>
         <button class="btn go" id="benchCompareRun" data-roles="OWNER,OPERATOR">Compare results</button>
       </div>
       <pre id="benchCompareOut" class="scroll muted"></pre>

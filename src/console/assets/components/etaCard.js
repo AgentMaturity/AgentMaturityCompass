@@ -1,3 +1,5 @@
+import { plainCode } from "../plainError.js";
+
 function f(num) {
   return Number.isFinite(num) ? num.toFixed(2) + " days" : "Not measured yet";
 }
@@ -16,8 +18,10 @@ export function renderEtaCard(container, eta) {
     return;
   }
   if (!eta || eta.status !== "OK") {
-    const reasons = Array.isArray(eta?.reasons) ? eta.reasons : ["AMC needs more completed runs to estimate a date."];
-    container.innerHTML = `<p class="muted">No estimate yet. ${htmlEscape(reasons.join(". "))}</p>`;
+    const history = "AMC needs more completed runs to estimate a date.";
+    const reasons = Array.isArray(eta?.reasons) ? eta.reasons.map(reason =>
+      reason === "insufficient completion history" ? history : plainCode(reason)) : [];
+    container.innerHTML = `<p class="muted">Not known yet. ${htmlEscape(reasons.join(". ") || history)}</p>`;
     return;
   }
   container.innerHTML = `

@@ -1,3 +1,4 @@
+import { actionErrors } from "../actionErrors.js";
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
 import { issue } from "../self/reads.js";
 import { html } from "../look/html.js";
@@ -22,6 +23,7 @@ export function problem(e) {
   if (e?.status === 401) return "You are signed out. Sign in again.";
   if (e?.status === 429) return "AMC is busy. Try again in a moment.";
   if (e?.status === 403 && /origin|host|address/i.test(e.message)) return "Open AMC under its own address.";
+  if (Object.hasOwn(actionErrors, e?.code)) return actionErrors[e.code];
   if (!e?.status || e.status >= 500) return "AMC did not answer clearly. Nobody knows yet if this counts. Look again.";
   return ({
     KILL_REASON_REQUIRED: "Give a short reason without private information.",

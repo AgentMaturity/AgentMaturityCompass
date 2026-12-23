@@ -131,7 +131,7 @@ describe("code words shown as values read as words, with the code kept on the ti
     const { renderEtaCard } = await import("../../src/console/assets/components/etaCard.js");
     const eta = { innerHTML: "" };
     renderEtaCard(eta, { status: "UNKNOWN", reasons: ["insufficient completion history"] });
-    expect(eta.innerHTML).toContain("<strong>ETA:</strong> Not known (insufficient completion history)");
+    expect(eta.innerHTML).toContain("Not known yet. AMC needs more completed runs to estimate a date.");
     const { renderValueTile } = await import("../../src/console/assets/components/valueTile.js");
     expect(renderValueTile({ label: "Functional", status: "UNKNOWN" })).toContain('<div class="tile-value">No number yet</div>');
     const operator = readFileSync("src/console/assets/operator.js", "utf8");
