@@ -11,10 +11,12 @@ export function selected(s) {
   const stop = !!(owner(s.me) && !s.writing && registered && !a.watched && !s.offline && s.inventory && typeof s.freeze?.active === "boolean" && Array.isArray(s.kill?.kills) &&
     !workspaceStop(s.kill) && !s.kill.kills?.some(k => k.scope.kind === "agent" && k.scope.id === s.id));
   const ids = manualIds(s.freeze);
-  const partial = s.freeze?.incidentIds?.includes("integrity");
+  const partial = !!s.freeze?.integrityProblems?.length || !Array.isArray(s.freeze?.incidentIds) ||
+    s.freeze.incidentIds.some(id => !/^(?:incident_[a-zA-Z0-9_-]+|kill-switch:[a-zA-Z0-9_-]+)$/.test(id) ||
+      id === "kill-switch:unreadable" || id === "kill-switch:unverifiable");
   const name = a.name === s.id ? s.config?.agentName || a.name : a.name;
   const job = answer(s.aspire, "agent") || a.job || s.config?.primaryTasks?.[0] || s.config?.role;
-  const score = !a.watched && (registered || s.id === "default") && !demo(s.me) && !s.host && !s.offline &&
+  const score = !a.watched && (registered || s.id === "default") && !demo(s.me) && !s.me.thisComputer && !s.host && !s.offline &&
     s.me.roles.some(r => ["OPERATOR", "OWNER"].includes(r));
   return { ...a, job, name, registered, unknown, score, stopIds: ids, mayStop: stop && !s.freeze.active && !a.stopped && !partial,
     mayLift: stop && !!ids.length && !partial && s.me.userId !== "bootstrap-admin" };

@@ -83,7 +83,7 @@ function headline(s, d) {
 }
 
 function money(u) {
-  if (!u?.known) return html`<div class="h-cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
+  if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
   const top = Math.max(...u.day.map(b => b.usd ?? 0), 0.01);
   return html`<div class="h-cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
     <span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>
@@ -105,7 +105,7 @@ export function lanes(s, list) {
 
 function today(s) {
   const rows = new Map((s.agents ?? []).map(a => [a.agentId, a]));
-  const list = (s.today?.agents ?? []).map(a => ({ ...a, name: rows.get(a.agentId)?.name, say: rows.get(a.agentId)?.say }));
+  const list = (s.today?.agents ?? []).map(a => ({ ...a, to: agentUrl(a.agentId), name: rows.get(a.agentId)?.name, say: rows.get(a.agentId)?.say }));
   return html`<section class="h-today"><header><h2>Today</h2>${btn("All agents", { to: "./fleet" })}</header>
     ${projects(s).filter(p => p.hold).map(p => html`<a href="${planUrl(p)}">${p.name} is on hold. ${p.holdReason}</a>`)}
     ${[...rows.values()].filter(a => a.alert || a.stopped).map(a => html`<a class="h-more" href="${agentUrl(a.agentId)}">${a.name} · ${a.alert || a.say}</a>`)}
@@ -118,10 +118,13 @@ function today(s) {
       <a href="./evidence">See everything that was recorded</a></div>${money(s.usage)}</div></section>`;
 }
 
-function activation(setup) {
+function activation(setup, id) {
   const a = setup?.activation;
   if (!a) return "";
-  if (a.integrity?.valid === false) return html`<p>AMC could not check the setup records.</p>`;
+  if (a.integrity?.valid === false || !a.progress || !Array.isArray(a.milestones)) return html`<p>AMC could not check the setup records.</p>`;
+  const command = a.nextAction?.command;
+  const allowed = command === `amc connect --agent ${id} --mode supervise` ||
+    command === `amc connect hooks install --provider <claude-code|gemini-cli|pi> --agent ${id} --mode control`;
   return html`<h3>What AMC could check</h3>
     <p>${a.progress.completed} of ${a.progress.total} complete. Ready means the setup is in place. Complete means AMC checked the result.</p>
     ${a.milestones.map(row => {
@@ -130,7 +133,7 @@ function activation(setup) {
         ${row.evidence?.standIn && html`<p>Made-up data. No AI ran.</p>`}
         ${path?.startsWith("/console/evidence?") && btn("View the signed record", { to: "." + path.slice(8) })}</div>`;
     })}
-    ${a.nextAction && html`<p>${a.nextAction.label}</p>${cmd(a.nextAction.command, a.nextAction.label)}`}`;
+    ${a.nextAction && html`<p>${a.nextAction.label}</p>${allowed && cmd(command, a.nextAction.label)}`}`;
 }
 
 function connections(s) {
@@ -144,7 +147,7 @@ function connections(s) {
 }
 
 function apiExamples(s) {
-  if (!s.base || demo(s.me)) return "";
+  if (!s.base || /[\x00-\x20"\\$`]/.test(s.base) || demo(s.me)) return "";
   const header = ' -H "x-amc-admin-token: <admin-token>"';
   return html`<details id="apiExamples"><summary>API quickstart</summary>
     <p>These examples need a local admin token. Keep it private. The quick score is preliminary and cannot replace the signed assessment.</p>
@@ -167,7 +170,7 @@ function more(s, d) {
     ${!demo(s.me) && connections(s)}
     <details id="homeMore"><summary>Workspace setup and score</summary>
       <div id="homeAssessment">${summary(s, 2)}<a href="${agentUrl(s.id)}">Open the agent</a></div>
-      ${activation(s.setup)}
+      ${activation(s.setup, s.id)}
       ${s.setup?.state?.steps?.map(step => html`<p>${step.label || step.id} · ${step.status} ${step.summary}</p>`)}
       ${s.setup === null && html`<p>AMC could not read the setup steps.</p>`}
       ${!s.host && !s.offline && !demo(s.me) && s.me.roles.some(r => ["OWNER", "OPERATOR"].includes(r)) &&
@@ -182,6 +185,8 @@ function more(s, d) {
 export function view(s) {
   const problem = blocked(s, "Home");
   if (problem) return problem;
+  if (s.me.thisComputer) return html`<h1>Home</h1>${ask(true)}
+    ${btn("Open the workspace", { act: "amc-account", val: "Open the workspace" })}`;
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
     ${s.demoNote && html`<p id="roleGateNote">${s.demoNote}</p>`}${notices(s)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${update(s)}</div>`;

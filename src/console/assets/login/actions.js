@@ -8,9 +8,12 @@ function finish() {
   location.replace("./" + (next ?? "home"));
 }
 
-async function nextCheck(api, patch = {}) {
+const sameName = (name, expected) => typeof name === "string" && !!expected &&
+  name.normalize().toLowerCase() === expected.normalize().toLowerCase();
+
+async function nextCheck(api, username, patch = {}) {
   const prompt = await checkOwner();
-  if (!["code", "link", "enroll"].includes(prompt?.step)) return api.draw({ step: "unavailable", prompt: null });
+  if (!sameName(prompt?.username, username) || !["code", "link", "enroll"].includes(prompt?.step)) return api.draw({ step: "unavailable", prompt: null });
   api.draw({ ...patch, prompt, step: prompt.step });
 }
 
@@ -19,20 +22,24 @@ async function signIn(form, api) {
   const password = form.elements.password.value;
   const setupCode = form.elements.setupCode?.value.trim();
   const pairingCode = form.elements.pairingCode?.value.trim();
-  if (api.state.step === "first" && !setupCode) return api.draw({ step: "linkDone" });
   form.elements.password.value = "";
   if (form.elements.pairingCode) form.elements.pairingCode.value = "";
+  if (form.elements.setupCode) form.elements.setupCode.value = "";
+  if (api.state.step === "first" && !setupCode) return api.draw({ step: "linkDone" });
   let created = false;
   const onCreated = () => {
     created = true;
-    form.elements.setupCode.value = "";
   };
   try {
     const response = await login({ username, password, setupCode, pairingCode, onCreated });
-    if (response?.check) return await nextCheck(api);
-    if (!response?.userId || response.thisComputer) return api.draw({ step: "unavailable" });
+    if (response?.check) return await nextCheck(api, username);
+    if (!response?.userId || response.thisComputer || !sameName(response.username, username)) return api.draw({ step: "unavailable" });
   } catch (error) {
+    if (error.code === "ACCOUNT_CHANGED") return api.draw({ step: "unavailable" });
     if (created) return api.draw({ step: "created" });
+    if (setupCode && (!error.status || error.status >= 500 || error.code === "INVALID_RESPONSE"))
+      return api.draw({ step: "uncertain" });
+    if (api.state.owner && error.status !== 403) return api.draw({ step: "retrySetup" });
     throw error;
   }
   finish();
@@ -44,10 +51,11 @@ async function confirm(form, api) {
   form.elements.ownerCode.value = "";
   const response = await checkOwner(step === "link" ? { ownerSetup: value } :
     step === "recovery" ? { recoveryCode: value } : { oneTimeCode: value });
-  if (response?.check) return nextCheck(api, { replacing: step === "recovery" });
-  if (!response?.ok) return api.draw({ step: "unavailable" });
+  if (response?.check) return nextCheck(api, prompt.username, { replacing: step === "recovery" });
+  if (response?.ok !== true) return api.draw({ step: "unavailable", prompt: null });
   const me = await whoami();
-  if (!me?.userId || me.thisComputer || me.username !== prompt.username) return api.draw({ step: "unavailable" });
+  if (!me?.userId || me.thisComputer || me.username !== prompt.username ||
+      (response.user && response.user.userId !== me.userId)) return api.draw({ step: "unavailable", prompt: null });
   if (step === "enroll") {
     return api.draw({ step: "backup", me, prompt: { username: me.username }, codes: prompt.recoveryCodes });
   }

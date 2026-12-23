@@ -17,8 +17,13 @@ export function accountName(me) {
 }
 
 /** @returns {string} */
+export function commandName(username) {
+  return typeof username === "string" && /^[\p{L}\p{N}._@][\p{L}\p{N}._@-]*$/u.test(username) ? username : "<username>";
+}
+
+/** @returns {string} */
 export function setupCommand(username, host) {
-  const name = typeof username === "string" && /^[\p{L}\p{N}._@][\p{L}\p{N}._@-]*$/u.test(username) ? username : "<username>";
+  const name = commandName(username);
   return host ? "amc host user protect --dir <host-folder> --username " + name : "amc user protect " + name;
 }
 

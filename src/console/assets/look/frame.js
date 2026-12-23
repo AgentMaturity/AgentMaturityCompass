@@ -41,22 +41,38 @@ import { PLACES, workspaceName } from "./places.js";
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
   document.title = `${title} · AMC`;
   const frame = drawFrame(place);
+  const protectedPage = ["profile", "users", "house-rules", "settings", "toolbox", "home", "fleet", "agent"].includes(page);
   let watching = false;
   let state = Object.freeze({});
   let me = null;
   let leave;
   const api = {
     get state() { return state; },
-    get me() { return me; },
+    get me() { return state.signedOut ? null : me; },
     set(patch) { state = Object.freeze({ ...state, ...patch }); },
     draw(patch) {
+      if (protectedPage && (state.signedOut || patch?.signedOut)) return endVisit();
       api.set(patch);
       leave?.();
       redraw(frame.page, render(state));
       leave = mount?.(frame.main, api);
     },
-    show, ask, shut, toast, say, copy
+    show: (...args) => { if (!state.signedOut) show(...args); },
+    ask: (...args) => { if (!state.signedOut) ask(...args); }, shut, toast, say, copy
   };
+  function endVisit() {
+    if (state.signedOut) return;
+    leave?.();
+    state = Object.freeze({ signedOut: true });
+    shut();
+    frame.showPerson(null);
+    document.getElementById("ownerNotices")?.remove();
+    fill(frame.page, html`<h1 class="sr">${title}</h1>`);
+    showShellNotice("signedOut");
+  }
+  if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
+  const accountPage = headline => fill(frame.page, html`${headline}<section class="trouble pane"><p>This page needs an account.</p>
+    ${btn("Open " + title, { act: "amc-account", val: "Open " + title, go: true })}</section>`);
   const begin = async () => {
     const headline = html`<h1 class="sr">${title}</h1>`;
     fill(frame.page, html`${headline}<p class="wait-note">One moment.</p>`);
@@ -67,14 +83,16 @@ export async function start({ page, title, place = page, load = async () => ({})
         startStopBand(frame.main, apiGet, withBase);
         watching = true;
       }
+      if (me?.thisComputer && ["profile", "users", "house-rules", "settings", "fleet", "agent"].includes(page)) {
+        return accountPage(headline);
+      }
       if (me) return api.draw(await load(api));
       fill(frame.page, headline);
       showShellNotice("signedOut");
     } catch (error) {
       report(error);
       if (accountNeeded(error)) {
-        fill(frame.page, html`${headline}<section class="trouble pane"><p>This page needs an account.</p>
-          ${btn("Open " + title, { act: "amc-account", val: "Open " + title, go: true })}</section>`);
+        accountPage(headline);
         return;
       }
       fill(frame.page, signedOut(error) ? headline : html`${headline}${trouble(error)}`);

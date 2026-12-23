@@ -60,14 +60,41 @@ async function checkAssessment(value, s) {
   return { ...value, layers, integrity: report.integrityIndex, boundary: report.evidenceReadiness.claimBoundary };
 }
 
+function usable(key, value, s) {
+  if (!value || typeof value !== "object") return false;
+  const rows = list => Array.isArray(list) && list.every(item => item && typeof item === "object");
+  const freeze = f => typeof f?.active === "boolean" && Array.isArray(f.incidentIds) &&
+    f.incidentIds.every(id => typeof id === "string") && f.active === !!f.incidentIds.length;
+  if (key === "freeze") return value.agentId === s.id && freeze(value) && rows(value.incidents) && Array.isArray(value.integrityProblems);
+  if (key === "kill") return typeof value.active === "boolean" && Number.isInteger(value.unverifiable) &&
+    rows(value.kills) && value.kills.every(k => k.scope?.kind) && (value.active || !value.kills.length);
+  if (key === "inventory") return [value.agents, value.unregistered].every(list => rows(list) && list.every(a =>
+    typeof a.agentId === "string" && (a.hooks === undefined || rows(a.hooks)) &&
+    (a.freeze == null || (freeze(a.freeze) && (a.freeze.incidents === undefined || rows(a.freeze.incidents))))));
+  if (key === "waiting") return rows(value.items) && value.items.every(item =>
+    ["call", "step", "gate", "memory", "evidence", "other"].includes(item.kind) &&
+    ["decide", "only_no", "decided", "no_role", "terminal", "blocked", "unknown"].includes(item.you));
+  if (key === "inbox") return rows(value.items) && value.items.every(item => !item.blockers || rows(item.blockers));
+  if (key === "tasks" || key === "runtime") return rows(value.tasks);
+  if (key === "reports") return rows(value.incidents);
+  if (key === "setup") return (!value.state?.steps || rows(value.state.steps)) && (!value.activation ||
+    (rows(value.activation.milestones) && value.activation.milestones.every(row => typeof row.status === "string" &&
+      (row.evidence?.studioPath == null || typeof row.evidence.studioPath === "string"))));
+  if (key === "projects") return rows(value.projects);
+  if (key === "today") return rows(value.agents) && rows(value.last) && value.agents.every(a => rows(a.spans));
+  if (key === "usage" && value.known) return [value.day, value.company, value.model, value.agent].every(rows) && value.window;
+  if (key === "config") return value.id === s.id;
+  return true;
+}
+
 export async function read(key, s) {
   const url = path(key, s);
   if (!url) return {};
   try {
-    const body = await apiGet(url);
-    let value = url.startsWith("/api/") ? body?.data : body;
+    const body = await apiGet(url, { signal: AbortSignal.timeout(30000) });
+    let value = url.startsWith("/api/") ? body?.ok === true && body.data : body;
     if (key === "waiting" && value?.person && value.person.username !== s.me.username) return { signedOut: true };
-    if (!value) return { [key]: null, [key + "Error"]: "INVALID" };
+    if (!usable(key, value, s)) return { [key]: null, [key + "Error"]: "INVALID" };
     if (key === "assessment") {
       if (value.agentId !== s.id) return { assessment: null };
       value = await checkAssessment(value, s);
@@ -76,7 +103,7 @@ export async function read(key, s) {
   } catch (error) {
     if (error.status === 401) return { signedOut: true };
     if (error.status === 429 && s[key]) return { busy: true };
-    if (!error.status) return { offline: true };
+    if (!error.status) return { offline: true, [key + "Error"]: "UNAVAILABLE" };
     return { [key]: null, [key + "Error"]: error.code && error.code !== "HTTP_ERROR" ? error.code : error.status };
   }
 }
@@ -127,7 +154,10 @@ export async function refresh(api, keys) {
       if (document.querySelector("dialog[open]")) api.shut();
       return draw(api, patch);
     }
-    if (patch.offline) return draw(api, { ...patch, pendingDraw: false });
+    if (patch.offline) {
+      draw(api, { ...patch, pendingDraw: false });
+      return;
+    }
     if (!Object.keys(patch).length) continue;
     if (patch.busy) busy = true;
     if (key === "waiting") patch.offset = (Date.parse(patch.waiting?.evaluatedAt) || Date.now()) - Date.now();

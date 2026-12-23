@@ -9,6 +9,7 @@ import { workLink } from "../home/routes.js";
 import { lanes } from "../home/view.js";
 import { plainCode } from "../plainError.js";
 import { answer, nextStep, runButton, scoreUrl, selected } from "./facts.js";
+import { coverageFor } from "./scoreFacts.js";
 
 export function scoreControl(s, a, go = false) {
   const reason = runButton(s, a);
@@ -103,7 +104,7 @@ export function view(s) {
   const a = selected(s);
   if (a.unknown) return html`<h1>${s.projects ? "AMC does not know an agent with this name." : "AMC could not find this agent."}</h1>
     ${notices(s)}${btn("All agents", { to: "./fleet", go: true })}`;
-  const coverage = s.assessment?.latest?.coverage;
+  const coverage = coverageFor(s.assessment);
   return html`<div class="a-over ${s.offline ? "stale" : ""}" id="app">${notices(s)}${agentHead("agent", s, a)}
     ${overview(a, s)}<section class="agent-card a-known"><h2>Its score</h2>${summary(s)}
     ${coverage && html`<p>AMC has a record for ${coverage.matched} of ${coverage.total} questions.</p>`}

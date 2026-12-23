@@ -50,8 +50,8 @@ export function view(s) {
   if (pending) return pending;
   return html`${lead("Dark or light.", "Press the side you like.")}${preview(s)}${controls(s)}
     ${s.message && html`<p data-result>${s.message}</p>`}
-    ${s.result?.length && html`<div class="pro block"><h2>What AMC checked</h2>
-      ${table(["Result", "Check", "What to do"], s.result.map(row => [row.status, row.message, row.fixHint]))}</div>`}
+    ${s.result?.length > 0 && html`<div class="pro block"><h2>What AMC checked</h2>
+      ${table(["Result", "Check", "What to do"], s.result.map(row => [row?.status, row?.message, row?.fixHint]))}</div>`}
     <section class="block"><h2>Workspace settings</h2><div class="actions">
     ${[["users","People and roles"],["trust","Trust"],["integrations","Connections"],["ops","Maintenance"],
       ["budgets","Budgets"],["leases","Leases"]].map(([path, label]) => btn(label, { to: `./${path}` }))}</div></section>
@@ -81,7 +81,7 @@ export const acts = {
   },
   async doctor(_, button, api) {
     api.say("Checking this AMC…");
-    const result = await readApi("/api/v1/config/doctor").then(v => v?.checks, () => null);
+    const result = await readApi("/api/v1/config/doctor").then(v => Array.isArray(v?.checks) ? v.checks : null, () => null);
     api.draw({ result, message: checks(result) });
   },
   async measure(_, button, api) {

@@ -3,8 +3,24 @@ import { readApi } from "../hpKit.js";
 import { clock } from "./facts.js";
 
 export const policy = () => readApi("/api/v1/policy/controls").catch(() => null);
-export const workspace = () => apiNativeRequest("/api/v1/a4/options").then(v => v.workspace,
-  error => ({ unavailable: error.status === 404, denied: error.status !== 404 }));
+export const workspace = () => apiNativeRequest("/api/v1/a4/options").then(
+  v => typeof v?.workspace?.readOnly === "boolean" ? v.workspace : { denied: true },
+  error => error.code === "A4_PREVIEW_DISABLED" ? { unavailable: true } : { denied: true });
+
+function sameSession(me, original) {
+  return !!me?.userId && me.userId === original?.userId && me.issuedTs === original.issuedTs &&
+    Array.isArray(me.roles) && String(me.roles) === String(original.roles);
+}
+
+export async function stillHere(api) {
+  const me = await apiGet("/auth/me");
+  if (api.state.signedOut) return false;
+  if (sameSession(me, api.me)) return true;
+  api.shut();
+  api.draw({ signedOut: true, readOnly: true });
+  api.toast("The account changed. Open this page again.", { stay: true });
+  return false;
+}
 
 export function issue(error) {
   const { status, code, message } = error;
@@ -40,7 +56,7 @@ export function onReturn(api, refresh) {
       api.toast(stale(api.state.at), { stay: true });
       return api.draw({ readOnly: true, problem: "Open the page again before making changes." });
     }
-    if (!me || me.userId !== api.me.userId || me.issuedTs !== api.me.issuedTs || String(me.roles) !== String(api.me.roles)) {
+    if (!sameSession(me, api.me)) {
       api.draw({ signedOut: true });
       if (me) api.toast("The account changed. Open this page again.", { stay: true });
       return;

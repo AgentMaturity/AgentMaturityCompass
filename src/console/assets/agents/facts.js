@@ -37,7 +37,7 @@ function state(a, s) {
     if (a.hooks.every(h => h.state !== "installed")) return "Connection changed";
     return a.last;
   }
-  if (a.freeze === null && a.registered) return "AMC cannot tell if this agent is stopped.";
+  if (a.registered && (!a.freeze || a.freeze.incidentIds?.some(id => ["kill-switch:unreadable", "kill-switch:unverifiable"].includes(id)))) return "AMC cannot tell if this agent is stopped.";
   if (a.project?.hold) return "On hold";
   if (a.limit?.ok === false) return "Check its limit";
   if (!a.live && a.next === "Make a new version") return a.next;
@@ -61,7 +61,7 @@ export function describe(s, row, project, inbox, requests = []) {
   const ids = manualIds(freeze);
   const stopped = !watched && !!(workspaceStop(s.kill) || scoped || ids.length || freeze?.incidentIds?.includes("integrity"));
   const pending = requests.find(q => q.you === "decide" && !q.stopped) ?? requests[0];
-  const price = s.usage?.known && s.usage.agent.find(b => b.key === agentId);
+  const price = s.usage?.known && s.usage.agent?.find(b => b.key === agentId);
   const last = records(s.inventory?.lastSeenKnown ? row?.lastSeenTs : undefined, s.now);
   const alert = row?.limit?.ok === false ? "Check its limit." :
     s.inventory?.lastSeenKnown && row?.quietKnown && row.quiet?.overdueSinceTs != null
@@ -71,7 +71,7 @@ export function describe(s, row, project, inbox, requests = []) {
     job: row?.primaryTask || row?.primaryTasks?.[0] || row?.role || row?.domain || "",
     field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? "At work",
     done: progress(project, inbox), next: nextStep(project, inbox), pending: pending && request(pending),
-    price: s.usage?.known && !price ? "No calls counted" : cost(price) };
+    price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }
 

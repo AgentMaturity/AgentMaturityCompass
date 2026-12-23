@@ -9,7 +9,7 @@ export function backup(report) {
 }
 
 export function checks(rows) {
-  if (!Array.isArray(rows) || !rows.length) return "The check did not finish.";
+  if (!Array.isArray(rows) || !rows.length || rows.some(row => !["PASS", "INFO", "FAIL", "WARN"].includes(row?.status))) return "The check did not finish.";
   const n = rows.filter(check => ["FAIL", "WARN"].includes(check.status)).length;
   if (!n) return `${rows.length} check${rows.length === 1 ? "" : "s"} finished. None need a look.`;
   if (rows.length === 1) return "One check needs a look.";

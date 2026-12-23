@@ -38,7 +38,7 @@ export function summary(s, digits = 1) {
     ${level === null ? html`<p>${text}</p>` : html`<p><strong class="dial-value">${level.toFixed(digits)}</strong> / 5</p>`}
     ${a?.sealFailed && html`<p>This run’s record does not pass its seal check.</p>`}
     ${a?.state === "untrusted" && html`<p>No confirmed maturity level</p>`}
-    ${row && html`<p>${a.confirmed === false && row.level !== null ? "No confirmed maturity level" : row.label}</p>`}
+    ${row && html`<p>${a.confirmed === false ? "No confirmed maturity level" : row.label}</p>`}
     ${level !== null && s.page === "agent" && html`<details id="scoreDetail"><summary>About this score</summary>
       <p>Overall · ${level.toFixed(3)}</p>
       ${Number.isFinite(a.integrity) && html`<p>Integrity out of 1 · ${a.integrity.toFixed(3)}</p>`}

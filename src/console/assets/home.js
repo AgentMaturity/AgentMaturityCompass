@@ -10,10 +10,10 @@ import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
 let finder;
-const more = ["inbox", "tasks", "setup", "assessment", "today", "reports", "usage", "runtime"];
+const more = ["options", "projects", "inventory", "inbox", "tasks", "setup", "assessment", "today", "reports", "usage", "runtime"];
 void start({
   page: "home", title: "Home",
-  load: api => load(api, "home", demo(api.me) ? ["kill"] : ["kill", "waiting", "options", "projects", "inventory"]),
+  load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s), demoNote: demo(s.me) && roleGateNoteText(s.me) }),
   acts,
   mount(main, api) {

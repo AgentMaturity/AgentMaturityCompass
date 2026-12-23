@@ -1,5 +1,6 @@
 import { apiPost } from "../api.js";
-import { read, refresh } from "../home/read.js";
+import { stillHere } from "../self/reads.js";
+import { refresh } from "../home/read.js";
 import { failure } from "./actions.js";
 import { selected } from "./facts.js";
 
@@ -15,6 +16,7 @@ async function runScore(_, __, api) {
   api.draw({ writing: true, ticket: null, message: "Running the full score. This can take two minutes." });
   let message;
   try {
+    if (!await stillHere(api)) return;
     message = result(await apiPost(`/agents/${encodeURIComponent(s.id)}/full-score`, {}));
   } catch (error) {
     if (error.status === 401) return api.draw({ signedOut: true, writing: false });

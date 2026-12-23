@@ -30,7 +30,9 @@ async function exchange(code) {
 function begin(browser) {
   const here = browser?.location;
   const fragment = here?.hash;
-  if (!/^#(?:start|owner)=/.test(fragment)) return null;
+  if (!fragment || !fragment.includes("=")) return null;
+  const fields = new URLSearchParams(fragment.slice(1));
+  if (!fields.has("start") && !fields.has("owner")) return null;
   const { history } = browser;
   history.replaceState(history.state, "", here.pathname + here.search);
   const match = /^#(start|owner)=([\w-]{32})$/.exec(fragment);

@@ -259,6 +259,7 @@ async function requestOnce(path, options) {
       && path !== "/auth/login" && path !== "/auth/owner-check") {
     const limited = state.me.thisComputer;
     state.me = null;
+    globalThis.window?.dispatchEvent?.(new Event("amc-session-ended"));
     showShellNotice(limited ? "linkDone" : "signedOut");
     if (typeof document !== "undefined") {
       if (document.body) document.body.dataset.session = "none";
@@ -354,7 +355,10 @@ export async function login(params) {
     }
   });
   if (response.status === 202 && response.data.check) return { check: true };
-  return whoami();
+  const me = await whoami();
+  if (response.data?.ok !== true || !me?.userId || response.data.user?.userId !== me.userId)
+    throw new ConsoleApiError("AMC could not confirm the account.", response.status, "ACCOUNT_CHANGED");
+  return me;
 }
 
 export async function logout() {

@@ -1,3 +1,5 @@
+import { setupCommand } from "./login/facts.js";
+
 function screen(root, step, title, lead) {
   root.innerHTML = `<section class="card auth-card owner-check" aria-labelledby="ownerTitle">
     <header><img src="./assets/icons/compass.svg" alt="" width="32" height="32">
@@ -82,9 +84,7 @@ export function showOwnerCheck(root, prompt, done, io, recovery = false) {
     fields.querySelector("#ownerManualKey").textContent = prompt.manualKey.match(/.{4}/g).join(" ");
   }
   if (link) {
-    const name = /^[\p{L}\p{N}._-]+$/u.test(prompt.username) ? prompt.username : "<username>";
-    fields.querySelector("#ownerLinkCommand").textContent = sharedHost() ?
-      "amc host user protect --dir <host-folder> --username " + name : "amc user protect " + name;
+    fields.querySelector("#ownerLinkCommand").textContent = setupCommand(prompt.username, sharedHost());
   }
   const input = fields.querySelector("#ownerCode"), button = fields.querySelector("#ownerContinue");
   const alert = fields.querySelector("#ownerError");

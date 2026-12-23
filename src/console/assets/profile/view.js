@@ -1,3 +1,4 @@
+import { commandName } from "../login/facts.js";
 import { html } from "../look/html.js";
 import { ico, word } from "../look/icons.js";
 import { btn, cmd, initials } from "../look/kit.js";
@@ -26,7 +27,7 @@ function ways(isOwner) {
 const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === null ? "AMC cannot read your AIs now."
   : ais.length ? ais.map(name => html`<span class="y-plate">${name}</span>`) : "AMC found no saved AI key or signed-in ChatGPT plan.";
 
-const password = name => `amc user password ${/^[a-z0-9_.-]+$/i.test(name) ? name : "<name>"}`;
+const password = name => `amc user password ${commandName(name)}`;
 
 export function view(state) {
   const pending = waiting(state, "Your profile");

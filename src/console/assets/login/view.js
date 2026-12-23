@@ -126,6 +126,8 @@ export function view(data) {
     case "code": case "recovery": case "link":
       return lock(step === "link" ? "Link your authenticator" : step === "code" ? "Six numbers" : "One spare code",
         second(data), prompt.username, 16);
+    case "uncertain": return lock("AMC could not confirm account creation.", html`<p>Sign in to check whether your account was created. If you still need an account, run amc account again.</p>${btn("Sign in", { go: true, to: "./login" })}`);
+    case "retrySetup": return lock("AMC did not accept the setup.", html`<p>Check the name and use a password of at least 12 characters. Run amc account again for a new link.</p>${retry}`);
     case "created": return lock("Your account was created.", html`<p>Sign in to finish linking your phone. If you need a new setup code, type amc account in the terminal.</p>${btn("Sign in", { go: true, to: "./login" })}`);
     case "creating": return lock("Creating your account", html`<p>Finish setup in the window where you entered your code. Then reload this page.</p>${retry}`);
     case "desktop-restart": return lock("Your setup code expired", html`<p>Close and reopen AMC to get a new code.</p>${retry}`);

@@ -10,13 +10,14 @@ const preview = { id: "support", diff: { files: [{ changed: true, path: "tools.y
 function workspace() {
   const state = { config: budget(500), open: "asks", message: "", readOnly: false, preview, undo: null };
   const update = (patch: object) => Object.assign(state, patch);
-  const api = { state, set: update, draw: update, shut: vi.fn(), me: { userId: "one", roles: ["OWNER"] } };
+  const api = { state, set: update, draw: update, shut: vi.fn(), me: { issuedTs: 1, userId: "one", roles: ["OWNER"] } };
   const posts: [string, unknown][] = [];
   const server = { config: budget(500), diff: preview.diff, status: 200 };
   vi.stubGlobal("window", { location: { pathname: "/w/demo/console/house-rules" } });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
     if (init.method === "POST") posts.push([path, body]);
+    if (path === "/w/demo/auth/me") return Response.json(api.me);
     if (path === "/w/demo/budgets?agentId=default") return Response.json({ config: server.config });
     if (path === "/w/demo/budgets/apply") {
       if (server.status !== 200) return Response.json({ error: "Failed" }, { status: server.status });

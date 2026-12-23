@@ -5,8 +5,8 @@ export const number = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", 
 export const clock = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "time unknown";
 export const stamp = ts => Number.isFinite(ts) ? new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "time unknown";
 export const demo = me => me?.userId === "local-demo";
-export const owner = me => isOwner(me) && !demo(me);
-export const builder = s => !demo(s.me) && !s.offline && canCreate(s.me, s.options) && Array.isArray(s.projects?.projects);
+export const owner = me => isOwner(me) && !demo(me) && !me.thisComputer;
+export const builder = s => !demo(s.me) && !s.me.thisComputer && !s.offline && canCreate(s.me, s.options) && Array.isArray(s.projects?.projects);
 export const agentUrl = id => "./agent?agent=" + encodeURIComponent(id);
 export const planUrl = p => `./a4Project?project=${encodeURIComponent(p.projectId)}${p.stage ? "&stage=" + encodeURIComponent(p.stage) : ""}`;
 export const workspaceStop = kill => kill?.unverifiable > 0 || (kill?.active && !kill.kills?.length) || (kill?.active && kill.kills?.find(k => k.scope.kind === "workspace"));
@@ -60,13 +60,14 @@ export function request(q) {
 const sourceNames = { approvals: "requests", projects: "plans", evidence: "requests for evidence", memory: "notes" };
 
 function decisions(s) {
-  const list = (s.waiting?.items ?? []).map(request);
+  const list = Array.isArray(s.waiting?.items) ? s.waiting.items.map(request) : [];
   const person = s.waiting?.person && s.me?.userId !== "bootstrap-admin";
   const expired = q => Number.isFinite(q.expiresTs) && q.expiresTs <= s.now;
   const mine = list.filter(q => person && q.you === "decide" && !q.stopped && !expired(q));
   const notes = list.some(expired) ? ["A deadline has passed. Look again to check what still needs you."] : [];
   const missing = Object.keys(sourceNames).filter(k => !["ok", "not_allowed", "off"].includes(s.waiting?.sources?.[k]));
-  if (!s.waiting) notes.push("AMC could not check what waits for you.");
+  if (s.waiting?.truncated) notes.push("Only part of the request list is shown.");
+  if (!Array.isArray(s.waiting?.items)) notes.push("AMC could not check what waits for you.");
   else for (const k of missing) notes.push(`AMC could not check all the ${sourceNames[k]}.`);
   const unknown = list.filter(q => q.you === "unknown").length;
   const terminal = list.filter(q => q.you === "terminal").length;
@@ -75,7 +76,7 @@ function decisions(s) {
   if (!person && s.waiting) notes.push("Sign in as a person to answer requests.");
   const first = mine[0];
   return { notes, first, list, rest: [...mine.slice(1), ...list.filter(q => !mine.includes(q))],
-    incomplete: !!missing.length, partial: !!missing.length || !!unknown || list.some(expired), person, n: mine.length };
+    incomplete: !!missing.length || !Array.isArray(s.waiting?.items) || !!s.waiting.truncated, partial: !!missing.length || !!unknown || list.some(expired), person, n: mine.length };
 }
 
 export function carry(row) {
@@ -86,11 +87,15 @@ export function day(s) {
   const d = decisions(s);
   const result = (kind, title, extra = {}) => ({ ...d, kind, title, ...extra });
   if (workspaceStop(s.kill)) return result("stop", "Find out what went wrong.");
+  if (s.offline || s.busy) return result("partial", "Check what’s waiting.");
   if (d.n) return result("busy", (d.incomplete ? "At least " + d.n : number(d.n)) + (d.n === 1 ? " thing needs you." : " things need you."));
   const step = owner(s.me) && s.inbox?.items?.find(row => carry(row) && projects(s).some(p => p.projectId === row.projectId));
   if (step) return result("step", "One step is ready for you.", { step });
   if (demo(s.me)) return result("first", s.me.a4Preview ? "Try the example." : "Your workspace");
-  if (d.incomplete || !s.kill) return result("partial", "Check what’s waiting.");
+  if (d.incomplete || typeof s.kill?.active !== "boolean" || !Array.isArray(s.kill.kills) ||
+      !Array.isArray(s.projects?.projects) || !Array.isArray(s.inventory?.agents) ||
+      !Array.isArray(s.inventory.unregistered) || s.inbox === null ||
+      (s.page === "home" && !Array.isArray(s.inbox?.items))) return result("partial", "Check what’s waiting.");
   if (!d.person) return result("partial", d.list.length === 1 ? "1 request is open." : `${d.list.length} requests are open.`);
   if (d.partial) return result("partial", "Check what’s waiting.");
   if (!d.list.length && !s.kill.active && s.inventory?.lastSeenKnown && s.projects?.projects?.length === 0 &&

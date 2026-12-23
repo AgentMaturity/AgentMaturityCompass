@@ -1,3 +1,4 @@
+import { stillHere } from "../self/reads.js";
 import { apiPost } from "../api.js";
 import { refresh } from "./read.js";
 
@@ -9,6 +10,7 @@ export const acts = {
     api.set({ writing: true, ticket: null });
     button.disabled = true;
     try {
+      if (!await stillHere(api)) return;
       await apiPost("/onboarding/run", {});
       api.toast("Baseline finished.");
     } finally {

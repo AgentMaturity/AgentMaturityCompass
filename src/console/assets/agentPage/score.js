@@ -36,7 +36,7 @@ function stairs(score) {
 
 function area({ layerName, total, seen, reported }) {
   return html`<li><strong>${layerName}</strong><span class="s-ticks" aria-hidden="true">
-    ${Array.from({ length: total }, (_, i) => html`<i class="${i < seen ? "seen" : i < seen + reported ? "said" : ""}"></i>`)}
+    ${total <= 500 && Array.from({ length: total }, (_, i) => html`<i class="${i < seen ? "seen" : i < seen + reported ? "said" : ""}"></i>`)}
     </span><span class="small soft">${seen} recorded, ${reported} reported, ${total - seen - reported} open</span></li>`;
 }
 
@@ -59,7 +59,7 @@ function knowledge(d, s) {
 function history({ comparison: c, level }) {
   if (!c) return "";
   return html`<section><h2>Since the previous score</h2><p>${compareText(c, level)}</p>
-    ${c.kind === "comparable" && level !== null && c.areas?.map(a =>
+    ${c.kind === "comparable" && level !== null && c.areas?.filter(a => Number.isFinite(a?.previous) && Number.isFinite(a.current)).map(a =>
       html`<p>${a.name} · ${a.previous.toFixed(2)} → ${a.current.toFixed(2)}</p>`)}
     ${c.coverageChange && html`<p>${c.previousMatched} questions had records before. ${c.coverageChange.gained} gained records and ${c.coverageChange.lost} lost them.</p>`}</section>`;
 }

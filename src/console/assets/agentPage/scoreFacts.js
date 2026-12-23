@@ -11,10 +11,20 @@ function example() {
     coverage: { areas, matched: 40, total: 50 } };
 }
 
+export function coverageFor(assessment) {
+  const c = assessment?.state === "reported" && assessment.confirmed !== false && assessment.latest?.coverage;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  if (!c || !count(c.matched) || !count(c.total) || !c.total || c.matched > c.total) return;
+  if (c.areas && (!Array.isArray(c.areas) || c.areas.some(a => !count(a?.total) || !count(a.seen) ||
+      !count(a.reported) || a.seen + a.reported > a.total || a.total > c.total))) return;
+  if (c.examples && (!Array.isArray(c.examples) || c.examples.some(q => !q?.id))) return;
+  return c;
+}
+
 export function scoreFacts(s) {
   if (s.example) return example();
   const assessment = s.assessment;
-  const row = assessment?.state === "reported" && assessment.latest;
+  const row = assessment?.state === "reported" && assessment.confirmed !== false && assessment.latest;
   const level = assessment?.confirmed !== false ? reportedLevel(row) : null;
   const titles = { setup: "Not measured yet.", empty: "Not measured yet.", untrusted: "AMC could not check the records behind this score.",
     reported: level === null ? "No level yet." : `${level.toFixed(2)} / 5` };
@@ -27,7 +37,7 @@ export function scoreFacts(s) {
   const reach = bank?.levelReach?.canReach?.L2;
   const limit = Number.isInteger(reach) && reach >= 0 && reach <= bank.questionCount
     ? `In this question set, ${reach} of ${bank.questionCount} questions can reach level 2 or higher.` : "";
-  return { title, level, text, limit, row, coverage: row?.coverage, comparison: assessment?.confirmed !== false && assessment?.comparison };
+  return { title, level, text, limit, row, coverage: coverageFor(assessment), comparison: assessment?.confirmed !== false && assessment?.comparison };
 }
 
 export function compareText(c, level) {
@@ -35,5 +45,6 @@ export function compareText(c, level) {
   if (c.kind === "scope") return "The two scores cover different questions or use different rules.";
   if (c.kind === "unavailable") return "AMC cannot check the earlier score.";
   if (c.kind !== "comparable" || level === null) return "Both scores need a level before AMC can compare them.";
+  if (!Number.isFinite(c.previousLevel)) return "AMC cannot check the earlier score.";
   return `${c.previousLevel.toFixed(2)} → ${level.toFixed(2)}`;
 }

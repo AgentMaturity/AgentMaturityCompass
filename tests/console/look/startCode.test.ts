@@ -68,3 +68,14 @@ test("even a malformed link is removed without transmitting it", async () => {
   expect(location.hash.length).toBe(0);
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+test.each(["#next=chat&start=", "#other&owner=", "#%73tart="])("a mixed or encoded setup fragment is discarded (%s)", async prefix => {
+  const location = page("login", prefix + crypto.randomUUID().replaceAll("-", ""));
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const mod = await import("../../../src/console/assets/startCode.js");
+  expect(location.hash.length).toBe(0);
+  expect(mod.takeOwnerCode().length).toBe(0);
+  expect(await mod.startReady).toBe("linkDone");
+  expect(fetcher).not.toHaveBeenCalled();
+});

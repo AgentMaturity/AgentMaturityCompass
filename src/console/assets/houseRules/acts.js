@@ -4,8 +4,8 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { clock, owner, time } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { issue, policy, workspace } from "../self/reads.js";
-import { change, history, limits, permitted, rules, summarize } from "./facts.js";
+import { issue, policy, stillHere, workspace } from "../self/reads.js";
+import { change, history, limits, permitted, rules, summarize, validDiff } from "./facts.js";
 
 const budgets = () => apiGet("/budgets?agentId=default").then(result => result.config);
 const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIComponent(id)}/diff`, { agentId })
@@ -55,6 +55,7 @@ async function preview(id, _, api) {
   const item = api.state.packs.find(row => row.id === id);
   if (!item) return;
   const diff = await compare(id);
+  if (!validDiff(diff) || diff.packId !== id) return api.toast("AMC cannot compare this set with the files now.");
   api.set({ preview: { id, diff } });
   const changedFiles = diff.files.filter(file => file.changed);
   api.ask(`Use ${item.name}?`, html`${item.description} This replaces limits, tools (including your own), warnings, action and approval rules.
@@ -66,12 +67,13 @@ async function preview(id, _, api) {
 }
 
 const write = action => async (value, _, api) => {
-  if (api.state.busy || api.state.readOnly || !owner(api.me)) return;
+  if (api.state.signedOut || api.state.busy || api.state.readOnly || !owner(api.me)) return;
   api.set({ busy: true });
   try {
-    await action(value, api);
+    if (await stillHere(api)) await action(value, api);
   } catch (error) {
     api.shut();
+    if (api.state.signedOut) return;
     const message = error.status === 400 ? "This number does not work here." :
       action === apply && (!error.status || error.status >= 500) ? "AMC may have changed part of the rules. Check the files before trying again." :
       error.code === "APPROVAL_SETUP_CONFLICT" ? "There are approval rules already." : issue(error);

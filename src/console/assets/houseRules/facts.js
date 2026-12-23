@@ -32,8 +32,14 @@ export function toolsText(tools) {
 export const history = entries => entries.filter(row => row.type === "POLICY_PACK_APPLIED" && row.artifact?.id)
   .sort((a,b) => b.ts - a.ts)[0];
 
+export function validDiff(diff) {
+  return Array.isArray(diff?.files) && diff.files.length > 0 &&
+    diff.files.every(file => typeof file?.path === "string" && typeof file.changed === "boolean") &&
+    (diff.targetDiff === undefined || (Array.isArray(diff.targetDiff) && diff.targetDiff.every(row => Number.isFinite(row?.delta))));
+}
+
 export function summarize(diff) {
-  if (!diff?.files) return "AMC cannot compare this set with the files now.";
+  if (!validDiff(diff)) return "AMC cannot compare this set with the files now.";
   const files = diff.files.filter(file => file.changed).map(file => file.path.split(/[\\/]/).pop());
   if (diff.targetDiff?.some(row => row.delta !== 0)) files.push("target levels");
   return files.length ? `Different now — ${files.join(", ")}.` : "The files checked match this set.";

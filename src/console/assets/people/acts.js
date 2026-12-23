@@ -4,7 +4,7 @@ import { fill, html } from "../look/html.js";
 import { passwordSavedText } from "../ownerNotices.js";
 import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { issue, policy, stale, workspace } from "../self/reads.js";
+import { issue, policy, stale, stillHere, workspace } from "../self/reads.js";
 import { password, signInName } from "./facts.js";
 import { editRoles, instructions, invite, reset, ticket } from "./forms.js";
 
@@ -15,10 +15,18 @@ const tried = new WeakMap();
 export async function refresh(api) {
   const see = api.me.roles.includes("OWNER");
   const [response, settings, report] = await Promise.all([
-    see ? apiGet("/users").catch(() => null) : null, workspace(), policy()
+    see ? apiGet("/users").catch(error => ({ status: error.status })) : null, workspace(), policy()
   ]);
-  if (see && !response && api.state.users) return api.draw({ stale: stale(api.state.at), readOnly: true, problem: "Open this page again before making changes." });
-  api.draw({ loading: false, at: Date.now(), users: response?.users ?? null, count: settings?.start?.people,
+  if (api.state.signedOut) return;
+  if ([401, 403].includes(response?.status)) {
+    api.shut();
+    return api.draw({ users: null, loading: false, readOnly: true, signedOut: response.status === 401,
+      problem: "Your sign-in or role changed. Open this page again." });
+  }
+  const valid = Array.isArray(response?.users) && response.users.every(p => typeof p?.username === "string" &&
+    Array.isArray(p.roles) && ["ACTIVE", "REVOKED"].includes(p.status));
+  if (see && !valid && api.state.users) return api.draw({ stale: stale(api.state.at), readOnly: true, problem: "Open this page again before making changes." });
+  api.draw({ loading: false, at: Date.now(), users: valid ? response.users : null, count: settings?.start?.people,
     disabled: settings?.unavailable, policy: report, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "", stale: "" });
 }
@@ -27,7 +35,9 @@ function explain(error) {
   if (error.code === "A4_USER_DISABLED") return "This name was used before and cannot be used again. Choose another one.";
   if (error.code === "INPUT_INVALID") return "Use 2 to 64 letters, digits, dots, dashes or underscores. Start with a letter or digit.";
   if (/no active OWNER/.test(error.message)) return "This is the last owner. Make another owner first.";
-  if ([400,409].includes(error.status) || /did not accept that code/.test(error.message)) return error.message;
+  if (/did not accept that code/.test(error.message)) return "AMC did not accept that code. Try the next one from your phone.";
+  if (error.status === 400) return "Check the sign-in name, roles and password. Use at least 12 characters for a password.";
+  if (error.status === 409) return "The account changed. Check the list before trying again.";
   return issue(error);
 }
 
@@ -43,6 +53,7 @@ async function create(_, form, api) {
   tried.set(form, { signature, clientRequestId });
   const result = await apiNativeRequest("/api/v1/a4/people", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
     body: { username, workspaceRoles, clientRequestId } });
+  if (api.state.signedOut) return;
   if (!result.firstPassword) {
     await refresh(api);
     return api.toast(again ? "The account is there but its first password did not reach this page. Set a new one on this page."
@@ -99,11 +110,12 @@ async function saveRoles(name, form, api) {
 }
 
 const write = action => async (name, form, api) => {
-  if (!owner(api.me) || api.state.readOnly || api.state.saving) return;
+  if (!owner(api.me) || api.state.signedOut || api.state.readOnly || api.state.saving) return;
   api.set({ saving: true });
   try {
-    await action(name, form, api);
+    if (await stillHere(api) && form?.isConnected !== false) await action(name, form, api);
   } catch (error) {
+    if (error.status === 401) return api.shut();
     if (error.code === "REQUEST_CONFLICT") tried.delete(form);
     api.toast(explain(error), { stay: true });
     if (!error.status || error.status >= 500 || [403,409].includes(error.status)) await refresh(api);

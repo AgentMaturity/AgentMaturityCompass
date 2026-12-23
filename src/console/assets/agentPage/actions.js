@@ -1,3 +1,4 @@
+import { stillHere } from "../self/reads.js";
 import { apiPost } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
@@ -10,6 +11,7 @@ const reasons = ["It did something wrong", "I do not understand what it does", "
 function question(api, lift) {
   const a = selected(api.state);
   if (lift ? !a.mayLift : !a.mayStop) return;
+  api.set({ reviewedStop: JSON.stringify(a.freeze) });
   const title = lift ? `Let ${a.name} work again?` : `Stop ${a.name}?`;
   const words = lift ? "Write down what you found. AMC records your name and reason. This lifts the stops listed here, including stops from rules. Other stops can still apply."
     : "Only changes through AMC stop. Reading stays allowed. A running action may finish. The other agents go on. Press a reason to stop it now.";
@@ -27,7 +29,7 @@ function question(api, lift) {
 }
 
 export function resultOfStop(lift, before, after, failed) {
-  if (!after) return "AMC could not check the stop. Look again before trying again.";
+  if (typeof after?.active !== "boolean" || !Array.isArray(after.incidentIds) || after.active !== !!after.incidentIds.length) return "AMC could not check the stop. Look again before trying again.";
   if (after.incidentIds?.includes("integrity")) return "AMC cannot check a stop record. This agent stays stopped.";
   if (after.active && manualIds(after).length) {
     if (lift) return "This agent is still stopped. Check the remaining stops.";
@@ -58,13 +60,13 @@ async function change(s, a, lift, reason) {
   const body = { agentId: s.id, reason };
   if (!lift) return apiPost("/api/v1/fleet/freeze", body);
   let status = (await read("freeze", s)).freeze;
-  if (!status || JSON.stringify(status.incidentIds) !== JSON.stringify(a.freeze.incidentIds)) {
+  if (!status || JSON.stringify(status) !== s.reviewedStop) {
     throw new Error("changed");
   }
   // A manual lift may clear several stops. Check the current set again before each further press.
   for (const id of a.stopIds) {
     const left = manualIds(status);
-    if (left.some(key => !a.stopIds.includes(key))) throw new Error("changed");
+    if (status.integrityProblems.length || status.incidentIds.some(key => !a.freeze.incidentIds.includes(key))) throw new Error("changed");
     if (!left.includes(id)) continue;
     await apiPost("/api/v1/fleet/freeze/lift", { ...body, incidentId: id });
     status = (await read("freeze", s)).freeze;
@@ -75,11 +77,18 @@ async function change(s, a, lift, reason) {
 async function stop(api, lift, reason) {
   const s = api.state, a = selected(s);
   if (s.signedOut || s.writing || !reason.trim() || (lift ? !a.mayLift : !a.mayStop)) return;
-  api.set({ writing: true, ticket: null });
+  if (s.reviewedStop !== JSON.stringify(a.freeze)) {
+    api.shut();
+    return api.draw({ message: "It changed while you were reading. Open it again." });
+  }
+  api.set({ writing: true, ticket: null, reviewedStop: null });
   api.shut();
   api.draw({ message: lift ? "Checking the stops…" : "Stopping changes…" });
   let error;
-  try { await change(s, a, lift, reason); } catch (e) { error = e; }
+  try {
+    if (!await stillHere(api)) return;
+    await change(s, a, lift, reason);
+  } catch (e) { error = e; }
   const after = await read("freeze", s);
   const result = resultOfStop(lift, a.stopIds, after.freeze, !!error);
   const note = error?.message === "changed" ? "It changed while you were reading. Open it again." : error && failure(error);

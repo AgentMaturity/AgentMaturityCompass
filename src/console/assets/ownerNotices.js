@@ -1,3 +1,5 @@
+import { commandName } from "./login/facts.js";
+
 /**
  * What somebody else did to an account (src/auth/ownerNotices.ts), at the top of every page until this person has read
  * it. Names come from people, so every word goes in as text.
@@ -15,10 +17,10 @@ function how({ osUser, by, codesLeft }) {
 }
 
 function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
-  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, run amc user password ${username} in a terminal on the computer that keeps this workspace. You did not ask for it? Talk to somebody else in charge.`;
+  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, run amc user password ${commandName(username)} in a terminal on the computer that keeps this workspace. You did not ask for it? Talk to somebody else in charge.`;
   if (!owner) return `${mine ? "" : "You are not an owner here any more. "}You did not expect this? Talk to an owner in person.`;
   if (kind === "new-password" && mine) return `Was that not you? Then somebody has your spare codes and can open the vault on that computer. ${codesLeft > 0
-    ? 'Sign out, sign in again, choose "Use a recovery code" at the second step and link your phone again. Only that makes the old codes useless. Then set' : "Set"} a new password: amc user password ${username}.`;
+    ? 'Sign out, sign in again, choose "Use a recovery code" at the second step and link your phone again. Only that makes the old codes useless. Then set' : "Set"} a new password: amc user password ${commandName(username)}.`;
   if (kind === "new-password" && codesLeft !== undefined) return `Did ${username} not do this? Open Users, press New password beside ${username} and tell ${username} the new one in person. ${codesLeft > 0
     ? `The spare codes of ${username} still work. So ${username} signs in, chooses "Use a recovery code" at the second step and links the phone again. Only that makes the old codes useless. ` : ""}You cannot reach ${username}? Revoke switches the account off for good.`;
   if (kind === "new-password") return `You did not expect this? Ask ${username} in person. ${by} knows the new password until ${username} changes it.`;
