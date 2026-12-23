@@ -15,7 +15,7 @@ import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { nativeSdkLaunch, studioCapabilities, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
+import { nativeSdkLaunch, studioCapabilities, studioForkWords, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
 import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
@@ -213,6 +213,7 @@ export class AMCNativeClient {
    * This says nothing about a signed release, task success, or tool side effects.
    */
   get processClosed(): boolean { return this.closed; }
+  get closedProcessId(): number | undefined { return this.closed ? this.child.pid : undefined; }
   /** Actual close-event details, also available when an earlier pipe error caused failure. */
   get processExit(): Readonly<{ exitCode: number | null; signal: NodeJS.Signals | null }> | undefined { return this.exitDetails; }
   get state(): "open" | "closing" | "closed" | "failed" {
@@ -351,7 +352,7 @@ export class AMCNativeClient {
     this.assertAvailable();
     if (this.extension().lineageFork !== "verified-parent-reference") throw new AMCNativeRefusedError(-32601, "This installed runtime does not support lineage forks.");
     if (typeof parentSessionId !== "string" || !parentSessionId.trim()) throw new AMCNativeInputError("Choose the session to fork");
-    return this.adopt(await this.request("_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [] }));
+    return this.adopt(await this.request("_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [], ...studioForkWords(this.studio, this.extension()) }));
   }
 
   private extension(): JsonObject {
@@ -629,7 +630,8 @@ export class AMCNativeClient {
         ...(method === "session/load" && typeof params.sessionId === "string" ? { loadingSessionId: params.sessionId } : {}),
         ...(method === "session/prompt" && typeof params.sessionId === "string" ? { promptSessionId: params.sessionId } : {}) };
       this.pending.set(id, entry);
-      if (clock) clock.start(timeoutMs ?? this.timeout, handle => { clearTimeout(entry.timer); entry.timer = handle; }, error => this.fail(error));
+      if (clock) clock.start(timeoutMs ?? this.timeout, handle => { clearTimeout(entry.timer); entry.timer = handle; },
+        error => this.fail(error), this.studio.cancelOnWorkLimit);
       else if (timeoutMs !== null) entry.timer = setTimeout(() => this.fail(new AMCNativeProtocolError(`native request timed out: ${method}`)), timeoutMs);
       try { this.write({ jsonrpc: "2.0", id, method, params }); }
       catch (error) { clearTimeout(entry.timer); this.pending.delete(id); reject(error); }

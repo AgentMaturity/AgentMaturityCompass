@@ -451,6 +451,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       }
     }),
     poll(actor, id, cursor) { const result = service.poll(actor, id, cursor); return { ...result, task: shown(result.task) }; },
+    title: (actor, id, input) => shown(service.title(actor, id, input)),
     async turn(actor, id, input) { manual(actor, id); return service.turn(actor, id, input); },
     async steer(actor, id, input) { manual(actor, id); return service.steer(actor, id, input); },
     async release(actor, id, rev, intent) {

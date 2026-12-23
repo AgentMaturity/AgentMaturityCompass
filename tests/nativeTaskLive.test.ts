@@ -234,15 +234,16 @@ describe("who may open a page on them", () => {
     }
   });
 
-  it("eight for each person: the ninth closes the oldest; a full house answers in words", () => {
+  it("keeps four streams per person and refuses a fifth without closing any", () => {
     const open = liveDoor(), entry = { descriptor: {}, live: chat() } as never;
-    const own = Array.from({ length: 9 }, page);
+    const own = Array.from({ length: 4 }, page);
     const streams = own.map(({ reader }) => open(actor("a"), entry, reader));
-    expect(own.map(({ closed }) => closed.length)).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    for (let person = 1; person <= 56; person += 1) open(actor(`person-${person}`), entry, page().reader);
+    expect(() => open(actor("a"), entry, page().reader)).toThrow(expect.objectContaining({ code: "NATIVE_LIVE_BUSY", statusCode: 503 }));
+    expect(own.map(({ closed }) => closed.length)).toEqual([0, 0, 0, 0]);
+    for (let person = 1; person <= 60; person += 1) open(actor(`person-${person}`), entry, page().reader);
     expect(() => open(actor("late"), entry, page().reader)).toThrow(expect.objectContaining({ code: "NATIVE_LIVE_BUSY", statusCode: 503,
       message: "Too many pages show answers word by word now. Read the chat to see the answer." }));
-    streams[8]!.release(); streams[8]!.release();
+    streams[3]!.release(); streams[3]!.release();
     open(actor("late"), entry, page().reader);
   });
 });

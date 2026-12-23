@@ -17,7 +17,7 @@ const proof = nativeCsrfTokenForSession({ nonce: "p10-tracked-session-nonce" });
 const requestId = "0ebd57dd-e8c0-48d0-99af-b888d5141001", taskId = "task-p10-route";
 const human: StudioApiAuthContext = { isAdmin: false, agentId: null, username: "p10-display-name", userId: "p10-stable-user",
   roles: new Set(["OPERATOR"]), nativeCsrfToken: proof, sessionAuthSource: "LOCAL_USER" };
-const view: NativeTaskView = { taskId, sessionId: "route-unit-session", agentId: "default", revision: 1,
+const view: NativeTaskView = { taskId, sessionId: "route-unit-session", agentId: "default", title: "A chat", revision: 1,
   clientRequestId: requestId, lastClientRequestId: requestId, provider: "gemini-audio", model: "fixture-model", tools: "none", toolsDigest: null,
   maxSteps: 2, maxTokens: 64, state: "idle", archived: false, createdAt: 1, updatedAt: 2, turnEndReason: null, error: null,
   validationSelection: null, validationOutputs: [], validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
@@ -27,7 +27,7 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   providers: [{ id: "gemini-audio", local: false, model: "required", credential: { ref: "GEMINI_API_KEY", configured: false, source: null }, input: nativeTaskInputCapabilities("gemini-audio") }],
   validation: { ready: false, configSha256: null, checks: [], message: "No operator checks configured." },
   scope: { ready: false, digest: null, approvalRequired: true, tools: [], message: "Review signed tools first." },
-  limits: { maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
+  limits: { maxActive: 4, maxMessages: 100, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
     maxEvents: 512, maxEventBytes: 2097152, maxPromptBytes: 16384 }, boundary: "No model contacted in routing fixture." };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -41,7 +41,7 @@ function fakeService() {
     live: vi.fn<NativeTaskService["live"]>(() => ({ read: () => [], release: () => {} })),
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view), release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view), verify: vi.fn<NativeTaskService["verify"]>(async () => view),
-    archive: vi.fn<NativeTaskService["archive"]>(() => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
+    archive: vi.fn<NativeTaskService["archive"]>(() => view), title: vi.fn<NativeTaskService["title"]>(() => ({ ...view, title: "Garden" })), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
     close: vi.fn<NativeTaskService["close"]>(async () => {})
   } satisfies NativeTaskService;
 }
@@ -108,6 +108,18 @@ describe("P10 native media HTTP admission", () => {
     expect(f.service.turn.mock.calls[0]![2].input?.parts).toEqual(body.input.parts);
   });
 
+  test("a chat gets its name from its own person, with the checks of every other change", async () => {
+    const f = await fixture(), path = `/api/v1/native-tasks/${taskId}/title`;
+    const named = await f.post(`${path}?agentId=default`, { title: "Garden" });
+    expect(named.status).toBe(200);
+    expect(await named.json()).toMatchObject({ ok: true, data: { taskId, title: "Garden" } });
+    expect(f.service.title).toHaveBeenCalledExactlyOnceWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, taskId, { title: "Garden" });
+    expect((await f.post(path, { title: "Garden" }, { [NATIVE_CSRF_HEADER]: undefined })).status).toBe(403);
+    expect((await f.post(path, { title: "Garden" }, { origin: "https://attacker.invalid" })).status).toBe(403);
+    expect((await fetch(f.origin + path)).status).toBe(405);
+    expect(f.service.title).toHaveBeenCalledTimes(1);
+  });
+
   test("a stale permission action cannot be mistaken for a normal release or a resume", async () => {
     const f = await fixture();
     const cleanup = { expectedRevision: 1, intent: "end-permission" };
@@ -169,7 +181,8 @@ describe("P10 native media HTTP admission", () => {
     for (const headers of [{ [NATIVE_INTENT_HEADER]: undefined }, { [NATIVE_CSRF_HEADER]: undefined }, { origin: "https://attacker.invalid" }]) {
       expect((await f.post(path, fork, headers)).status).toBe(403);
     }
-    for (const body of [{ ...fork, sessionId: "another-parent" }, { ...fork, principalId: "forged" }, { expectedRevision: 1 }, { ...fork, clientRequestId: "not-a-uuid" }]) {
+    for (const body of [{ ...fork, sessionId: "another-parent" }, { ...fork, principalId: "forged" }, { expectedRevision: 1 }, { ...fork, clientRequestId: "not-a-uuid" },
+      { ...fork, upTo: 1 }, { ...fork, provider: "openai", model: "a-model" }, { ...fork, words: true, provider: "nobody" }]) {
       expect((await f.post(path, body)).status).toBe(400);
     }
     expect(f.service.fork).not.toHaveBeenCalled();
@@ -178,6 +191,17 @@ describe("P10 native media HTTP admission", () => {
     f.readOnly();
     expect((await f.post(path, { ...fork, clientRequestId: "0ebd57dd-e8c0-48d0-99af-b888d5141002" })).status).toBe(403);
     expect(f.service.fork).toHaveBeenCalledTimes(1);
+  });
+
+  test("a chat that goes on with another AI needs the right to use that AI, not the old one", async () => {
+    const f = await fixture({ ...human, userId: "local-demo", roles: new Set(["VIEWER"]) }), path = `/api/v1/native-tasks/${taskId}/fork?agentId=default`;
+    f.service.poll.mockReturnValue({ task: { ...view, provider: "stub", model: null }, events: [], truncated: false });
+    const words = { clientRequestId: requestId, expectedRevision: 1, words: true };
+    const refused = await f.post(path, { ...words, provider: "openai", model: "a-model" });
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "NATIVE_DEMO_EXECUTION_DENIED"]);
+    expect(f.service.fork).not.toHaveBeenCalled();
+    expect((await f.post(path, words)).status).toBe(202);
+    expect(f.service.fork).toHaveBeenCalledWith(expect.objectContaining({ demo: true }), taskId, words);
   });
 
   test("follow-ups cannot mutate validation, model or authority, and require an exact revision", async () => {

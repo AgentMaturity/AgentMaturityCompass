@@ -53,6 +53,7 @@ import { assertSessionJournalCurrent, markSessionJournal } from "./writerFence.j
 import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "./sessionTypes.js";
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
+import { prepareForkWords, type ForkWords } from "./forkWords.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
@@ -118,6 +119,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly forkTurn?: number;
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
+  /** Copy only the words, as text that every AI can read, instead of the exact conversation (./forkWords.ts). */
+  readonly words?: ForkWords;
   /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
   readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
@@ -365,7 +368,8 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // Authenticate the actual selected rows too: a supplied store is not authority to change their roles or metadata.
         const persisted = history.events.filter(row => row.session_id === parentSessionId
           && extractEnvelope(evidenceWithOpenedMetadata(workspace, row).meta_json) !== null);
-        if (canonicalize(stored) !== canonicalize(persisted)) {
+        // A parent that is still being written can have more rows by now.
+        if (canonicalize(stored) !== canonicalize(persisted.slice(0, stored.length))) {
           throw new SessionResumeRefused("TAMPERED", "the supplied parent rows differ from authenticated persisted history");
         }
         // A fork inherits the parent's conversation and lineage: only the agent that opened the parent may fork it.
@@ -388,18 +392,26 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
           catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
-        const rewind = params.inheritConversation === false || params.forkTurn !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
-        const selected = params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn);
+        const { words } = params;
+        const rewind = params.inheritConversation === false || params.forkTurn !== undefined || words?.upTo !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
+        const copied = words === undefined ? null : prepareForkWords(workspace, rewind === null ? all : selectForkPrefix(all, rewind.toTurn).rows, words);
+        // An answer that is still being written is not finished. One whose process is gone will never be, so it stays out.
+        if (copied?.openTurn) {
+          try { assertSessionOwnerAvailable(all.at(-1)!); }
+          catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
+        }
+        const selected = copied ?? (params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn));
         // HL-23: a summary step left half done (a crash, or an evidence or contract failure that aborted it) stays unsettled
         // after `amc session recover`; resume settles it.
-        if (params.inheritConversation !== false && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
+        if (params.inheritConversation !== false && copied === null && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
           `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
-        const parts = params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows);
+        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows));
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
           seq: extractEnvelope(last.meta_json)!.seq, ...(selected.forkTurn === undefined ? {} : { forkTurn: selected.forkTurn }) };
-        // PXA-12: the parent's measured counts at the fork point travel with the inherited conversation.
-        const tokenCounts = params.inheritConversation === false ? null : sessionTokenCounts(selected.rows);
+        // PXA-12: the parent's measured counts at the fork point travel with the inherited conversation. They count another
+        // AI's request, so a copy of the words starts without any.
+        const tokenCounts = params.inheritConversation === false || copied !== null ? null : sessionTokenCounts(selected.rows);
         return { parent, parts, tokenCounts, rewind };
       });
     } catch (error) {

@@ -16,6 +16,7 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { openLedger, type AppendEvidenceInput, type Ledger } from "../ledger/ledger.js";
 import { ledgerFullFsync } from "../ledger/ledgerDurability.js";
+import { sqliteStoreHistory } from "../session/ledgerHeadAnchor.js";
 import { nativeStartTarget } from "../session/sessionNativeStart.js";
 import {
   SESSION_STORE_READ_ONLY,
@@ -119,6 +120,13 @@ export class SqliteSessionEventStore implements SessionEventStore {
     return this.ledger.db.transaction(() => ({
       rows: this.readAllEvents(), records: this.ledger.getAllSessions()
     }))();
+  }
+
+  /** The newest commit still begins with these rows. Every row names the one before it, so the place of the last one is enough. */
+  beginsWith(rows: readonly Pick<EvidenceEvent, "event_hash">[]): boolean {
+    this.assertOpen();
+    const last = rows.at(-1);
+    return last === undefined || sqliteStoreHistory(this.ledger.db).eventHashAt(rows.length) === last.event_hash;
   }
 
   readSessionRecord(sessionId: string): SessionRecord | null {

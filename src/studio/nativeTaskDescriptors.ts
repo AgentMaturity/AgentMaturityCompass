@@ -42,8 +42,13 @@ export const taskDescriptorSchema = z.object({
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise.
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
+  // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
+  continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
   lastFailure: turnFailureSchema.optional(),
+  // The name that the person gave the chat, sealed (src/studio/nativeTaskNames.ts); omitted likewise.
+  // A single visible character may contain several joined emoji. Keep the same sealed bytes and record cap.
+  name: z.string().regex(/^[A-Za-z0-9+/]{100,8192}={0,2}$/).optional(),
   submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict()).min(1).max(NATIVE_TASK_MAX_MESSAGES)
 }).strict().superRefine((value, ctx) => {
   if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
@@ -70,6 +75,10 @@ function withoutExampleSession(task: NativeTaskDescriptor): boolean {
 export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
   return withoutExampleSession(task) && task.pendingTurn;
 }
+/** The same record with another sealed name, or with none. A name is no part of the work: no message number and no time changes with it. */
+export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name: string | undefined): NativeTaskDescriptor {
+  return name === undefined ? rest : { ...rest, name };
+}
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
   return d.principalId === actor.principalId && d.agentId === actor.agentId &&
@@ -94,7 +103,7 @@ export class NativeTaskDescriptors {
     if (!/^[a-f0-9]{64}$/.test(taskId)) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
     return join(this.directory, `${taskId}.json`);
   }
-  read(taskId: string): NativeTaskDescriptor | null {
+  read(taskId: string, keys?: string[]): NativeTaskDescriptor | null {
     const path = this.path(taskId);
     if (!this.assertDirectory()) return null;
     try {
@@ -102,7 +111,7 @@ export class NativeTaskDescriptors {
       if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_RECORD_BYTES) throw new Error();
       const envelope = z.object({ descriptor: taskDescriptorSchema, signature: z.string().max(1024) }).strict().parse(JSON.parse(readFileSync(path, "utf8")));
       if (envelope.descriptor.taskId !== taskId || !verifyHexDigestAny(taskBodyHash(envelope.descriptor), envelope.signature,
-        getPublicKeyHistory(this.workspace, "auditor"))) throw new Error();
+        keys ?? getPublicKeyHistory(this.workspace, "auditor"))) throw new Error();
       return envelope.descriptor;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -112,11 +121,11 @@ export class NativeTaskDescriptors {
   /** All retained identities, including archives. Read and authenticate one bounded file at a time. */
   *scan(): Generator<NativeTaskDescriptor> {
     if (!this.assertDirectory()) return;
-    const directory = opendirSync(this.directory);
+    const directory = opendirSync(this.directory), keys = getPublicKeyHistory(this.workspace, "auditor");
     try {
       for (let file = directory.readSync(); file; file = directory.readSync()) {
         if (!/^[a-f0-9]{64}\.json$/.test(file.name)) continue;
-        const descriptor = this.read(file.name.slice(0, -5));
+        const descriptor = this.read(file.name.slice(0, -5), keys);
         if (descriptor) yield descriptor;
       }
     } finally { directory.closeSync(); }
@@ -127,7 +136,7 @@ export class NativeTaskDescriptors {
       // A stopped pre-session admission can never be sealed or archived. Retain it for
       // inspection and retry matching without charging an active slot for it forever.
       const stopped = withoutExampleSession(descriptor) && !descriptor.pendingTurn;
-      if (includeArchived || (descriptor.archivedAt === undefined && !stopped)) selected.push(descriptor);
+      if (includeArchived || (descriptor.archivedAt === undefined && descriptor.continuedBy === undefined && !stopped)) selected.push(descriptor);
     }
     return selected;
   }
@@ -155,7 +164,7 @@ export class NativeTaskDescriptors {
     this.assertDirectory();
     return withControlFileLock({ root: this.directory, name: "admission", timeoutMs: 1000, operation });
   }
-  /** Call under lock. No caller text or credential value enters this file. */
+  /** Call under lock. No text of the person and no credential value enters this file, except a sealed name. */
   write(descriptor: NativeTaskDescriptor): void {
     const checked = taskDescriptorSchema.parse(descriptor);
     const signature = signHexDigest(taskBodyHash(checked), getSigningKey(this.workspace, "artifact-seal"));

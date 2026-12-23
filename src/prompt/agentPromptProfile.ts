@@ -85,6 +85,7 @@ const APPROVAL_RULE =
   "attempt an equivalent action by another route.";
 
 export interface AgentPromptProfileOptions {
+  readonly chatWithoutTools?: boolean;
   /** The workspace whose instruction files are read, and whose name is a variable. */
   readonly workspace: string;
   /** The agent this prompt is for. Exposed to sections as `{{agent_id}}`. */
@@ -181,11 +182,11 @@ const FOLDER_NOT_TRUSTED: UntrustedSourceFindings = Object.freeze({ kind: "works
  * the folder is not trusted the model is told so instead, and the finding is recorded once in the session evidence. Same
  * plugin name and order, so the composition digest does not change.
  */
-function folderGated(workspace: string, plugin: ContextPlugin): ContextPlugin {
+function folderGated(workspace: string, plugin: ContextPlugin, quiet = false): ContextPlugin {
   let verdict: FolderContentVerdict | undefined;
   return { name: plugin.name, order: plugin.order,
     collect: async input => (verdict ??= admitFolderContent(workspace)).loaded ? plugin.collect(input)
-      : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
+      : quiet ? "" : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
     findings: () => verdict === undefined ? [] : verdict.loaded ? plugin.findings?.() ?? [] : [FOLDER_NOT_TRUSTED] };
 }
 
@@ -204,7 +205,7 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
         ? {}
         : { maxTotalBytes: options.maxInstructionTotalBytes }),
       ...(options.onInstructionLoad === undefined ? {} : { onLoad: options.onInstructionLoad })
-    }))]),
+    }), options.chatWithoutTools)]),
     // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence. Registered only
     // when one is withheld, so a session with none composes exactly as before this lane (its digest and resume unchanged).
     ...(withheldSkills(() => workspaceSkillRoots(options.workspace)).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace))]),

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { dispatchNames, requestInventory } from "../helpers/routeSources.js";
+import { NativeTaskDescriptors, nativeTaskId } from "../../src/studio/nativeTaskDescriptors.js";
 import { studio } from "./studio.js";
 
 const chats = "/api/v1/native-tasks";
@@ -12,7 +13,7 @@ const allowed = new Set([
   "GET /api/v1/a4/options", "GET /api/v1/a4/projects",
   ...["keys","chatgpt","local-models"].map(name => "POST /api/v1/a4/connections/" + name),
   "POST " + chats, ...["","/options","/{}","/{}/timeline","/{}/live"].map(path => "GET " + chats + path),
-  ...["turn","cancel","resume","fork","archive","verify"].map(action => "POST " + chats + "/{}/" + action)
+  ...["turn","cancel","release","resume","fork","title","archive","verify"].map(action => "POST " + chats + "/{}/" + action)
 ]);
 
 test("every other Studio operation refuses the computer cookie before dispatch", async () => {
@@ -46,6 +47,19 @@ test("a computer can chat but cannot start tools or background work", async () =
       expect(result.status).toBe(403);
       expect(await result.json()).toMatchObject({code: "ACCOUNT_NEEDED"});
     }
+    const made = await f.post(chats, { clientRequestId: randomUUID(), agentId: "default", prompt: "Hello", provider: "stub", tools: "none" }, headers);
+    expect(made.status).toBe(202);
+    const { data: { taskId } } = await made.json();
+    const store = new NativeTaskDescriptors(f.workspace), own = store.read(taskId)!;
+    const principalId = "session:LOCAL_USER:another", foreign = nativeTaskId(principalId, own.submissions[0]!.clientRequestId);
+    store.write({ ...own, taskId: foreign, principalId });
+    for (const [action, body] of [["title", { title: "My chat" }], ["release", { expectedRevision: 1 }]] as const) {
+      const send = (key: string) => f.post(chats + "/" + key + "/" + action + "?agentId=default", body, headers);
+      expect((await send(foreign)).status).toBe(404);
+      expect((await send(taskId)).status).toBe(200);
+    }
+    expect(store.read(foreign)?.name).toBeUndefined();
+    expect(store.read(taskId)?.name).toBeDefined();
     // A Studio that starts ends the sessions that an earlier link opened.
     const next = await f.start();
     try { expect((await fetch(next.url + "/auth/me", { headers: { cookie: headers.cookie } })).status).toBe(401); }

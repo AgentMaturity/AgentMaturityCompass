@@ -112,6 +112,12 @@ test("Studio caps the runtime, authorizes each message and stops only this owner
     await expect(service.turn(plain, task.taskId, next)).rejects.toMatchObject({ statusCode: 403 });
     await service.turn(actor, task.taskId, next);
     await vi.waitFor(() => expect(poll().state).toBe("idle"), { timeout: 10_000 });
+    const copy = { clientRequestId: randomUUID(), expectedRevision: 2, words: true as const, provider: "stub" as const };
+    await expect(service.fork(plain, task.taskId, copy)).rejects.toMatchObject({ code: "NATIVE_PERSON_ONLY" });
+    const stub = await service.fork(actor, task.taskId, copy);
+    expect(stub.state).toBe("idle");
+    const back = { clientRequestId: randomUUID(), expectedRevision: 1, words: true as const, provider: "chatgpt" as const, model: "m" };
+    await expect(service.fork(plain, stub.taskId, back)).rejects.toMatchObject({ code: "NATIVE_PERSON_ONLY" });
     await service.endPlanChats!("session:LOCAL_USER:elsewhere");
     expect(release).not.toHaveBeenCalled();
     await service.endPlanChats!(actor.principalId);
@@ -121,6 +127,7 @@ test("Studio caps the runtime, authorizes each message and stops only this owner
     expect(actor.plan.open).toHaveBeenCalledTimes(3);
     await service.endPlanChats!(actor.principalId);
     expect(release).toHaveBeenCalledTimes(3);
+    expect((await service.fork(actor, stub.taskId, back)).state).toBe("idle");
   } finally {
     await service.close();
     for (const writer of sessions.values()) writer.disposeWithoutClosing();

@@ -58,10 +58,10 @@ export const restingError = (d: NativeTaskDescriptor): string | null => keptFail
     : "The start stopped with no attached model session. Review a new run when you are ready." : null)
   ?? (d.pendingTurn && !d.sessionId && d.tools === "workspace"
     ? "No session is attached. Check the earlier request before sending another prompt. Studio did not replay it." : null)
-  ?? (d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null);
+  ?? (d.pendingTurn ? "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message." : null);
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
-export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",
-  withdrawalWords(result), "Resume the task to continue; the action is asked for again."].filter(Boolean).join(" ");
+export const lifetimeStopWords = (result: Withdrawal): string => ["AMC ends the program behind a chat after one hour, so the answer that was being written was stopped.",
+  withdrawalWords(result), "Send a message to go on. The action is asked for again."].filter(Boolean).join(" ");
 /** A plan chat has no tools, so nothing is withdrawn; its pass from OpenAI ends before the runtime's own hour. */
 export const planPassStopWords = (): string => "The pass from OpenAI for this chat ended, so AMC stopped the answer. If some words arrived, they are not a finished answer. "
   + "Go on with this chat and send it again. AMC says so if you must sign in first.";

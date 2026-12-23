@@ -39,8 +39,11 @@ What each verb means on every surface:
 - **resume** continues the same session, verified before its writer is taken. A sealed session cannot resume; fork it.
 - **fork** opens a new session whose signed `session/open` row names the parent's verified final row. The parent,
   sealed or live, is read and never written. The child starts with no inherited model context, its own run lease and
-  its own limits. A parent that does not verify is refused with the same reason on every surface (`MISSING`,
-  `TAMPERED`, ...): ACP error data `reason`, Studio code `NATIVE_FORK_<reason>`, and the CLI's error text.
+  its own limits. In Studio, `words: true` copies the messages and the finished answers into the child, as text that
+  another AI can read ([Studio tasks](../NATIVE_STUDIO_TASKS.md#going-on-with-another-ai)). With `replaces: true` Studio
+  then closes the parent, as **verify** does. A parent that does not verify is refused with the same reason on every
+  surface (`MISSING`, `TAMPERED`, ...): ACP error data `reason`, Studio code `NATIVE_FORK_<reason>`, and the CLI's error
+  text.
 - **dispose** releases each idle session writer (a resumable handoff), then stops the runtime process. It does not seal
   the session. Without `--keep-open` the CLI seals the session at exit instead. Studio's `archive` is housekeeping for a
   closed task, not an execution verb.
@@ -165,7 +168,7 @@ GET  /api/v1/native-tasks/{taskId}?cursor=0        events, approvals and executi
 POST /approvals/requests/{approvalRequestId}/decide {decision: "APPROVE_EXECUTE", reason}
 POST /api/v1/native-tasks/{taskId}/release         {expectedRevision}
 POST /api/v1/native-tasks/{taskId}/resume          {expectedRevision}
-POST /api/v1/native-tasks/{taskId}/fork            {clientRequestId, expectedRevision}
+POST /api/v1/native-tasks/{taskId}/fork            {clientRequestId, expectedRevision[, words, upTo, provider, model, maxTokens, replaces]}
 POST /api/v1/native-tasks/{taskId}/verify          {expectedRevision}
 ```
 

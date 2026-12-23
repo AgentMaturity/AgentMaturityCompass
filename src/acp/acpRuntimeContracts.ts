@@ -9,6 +9,7 @@ import { ACP_NATIVE_AUDIO_CONTRACT, acpSupportsAudioInput } from "./acpAudioInpu
 import { validClientRequestId } from "../session/loopEventMeta.js";
 import { EXECUTION_API_VERSION } from "../execution/executionContract.js";
 import { NATIVE_MCP_STATUS_FORMAT } from "../mcp/nativeMcpStatus.js";
+import type { ForkWords } from "../session/forkWords.js";
 
 /** Shared wire contract for SDKs. None of these declarations is a cold-verifier verdict. */
 export const ACP_RUNTIME_META_KEY = "dev.agentmaturity.amc";
@@ -59,11 +60,15 @@ export interface AcpForkSessionParams {
   readonly approvalRaised?: AcpApprovalRaisedHook;
   /** The child's own lease (P1-79), minted before the factory runs; compose the child with it (`AgentSessionInit.leaseToken`). */
   readonly leaseToken?: string;
+  /** The child starts with the words of the parent, as text that every AI can read (src/session/forkWords.ts). */
+  readonly words?: ForkWords;
 }
 export type AcpForkSessionFactory = (params: AcpForkSessionParams) => AgentSession | Promise<AgentSession>;
 /** `_amc/session/fork` (P2-13): the CLI's --fork-from. The child's signed open row names the verified parent's final row;
- * it starts with no inherited model context, so it is never advertised as the standard context-inheriting `session/fork`. */
+ * it starts with no inherited model context, so it is never advertised as the standard context-inheriting `session/fork`.
+ * With `words: {upTo?}` in the AMC `_meta`, advertised as `forkWords`, it starts with the parent's words as plain text. */
 const ACP_LINEAGE_FORK = "verified-parent-reference";
+export const ACP_FORK_WORDS = "amc-fork-words-v1";
 
 /**
  * `_amc/session/person_wait` (amc-person-wait-v1), runtime to client, sent only to a client that opted in with
@@ -121,7 +126,7 @@ export function nativeAcpCapabilities(options: {
       limits: ACP_RUNTIME_LIMITS,
       ...(options.loadSession ? { releaseSession: true } : {}),
       ...(options.forkSession ? { forkContext: "authenticated-parent-history" as const } : {}),
-      ...(options.lineageFork ? { lineageFork: ACP_LINEAGE_FORK } : {}),
+      ...(options.lineageFork ? { lineageFork: ACP_LINEAGE_FORK, forkWords: ACP_FORK_WORDS } : {}),
       ...(image && options.orderedImageInput === true ? { orderedImageInput: NATIVE_ORDERED_INPUT_FORMAT } : {}),
       ...(audio ? { audioInput: ACP_NATIVE_AUDIO_CONTRACT } : {})
     }) })

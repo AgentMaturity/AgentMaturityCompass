@@ -86,6 +86,19 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
       if (row.event_type !== "request/failure") continue;
       const { providerId, failure, residency } = JSON.parse(row.meta_json);
       if (providerId !== d.provider || !failure || residency) return null;
+      if (failure.code === "TIMEOUT") {
+        const duration = /^model stream (?:connect|first-byte|idle) timeout after (120000|180000|300000)ms$/.exec(failure.message);
+        if (duration) {
+          let attempts = 0;
+          for (let j = i - 1; j >= 0; j--) {
+            const type = rows[j]!.event_type;
+            if (type === "turn/start" || type === "request/response") break;
+            if (type === "request/header") attempts++;
+          }
+          const asked = attempts === 1 ? "once" : attempts === 2 ? "twice" : `${attempts} times`;
+          if (attempts) entry.silence = `The AI sent nothing for ${Number(duration[1]) / 60_000} minutes. AMC asked ${asked}.`;
+        }
+      }
       const code = recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
       if (!code) return null;
       if (failure.code === "AUTH") entry.forgetPlan?.();

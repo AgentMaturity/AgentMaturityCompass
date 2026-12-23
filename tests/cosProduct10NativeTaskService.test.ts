@@ -76,7 +76,7 @@ beforeEach(() => {
   const { requestReports: _reports, issues, ...usage } = projectNativeRunUsage([], "p10-synthetic-session");
   current = { plans: [], usage: { ...usage, issueCount: issues.length }, history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64), eventCount: 1,
       message: "Synthetic unit-test projection, not evidence acceptance" }, storeHeadEventHash: "a".repeat(64),
-    validation: { status: "not-requested", turn: null, configSha256: null, checks: [] }, validationOutputs: [], events: [],
+    validation: { status: "not-requested", turn: null, configSha256: null, checks: [] }, validationOutputs: [], events: [], messages: new Map(),
     nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, endingTurn: null, lastCheck: undefined, closed: false, approvals: [], approvalError: null };
   vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => current);
   vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => {
@@ -191,7 +191,7 @@ describe("P10 native task media lifecycle", () => {
     const crash = service(), first = await crash.start(actor, input());
     current = { ...current, approvals: [stranded("apprreq_a"), stranded("apprreq_b")] };
     await finish(new Error("the native runtime process exited"));
-    await vi.waitFor(() => expect(crash.poll(actor, first.taskId).task.error).toBe("The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent. "
+    await vi.waitFor(() => expect(crash.poll(actor, first.taskId).task.error).toBe("AMC could not finish this answer. Check the chat record before sending your message again. "
       + "Approval requests apprreq_a, apprreq_b were withdrawn."));
     expect(withdraw).toHaveBeenCalledTimes(2);
     current = { ...current, approvals: [] };
@@ -231,8 +231,8 @@ describe("P10 native task media lifecycle", () => {
       pending[0]!.cancel.mockImplementation(() => { current = { ...current, ending: "interrupted", endingId: `synthetic-ending-${++serial}` }; pending[0]!.settled = true; pending[0]!.resolve(); });
       current = { ...current, approvals: [stranded()] };
       await vi.advanceTimersByTimeAsync(60 * 60_000);
-      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped. "
-        + "Approval request apprreq_stranded was withdrawn. Resume the task to continue; the action is asked for again."));
+      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("AMC ends the program behind a chat after one hour, so the answer that was being written was stopped. "
+        + "Approval request apprreq_stranded was withdrawn. Send a message to go on. The action is asked for again."));
       expect(withdrawn).toEqual(["apprreq_stranded"]);
     } finally { vi.useRealTimers(); }
   });
@@ -454,7 +454,7 @@ describe("P10 native task media lifecycle", () => {
     expect(vi.mocked(AMCNativeClient.start).mock.calls.at(-1)?.[0]).not.toHaveProperty("credential");
     const calls = vi.mocked(AMCNativeClient.start).mock.calls.length;
     const anthropic = await s.start(actor, text("anthropic"));
-    expect(anthropic).toMatchObject({ state: "failed", error: "The selected provider's operator credential reference is not configured." });
+    expect(anthropic).toMatchObject({ state: "failed", error: "AMC has no key for this AI company. Add the key, then try again." });
     expect(vi.mocked(AMCNativeClient.start).mock.calls).toHaveLength(calls);
   });
 
@@ -552,5 +552,239 @@ describe("live words of a chat", () => {
     await finish();
     await s.close();
     expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+test("a name that another Studio gives does not stop an answer, and the next message keeps it", async () => {
+  const s = service(), started = await s.start(actor, input()), other = service();
+  expect(started.title).toBe("New chat"); // this fixture's process records nothing
+  other.title(actor, started.taskId, { title: "Garden" });
+  expect(s.poll(actor, started.taskId).task).toMatchObject({ title: "Garden", state: "running", revision: 1 });
+  await finish();
+  await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.state).toBe("idle"));
+  await s.turn(actor, started.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." });
+  expect(s.list(actor)).toMatchObject([{ title: "Garden", state: "running", revision: 2 }]);
+});
+
+describe("a chat goes on without a button", () => {
+  const MINUTE = 60_000;
+  const text = (prompt = "Hello."): NativeTaskStartRequest => ({ clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "none", prompt });
+  const say = (s: NativeTaskService, id: string, expectedRevision: number) =>
+    s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision, prompt: "Go on." });
+  const state = (s: NativeTaskService, id: string) => s.poll(actor, id).task.state;
+  const answered = async (s: NativeTaskService, id: string) => { await finish(); await vi.waitFor(() => { expect(state(s, id)).toBe("idle"); }); };
+  async function chat(s: NativeTaskService): Promise<string> {
+    const { taskId } = await s.start(actor, text());
+    await answered(s, taskId); return taskId;
+  }
+
+  test("after a release, after an answer that failed and after AMC was restarted", async () => {
+    const s = service(), id = await chat(s);
+    await s.release(actor, id, 1);
+    expect(state(s, id)).toBe("released");
+    const message = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." };
+    expect(await s.turn(actor, id, message)).toMatchObject({ state: "running", revision: 2, error: null });
+    expect(clients).toHaveLength(2);
+    expect(clients[1]!.resumeSession).toHaveBeenCalledExactlyOnceWith("p10-synthetic-session");
+    expect(clients[1]!.session.prompt).toHaveBeenCalledExactlyOnceWith("Go on.");
+
+    await finish(new Error("the native runtime process exited"));
+    await vi.waitFor(() => { expect(state(s, id)).toBe("failed"); });
+    expect(await say(s, id, 2)).toMatchObject({ state: "running", revision: 3 });
+    expect(clients).toHaveLength(3); expect(clients[1]!.close).toHaveBeenCalled();
+    await answered(s, id);
+
+    await s.close();
+    const restarted = service();
+    expect(state(restarted, id)).toBe("released");
+    expect(await say(restarted, id, 3)).toMatchObject({ state: "running", revision: 4 });
+    expect(clients).toHaveLength(4);
+  });
+
+  test("a message that was sent already starts nothing", async () => {
+    const s = service(), id = await chat(s), message = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." };
+    await s.turn(actor, id, message); await answered(s, id); await s.release(actor, id, 2);
+    expect(await s.turn(actor, id, message)).toMatchObject({ state: "released", revision: 2 });
+    expect(clients).toHaveLength(1);
+  });
+
+  test("after it was idle too long, also when its new start takes longer than the next look for idle chats", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), id = await chat(s);
+      await vi.advanceTimersByTimeAsync(16 * MINUTE);
+      expect(state(s, id)).toBe("released");
+      let started!: () => void;
+      vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
+        const value = client(); clients.push(value);
+        value.resumeSession.mockImplementationOnce(async () => { await new Promise<void>(done => { started = done; }); return value.session; });
+        return value as unknown as AMCNativeClient;
+      });
+      const sent = say(s, id, 1);
+      await vi.waitFor(() => { expect(clients[1]?.resumeSession).toHaveBeenCalled(); });
+      await vi.advanceTimersByTimeAsync(25_000);
+      started();
+      expect(await sent).toMatchObject({ state: "running", revision: 2 });
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("with a new process when the old one has less time left than an answer may take", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), id = await chat(s);
+      for (const revision of [1, 2, 3]) { await vi.advanceTimersByTimeAsync(14 * MINUTE); await say(s, id, revision); await answered(s, id); }
+      expect(clients).toHaveLength(1); // 42 minutes old: 18 are left
+      await vi.advanceTimersByTimeAsync(12 * MINUTE);
+      expect(await say(s, id, 4)).toMatchObject({ state: "running", revision: 5, runtimeStopsAt: expect.any(Number) });
+      expect(clients).toHaveLength(2); expect(clients[0]!.session.release).toHaveBeenCalledOnce();
+      expect(s.poll(actor, id).task.runtimeStopsAt! - Date.now()).toBeGreaterThan(50 * MINUTE);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("once for two pages that write at the same time, and the second is told what happens", async () => {
+    const s = service(), id = await chat(s);
+    await s.release(actor, id, 1);
+    const both = await Promise.allSettled([say(s, id, 1), say(s, id, 1)]);
+    expect(both[0]).toMatchObject({ status: "fulfilled", value: { revision: 2 } });
+    expect(both[1]).toMatchObject({ status: "rejected", reason: { code: "NATIVE_TURN_BUSY", statusCode: 409,
+      message: "This chat is just starting. Wait a moment, then send your message again." } });
+    expect(clients).toHaveLength(2);
+    await expect(say(s, id, 2)).rejects.toMatchObject({ code: "NATIVE_TURN_BUSY",
+      message: "The last answer is not finished yet. Wait for it, or stop it, then send your message again." });
+  });
+
+  test("not when it is closed, has a newer message or is full, and then nothing is started", async () => {
+    const s = service(), id = await chat(s);
+    await s.release(actor, id, 1);
+    await expect(say(s, id, 2)).rejects.toMatchObject({ code: "NATIVE_STALE_REVISION" });
+    await expect(s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "x".repeat(20_000) })).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    const open = await chat(s);
+    current = { ...current, closed: true };
+    expect((await s.verify(actor, open, 1)).state).toBe("closed");
+    await expect(say(s, open, 1)).rejects.toMatchObject({ code: "NATIVE_TASK_CLOSED", statusCode: 409,
+      message: "This chat is closed, so it takes no more messages. Start a new chat to go on." });
+    expect(clients).toHaveLength(2);
+  });
+
+  test("and says why when it cannot start again, what to do, and that nothing was sent", async () => {
+    const s = service(), id = await chat(s);
+    await s.release(actor, id, 1);
+    const refuse = (error: Error) => vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
+      const value = client(); clients.push(value); value.resumeSession.mockRejectedValueOnce(error);
+      return value as unknown as AMCNativeClient;
+    });
+    for (const [reason, why] of [
+      ["LIVE_WRITER", "It is open in another AMC window or in a terminal. Close it there, then try again."],
+      ["CONFIGURATION_MISMATCH", "The instructions, tools or settings of this agent have changed since the chat began, and a chat keeps the ones it began with. Start a new chat to go on."],
+      ["TAMPERED", "Its record does not check out. Run amc verify to see what is wrong, or start a new chat."],
+      ["A_REASON_NOBODY_KNOWS", "AMC could not start the program behind it. Try again, or start a new chat."]
+    ] as const) {
+      refuse(new AMCNativeRefusedError(-32602, "verified session resume was refused", { reason }));
+      await expect(say(s, id, 1)).rejects.toMatchObject({ code: "NATIVE_RESUME_REFUSED", statusCode: 409,
+        message: `This chat could not start again. ${why} Your message was not sent.` });
+      expect(s.poll(actor, id).task).toMatchObject({ state: "failed", revision: 1, canResume: true, error: `This chat could not start again. ${why}` });
+    }
+    vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => { throw new Error("broken evidence"); });
+    await expect(say(s, id, 1)).rejects.toMatchObject({ code: "NATIVE_EVIDENCE_UNAVAILABLE", statusCode: 409,
+      message: "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat." });
+    vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => current);
+    expect(await say(s, id, 1)).toMatchObject({ state: "running", revision: 2 });
+  });
+
+  test("and gives way to a fifth chat when it was idle longest, never while it writes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), ids: string[] = [];
+      const states = () => ids.map(id => state(s, id));
+      for (let count = 0; count < 4; count += 1) { ids.push(await chat(s)); await vi.advanceTimersByTimeAsync(MINUTE); }
+      await say(s, ids[0]!, 1); await answered(s, ids[0]!); await vi.advanceTimersByTimeAsync(MINUTE);
+      ids.push((await s.start(actor, text())).taskId); // the second chat waits longest now
+      expect(states()).toEqual(["idle", "released", "idle", "idle", "running"]);
+      expect(await say(s, ids[1]!, 1)).toMatchObject({ state: "running", revision: 2 }); // it takes the place of the third
+      expect(states()).toEqual(["idle", "running", "released", "idle", "running"]);
+      await say(s, ids[0]!, 2); await say(s, ids[3]!, 1);
+      expect(states()).toEqual(["running", "running", "released", "running", "running"]);
+      const refused = { code: "NATIVE_CAPACITY", statusCode: 429,
+        message: "Four chats are busy, and AMC runs four at a time. Wait until one is finished, or stop one, then try again." };
+      await expect(s.start(actor, text())).rejects.toMatchObject(refused);
+      await expect(say(s, ids[2]!, 1)).rejects.toMatchObject(refused);
+      expect(states()).toEqual(["running", "running", "released", "running", "running"]);
+      expect(new NativeTaskDescriptors(root).list()).toHaveLength(5);
+      await finish(); await vi.waitFor(() => { expect(states()).toEqual(["idle", "idle", "released", "idle", "idle"]); });
+      const again = text(), before = (await s.start(actor, again)).taskId, running = clients.length;
+      await s.start(actor, again); // the same request once more takes no place
+      expect(clients).toHaveLength(running); expect(state(s, before)).toBe("running");
+      expect(states().filter(value => value === "idle")).toHaveLength(3);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("a stop owns the whole wake, including the read and a late program", async () => {
+    const s = service(), id = await chat(s);
+    await s.release(actor, id, 1);
+    const reading = say(s, id, 1);
+    const released = s.release(actor, id, 1);
+    await expect(reading).rejects.toMatchObject({ statusCode: 409 });
+    expect(await released).toMatchObject({ state: "released", error: null });
+    expect(clients).toHaveLength(1);
+    const late = client();
+    let ready!: () => void;
+    const started = new Promise<void>(resolve => { ready = resolve; });
+    let go!: () => void;
+    const wait = new Promise<void>(resolve => { go = resolve; });
+    vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
+      ready(); await wait; return late as unknown as AMCNativeClient;
+    });
+    const resume = s.resume(actor, id, 1);
+    await started;
+    s.cancel(actor, id, 1);
+    go();
+    expect(await resume).toMatchObject({ state: "released", error: null });
+    expect(late.processClosed).toBe(true);
+  });
+
+  test("six stopped wakes never leave a program behind", async () => {
+    const s = service(), ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push(await chat(s));
+    const live = () => clients.filter(c => !c.processClosed).length;
+    for (let i = 0; i < 6; i++) {
+      const id = ids.find(key => state(s, key) === "released")!;
+      const first = say(s, id, 1);
+      s.cancel(actor, id, 1);
+      const results = await Promise.allSettled([first, say(s, id, 1)]);
+      expect(results.map(r => r.status)).toEqual(["rejected", "rejected"]);
+      await vi.waitFor(() => expect(s.poll(actor, id).task).toMatchObject({ state: "released", error: null }));
+      expect(live()).toBeLessThanOrEqual(4);
+      await s.resume(actor, id, 1);
+      expect(live()).toBeLessThanOrEqual(4);
+    }
+    for (const id of ids) await s.release(actor, id, 1);
+    expect(live()).toBe(0);
+  });
+
+  test("refusals keep every idle chat and the oldest of my own gives way first", async () => {
+    const s = service(), other = { ...actor, principalId: "other" };
+    expect((await s.configuration(actor)).limits.maxMessages).toBe(100);
+    const foreign = await s.start(other, text());
+    await finish();
+    await vi.waitFor(() => expect(s.poll(other, foreign.taskId).task.state).toBe("idle"));
+    const mine = [await chat(s), await chat(s), await chat(s)];
+    const states = () => [s.poll(other, foreign.taskId).task.state, ...mine.map(id => state(s, id))];
+    for (const request of [{ ...text(), tools: "workspace" as const, toolsDigest: "a".repeat(64) },
+      { ...text(), agentId: "other" }, { ...text(), provider: "anthropic" as const, model: "fixture" }]) {
+      await s.start(actor, request).catch(() => undefined);
+      expect(states()).toEqual(Array(4).fill("idle"));
+    }
+    await expect(say(s, mine[0]!, 2)).rejects.toMatchObject({ statusCode: 409 });
+    expect(states()).toEqual(Array(4).fill("idle"));
+    await chat(s);
+    expect(states()).toEqual(["idle", "released", "idle", "idle"]);
+  });
+
+  test("two new chats at once take two places", async () => {
+    const s = service(), ids: string[] = [];
+    for (let count = 0; count < 4; count += 1) ids.push(await chat(s));
+    const both = await Promise.all([s.start(actor, text()), s.start(actor, text())]);
+    expect(both.map(task => task.state)).toEqual(["running", "running"]);
+    expect(ids.map(id => state(s, id))).toEqual(["released", "released", "idle", "idle"]);
   });
 });

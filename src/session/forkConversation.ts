@@ -11,7 +11,7 @@ import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
 import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
 
-function assertForkTurns(rows: readonly EvidenceEvent[]): void {
+export function assertForkTurns(rows: readonly EvidenceEvent[]): void {
   let active: number | null = null, last = 0, ended = false;
   for (const row of rows) {
     if (!["turn/start", "turn/end", "turn/seal"].includes(row.event_type)) continue;
@@ -52,7 +52,7 @@ export function selectForkPrefix(rows: readonly EvidenceEvent[], forkTurn?: numb
   return { rows: prefix, forkTurn: turn! };
 }
 
-interface ForkPart {
+export interface ForkPart {
   readonly source: EvidenceEvent;
   readonly copy: (session: SessionService) => SessionEventRef;
 }
@@ -60,6 +60,7 @@ interface ForkPart {
 /** Preflight every byte and supported dependency BEFORE a child or writer exists.
  * Inbox/media groups, provider-specific replay and retained-output migration need
  * their own provenance contracts. Refuse them rather than copy dangling refs.
+ * `./forkWords.ts` copies the words alone, which need none of these.
  */
 export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[]): readonly ForkPart[] {
   const byId = new Map(rows.map(row => [row.id, row]));

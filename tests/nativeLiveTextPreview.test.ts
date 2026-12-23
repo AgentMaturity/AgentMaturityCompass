@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 
 function fixture(secret: string | null = null) {
@@ -76,4 +76,22 @@ describe("native text preview is a bounded presentation channel", () => {
     expect(f.events).toHaveLength(1);
     expect(f.text()).toBe("");
   });
+});
+
+it("commits waiting words after 400 ms of silence and keeps an unfinished credential hidden", () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture("hidden");
+    f.preview.push({ type: "block-start", index: 0, blockKind: "text" });
+    for (const text of ["A ", "word ", "hid"]) f.preview.push({ type: "text-delta", index: 0, text });
+    vi.advanceTimersByTime(399);
+    expect(f.text()).toBe("A ");
+    vi.advanceTimersByTime(1);
+    expect(f.text()).toBe("A word ");
+    f.preview.push({ type: "text-delta", index: 0, text: "den." });
+    vi.advanceTimersByTime(400);
+    expect(f.text()).toBe("A word <redacted>.");
+    f.preview.finish();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
 });

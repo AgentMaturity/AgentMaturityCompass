@@ -60,7 +60,7 @@ function query(req: IncomingMessage): URLSearchParams {
 function assertQuery(params: URLSearchParams, allowed: readonly string[]): void {
   if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) {
     throw new NativeTaskServiceError("QUERY_INVALID", 400,
-      "Supply each supported native task query parameter once. Put admission choices in the request body, not the URL.");
+      "AMC did not understand this chat address. Load the page again.");
   }
 }
 
@@ -72,7 +72,7 @@ function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: s
 
 function sendFailure(res: ServerResponse, error: unknown): void {
   if (isRequestBodyError(error)) { apiError(res, error.statusCode, error.message); return; }
-  if (error instanceof z.ZodError) { apiError(res, 400, "Invalid native task request."); return; }
+  if (error instanceof z.ZodError) { apiError(res, 400, "AMC did not understand this request. Load the page again."); return; }
   // Native service errors are explicitly public, unlike provider/process/credential exceptions.
   if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) {
     res.statusCode = error.statusCode;
@@ -80,7 +80,7 @@ function sendFailure(res: ServerResponse, error: unknown): void {
     res.end(JSON.stringify({ ok: false, error: error.message, code: error.code, ...(error instanceof NativeTaskServiceError && error.detail ? { detail: error.detail } : {}) }));
     return;
   }
-  apiError(res, 500, "Native task could not be completed. Refresh its status before submitting again.");
+  apiError(res, 500, "AMC could not finish this request. Check the chat before you try again.");
 }
 
 export async function handleNativeTasksRoute(
@@ -91,7 +91,7 @@ export async function handleNativeTasksRoute(
   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return false;
   res.setHeader("cache-control", "no-store");
   const native = context.nativeTasks;
-  if (!native) { apiError(res, 503, "Native tasks require an authenticated Studio workspace."); return true; }
+  if (!native) { apiError(res, 503, "AMC could not open chats here. Sign in to Studio and try again."); return true; }
   try {
     const params = query(req);
     if (pathname === `${prefix}/options` && method === "GET") {
@@ -112,14 +112,14 @@ export async function handleNativeTasksRoute(
       assertQuery(params, []);
       const input = await bodyJsonSchema(req, startSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
-      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. No native task was started.");
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
       apiSuccess(res, await native.service.start(actor, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|timeline|live))?$/);
-    if (!match) { apiError(res, 404, "Native task route not found."); return true; }
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live))?$/);
+    if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
     assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : ["agentId"]);
@@ -136,7 +136,7 @@ export async function handleNativeTasksRoute(
           if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
           const timeline = readNativeTimeline(context.workspace, task.sessionId, actor.agentId);
           apiSuccess(res, { taskId, ...timeline });
-        } catch { apiError(res, 409, "Cannot authenticate the task history. Refresh after restoring the original evidence."); }
+        } catch { apiError(res, 409, "AMC could not check this chat. Restore the original record and open the chat again."); }
       }
       return true;
     }
@@ -164,12 +164,12 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (method !== "POST" || action === undefined) {
-      apiError(res, 405, "Method not allowed for this native task operation."); return true;
+      apiError(res, 405, "AMC did not understand this request. Load the page again."); return true;
     }
     if (action === "turn") {
       const input = await bodyJsonSchema(req, turnSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
-      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. This turn was not started.");
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Your message was not sent. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
       apiSuccess(res, await native.service.turn(actor, taskId, input), 202);
@@ -178,7 +178,7 @@ export async function handleNativeTasksRoute(
     if (action === "steer") {
       const input = await bodyJsonSchema(req, steerSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
-      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. Steering was refused.");
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Your instruction was not sent. Ask the owner to check its signatures.");
       const { task } = native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: task.provider, tools: task.tools });
       apiSuccess(res, await native.service.steer(actor, taskId, input));
@@ -187,17 +187,23 @@ export async function handleNativeTasksRoute(
     if (action === "fork") {
       const input = await bodyJsonSchema(req, forkSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
-      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. No fork was started.");
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
-      assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
+      assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider ?? current.task.provider, tools: current.task.tools });
       apiSuccess(res, await native.service.fork(actor, taskId, input), 202);
+      return true;
+    }
+    if (action === "title") {
+      const input = await bodyJsonSchema(req, z.unknown()); // the service says in words what a name may be
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+      apiSuccess(res, native.service.title(actor, taskId, input));
       return true;
     }
     const { expectedRevision, intent } = action === "release" ? await bodyJsonSchema(req, releaseSchema)
       : { ...await bodyJsonSchema(req, controlSchema), intent: undefined };
     if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
     if (action === "resume") {
-      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. The task was not resumed.");
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before opening the chat again.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
     }

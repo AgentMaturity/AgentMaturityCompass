@@ -115,7 +115,7 @@ export class ChatStandIn {
   #view(patch: Partial<ChatView>): ChatView {
     const provider = patch.provider ?? "stub";
     return {
-      taskId: id(), sessionId: id(), agentId: "default", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
+      taskId: id(), sessionId: id(), agentId: "default", title: "New chat", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
       maxSteps: 8, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
       archived: false, turnEndReason: null, error: null, completion: { status: "not-checkable", reason: "no-checks", turn: 1 } as ChatView["completion"],
       validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],

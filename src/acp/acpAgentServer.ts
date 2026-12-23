@@ -19,7 +19,7 @@ import { NATIVE_ORDERED_INPUT_FORMAT } from "../attachments/nativeOrderedInput.j
 import { NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { acpSupportsAudioInput, audioPrompt } from "./acpAudioInput.js";
 import { ACP_AVAILABLE_COMMANDS_CONTRACT, ACP_RUNTIME_META_KEY, ACP_THOUGHT_UPDATES_CONTRACT, acpPromptInputFormat, acpPromptClientRequestId, assertAcpPromptFields, nativeAcpCapabilities, type AcpAgentSession, type AcpApprovalRaisedHook, type AcpAvailableCommand, type AcpForkSessionFactory } from "./acpRuntimeContracts.js";
-import { prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
+import { acpForkWords, prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
 import { readAcpSessionUpdatePage } from "./acpSessionUpdatePage.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageState.js";
@@ -493,7 +493,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       if (closing || signal.aborted || loading.has(request.sessionId)
           || [...cleanupPending].some(session => session.sessionId === request.sessionId)) throw new AcpFailure(ACP_ERROR.invalidParams, "fork was cancelled or its source is still loading or awaiting cleanup");
       admitAnotherWriter("An ACP session fork");
-      child = await factory({ parentSessionId: request.sessionId, workspace: init.workspace,
+      const words = lineageOnly ? acpForkWords(params) : undefined;
+      child = await factory({ parentSessionId: request.sessionId, workspace: init.workspace, ...(words === undefined ? {} : { words }),
         agentId: init.agentId, signal: AbortSignal.any([signal, shutdown.signal]), approvalRaised });
       if (closing || signal.aborted || child.sessionId === request.sessionId || sessionIdentityReserved(child.sessionId)) {
         throw new AcpFailure(ACP_ERROR.internal, "fork returned an incompatible, already owned or cancelled session");
@@ -512,7 +513,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       announceCommands(child.sessionId);
       return { sessionId: child.sessionId, _meta: { [ACP_RUNTIME_META_KEY]: { parentSession: lineage.parent,
         ...(child.orphanSessions === undefined ? {} : { orphanSessions: child.orphanSessions }),
-        ...(lineageOnly ? { forkContext: "lineage-only" } : {}) } } };
+        ...(lineageOnly ? { forkContext: words === undefined ? "lineage-only" : "words" } : {}) } } };
     } catch (error) {
       // Never close a parent or another registered writer returned by a bad factory.
       if (child && !sessionIdentityReserved(child.sessionId) && child.sessionId !== (params as { sessionId?: unknown } | null)?.sessionId) {

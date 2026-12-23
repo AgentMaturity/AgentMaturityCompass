@@ -71,6 +71,19 @@ describe("P10 committed media projection", () => {
     } finally { writer.disposeWithoutClosing(); }
   });
 
+  test("a message has its number at its first part, and what a person adds in the same turn has none", () => {
+    const root = audioWorkspace(), writer = writerAt(root);
+    try {
+      const inbox = new LoopInbox(writer, () => {});
+      inbox.insert("next-turn", "", "followup", { wake: false, demotedFrom: null, parts: orderedParts() });
+      writer.startTurn({ trigger: "user" }); writer.startStep(); recordNativeOrderedMessage(writer, inbox.claim("next-turn")[0]!);
+      writer.endStep({ stopReason: "complete", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+      writer.startTurn({ trigger: "user" }); writer.startStep(); writer.recordUserMessage("Two."); writer.recordUserMessage("And this.");
+      const { events } = readNativeTaskProjection(root, writer.sessionId, "default");
+      expect(events.map(event => event.message ?? 0)).toEqual([1, 0, 0, 0, 0, 0, 2, 0]);
+    } finally { writer.disposeWithoutClosing(); }
+  });
+
   test("original queued draft is not projected as a committed user message before its claim", () => {
     const root = audioWorkspace(), writer = writerAt(root);
     try {

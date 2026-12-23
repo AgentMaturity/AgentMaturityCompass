@@ -15,6 +15,7 @@ import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { forkWordsSchema } from "../session/forkWords.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
 export { NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
@@ -40,15 +41,16 @@ function exactlyOne(value: { prompt?: string; input?: unknown }, context: z.Refi
   if ((value.prompt !== undefined) === (value.input !== undefined))
     context.addIssue({ code: "custom", message: "Supply exactly one of prompt or input; text is never prepended to an ordered sequence." });
 }
+const providerName = z.enum(STUDIO_TRIAL_PROVIDERS), modelName = z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value));
+const answerTokens = z.number().int().min(1).max(CHAT_MAX_TOKENS);
 export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid(),
   agentId: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/),
-  provider: z.enum(STUDIO_TRIAL_PROVIDERS),
-  model: z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value)).optional(),
+  provider: providerName, model: modelName.optional(),
   tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS).optional()
+  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
@@ -61,7 +63,11 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
-export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber }).strict();
+/** Without `words` the new chat only names the old one. The other fields say what to copy, and who goes on. */
+export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
+  upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(),
+  replaces: z.literal(true).optional() })
+  .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: messageNumber, ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);

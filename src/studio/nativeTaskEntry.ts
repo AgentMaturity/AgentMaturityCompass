@@ -2,6 +2,7 @@ import type { sessionReceipts } from "../execution/executionStatus.js";
 import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
 import type { LiveWords } from "./nativeTaskLive.js";
+import type { FirstWords } from "./nativeTaskNames.js";
 import type { Withdrawal } from "./nativeResidency.js";
 import type { NativeTaskProjection } from "./nativeTaskProjection.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -11,6 +12,10 @@ export interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
   planStopsAt?: number; forgetPlan?: () => void;
+  silence?: string;
+  writerAtDispatch?: NativeTaskProjection["writer"];
+  exitedWriter?: NativeTaskProjection["writer"];
+  checkingStart?: boolean;
   preparation?: Promise<void>; runtimeStartedAt: number;
   /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
   leaseId?: string;
@@ -26,6 +31,8 @@ export interface Entry {
   verificationStoreHead?: string;
   pinOnlyMessage?: string;
   verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
+  /** Where the chat's automatic name comes from, as of the last look. */
+  words?: FirstWords;
   /** The words of the answer that is being written, for the chat's open pages. */
   readonly live: LiveWords;
   /** Process closure is distinct from a successful signed session handover. */

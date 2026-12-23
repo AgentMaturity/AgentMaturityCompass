@@ -1,3 +1,4 @@
+import { readSessionWriter } from "../session/sessionOwnership.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { projectTurnChecks, type TurnCheckRow } from "../agent/turnVerification.js";
 import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
@@ -14,6 +15,8 @@ import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjection.js";
 import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
+import { messageCounter } from "../session/forkWords.js";
+import type { EvidenceEvent } from "../types.js";
 import { listApprovalRequests } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
@@ -44,7 +47,8 @@ function contentText(value: unknown): string {
   if (Array.isArray(value)) return value.map(item => object(item) ? contentText(item.content) : "").join("\n");
   return "";
 }
-export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, recordId?: string): NativeTaskEvent | null {
+/** `message` numbers the message that begins with this update; a later part of the same message has none. */
+export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string): NativeTaskEvent | null {
   const kind = update.sessionUpdate === "agent_message_chunk" ? "assistant" : update.sessionUpdate === "user_message_chunk" ? "user"
     : update.sessionUpdate === "tool_call" ? "tool" : update.sessionUpdate === "tool_call_update" ? "tool-update" : null;
   if (kind === null) return null;
@@ -55,14 +59,14 @@ export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number
     if (typeof content.data !== "string" || typeof content.mimeType !== "string") throw new Error("Native attachment projection is incomplete.");
     const bytes = Buffer.from(content.data, "base64");
     if (bytes.toString("base64") !== content.data) throw new Error("Native attachment projection is not canonical.");
-    return { cursor, kind, text: `[Committed ${type}: ${content.mimeType}, ${bytes.length} bytes]`, evidence: "committed",
+    return { cursor, kind, text: `[Committed ${type}: ${content.mimeType}, ${bytes.length} bytes]`, evidence: "committed", ...(message ? { message } : {}),
       attachment: { type, mimeType: content.mimeType, byteLength: bytes.length, sha256: sha256Hex(bytes) } };
   }
   const text = redactSdkText(typeof update.title === "string" ? update.title : contentText(update.content));
   const meta = object(update._meta) ? update._meta["dev.agentmaturity.amc"] : null;
   const unknownOutcome = kind === "tool-update" && object(meta) && (meta.outcome === "TOOL_OUTCOME_UNKNOWN" || meta.outcome === "unknown");
   const status = unknownOutcome ? "unknown" : update.status;
-  return { cursor, kind, text, evidence: "committed",
+  return { cursor, kind, text, evidence: "committed", ...(message ? { message } : {}),
     ...(kind === "assistant" && recordId ? { recordId } : {}),
     ...(typeof update.toolCallId === "string" ? { toolCallId: `call_${sha256Hex(update.toolCallId)}` } : {}),
     ...(typeof status === "string" ? { status } : {}) };
@@ -86,13 +90,22 @@ export function unavailableTaskHistory(hasSession: boolean, error: string | unde
   };
 }
 
+/** A row of the list. It says so itself, because a page must not take it for a checked record. */
+export const NOT_READ: NativeTaskHistory = Object.freeze({ status: "not-read", backend: null, headEventHash: null, eventCount: 0,
+  message: "The list does not check the record of a chat. Open the chat to check it." });
+
 export interface NativeTaskProjection {
+  /** Internal only. The signed owner before dispatch and the unsealed tail at the next read. */
+  readonly writer?: ReturnType<typeof readSessionWriter>;
+  readonly interruptedAt?: number;
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
   readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
+  /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
+  readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly leftOut?: number;
   readonly endingId: string | null;
@@ -154,9 +167,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const plans: NativeTaskPlan[] = [];
   const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();
   let leftOut: number | undefined;
+  let interrupted = false;
   let endingTurn: number | null = null;
   let bytes = 0, cursor = 0, droppedEvents = 0, ending: string | null = null, endingId: string | null = null, closed = false;
   for (const row of rows) {
+    if (row.event_type === "turn/start") interrupted = true;
+    if (row.event_type === "turn/seal") interrupted = false;
     if (row.event_type === "request/header") leftOut = parseRequestHeaderMeta(row.meta_json)?.leftOutMessages;
     if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) requests.set(request.approvalId, request); }
     if (row.event_type === "approval/answer") { const answer = readApprovalAnswerMeta(row.meta_json); if (answer) requests.delete(answer.approvalId); }
@@ -168,9 +184,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     }
     if (row.event_type === "session/close") closed = true;
   }
-  const collectUpdate = (update: AcpSessionUpdate, eventId: string): void => {
+  const messages = new Map<string, number | null>(), numberOf = messageCounter();
+  const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
-    const event = projectNativeTaskUpdate(update, ++cursor, history.backend === "sqlite" ? eventId : undefined);
+    if (update.sessionUpdate === "user_message_chunk") messages.set(source.id, numberOf(source));
+    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined);
     if (!event) { cursor--; return; }
     const size = Buffer.byteLength(JSON.stringify(event));
     // Oversized individual blocks are withheld, never silently shortened into an apparently exact quote.
@@ -207,10 +225,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const validation = projectNativeValidation(workspace, history.stored);
   const { requestReports: _reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
-  return { history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
+  const last = history.stored.at(-1)!;
+  return { writer: readSessionWriter(last), ...(interrupted ? { interruptedAt: last.ts } : {}),
+    history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    ...(leftOut ? { leftOut } : {}), events, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    ...(leftOut ? { leftOut } : {}), events, messages, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

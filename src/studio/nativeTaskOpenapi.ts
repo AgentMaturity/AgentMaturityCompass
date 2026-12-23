@@ -9,7 +9,7 @@ const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const string = { type: "string" };
 const nullableString = { type: ["string", "null"] };
 const integer = { type: "integer", minimum: 0 };
-/** A task's revision is the number of its latest message. */
+/** A copy starts at revision 1 regardless of the number of messages it carries. */
 const revision = { type: "integer", minimum: 1, maximum: NATIVE_TASK_MAX_MESSAGES };
 const bool = { type: "boolean" };
 const strings = { type: "array", items: string };
@@ -66,11 +66,11 @@ function operation(summary: string, responseSchema: string, write = false, reque
 function liveWords(): OpenApiOperation {
   const { responses, ...rest } = operation("Follow the words of an answer while it is written", "NativeTaskError", false, undefined, "200", [taskParameter, agentParameter]);
   return { ...rest,
-    description: "Server-sent events. idle {}: nothing is being written. words {turn, from, text}: a new piece of the answer to message turn, after the first from characters; from 0 replaces everything. again {turn}: the words so far do not count. held {turn}: more than 400 characters wait, because they may be part of a secret; the next event ends that. end {turn, matches}: the answer is over, so read the task once. The words are provisional; the task's record holds the answer. The stream stays open for the next message and ends when the caller may no longer read the task.",
+    description: "Server-sent events. idle {}: nothing is being written. words {turn, from, text}: new text from offset from. The turn is the chat revision. A higher turn ends the preceding answer. An offset of zero replaces the displayed answer. again {turn}: the words so far do not count. held {turn}: more than 400 characters wait, because they may be part of a secret; the next event ends that. end {turn, matches}: the answer is over, so read the task once. The words are provisional; the task's record holds the answer. The stream stays open for the next message and ends when the caller may no longer read the task.",
     responses: { ...responses,
       "200": { description: "The event stream; a comment line every 15 seconds keeps it open.", content: { "text/event-stream": { schema: string } } },
       "409": json("A reviewed example or a background task does not show its answer word by word. Read the task.", ref("NativeTaskError")),
-      "503": json("Too many open streams, or the task service is unavailable. Read the task.", ref("NativeTaskError")) } };
+      "503": json("A fifth stream for one person or a 65th overall returns NATIVE_LIVE_BUSY. Existing streams stay open. Read the chat instead.", ref("NativeTaskError")) } };
 }
 
 export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOperation>> {
@@ -95,7 +95,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
         { name: "includeArchived", in: "query", required: false, schema: { type: "boolean", default: false },
-          description: "Set to true to include archived closed tasks and stopped approved examples without an attached session. These records keep their request identities and cannot resume. Use only the literal true or false." }]),
+          description: "Set to true to include archived closed tasks and stopped approved examples without an attached session, which keep their request identities and cannot resume, and chats that go on in a new one. Use only the literal true or false." }]),
       post: operation("Admit a bounded native AMC task using an owner-scoped request ID", "NativeTaskResponse", true, "NativeTaskStart", "202")
     },
     [`${prefix}/{taskId}`]: { get: operation("Read committed native updates and actual task state", "NativeTaskPollResponse", false, undefined, "200", [
@@ -106,9 +106,10 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       { name: "pageCursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 2048 },
         description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." }
     ]) },
-    [`${prefix}/{taskId}/turn`]: { post: operation("Admit a follow-up with an explicit revision and unique request ID", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
-    [`${prefix}/{taskId}/fork`]: { post: operation("Fork this task's session into a new owned task: a child whose signed open row names the verified parent (P2-13)", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
+    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13).", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
     ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
@@ -151,14 +152,24 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
     NativeTaskSteer: { ...object({ expectedRevision: revision, text: prompt }),
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
+    NativeTaskTitle: { ...object({ title: { type: "string", description: "One line of at most 80 visible characters (grapheme clusters), without direction controls. An empty text brings back the first words of the chat." } }),
+      description: "The name is no message: revision and updatedAt stay. A closed or archived chat can get one too." },
     NativeTaskSteerResponse: envelope({ oneOf: [
       object({ status: { type: "string", const: "consumed" }, turn: { ...integer, minimum: 1 }, requestEventId: string }),
       object({ status: { type: "string", enum: ["not-consumed", "refused"] }, turn: { type: ["integer", "null"], minimum: 1 }, reason: string }),
       { ...object({ status: { type: "string", const: "pending" }, turn: { type: ["integer", "null"], enum: [null] }, reason: string }),
         description: "Sent, and not read by the agent within Studio's 10 s answer window (it is on a tool call or an approval wait). The session record shows when it is read." }
     ] }),
-    NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: revision }),
-      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The child keeps the parent's pinned provider, model, tools digest, checks and limits, with its own lease; it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
+    NativeTaskFork: { ...object({ clientRequestId: uuid, expectedRevision: revision,
+      words: { type: "boolean", const: true, description: "Copy the messages of the person and the finished answers into the new chat, as text that any AI can read. A copied part with a tool, a picture, a sound or a file is refused." },
+      upTo: { ...integer, maximum: 1_000_000, description: "The number of the last message to copy, as in the message field of an event. Without it all messages are copied; 0 copies none." },
+      provider: { ...provider, description: "The AI company that goes on. Without it, it is the one of the old chat." },
+      model: { ...string, minLength: 1, maxLength: 200, description: "Needed with another provider, except stub." },
+      maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
+      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
+    }, ["clientRequestId", "expectedRevision"]),
+      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "replaces"].map(key => ({ required: [key] })) } }],
+      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
@@ -170,6 +181,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         status: { type: "string", enum: ["passed", "did-not-pass"] }, count: { type: "integer", minimum: 1, maximum: 8 } })
     }, undefined, ["verdict"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
+      title: { ...string, description: "The name that the person gave, or the first words of the first message." },
+      forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
         packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
@@ -204,7 +217,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason"]),
+    }, undefined, ["failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -213,7 +226,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "What an anchored verdict covers. verified-prefix (verification anchored-prefix): the task's session closed and sealed, every recorded row and every sealed session verified, while the listed unended, unsealed legacy sessions (a running gateway's) were named instead of failed; nothing is claimed about how they end." },
     NativeTaskRecovery: { ...object({ eligible: bool, state: { type: "string", enum: ["ready", "interrupted", "blocked"] }, message: string }),
       description: "Read-only native JSONL recovery eligibility, not a writer grant. Resume rechecks original history, identity, settings, accounting and actual abandoned ownership under the writer mutex. An interrupted turn is acknowledged without replaying its effects; submit a new explicit turn. Closed or archived sessions remain non-resumable." },
-    NativeTaskHistory: { ...object({ status: { type: "string", enum: ["not-started", "authenticated", "unavailable"] },
+    NativeTaskHistory: { ...object({ status: { type: "string", enum: ["not-started", "authenticated", "unavailable", "not-read"], description: "not-read: a row of the list, whose record was not checked. Read the task to check it." },
       backend: { type: ["string", "null"], enum: ["sqlite", "jsonl", "postgres", null] },
       headEventHash: { ...digest, type: ["string", "null"] }, eventCount: integer, message: string,
       retryable: { ...bool, description: "The record changed during this read. Retry the read only." } }, undefined, ["retryable"]),
@@ -246,6 +259,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "Shared verified-session snapshot metadata. Sequences are zero-based raw session rows, including rows without visible updates. nextSeq is exclusive. nextCursor null means this snapshot is exhausted. The complete success response, including current task state and page, is bounded to 2 MiB; oversized state refuses with 409 instead of truncating fields. The same-store page state carries validation, recorded usage, approvals, ending and unknown tool outcomes. Verification reads the complete selected store before slicing; it does not grant payload access or a writer." },
     NativeTaskEvent: object({ cursor: { ...integer, description: "Raw source sequence in page mode; legacy projected-update position otherwise. Read page.nextSeq to advance over source rows without visible updates." }, kind: { type: "string", enum: ["user", "assistant", "tool", "tool-update", "plan"] },
       text: string, recordId: string, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },
@@ -263,7 +277,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
-      limits: object(Object.fromEntries(["maxActive", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
+      limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool
     }, undefined, ["detachedAvailable"]),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },

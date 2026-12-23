@@ -107,3 +107,15 @@ describe("the pause", () => {
     stop();
   });
 });
+
+test("the Studio work limit asks the chat to stop before ending an unresponsive process", async () => {
+  const cancel = vi.fn(), expire = vi.fn();
+  const turn = new NativeTurnClock(HEARTBEAT, MINUTE);
+  turn.start(WORK, () => {}, expire, cancel);
+  await advance(WORK);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(expire).not.toHaveBeenCalled();
+  turn.notice(wait(), true);
+  await advance(5_000);
+  expect(expire).toHaveBeenCalledOnce();
+});

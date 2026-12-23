@@ -12,7 +12,17 @@ import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskKeys } from "./nativeTaskTypes.js";
+import { isTrialOnlyProvider, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskKeys } from "./nativeTaskTypes.js";
+
+/** Refuses an AI that this person cannot choose: the same for a new chat and for a chat that goes on with another AI. */
+export function assertChosenAi(actor: NativeTaskActor, chosen: { readonly provider: NativeTaskDescriptor["provider"]; readonly model?: string | undefined;
+  readonly tools: "none" | "workspace" }, reviewed = false): void {
+  const { provider, model, tools } = chosen;
+  if (actor.demo && (provider !== "stub" || tools !== "none")) throw new NativeTaskServiceError("SCOPE_REFUSED", 403, "The demo has only the stand-in model, without tools. Sign in to use an AI.");
+  if (provider !== "stub" && (!model?.trim() || /[\x00-\x1f\x7f]/.test(model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose a model for this AI, then try again.");
+  if (provider === "stub" && model !== undefined) throw new NativeTaskServiceError("STUB_MODEL_UNUSED", 400, "The stand-in model has no other models to choose from. Leave the model out, then try again.");
+  if (!reviewed && isTrialOnlyProvider(provider)) throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Open the draft in A4 and review the example before using this AI.");
+}
 
 export function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
   if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
@@ -74,7 +84,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
   async function keyRefusal(): Promise<NativeTaskServiceError> {
     const { closed } = await describeKeys();
     return closed ? new NativeTaskServiceError("CREDENTIAL_LOCKED", 409, closed.words)
-      : new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
+      : new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "AMC has no key for this AI company. Add the key, then try again.");
   }
   async function describeProviders(demo: boolean, plan?: import("./nativePlanChat.js").PersonalPlan) {
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];

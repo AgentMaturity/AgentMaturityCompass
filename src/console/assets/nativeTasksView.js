@@ -141,7 +141,7 @@ export function nativeTasksShell(agentId) {
       ${more("Usage", `<h4>Recorded usage</h4><div id="nativeTaskUsage"><p class="muted">Usage unavailable until reported by Studio.</p></div>`)}
       </div>
     </section>
-    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks and stopped examples with no attached session</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
+    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks, chats that go on in a new one, and stopped examples with no attached session</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
   </section>`;
 }
 
@@ -286,7 +286,7 @@ export function renderTaskVerification(task) {
   return `<p class="${task.verification === "failed" && !waitingForPin(task) ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
 }
 export function renderTaskList(tasks, selectedId) {
-  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.agentId)} · ${esc(providerLabel(task.provider))}</strong><span>${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
+  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.title)}</strong><span>${esc(providerLabel(task.provider))} · ${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
 }
 export function appendTaskEvent(container, event) {
   const node = document.createElement("article");
@@ -378,8 +378,6 @@ export function nativeTaskErrorText(error) {
     NATIVE_CSRF_REQUIRED: "Refresh setup or sign in again; no submission is retried automatically.",
     NATIVE_CREDENTIAL_MISSING: "Configure the named credential on the Studio host, never in the prompt, then refresh setup.",
     NATIVE_SCOPE_CHANGED: "Review the signed scope and create a new task. This session cannot silently adopt new grants.",
-    NATIVE_CAPACITY: "Release an idle task you own before starting another.",
-    NATIVE_TURN_LIMIT: "Release this task and start a new one; its recorded history remains available.",
     NATIVE_INPUT_UNSUPPORTED: "Review the pinned provider's advertised media formats. No conversion or provider fallback was used.",
     NATIVE_INPUT_NOT_NEGOTIATED: "Refresh setup and inspect runtime capability compatibility. No replacement prompt was submitted.",
     NATIVE_INPUT_TOO_LARGE: "Remove an attachment or shorten the text. Frame limits include base64 and metadata, not just original file bytes.",

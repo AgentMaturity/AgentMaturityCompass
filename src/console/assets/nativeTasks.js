@@ -27,7 +27,7 @@ function taskView(value) {
   if (!object(value) || typeof value.taskId !== "string" || typeof value.agentId !== "string" || !STATES.has(value.state)
     || !integer(value.revision) || !integer(value.nextCursor) || !integer(value.firstCursor) || !integer(value.droppedEvents)
     || !object(value.validation) || !VALIDATION_STATES.has(value.validation.status) || !Array.isArray(value.validation.checks) || !Array.isArray(value.validationOutputs)
-    || !object(value.history) || !["authenticated","unavailable","not-started"].includes(value.history.status)
+    || !object(value.history) || !["authenticated","unavailable","not-started","not-read"].includes(value.history.status)
     || !["sqlite","jsonl","postgres",null].includes(value.history.backend) || !integer(value.history.eventCount)
     || typeof value.history.message !== "string"
     || (value.recovery != null && (!object(value.recovery) || typeof value.recovery.eligible !== "boolean"
@@ -336,7 +336,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : stoppedExample(task) ? "Startup stopped. No session is attached to this request. Find this request again under Show archived tasks. A new run needs a new review."
       : task?.queue ? queueWords(task.queue)
       : task?.state === "cancel-requested" ? "Cancellation is requested, not confirmed. Wait for a recorded turn ending; no rollback of earlier tool effects is implied."
-      : task?.canResume ? "Resume reopens the same recorded session. It does not replay the last prompt; send a follow-up only after resume is acknowledged."
+      : task?.canResume ? "Resume reopens the same recorded session. It does not send the last prompt again. The box for your next message comes back when the session is open."
       : task?.state === "released" ? "The writer is released. Review recovery eligibility before continuing; no replacement session is created automatically."
       : task?.state === "closed" ? "This session is closed and read-only. New task starts a separate session."
       : task?.state === "failed" ? "The task did not finish cleanly. Inspect the recorded error and evidence before choosing recovery or a new task."

@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { nativeTaskForkSchema } from "./nativeTaskInput.js";
 import { STUDIO_TRIAL_PROVIDERS, type STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
 export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
@@ -77,7 +79,7 @@ export interface NativeTaskValidationOutput {
   readonly truncated: boolean; readonly redacted: boolean; readonly bytes: number | null;
 }
 export interface NativeTaskLimits {
-  readonly maxActive: number; readonly maxSteps: number; readonly maxTokens: number;
+  readonly maxMessages: number; readonly maxActive: number; readonly maxSteps: number; readonly maxTokens: number;
   readonly turnTimeoutMs: number; readonly idleTimeoutMs: number; readonly lifetimeMs: number;
   readonly maxEvents: number; readonly maxEventBytes: number; readonly maxPromptBytes: number;
 }
@@ -114,6 +116,8 @@ export interface NativeTaskEvent {
   readonly cursor: number; readonly kind: "user" | "assistant" | "tool" | "tool-update" | "plan";
   readonly recordId?: string;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
+  /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
+  readonly message?: number;
   /** Metadata derived from authenticated original payload bytes, not a draft or an upload receipt. */
   readonly attachment?: { readonly type: "image" | "audio"; readonly mimeType: string; readonly byteLength: number; readonly sha256: string };
   /** Output comes from the native authenticated committed-row projector; full verification is separate. */
@@ -129,7 +133,8 @@ export interface NativeTaskPlan {
 export interface NativeTaskHistory {
   /** A writer moved the head during this read. Retry only the read, never the submission. */
   readonly retryable?: boolean;
-  readonly status: "not-started" | "authenticated" | "unavailable";
+  /** "not-read" only in a row of the list: open the chat to have its record checked. */
+  readonly status: "not-started" | "authenticated" | "unavailable" | "not-read";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;
   readonly headEventHash: string | null;
   readonly eventCount: number;
@@ -146,6 +151,8 @@ export interface NativeTaskView {
   /** Release can retire a provisional permission without starting a model session. */
   readonly pendingLeaseRetirement?: true;
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
+  /** The name that its person gave, or the first words of the first message (src/studio/nativeTaskNames.ts). */
+  readonly title: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
   readonly toolsDigest: string | null;
@@ -160,6 +167,8 @@ export interface NativeTaskView {
   readonly maxSteps: number; readonly maxTokens: number;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
   readonly archived: boolean;
+  /** The chat that this one comes from, and the chat that goes on in place of this one. */
+  readonly forkedFrom?: string; readonly continuedBy?: string;
   readonly turnEndReason: string | null; readonly error: string | null;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
@@ -190,6 +199,8 @@ export interface NativeTaskPoll {
   readonly task: NativeTaskView; readonly events: readonly NativeTaskEvent[]; readonly truncated: boolean;
   readonly page?: NativeTaskPage;
 }
+/** Without `words` the new chat only names the old one, keeps its AI and takes no other field. */
+export type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
 /** Where each AI company's key is, never the key. `closed` says why the store does not open; `configured` is null where that hides the answer.
  * `exposed` is there when other people can read the store. */
 export interface NativeTaskKeys {
@@ -216,6 +227,8 @@ export interface NativeTaskService {
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;
   /** The words of an answer while it is written, for one open page (src/studio/nativeTaskLive.ts). */
   live(actor: NativeTaskActor, taskId: string, reader: LiveReader): LiveStream;
+  /** Names a chat, or with an empty name goes back to its first words. It is no message: `revision` stays. */
+  title(actor: NativeTaskActor, taskId: string, input: unknown): NativeTaskView;
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
@@ -223,7 +236,7 @@ export interface NativeTaskService {
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */
-  fork(actor: NativeTaskActor, taskId: string, input: { readonly clientRequestId: string; readonly expectedRevision: number }): Promise<NativeTaskView>;
+  fork(actor: NativeTaskActor, taskId: string, input: NativeTaskFork): Promise<NativeTaskView>;
   archive(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   close(): Promise<void>;
 }

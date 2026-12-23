@@ -82,10 +82,13 @@ describe("the live words of a chat over HTTP", () => {
     }
   });
 
-  test("lets go of the oldest of nine open pages of one person", async () => {
+  test("refuses a fifth page and keeps all four open", async () => {
     const f = await fixture(), pages = [await f.open()];
-    while (pages.length < 9) pages.push(await f.open());
-    await vi.waitFor(() => { expect(pages.map(page => page.ended())).toEqual([true, ...Array.from({ length: 8 }, () => false)]); });
+    while (pages.length < 4) pages.push(await f.open());
+    const fifth = await f.open();
+    expect(fifth.status).toBe(503);
+    await fifth.shows("NATIVE_LIVE_BUSY");
+    expect(pages.every(page => !page.ended())).toBe(true);
   });
 });
 

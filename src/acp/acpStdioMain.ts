@@ -209,6 +209,13 @@ export interface AcpStdioHandle {
  * outlive the SDKs'.
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
+  const route = providerRoute(init);
+  if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
+  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
+  return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
+}
+
+function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
   if (init.providerId === "ondevice") {
     if (!init.trialReview && personTask(init) && init.model === onDeviceModel() && init.credential === undefined && init.maxTokens === 1024) {
       const adapter = checkedResponse(openaiCompatibleAdapter, init.model);
@@ -431,13 +438,14 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   /**
    * Both fork operations acquire the lease before opening a child. Standard fork
    * inherits supported verified context; the explicit legacy operation records
-   * lineage only. Release the child, then use the same resume and native
+   * lineage only, or copies the words as plain text. Release the child, then use the same resume and native
    * composition gates as session/load.
    */
   const forkNative = (params: AcpForkSessionParams, inheritConversation: boolean): ReturnType<typeof nativeSession> => {
     const lease = sessionLease();
     const identity = sessionOptions({ ...params, sessionId: params.parentSessionId }, lease);
     const { service } = forkSession({ workspace: params.workspace, parentSessionId: params.parentSessionId, claimant, agentId: params.agentId, inheritConversation,
+      ...(params.words === undefined ? {} : { words: params.words }),
       leaseToken: lease.leaseToken,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, policyDigest: identity.policyDigest });
     const forked = redactingSessionFor(service);
@@ -457,7 +465,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     audioInput: true,
     forkSessionFactory: params => init.forkSessionFactory === undefined
       ? forkNative(params, true) : init.forkSessionFactory({ ...params, ...sessionLease() }),
-    lineageForkFactory: params => forkNative(params, false),
+    lineageForkFactory: params => forkNative(params, params.words !== undefined),
     write: createAcpStdioSink(stdout),
     sessionFactory: params => nativeSession(sessionOptions(params), params.signal, false, params.approvalRaised),
     resumeSessionFactory: params => nativeSession(sessionOptions(params), params.signal, true, params.approvalRaised),

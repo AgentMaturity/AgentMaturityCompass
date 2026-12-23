@@ -3,6 +3,7 @@ import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js
 import { imageRowMatchesSource } from "../attachments/imageMetadataStrip.js";
 import { decodeNativeOrderedInput, materializeNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { forkWordsSchema, type ForkWords } from "../session/forkWords.js";
 import { readLoopInboxMeta } from "../session/loopEventMeta.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { resolveSpilledInboxPayload, resolveSpilledInputPayload } from "../session/spill/spillInput.js";
@@ -15,6 +16,16 @@ import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { acpSupportsImageInput, assertAcpRouteContent, type AcpPromptBlock, type AcpPromptRoute } from "./acpPromptInput.js";
 import { projectSessionUpdates } from "./acpProjection.js";
 import { acpSupportsAudioInput } from "./acpAudioInput.js";
+import { ACP_RUNTIME_META_KEY } from "./acpRuntimeContracts.js";
+
+/** What an `_amc/session/fork` asks to copy: undefined for nothing. */
+export function acpForkWords(params: unknown): ForkWords | undefined {
+  const words = (params as { _meta?: Record<string, { words?: unknown } | null> | null })._meta?.[ACP_RUNTIME_META_KEY]?.words;
+  if (words === undefined) return undefined;
+  const read = forkWordsSchema.safeParse(words);
+  if (!read.success) throw new AcpFailure(ACP_ERROR.invalidParams, "words must be an object with an optional message number, upTo, from 0");
+  return read.data;
+}
 
 /** Authenticate and preflight the ENTIRE replay before the server sends any prefix.
  * This is not a cold-verifier result, and missing bytes are never replaced by labels.
@@ -74,7 +85,7 @@ export function assertAcpForkLineage(workspace: string, parentSessionId: string,
     if (source.length !== parent.seq + 1 || validateAcpCommittedTail(workspace, parentSessionId, source, 0, null) !== parent.finalEventHash) {
       refuse("fork-parent-head-changed");
     }
-    reader.assertUnchanged();
+    reader.assertOnlyAdded([]);
     return { parent, rows: source };
   } finally { reader.store.close(); }
 }

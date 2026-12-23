@@ -1,12 +1,13 @@
 import type { ChildProcess, StdioOptions } from "node:child_process";
-import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
+import { ACP_FORK_WORDS, ACP_RUNTIME_META_KEY, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
 import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 import { admitLiveText, LIVE_TEXT_FORMAT, LIVE_TEXT_METHOD, type LiveTextNotice } from "../acp/acpLiveText.js";
+import type { ForkWords } from "../session/forkWords.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import type { AMCNativeClientOptions } from "./nativeAgentClient.js";
-import { AMCNativeInputError, AMCNativeProtocolError } from "./nativeAgentErrors.js";
+import { AMCNativeInputError, AMCNativeProtocolError, AMCNativeRefusedError } from "./nativeAgentErrors.js";
 
 const studioSteeringTasks = new WeakMap<AMCNativeClientOptions, string>();
 type PersonWaitCheck = (sessionId: string, wait: PersonWait) => boolean;
@@ -24,12 +25,15 @@ export function bindStudioPersonWaitCheck(options: AMCNativeClientOptions, check
 /** The check Studio bound to these options, or undefined for every other SDK caller. */
 export const studioPersonWaitCheck = (options: AMCNativeClientOptions): PersonWaitCheck | undefined => studioPersonWaitChecks.get(options);
 
-/** What only Studio sets for the answers of its chats. Public SDK option properties cannot populate it. */
+/** What only Studio sets for its chats. Public SDK option properties cannot populate it. */
 export interface StudioTurn {
   /** One answer's own clock. Every other request (a start, a load, a release) keeps the client's `timeoutMs`. */
   readonly turnTimeoutMs?: number;
+  readonly cancelOnWorkLimit?: () => void;
   /** Receives the words of an answer while it is written (src/acp/acpLiveText.ts). Without it the client does not ask for them. */
   readonly onLiveText?: (notice: LiveTextNotice) => void;
+  /** A fork starts with the words of the old chat (src/session/forkWords.ts), not only with a reference to it. */
+  readonly forkWords?: ForkWords;
 }
 const studioTurns = new WeakMap<AMCNativeClientOptions, StudioTurn>();
 export function bindStudioTurn(options: AMCNativeClientOptions, turn: StudioTurn): AMCNativeClientOptions {
@@ -40,6 +44,12 @@ export function bindStudioTurn(options: AMCNativeClientOptions, turn: StudioTurn
 export const studioTurn = (options: AMCNativeClientOptions): StudioTurn => studioTurns.get(options) ?? {};
 /** What the client asks the runtime for on Studio's behalf at initialize. */
 export const studioCapabilities = (turn: StudioTurn): { readonly liveText?: string } => turn.onLiveText === undefined ? {} : { liveText: LIVE_TEXT_FORMAT };
+/** What a fork request says about the words. A runtime that does not know them would start an empty chat, so it is not asked. */
+export function studioForkWords(turn: StudioTurn, runtime: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  if (turn.forkWords === undefined) return {};
+  if (runtime.forkWords !== ACP_FORK_WORDS) throw new AMCNativeRefusedError(-32601, "This installed runtime cannot copy the words of a chat.");
+  return { _meta: { [ACP_RUNTIME_META_KEY]: { words: turn.forkWords } } };
+}
 /** Hands one frame's live words to Studio; false when the frame holds none or Studio did not ask for them. */
 export function takeLiveText(turn: StudioTurn, frame: Readonly<Record<string, unknown>>): boolean {
   if (turn.onLiveText === undefined || frame.method !== LIVE_TEXT_METHOD || frame.id !== undefined) return false;

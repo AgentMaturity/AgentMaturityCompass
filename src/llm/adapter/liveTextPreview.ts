@@ -39,6 +39,7 @@ export class LiveTextPreview {
   private readonly digests = new Map<number, BlockDigest>();
   private readonly dirty = new Set<number>();
   private readonly committed = new Map<number, LiveTextBlockCommit>();
+  private timer?: ReturnType<typeof setTimeout>;
   private pending = "";
   private nextFlushAt = -Infinity;
   constructor(private readonly input: { sessionId: string; headerEventId: string; secret: string | null;
@@ -61,12 +62,16 @@ export class LiveTextPreview {
     const closes = chunk.type === "finish" || (chunk.type === "block-end" && chunk.block.kind === "text");
     if (chunk.type !== "text-delta" && !closes) return;
     const now = this.input.now();
-    // ponytail: no timer, so text that waits when the provider pauses is shown with its next piece; add one if pauses matter.
     if (closes || now >= this.nextFlushAt) this.flush(now);
+    else if (this.pending) {
+      if (this.timer) this.timer.refresh();
+      else this.timer = setTimeout(() => this.flush(this.input.now()), 400);
+    }
   }
 
   /** Close the commitments against what the stream recorder wrote. No row when nothing was committed. */
   settled(settlement: RecordedSettlement): void {
+    clearTimeout(this.timer);
     this.failed = settlement.failed;
     if (this.committed.size === 0) return;
     const blocks = [...this.committed.values()].map(commit => {
@@ -109,6 +114,7 @@ export class LiveTextPreview {
 
   /** Write the commitment, then release the text it covers in one piece. A refused write releases nothing more. */
   private flush(now: number): void {
+    clearTimeout(this.timer); this.timer = undefined;
     if (this.pending === "") return;
     const blocks = [...this.dirty].map(ordinal => {
       const state = this.digests.get(ordinal)!;
@@ -147,6 +153,7 @@ export class LiveTextPreview {
   finish(): void {
     if (this.stopped) return;
     // Text received after the last flush has no commitment, so it is not shown; the end line then says truncated.
+    clearTimeout(this.timer);
     const uncommitted = this.pending !== "";
     this.pending = "";
     if (this.secret) this.buffer = this.buffer.split(this.secret).join("<redacted>".includes(this.secret) ? "" : "<redacted>");

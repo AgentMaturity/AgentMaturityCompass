@@ -319,7 +319,11 @@ async function dispatchOnRoute(
         // leave a header in the log that nothing ever answered.
         throw error;
       }
-      const verdict = decideRetry(call.route.retryPolicy, error.failure, attempt, init.retry.random);
+      const policy = call.route.retryPolicy;
+      // A silent Studio chat gets one more attempt. Keep every other failure on its own pinned policy.
+      const retry = call.route.studioChat && error.failure.code === "TIMEOUT" && policy.mode === "normal"
+        ? { ...policy, maxRetries: 1 } : policy;
+      const verdict = decideRetry(retry, error.failure, attempt, init.retry.random);
       // Recorded BEFORE the wait: if the process dies during a backoff, the log
       // still says a retry was decided rather than showing an unexplained gap.
       init.session.recordLoopEvent({

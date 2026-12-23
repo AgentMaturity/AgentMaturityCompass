@@ -76,7 +76,7 @@ export function projectSessionUpdates(
     /** Committed `thinking` blocks as `agent_thought_chunk` (only for clients that negotiated it; SH-UI-04). */
     readonly includeThoughts?: boolean;
     /** Local bounded collection only: no replay array is retained. Discard collected state if projection throws or returns unsigned rows. */
-    readonly collectUpdate?: (update: AcpSessionUpdate, eventId: string) => void } = {}
+    readonly collectUpdate?: (update: AcpSessionUpdate, source: EvidenceEvent) => void } = {}
 ): ProjectedUpdates {
   const to = options.to ?? events.length;
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > events.length) {
@@ -132,7 +132,7 @@ export function projectSessionUpdates(
         }
         historyBytes += bytes;
       }
-      if (options.collectUpdate) options.collectUpdate(update, event.id);
+      if (options.collectUpdate) options.collectUpdate(update, event);
       else updates.push(update);
       if (options.includeEventIdentity) {
         const envelope = extractEnvelope(event.meta_json);

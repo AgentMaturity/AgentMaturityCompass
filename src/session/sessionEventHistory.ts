@@ -628,13 +628,12 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
       historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
     }
     const { rows: all, records } = readHistoryRows(reader, readLimits);
-    // Never diagnose mismatched seals from different versions of the store. The
-    // second check before returning still detects changes during verification.
-    reader.assertUnchanged();
+    const settle = () => { if (readLimits === undefined) reader.assertOnlyAdded(all); else reader.assertUnchanged(); };
+    settle();
     const opened = all.map(row => evidenceWithOpenedMetadata(reader.workspace, row, pin.localReadOnly));
     if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(opened);
     if (scope === "strict" && (options.sessionId === undefined || readLimits !== undefined || trust !== undefined)) {
-      return strictRowHistory(options, reader, all, opened, records, pin);
+      return strictRowHistory(options, reader, all, opened, records, pin, settle);
     }
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
     if (!result.ok || result.trustRoot.monitorFingerprint === null) {
@@ -656,10 +655,13 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     const kept = checked.filter(record => !hidden.has(record.session_id));
     const sessions = options.sessionId === undefined ? kept : kept.filter(record => record.session_id === options.sessionId);
     const history = historyResult(options, reader, all, events, sessions, result.trustRoot);
-    reader.assertUnchanged();
+    settle();
     return { history, unreadable: Object.freeze(unreadable), findings, warnings: resolved.warnings,
       checkedStoreSessionCount: records.length, rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
+    // Marks outside the store are read after its rows. A check that failed while others wrote may have compared two
+    // versions, so only a store that stood still is called damaged.
+    if (!(error instanceof SessionHistoryRefused) || error.code === "TAMPERED") reader.assertUnchanged();
     if (error instanceof MalformedStoredMetadata) return historyRefuse("TAMPERED", error.message);
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");
@@ -669,7 +671,7 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
 /** Replay stays in its read-only source snapshot. Bounded DSAR reads supply their capped lifecycle records. */
 function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>,
   all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], records: readonly SessionRecord[],
-  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }) {
+  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }, settle: () => void) {
   const eventSessionIds = new Set(all.map(row => row.session_id));
   for (const record of records) {
     if (!eventSessionIds.has(record.session_id)) assertHistoryRecord(record, record.session_id);
@@ -695,7 +697,7 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
   const events = options.sessionId === undefined ? readable : readable.filter(row => row.session_id === options.sessionId);
   const sessions = options.sessionId === undefined ? rowRecords : rowRecords.filter(record => record.session_id === options.sessionId);
   const history = historyResult(options, reader, all, events, sessions, result.trustRoot, quarantinedSessions);
-  reader.assertUnchanged();
+  settle();
   return { history, unreadable, findings, warnings: resolved?.warnings ?? [], rollbackChecked: resolved?.rollbackChecked ?? false,
     checkedStoreSessionCount: records.length, verifiedStore: { events: readable, sessions: rowRecords } };
 }

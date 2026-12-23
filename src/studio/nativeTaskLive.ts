@@ -35,7 +35,7 @@ const LONG_WAIT = 400;
 const REST = 10;
 /** Pages that may follow answers at once: in all, and of one person. Each one holds a connection to Studio. */
 const MAX_PAGES = 64;
-const MAX_PAGES_PER_PERSON = 8;
+const MAX_PAGES_PER_PERSON = 4;
 
 /** How far a page has read. */
 interface Place { readonly turn: number; readonly version: number; readonly length: number; readonly over: boolean; readonly held: boolean }
@@ -62,7 +62,7 @@ export class LiveWords {
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  /** The chat's message number `turn` goes to the AI now. */
+  /** The answer for this chat revision begins. A copy may already contain earlier messages. */
   begin(turn: number): void {
     this.clear();
     this.turn = turn; this.version = 0; this.over = false; this.matches = true; this.restsUntil = 0;
@@ -159,7 +159,7 @@ export class LiveWords {
 /** Opens a page on the words of a chat, within Studio's limits. The caller has checked that the chat is this person's. */
 export function liveDoor(): (actor: NativeTaskActor, chat: { readonly descriptor: Pick<NativeTaskDescriptor, "trial" | "detached">; readonly live: LiveWords },
   reader: LiveReader) => LiveStream {
-  const cap = createStreamCap(MAX_PAGES, MAX_PAGES_PER_PERSON);
+  const cap = createStreamCap(MAX_PAGES, MAX_PAGES_PER_PERSON, "refuse");
   return (actor, { descriptor, live }, reader) => {
     if (descriptor.trial || descriptor.detached) throw new NativeTaskServiceError("LIVE_UNAVAILABLE", 409,
       "This chat does not show its answer word by word. Read the chat to see the answer.");

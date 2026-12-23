@@ -390,7 +390,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       }
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
-      const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
+      const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt,
+        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true,
         ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}), ...(trial.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),

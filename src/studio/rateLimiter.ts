@@ -76,7 +76,7 @@ export function setRateLimitHeaders(res: ServerResponse, decision: RateLimitDeci
  * user can never hold the hub against everyone else. A full hub refuses new principals, except privileged ones (host
  * admins, the admin token), who are always admitted within their own limit.
  */
-export function createStreamCap(max: number, perPrincipal: number): {
+export function createStreamCap(max: number, perPrincipal: number, overflow: "replace" | "refuse" = "replace"): {
   /** Null when refused (answer 503); else the release to call when the stream closes (calling it twice is harmless). */
   admit(principal: string, close: () => void, privileged?: boolean): (() => void) | null;
 } {
@@ -92,6 +92,7 @@ export function createStreamCap(max: number, perPrincipal: number): {
     admit(principal, close, privileged = false) {
       const own = open.get(principal) ?? new Set<{ close: () => void }>();
       if (own.size >= perPrincipal) {
+        if (overflow === "refuse") return null;
         const oldest = own.values().next().value!;
         drop(principal, oldest);
         oldest.close();

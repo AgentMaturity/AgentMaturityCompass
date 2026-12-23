@@ -76,10 +76,11 @@ const text = (dir: string, row: EvidenceEvent): string => {
 };
 
 /** One turn on the stub provider; returns everything the model was given as user-role text, and the rows. */
-async function turn(dir: string, prompt = "hello"): Promise<{ context: string; all: EvidenceEvent[]; sessionId: string }> {
+async function turn(dir: string, prompt = "hello", chatTools?: "none" | "workspace"): Promise<{ context: string; all: EvidenceEvent[]; sessionId: string }> {
   const registry = new AdapterRegistry();
   registry.register(stubProviderRoute());
-  const opened = openAgentSession({ workspace: dir, agentId: "default", tools: "none", systemPrompt: "You help.",
+  const opened = openAgentSession({ workspace: dir, agentId: "default", tools: chatTools ?? "none", systemPrompt: "You help.",
+    ...(chatTools ? { aboutYou: { stops: () => false } } : {}),
     makeLlm: session => new LlmRuntime({ session, credentials: new FixedCredentials(), registry, transport: stubProviderTransport() }),
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
     harnessVersion: "test", compositionDigest: "c".repeat(64), policyDigest: "p".repeat(64) });
@@ -92,6 +93,19 @@ const folderRows = (all: readonly EvidenceEvent[]) => all.filter(row => row.even
   && JSON.parse(row.meta_json).auditType === UNTRUSTED_CONTENT_AUDIT && JSON.parse(row.meta_json).contentKind === "workspace-folder");
 
 describe("folder trust on the composed loop", () => {
+  it("keeps the folder finding in both chats and tells only the AI that can use tools", async () => {
+    for (const tools of ["none", "workspace"] as const) {
+      const dir = folder(false);
+      initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated" });
+      initBudgets(dir, "default");
+      writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" });
+      expect(folderContentVerdict(dir).loaded).toBe(false);
+      const { context, all } = await turn(dir, "Hello", tools);
+      expect(context).not.toContain(RULE);
+      expect(context.includes("were not loaded: nobody has trusted this folder")).toBe(tools === "workspace");
+      expect(folderRows(all)).toHaveLength(1);
+    }
+  });
   it("a keyless clone loads none of its files on a headless run, nor on the next, and says so once per session", async () => {
     const dir = folder(false);
     for (const attempt of [1, 2]) {
