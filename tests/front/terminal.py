@@ -12,10 +12,10 @@ for name in ("STUDIO", "GATEWAY", "PROXY", "DASHBOARD", "METRICS", "TOOLHUB"):
 for listener in sockets:
     listener.close()
 
-def run(*args):
+def run(*args, answer=b"y", code=0):
     fd, tty = pty.openpty()
     fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 220, 0, 0))
-    accepted = declined = False
+    accepted = declined = skipped = False
     child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ["HOME"])
     os.close(tty)
     data, deadline = b"", time.monotonic() + 100
@@ -37,11 +37,14 @@ def run(*args):
                 os.write(fd, b"/exit\r")
             if args == ("account",) and not accepted and b"vault passphrase AMC saved" in data:
                 accepted = True
-                os.write(fd, b"y\r")
+                os.write(fd, answer + b"\r")
+            if not skipped and b"empty to continue without" in data:
+                skipped = True
+                os.write(fd, b"\r")
             if not declined and b"Type yes to trust" in data:
                 declined = True
                 os.write(fd, b"\r")
-        assert child.wait(timeout=2) == 0, "command failed"
+        assert child.wait(timeout=2) == code, "command failed"
         return data
     finally:
         if child.poll() is None:
@@ -57,6 +60,7 @@ try:
     again = link.search(run("up"))
     assert again and again[1] != first[1]
     assert b"you> " in run("chat", "--provider", "stub", "--tools", "none")
+    assert b"Type amc account again. Then answer y" in run("account", answer=b"n", code=1)
     owner = re.search(rb"/console/login#owner=([a-zA-Z0-9_-]{32})", run("account"))
     assert owner
     for path in (Path.home() / "AMC/.amc/studio/logs").rglob("*"):

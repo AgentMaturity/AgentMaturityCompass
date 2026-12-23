@@ -11,7 +11,6 @@ import { firstPerson } from "./firstPerson.js";
 import { listUsers } from "./authApi.js";
 import { endThisComputerSessions } from "./sessionRecords.js";
 import type { UserRecord } from "./userSchema.js";
-export { endThisComputerSessions };
 
 const record = z.strictObject({
   v: z.literal(1), kind: z.literal("amc/start-code/v1"), purpose: z.enum(["chat","owner"]),

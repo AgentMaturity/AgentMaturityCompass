@@ -425,7 +425,7 @@ import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
 import { listenerProof } from "../setup/openPrivately.js";
-import { startLink, linkDone, mayStartHere } from "./startLink.js";
+import { startLink, linkDone, mayStartHere, regulatedWorkspace } from "./startLink.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { endThisComputerSessions } from "../auth/sessionRecords.js";
 import { ACCOUNT_NEEDED, isThisComputerRoute } from "./nativeAdmission.js";
@@ -1089,6 +1089,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
   if (options.expectedCatalogRecoveryHead && recoveryHead !== options.expectedCatalogRecoveryHead) throw new Error("The recovery plan changed before startup.");
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
+  const takesLinks = (): boolean => !shuttingDown && !recoveryHead && !requiresReadOnlyMode(options.workspace) && mayStartHere(options);
   if (recoveryHead) requireRecoveryVault(options.workspace);
   else {
     prepareAgentTokenIndex(options.workspace);
@@ -1323,7 +1324,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
       if (pathname.startsWith("/console")) {
-        if (method === "GET" && serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
+        if ((method === "GET" || method === "HEAD") && serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
           return;
         }
       }
@@ -1331,11 +1332,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       // Apply the closed list before public dispatch or write throttling. Page files carry no session authority.
       const accountOnly = pathname.startsWith("/api/v1/a4/");
       const outside = !isThisComputerRoute(pathname, method, req.url);
-      if (outside || accountOnly) {
+      if (outside || !pathname.startsWith("/auth/")) {
         const cookie = parseCookieHeader(req.headers.cookie, "amc_session");
         if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
             verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
-            (outside || peopleState(options.workspace) !== "first")) {
+            (outside || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
           json(res, 403, ACCOUNT_NEEDED); return;
         }
       }
@@ -1372,8 +1373,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const nonce = req.headers["x-amc-challenge"];
         const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
         if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
-            !options.trustedProxyCidrs?.length && options.host === "127.0.0.1")
+            !options.trustedProxyCidrs?.length && options.host === "127.0.0.1") {
           res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
+          if (takesLinks()) res.setHeader("x-amc-links", "1");
+        }
         json(res, 200, buildHealthPayload(options.workspace));
         return;
       }
@@ -1499,7 +1502,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       const lanSig = verifyLanModeSignature(options.workspace);
       if (pathname === "/auth/start" && req.method === "POST") {
         const result = await startLink(options.workspace, req, res, () => readBody(req, 2048),
-          () => !shuttingDown && !recoveryHead && !requiresReadOnlyMode(options.workspace) && mayStartHere(options));
+          takesLinks);
         json(res, result ? 200 : 403, result ?? linkDone);
         return;
       }

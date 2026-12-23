@@ -2125,8 +2125,12 @@ program
     process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   });
 let inHomeFolder = false;
+const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
+  stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
-  const folder = homeFolder(commandPath(actionCommand));
+  const command = commandPath(actionCommand);
+  // Bare amc moves to a folder of its own only for a person at a terminal. A pipe or an agent reads the folder it is in.
+  const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
   if (folder) { process.chdir(folder); inHomeFolder = true; }
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
   if (opts.agent && opts.agent.trim().length > 0) {
@@ -19532,8 +19536,7 @@ program.action(async (_opts, command: Command) => {
   if (isWorkspaceInitialized(workspace)) refuseUnknownAgent(workspace, agentId);
   else if (process.stdin.isTTY !== true && opts.yes !== true) return refuseNewFolderWithoutTerminal(workspace);
   try {
-    if (shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env, stdinTTY: process.stdin.isTTY === true,
-      stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok })) {
+    if (opensFrontDoor(workspace)) {
       const operatorEnv = { ...process.env }; // before the workspace step can set AMC_VAULT_PASSPHRASE: children never inherit it
       const direct = inHomeFolder || (await import("node:fs")).readdirSync(workspace).length === 0;
       const created = ensureInstantWorkspace(workspace, agentId).createdWorkspace;

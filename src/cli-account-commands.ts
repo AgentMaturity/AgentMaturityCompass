@@ -35,11 +35,13 @@ export async function prepareFirstChat(workspace: string): Promise<void> {
 
 const say = (line: string) => process.stdout.write(line + "\n");
 const restart = "AMC could not check the running copy of Studio. Type amc down, then amc.";
+// A Studio that an agent or a build started keeps their environment, and every link would be refused there.
+const noLinks = "The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc.";
 
 async function showLink(workspace: string, base: string, purpose: "owner" | "chat", open: boolean): Promise<void> {
   const code = await issueStartCode(workspace, purpose);
   const page = purpose === "chat" ? "/console/chat#start=" : "/console/login#owner=";
-  if (!linkTerminal(workspace) || !eligible(workspace) || await verifiedStudio(workspace) !== base) throw new Error(restart);
+  if (!linkTerminal(workspace) || !eligible(workspace) || (await verifiedStudio(workspace))?.base !== base) throw new Error(restart);
   say("Link, for 10 minutes and one use: " + base + page + code);
   if (!open) return;
   if (process.env.SSH_TTY || process.env.SSH_CONNECTION || process.env.SSH_CLIENT) say("This is a remote session, so AMC opens no browser here.");
@@ -64,14 +66,16 @@ function realHome(): string {
 export async function chatAtTerminal(workspace: string): Promise<boolean> {
   if (!linkTerminal(workspace)) return false;
   const open = process.env.AMC_OPEN_CHAT === "1";
-  const base = await verifiedStudio(workspace);
-  if (!base) { say(restart); return false; }
-  const folder = relative(realHome(), workspace);
+  const studio = await verifiedStudio(workspace);
+  if (!studio) { say(restart); return false; }
+  const { base } = studio;
+  const folder = relative(realHome(), realpathSync(workspace));
   const home = folder === "AMC" || folder === "AMC-workspace";
   say("Folder: " + (home ? "~/" + folder : workspace));
   if (peopleState(workspace) === "nobody" && eligible(workspace)) { say(restart); return false; }
   const person = eligible(workspace) ? startPerson(workspace, "chat") : undefined;
-  if (person && canSignLink(workspace, person)) await showLink(workspace, base, "chat", open);
+  if (person && person.namedTs === undefined && !studio.links) { say(noLinks); return false; }
+  if (person && studio.links && canSignLink(workspace, person)) await showLink(workspace, base, "chat", open);
   else {
     if (regulatedWorkspace(workspace)) say("This workspace requires a named account. Sign in to continue.");
     say("Sign in at " + base + "/console/login");
@@ -85,8 +89,9 @@ export function registerAccountCommand(program: Command): void {
   program.command("account").description("Make your account and keep your chats on this computer").action(async () => {
     const workspace = process.cwd();
     if (!linkTerminal(workspace)) throw new Error("Type amc account in your own terminal on this computer.");
-    const base = await verifiedStudio(workspace);
-    if (!base) throw new Error("Start AMC in this folder with amc. Then type amc account.");
+    const studio = await verifiedStudio(workspace);
+    if (!studio) throw new Error("Start AMC in this folder with amc. Then type amc account.");
+    const { base } = studio;
     if (peopleState(workspace) === "owner") {
       const owner = listUsers(workspace).find(user => user.status === "ACTIVE" && user.roles.includes("OWNER"));
       if (owner && !factorConfigured({kind:"workspace", root:workspace, userId:owner.userId, username:owner.username})) {
@@ -96,7 +101,11 @@ export function registerAccountCommand(program: Command): void {
       say("This folder has an account. Sign in at " + base + "/console/login");
     } else {
       if (!eligible(workspace)) throw new Error("This workspace needs a named owner. Run amc user init --username <you> in the workspace folder.");
-      if (!vaultStatus(workspace).unlocked) unlockVault(workspace);
+      if (!studio.links) throw new Error(noLinks);
+      if (!vaultStatus(workspace).unlocked) {
+        if (!process.env.AMC_VAULT_PASSPHRASE) throw new Error("AMC signs your account with the keys of this folder. Type amc account again. Then answer y, or type your vault passphrase.");
+        unlockVault(workspace);
+      }
       await ensureFirstPerson(workspace);
       say("AMC opens the page where you make your account. Your chats stay yours.");
       await showLink(workspace, base, "owner", true);

@@ -14,7 +14,8 @@ import { sha256Hex } from "../utils/hash.js";
 const claim = z.object({ code: z.string().max(256), username: z.string().trim().min(1).max(128),
   password: z.string().min(1).max(1024) }).strict();
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const refused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the window that started Studio." } };
+const linkRefused = { status: 403, body: { error: "This link has done its work. Type amc account again." } };
+const windowRefused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the window that started Studio." } };
 const invalid = { status: 400, body: { error: "Check the setup code, username and password. Use a password of at least 12 characters." } };
 
 export interface FirstOwnerChannel {
@@ -33,6 +34,7 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
   workspace: string; address: string; port: number; allowed: () => boolean;
 }) {
   const { workspace, address, port, allowed } = options;
+  const refused = options.firstOwnerTerminal || options.consumeFirstOwnerPermit ? windowRefused : linkRefused;
   let closed = false;
   const available = () => {
     if (closed) return false;

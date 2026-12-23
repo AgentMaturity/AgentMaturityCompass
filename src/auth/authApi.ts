@@ -218,6 +218,8 @@ export function addUser(params: {
   };
   saveUsersConfig(params.workspace, next);
   signUsersConfig(params.workspace);
+  // With a second account the terminal cannot tell who sits there: a session that a link opened ends.
+  endThisComputerSessions(params.workspace);
   return record;
   });
 }
@@ -227,6 +229,7 @@ export function addUser(params: {
  * (revoke, roles) must leave one ACTIVE OWNER (LIVE-VAULT-17).
  */
 function withChangedUser(config: UsersFile, username: string, change: (user: UserRecord) => UserRecord, ownerCheck = true): { config: UsersFile; result: UserRecord } {
+  assertAccountMade(config.users);
   const index = config.users.findIndex((user) => user.username.toLowerCase() === normalizeUsername(username).toLowerCase());
   if (index < 0) {
     throw new Error(`user not found: ${username}`);
@@ -415,13 +418,15 @@ export async function initUsersConfigAsync(input: Parameters<typeof initUsersCon
 
 export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: UsersMutationOptions = {}): Promise<UserRecord> {
   const params = { ...input, roles: [...input.roles] };
-  return recorded(params.workspace, "add", opts, await mutateUsersConfigAsync(params.workspace, current => {
+  const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
     assertAccountMade(config.users);
     if (config.users.some(user => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) throw new Error(`user already exists: ${params.username}`);
     const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: params.fullName });
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
-  }, opts));
+  }, opts);
+  endThisComputerSessions(params.workspace);
+  return recorded(params.workspace, "add", opts, added);
 }
 
 export async function revokeUserAsync(input: Parameters<typeof revokeUser>[0], opts: UsersMutationOptions = {}): Promise<UserRecord> {
@@ -457,7 +462,7 @@ export async function setUserPasswordAsync(input: { workspace: string; username:
   return recorded(params.workspace, "password", opts, updated);
 }
 
-/** What this person has not read yet. A list that cannot be verified says nothing here; the pages report that themselves. */
+/** The owner reads on the next full sign-in that a link of this computer opened the chats. */
 export async function recordChatLink(workspace: string, userId: string): Promise<void> {
   await mutateUsersConfigAsync(workspace, current => {
     const owner = current?.users.find(user => user.userId === userId);
@@ -469,6 +474,7 @@ export async function recordChatLink(workspace: string, userId: string): Promise
   });
 }
 
+/** What this person has not read yet. A list that cannot be verified says nothing here; the pages report that themselves. */
 export function ownerNoticesFor(workspace: string, userId: string): ShownNotice[] {
   try { return unreadNotices(loadUsersConfig(workspace), userId); } catch { return []; }
 }

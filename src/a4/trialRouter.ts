@@ -42,17 +42,13 @@ export function localOwner(route: A4Route) {
   return localParticipant(route, "OWNER");
 }
 
-export function localParticipant(route: A4Route, role: "OWNER" | "APPROVER") {
-  return directParticipant(route, role);
-}
-
 export function localPerson(route: A4Route) {
   if (!route.native?.admissionActor?.thisComputer) return localOwner(route);
   if (peopleState(route.workspace) !== "first") throw a4Fail(403, ACCOUNT_NEEDED.code, ACCOUNT_NEEDED.error);
-  return directParticipant(route, "OPERATOR");
+  return localParticipant(route, "OPERATOR");
 }
 
-function directParticipant(route: A4Route, role: "OWNER" | "APPROVER" | "OPERATOR") {
+export function localParticipant(route: A4Route, role: "OWNER" | "APPROVER" | "OPERATOR") {
   route.assertAuthority?.();
   const principal = requirePrincipal(route);
   const { req, native } = route;

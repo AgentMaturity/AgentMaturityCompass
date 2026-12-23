@@ -70,7 +70,9 @@ test("a link after naming opens only chats and tells the owner, and cannot demot
     }
     expect(await (await get(tasks)).json()).toMatchObject({data:{tasks:[]}});
     expect((await (await get(tasks,full)).json() as {data:{tasks:unknown[]}}).data.tasks).toHaveLength(2);
+    expect((await get("/auth/me")).status).toBe(200);
     await addUserAsync({workspace, username:"other", roles:["OWNER"], password:randomUUID()});
+    expect((await get("/auth/me")).status).toBe(401);
     // Two accounts: the terminal cannot tell who sits there.
     await expect(chat()).rejects.toThrow("Sign in");
     await revokeUserAsync({workspace, username:owner.username});

@@ -9,7 +9,7 @@ export function listenerProof(token: string, nonce: string, pid: number, port: n
   return createHmac("sha256",token).update(JSON.stringify(["amc/studio-listener/v1", nonce, pid, port])).digest("hex");
 }
 
-export async function verifiedStudio(workspace: string): Promise<string | null> {
+export async function verifiedStudio(workspace: string): Promise<{ base: string; links: boolean } | null> {
   try {
     const state = readStudioState(workspace);
     if (!state || !Number.isSafeInteger(state.pid) || state.pid <= 0 || !processRunning(state.pid) || state.untrustedConfig ||
@@ -17,16 +17,16 @@ export async function verifiedStudio(workspace: string): Promise<string | null> 
         !Number.isInteger(state.apiPort) || state.apiPort <= 0 || state.apiPort > 65535) return null;
     const port = state.apiPort, nonce = randomBytes(24).toString("hex");
     const expected = listenerProof(readAdminToken(workspace), nonce, state.pid, port);
-    const ok = await new Promise<boolean>(done => {
+    const answer = await new Promise<{ links: boolean } | null>(done => {
       const probe = request({ host:"127.0.0.1", port, path:"/healthz", agent:false,
         signal: AbortSignal.timeout(5000), headers: {"x-amc-challenge":nonce} }, res => {
-        done(res.statusCode === 200 && secretEquals(res.headers["x-amc-listener"], expected));
+        done(res.statusCode === 200 && secretEquals(res.headers["x-amc-listener"], expected) ? { links: res.headers["x-amc-links"] === "1" } : null);
         res.destroy();
       });
-      probe.on("error", () => done(false));
+      probe.on("error", () => done(null));
       probe.end();
     });
-    return ok && processRunning(state.pid) ? "http://127.0.0.1:" + port : null;
+    return answer && processRunning(state.pid) ? { base: "http://127.0.0.1:" + port, links: answer.links } : null;
   } catch { return null; }
 }
 
@@ -40,7 +40,7 @@ export async function openPrivately(url: string, env = process.env, platform = p
       const child = spawn(mac ? "osascript" : windows ? "powershell.exe" : "xdg-open",
         mac ? ["-"] : windows ? ["-NoProfile", "-NonInteractive", "-Command", "-"] : [url],
         { stdio: ["pipe","ignore","ignore"], env: Object.fromEntries(Object.entries(env).filter(([name]) =>
-          /^(PATH|HOME|USER|LOGNAME|LANG|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|SystemRoot|USERPROFILE|TEMP|TMPDIR)$/.test(name))) });
+          /^(PATH|HOME|USER|LOGNAME|LANG|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|SystemRoot|USERPROFILE|TEMP|TMPDIR)$/.test(name))) });
       child.on("error", () => done(false));
       child.on("exit", code => done(code === 0));
       child.stdin.on("error", () => done(false));

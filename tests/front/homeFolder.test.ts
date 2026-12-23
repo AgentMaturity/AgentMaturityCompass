@@ -1,6 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { homeFolder } from "../../src/setup/homeFolder.js";
 
@@ -41,3 +42,12 @@ test.each(["file","link","busy","foreign","amc"])("passes over %s", kind => {
   writeFileSync(join(fallback,"work"),"");
   expect(() => homeFolder("up",root)).toThrow(/Make an empty folder/);
 });
+
+test("bare amc without a person at a terminal makes no folder in the home", () => {
+  const root = mkdtempSync(join(tmpdir(), "first-home-"));
+  const env = { PATH: process.env.PATH, HOME: root, AMC_HOME: join(root, ".amc"), AMC_CREDENTIALS_FILE: join(root, "credentials.json"),
+    AMC_NO_AUTO_REBUILD: "1", AMC_VAULT_REMEMBER: "0" };
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js")], { cwd: root, env, input: "", encoding: "utf8" });
+  expect(result.status, result.stdout).toBe(1);
+  expect(existsSync(join(root, "AMC"))).toBe(false);
+}, 120000);

@@ -4,7 +4,7 @@ AMC's security model is built on one principle: **trust the math, not the claim*
 
 ## Private local chat links
 
-A link is a secret. Each works once for ten minutes on the computer running Studio. Anyone who uses a chat link first can read and continue ordinary chats without tools and spend the connected AI allowance. Before account setup they can also connect an AI or save a key for a company without a saved key. They cannot replace or remove a key saved in another session. The separate account link can make the first owner and start phone pairing. Never share links or terminal recordings.
+A link is a secret. Each works once for ten minutes on the computer running Studio. Anyone who uses a chat link first can read and continue ordinary chats without tools and spend the connected AI allowance. Before account setup they can also connect an AI or save a key for a company without a saved key. They cannot replace or remove a key saved in another session, or end a ChatGPT sign-in made in one. The separate account link can make the first owner and start phone pairing. Never share links or terminal recordings.
 
 AMC treats everyone using one computer account as one person. A program running as that user can read local files, including a generated vault passphrase, and is outside this protection. Cookies are shared across ports on the same host. Run only trusted servers there. Linux desktop openers can expose an address in the process list. Browser history, extensions and crash reports may retain private addresses. Use separate computer accounts for different people.
 
