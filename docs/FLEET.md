@@ -79,13 +79,16 @@ the result. These figures can be up to one minute old.
 An owner signed in to Studio can send `POST /api/v1/fleet/quiet` with `{"agentId":"default","everyHours":24}`.
 Use the same browser request headers as other owner setup changes. Choose a whole number from 1 to 168 or use
 `null` to clear the interval. Inventory compares the last record with this interval in elapsed hours. Without a
-first record there is no overdue time. A false `quietKnown` means AMC could not verify the setting. This check
-runs when you read the inventory. It sends no messages.
+first record there is no overdue time. A false `quietKnown` means AMC could not verify the setting. A false
+`lastSeenKnown` means AMC could not check the records. In either case AMC cannot tell whether the agent is
+overdue. This check runs when you read the inventory. It sends no messages.
 
 For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out test runs and questions from your
 own programs. It starts at local midnight on the first day of the month by default. You can give `since` and
 `until` as ISO times with a time zone. Check the returned window and the number of requests with unknown prices.
-A missing price stays `null`. A failed check gives `known: false` and no totals.
+For each group, including each agent and AI company pair, `usd` adds only priced calls. It stays `null`
+when no price is known. If `unknownRequests` is positive, the amount covers only part of the work.
+A failed check gives `known: false` and no totals.
 
 In the CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text and
 does not run it as a formula.

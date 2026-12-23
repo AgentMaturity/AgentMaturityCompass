@@ -8,8 +8,9 @@
  */
 import type { NativeRunUsage, NativeUsageMetric } from "../agent/nativeRunUsage.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { budgetMeta, budgetSessionAgent, localDayStart, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import { budgetMeta, budgetSessionOwners, localDayStart } from "../budgets/nativeBudgetUsage.js";
 import { foldNativeRequestCosts, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
+import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { nearestRank } from "../experiments/stats.js";
 import { verifyMonitorTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -103,13 +104,21 @@ function bucketOf(key: string, folded: readonly FoldedRequest[]): UsageBucket {
 
 /** Pure fold over already-verified rows; `buildUsageReport` reads and verifies them first. */
 export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<UsageReportOptions, "workspace" | "expectedMonitorFingerprint">, verification: UsageReport["verification"]): UsageReport {
-  const owners = new Map<string, string>();
-  for (const row of rows) if (row.event_type === "session/open") owners.set(row.session_id, budgetSessionAgent(rows, row.session_id));
+  const owners = budgetSessionOwners(rows);
+  const headers = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type !== "request/header") continue;
+    if (!owners.has(row.session_id) || headers.has(row.id)) throw new Error("Could not identify a unique request and its agent.");
+    headers.set(row.id, row.session_id);
+  }
   const settlements = new Map<string, EvidenceEvent>();
   for (const row of rows) {
     if (row.event_type !== "request/response" && row.event_type !== "request/failure") continue;
     const headerId = budgetMeta(row).headerEventId;
-    if (typeof headerId === "string" && !settlements.has(headerId)) settlements.set(headerId, row);
+    if (typeof headerId !== "string" || headers.get(headerId) !== row.session_id || settlements.has(headerId)) {
+      throw new Error("Could not match the answer to a single request in this chat.");
+    }
+    settlements.set(headerId, row);
   }
   const folded: FoldedRequest[] = [];
   let excluded = 0;
@@ -128,7 +137,11 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
     folded.push({ key, usage, durationMs });
   }
   const groups = new Map<string, FoldedRequest[]>();
-  for (const request of folded) groups.set(request.key, [...(groups.get(request.key) ?? []), request]);
+  for (const request of folded) {
+    const group = groups.get(request.key);
+    if (group) group.push(request);
+    else groups.set(request.key, [request]);
+  }
   const buckets = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, members]) => bucketOf(key, members));
   return { schema: "amc.usage-report/v2", by: options.by, window: { since: options.since, until: options.until, dayBasis: options.utc ? "utc" : "local" },
     verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" } };
@@ -145,7 +158,7 @@ export function buildUsageReport(options: UsageReportOptions): UsageReport {
 
 /** The verified read `amc usage` and `amc trace query` share: every row checked by the budget reader, then the monitor pin. */
 export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerprint?: string): { rows: EvidenceEvent[]; verification: UsageReport["verification"] } {
-  const rows = readBudgetEvents(workspace);
+  const rows = readDisplayEvents(workspace);
   const errors: string[] = [];
   const root = verifyMonitorTrustRoot(workspace, expectedMonitorFingerprint ?? null, errors);
   if (errors.length > 0) throw new Error(`monitor key did not verify against the pin: ${errors.join("; ")}`);

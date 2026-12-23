@@ -41,7 +41,9 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
     if (typeof agentId !== "string" || !agentId || ["system", "workspace", "unknown", "any"].includes(agentId)) continue;
     const mark: Mark = { kind, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program" };
     if (run) {
-      const key = (id: unknown) => JSON.stringify([row.session_id, id]);
+      const step = kind === "audit" && meta.ownerStep && typeof meta.ownerStep === "object"
+        ? meta.ownerStep as Record<string, unknown> : meta;
+      const key = (id: unknown) => JSON.stringify([row.session_id, step.turn, step.step, id]);
       if (kind === "approval/request") {
         mark.asked = true;
         if (meta.actionClass && meta.actionClass !== "READ_ONLY") changes.add(key(meta.toolCallId));
@@ -53,7 +55,7 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
       if (kind === "tool/call") mark.action = true;
       if (kind === "tool/result") {
         mark.refused = meta.denied === true || meta.outcome === "DENIED";
-        if (meta.outcome === "TOOL_OUTCOME_UNKNOWN") mark.unknownEnd = key(meta.toolCallId);
+        if (meta.outcome === "TOOL_OUTCOME_UNKNOWN") mark.unknownEnd = JSON.stringify([row.session_id, meta.toolCallId]);
         mark.change = meta.outcome === "OK" && changes.has(key(meta.toolCallId)) && !simulations.has(key(meta.toolCallId));
       }
     } else {

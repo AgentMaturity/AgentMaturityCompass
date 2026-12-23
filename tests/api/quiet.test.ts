@@ -1,3 +1,4 @@
+import { ensureDefaultFleetAgent } from "../../src/fleet/registry.js";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -26,3 +27,13 @@ it("refuses a changed authority and supports removing the rule", async () => {
   await saveQuietRule(ws, "default", 168, "owner", () => true);
   await saveQuietRule(ws, "default", null, "owner", () => true);
 });
+
+it("publishes one intact signed value when two owners change the same interval", async () => {
+  ensureDefaultFleetAgent(ws);
+  const writes = await Promise.allSettled([2, 3].map(hours => saveQuietRule(ws, "default", hours, "owner", () => true)));
+  const accepted = writes.flatMap((result, i) => result.status === "fulfilled" ? [i + 2] : []);
+  const row = (await buildFleetInventory(ws, { light: true })).agents[0]!;
+  expect(row.quietKnown).toBe(true);
+  expect(accepted).toContain(row.quiet?.everyHours);
+  expect(row.quiet?.overdueSinceTs).toBeNull();
+}, 60_000);

@@ -1,3 +1,4 @@
+import { ensureDefaultFleetAgent } from "../../src/fleet/registry.js";
 import { expect, it, vi } from "vitest";
 import { buildFleetInventory, assembleFleetInventory } from "../../src/fleet/inventory.js";
 import * as budgets from "../../src/budgets/nativeBudgetUsage.js";
@@ -29,3 +30,27 @@ it("keeps the first job, counts watched runs once and does not invent a job", ()
   expect(inventory.agents[0]).toMatchObject({ role: "writer", domain: "letters", primaryTask: "write" });
   expect(inventory.unregistered[0]).toMatchObject({ role: null, domain: null, primaryTask: null, watchedRuns: 1 });
 });
+
+it("withholds quiet and limit conclusions when the signed history cannot be checked", async () => {
+  const ws = stubWorkspace("quiet-integrity-");
+  ensureDefaultFleetAgent(ws);
+  try {
+    const { join } = await import("node:path");
+    const { default: Database } = await import("better-sqlite3");
+    const { saveQuietRule } = await import("../../src/fleet/quiet.js");
+    await runPlainStubSession(ws, "one");
+    await saveQuietRule(ws, "default", 1, "owner", () => true);
+    const first = await buildFleetInventory(ws, { light: true });
+    const now = first.generatedTs + 7_200_000;
+    const db = new Database(join(ws, ".amc", "evidence.sqlite"));
+    try {
+      for (const name of ["protect_evidence_immutable", "no_update_evidence"]) db.exec("DROP TRIGGER IF EXISTS " + name);
+      db.exec("UPDATE evidence_events SET writer_sig = 'broken' WHERE event_type='request/header'");
+    } finally { db.close(); }
+    for (const light of [true, false]) {
+      const inventory = await buildFleetInventory(ws, { light, now });
+      expect(inventory.lastSeenKnown).toBe(false);
+      expect(inventory.agents[0]).toMatchObject({ lastSeenTs: null, limit: null, quiet: { overdueSinceTs: null } });
+    }
+  } finally { removeWorkspace(ws); }
+}, 120_000);

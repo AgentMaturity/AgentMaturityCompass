@@ -158,6 +158,17 @@ export function budgetSessionAgent(rows: readonly EvidenceEvent[], sessionId: st
   return agentId;
 }
 
+/** A projection can visit thousands of chats. Validate each signed opening once. */
+export function budgetSessionOwners(rows: readonly EvidenceEvent[]): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type !== "session/open") continue;
+    if (owners.has(row.session_id)) throw new Error("Native budget identity requires one signed session/open");
+    owners.set(row.session_id, budgetSessionAgent([row], row.session_id));
+  }
+  return owners;
+}
+
 function completeNativeCost(header: EvidenceEvent, settled: EvidenceEvent | undefined): boolean {
   const meta = settled ? budgetMeta(settled) : {};
   const values = meta.usage as Record<string, unknown> | undefined;
@@ -225,8 +236,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   const result: BudgetUsage = { daily: { ...period(), toolExecutes: toolCounts(), toolDenied: toolCounts(), toolPending: toolCounts(), llmPendingRequests: 0,
     llmReservedCostUsd: 0, llmBudgetCostUsd: 0, llmBudgetCostUnits: "0", llmUnreservedCostRequests: 0 }, minute: period() };
   let budgetCostUnits = 0n, reservedCostUnits = 0n;
-  const owners = new Map<string, string>();
-  for (const row of rows) if (row.event_type === "session/open") owners.set(row.session_id, budgetSessionAgent(rows, row.session_id));
+  const owners = budgetSessionOwners(rows);
   const owner = (row: EvidenceEvent): unknown => owners.get(row.session_id) ?? budgetMeta(row).agentId ?? "default";
   const periods = (ts: number): BudgetPeriodUsage[] => ts > now ? [] : [
     ...(ts >= dayStart ? [result.daily] : []), ...(ts >= now - 60_000 ? [result.minute] : [])

@@ -250,8 +250,9 @@ export async function handleFleetRoute(
       const { fleetInventoryCsv } = await import('../fleet/inventoryRender.js');
       const { fleetWindowMs } = await import('../fleet/fleetActions.js');
       const window = queryParam(req.url ?? '', 'window');
-      const light = z.literal('1').optional().safeParse(queryParam(req.url ?? '', 'light'));
-      if (!light.success || (light.data && (queryParam(req.url ?? '', 'format') || queryParam(req.url ?? '', 'include')))) {
+      const params = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+      const light = z.literal('1').optional().safeParse(params.get('light') ?? undefined);
+      if (!light.success || (light.data && (params.getAll('light').length !== 1 || params.has('format') || params.has('include')))) {
         apiError(res, 400, 'Use light=1 without a spreadsheet option.', 'INVALID_INVENTORY_QUERY');
         return true;
       }

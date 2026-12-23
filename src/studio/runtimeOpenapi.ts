@@ -26,7 +26,7 @@ export function runtimeOperations(): Paths {
         description: "From local month start to now by default. Excludes trials and questions from your own programs. Unknown prices stay null. Check the window for the time of the last calculation.",
         query: { since: time, until: time }, data: object({ known: flag, reason: text, note: text, window: object({ since: time, until: time, dayBasis: { const: "local" } }),
           total: object(cost), company: buckets, model: buckets, agent: buckets, day: buckets, leftOut: integer,
-          pairs: { type: "array", items: object({ ...agent, provider: text, requests: integer, usd: amount }) } }, ["known"]) },
+          pairs: { type: "array", items: object({ ...agent, provider: text, ...cost }) } }, ["known"]) },
       { method: "GET", path: "/runtime/now", summary: "Check open work and actions with no recorded end",
         data: object({ generatedTs: integer, complete: flag, unknownEnds: integer,
           tasks: { type: "array", items: object({ ...agent, alive, state: text, mine: flag, startedTs: { type: ["integer", "null"] } }) },

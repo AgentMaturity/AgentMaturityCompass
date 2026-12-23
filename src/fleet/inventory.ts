@@ -12,8 +12,7 @@ import { limitSnapshot } from "./limitSnapshot.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookProviders/releaseQualification.js";
 import { budgetForAgent, loadBudgetsConfig } from "../budgets/budgets.js";
-import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
-import { openLedger } from "../ledger/ledger.js";
+import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { foldUsageReport } from "../observability/usageReport.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
@@ -230,19 +229,18 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
   let seen = cached?.stamp === stamp ? cached.seen : undefined;
   let costs: Map<string, FleetInventoryCost> | null = null;
   let costProblem: string | null = null;
+  let rows: EvidenceEvent[] | undefined;
   if (!seen || !options.light) {
     try {
-      const ledger = openLedger(workspace, { readonly: true });
-      try {
-        if (!seen) {
-          const rows = ledger.db.prepare("SELECT ts,runtime,session_id,event_type,meta_json FROM evidence_events ORDER BY rowid").iterate();
-          seen = observed(rows as Iterable<InventoryEvent>);
-          if (observations.size >= 16) observations.delete(observations.keys().next().value!);
-          observations.set(workspace, { stamp, seen });
-        }
-        if (!options.light) costs = costsByAgent(readBudgetEvents(workspace, ledger), costWindow.since, costWindow.until);
-      } finally { ledger.close(); }
+      rows = readDisplayEvents(workspace);
+      if (!seen) {
+        seen = observed(rows);
+        if (observations.size >= 16) observations.delete(observations.keys().next().value!);
+        observations.set(workspace, { stamp, seen });
+      }
+      if (!options.light) costs = costsByAgent(rows, costWindow.since, costWindow.until);
     } catch {
+      if (!rows) seen = undefined;
       costProblem = "AMC could not check its records. Cost is unknown.";
     }
   }
@@ -263,7 +261,9 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
   if (!registered.some((agent) => agent.id === "default")
     && (hooks.some((hook) => hook.agentId === "default") || seen?.has("default"))) registered.unshift({ id: "default" });
   let limits: ReturnType<typeof limitSnapshot> | undefined;
-  try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now); } catch { /* Unknown is not permission. */ }
+  if (seen && storeKey(workspace) === stamp) {
+    try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now, rows); } catch { /* Limits unavailable. */ }
+  }
   return assembleFleetInventory({
     now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem,
     quietFor: (id, last) => quietStatus(workspace, id, last, now),

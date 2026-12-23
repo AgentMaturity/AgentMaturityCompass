@@ -15,7 +15,7 @@ import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArgume
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { reviewedExport } from "../audit/externalShare.js";
-import { realpathSync, statSync } from "node:fs";
+import { realpathSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { listApprovalDecisions, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
@@ -161,8 +161,12 @@ export function sessionActions(workspace: string, agentId: string, sessionId: st
 
 /** The store's files: when none changed, the verified list built from them is reused instead of loading the history again. */
 export function storeKey(workspace: string): string {
-  return ["evidence.sqlite", "evidence.sqlite-wal", join("jsonl", "events.jsonl"), "session-store.json"].map((file) => {
-    try { const stat = statSync(join(workspace, ".amc", file)); return `${stat.size}:${stat.mtimeMs}`; } catch { return "-"; }
+  return ["evidence.sqlite", "evidence.sqlite-wal", "evidence.sqlite-journal", "jsonl", join("jsonl", "events.jsonl"),
+    join("jsonl", "sessions.jsonl"), "session-store.json", join("keys", "monitor_ed25519.pub"), join("keys", "monitor_history.json")].map((file) => {
+    try {
+      const stat = lstatSync(join(workspace, ".amc", file));
+      return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
+    } catch { return "-"; }
   }).join("|");
 }
 /** Every agent's sessions per workspace, keyed on the store's files; each request filters by agent (one build serves all). */

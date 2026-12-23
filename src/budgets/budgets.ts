@@ -20,7 +20,7 @@ import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import type { ActionClass } from "../types.js";
+import type { ActionClass, EvidenceEvent } from "../types.js";
 import { projectBudgetUsage, readBudgetEvents, type BudgetProjectionOptions, type BudgetUsage } from "./nativeBudgetUsage.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
@@ -404,10 +404,9 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
 }
 
 /** Display only. All agents share one verified snapshot. Admission always uses evaluateBudgetStatus. */
-export function fleetBudgetStatuses(workspace: string, agents: readonly string[], now: number, ledger: ReturnType<typeof openLedger>): {
+export function fleetBudgetStatuses(workspace: string, agents: readonly string[], now: number, rows: readonly EvidenceEvent[]): {
   statuses: Map<string, BudgetStatus>; latestTs: number
 } {
-  const rows = readBudgetEvents(workspace, ledger);
   const statuses = new Map(agents.map(id => [id, budgetStatus(workspace, id, extra => projectBudgetUsage(rows, id, now, extra))] as const));
   return { statuses, latestTs: rows.reduce((latest, row) => Math.max(latest, row.ts), 0) };
 }

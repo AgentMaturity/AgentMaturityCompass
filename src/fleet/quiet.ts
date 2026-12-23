@@ -4,7 +4,6 @@ import { captureRawConfigPairForAsync, verifyRawConfigSignature } from "../confi
 import { getMode } from "../mode/mode.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { pathExists } from "../utils/fs.js";
 
 export const quietRequest = z.object({
   agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
@@ -37,9 +36,9 @@ export function quietStatus(workspace: string, agentId: string, lastRecordTs: nu
   if (!quietRequest.shape.agentId.safeParse(agentId).success) return none;
   const path = file(workspace, agentId);
   try {
-    if (!pathExists(path) && !pathExists(path + ".sig")) return none;
     const pair = captureOrgPairs([path]);
     const bytes = orgPairBytes(pair, path), sidecar = orgPairBytes(pair, path + ".sig");
+    if (!bytes && !sidecar) return none;
     if (!bytes || !sidecar) throw new Error();
     const sig = signature.parse(JSON.parse(sidecar.toString("utf8")));
     const digest = sha256Hex(bytes);
