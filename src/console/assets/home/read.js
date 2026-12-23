@@ -210,6 +210,7 @@ export function watch(api, more, regular) {
   });
   const timer = setInterval(tick, 30000);
   document.addEventListener("visibilitychange", tick);
+  window.addEventListener("amc-requests-changed", tick);
   for (const type of ["focusout", "close", "toggle"]) document.addEventListener(type, flush, true);
   if (api.state.starting) {
     api.set({ starting: false });
@@ -218,6 +219,7 @@ export function watch(api, more, regular) {
   return () => {
     clearInterval(timer);
     document.removeEventListener("visibilitychange", tick);
+    window.removeEventListener("amc-requests-changed", tick);
     for (const type of ["focusout", "close", "toggle"]) document.removeEventListener(type, flush, true);
   };
 }
