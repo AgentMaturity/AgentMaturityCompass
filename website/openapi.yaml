@@ -7344,14 +7344,22 @@ components:
           type: string
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$
         workspaceRoles:
-          type: array
-          items:
-            type: string
-            enum:
-              - APPROVER
-              - AUDITOR
-          minItems: 1
-          maxItems: 2
+          oneOf:
+            - type: array
+              items:
+                type: string
+                enum:
+                  - APPROVER
+                  - AUDITOR
+              minItems: 1
+              maxItems: 2
+            - type: array
+              items:
+                type: string
+                enum:
+                  - OPERATOR
+              minItems: 1
+              maxItems: 1
     A4Control:
       type: object
       additionalProperties: false
@@ -21766,8 +21774,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/people:
     post:
-      summary: "Add a person to the workspace (workspace owner signed in): their account, with a first password
-        shown once. A name in use returns 409"
+      summary: A signed-in workspace owner can invite an operator, an approver, an auditor or an approver and
+        auditor. The first password appears once. A name in use returns 409
       tags:
         - Studio
         - A4 Forge
