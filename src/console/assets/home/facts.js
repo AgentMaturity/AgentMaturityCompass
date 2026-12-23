@@ -1,3 +1,4 @@
+import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -8,7 +9,7 @@ export function greetingName(me, note) {
     const name = line.text.trim().replace(/^Call me\s+/i, "").replace(/\.$/, "").trim();
     if (name) return name;
   }
-  const name = me?.username || "";
+  const name = me?.fullName?.trim().split(/\s+/)[0] || me?.username || "";
   return me?.thisComputer || /^(owner|admin|user|operator|viewer|auditor|local|demo|test|root|amc|me)$/i.test(name) ? "" : name;
 }
 
@@ -55,7 +56,7 @@ export function request(q) {
   const details = {
     memory: [`${name} wants to remember something`, `./memory?agent=${agent}`, "memory"],
     evidence: [`A request for evidence from ${name}`, "./auditRequests", "evidence"],
-    call: [`${name} wants to use ${q.toolName || "a tool"}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
+    call: [callTitle(name, q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
   };
   const [title, to, icon] = q.projectId ? [`${name} needs a review`, planUrl(q), "file"]
     : details[q.kind] ?? [`A request from ${name}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "approvals"];

@@ -146,6 +146,8 @@ test("the shared greeting uses the active About you name and keeps account spell
   const user = { ...me, username: "meera.p" };
   const note = { on: true, allowed: true, lines: [{ kind: "name", text: "Call me mEeRa.", on: true },
     { kind: "name", text: "Someone Else", on: false }] };
+  expect(greetingName({ ...user, fullName: "  Ines Weber " })).toBe("Ines");
+  expect(greetingName({ ...user, fullName: " " })).toBe("meera.p");
   expect(greetingName(user, note)).toBe("mEeRa");
   for (const other of [null, { ...note, allowed: false }, { ...note, on: false }, { ...note, damaged: true }]) {
     expect(greetingName(user, other)).toBe("meera.p");

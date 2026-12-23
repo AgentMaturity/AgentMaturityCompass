@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { firstDay } from "./clinic.js";
+import { clinic, firstDay } from "./clinic.js";
 import { BUSY_MAC, picture, startBrowser, withLook, type Look } from "./standIn.js";
 
 const WIDE = { width: 1440, height: 900 };
@@ -31,6 +31,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
   let browser: Browser;
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(() => browser.close());
+
+  test("readers can open an old chat without a message field or a skills request", async () => {
+    for (const [roles, title, next] of [
+      [["VIEWER", "AUDITOR", "APPROVER"], "Approver", "Approvals"],
+      [["AUDITOR", "VIEWER"], "Auditor", "Evidence"], [["VIEWER"], "Viewer", "Evidence"]
+    ] as const) await withLook(browser, async ({ page, console: at }) => {
+      const skills: string[] = [];
+      page.on("request", req => { if (req.url().endsWith("/skills")) skills.push(req.url()); });
+      for (const path of ["?chat=new", ""]) {
+        await page.goto(at + "/chat" + path);
+        await page.getByText("Your role is " + title + ".", { exact: false }).waitFor();
+        await page.getByRole("link", { name: "Open " + next, exact: true }).waitFor();
+        if (!path) await page.locator(".c-turn").first().waitFor();
+        expect(await page.locator('#c-in, [data-act="send"]').count()).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      expect(skills).toEqual([]);
+    }, { viewport: { width: 720, height: 900 } }, { chat: clinic(), me: { userId: "reader", username: "reader", roles: [...roles] } });
+  });
 
   for (const [size, viewport] of [["1440", WIDE], ["390", PHONE]] as const) for (const colorScheme of ["dark", "light"] as const) {
     test(`asks what the person needs, with one light behind the message bar: ${colorScheme}, ${size} px`, () => withLook(browser, async ({ page, console: at, trouble }) => {

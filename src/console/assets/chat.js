@@ -3,6 +3,8 @@
 // This file loads the page, draws it and joins the presses. The parts stand in chat/: list.js the chats, talk.js the
 // conversation, bar.js the message bar, fails.js what went wrong. ask.js sends a question, flow.js follows its answer.
 // answers.js, two.js, menus.js, help.js and connect.js hold what the buttons do. Only server.js asks AMC.
+import { account, chatRole, localStudio } from "./self/facts.js";
+import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
@@ -52,9 +54,10 @@ async function load() {
   const [can, { tasks, error }, programs] = await Promise.all([options(), allChats(person), discover(person)]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   const id = requested(chats), open = chats.find(task => task.taskId === id);
+  const role = !can.demo && chatRole(person);
+  const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { agent: agent(), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: !person?.thisComputer && !person?.isAdmin && !can.demo && person?.roles?.some(r => ["OWNER", "OPERATOR"].includes(r)),
-    readOnly: !can.demo && !person?.roles?.some(r => ["OWNER", "OPERATOR"].includes(r)) && !person?.thisComputer, can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
@@ -90,18 +93,20 @@ async function learnNames(api) {
 
 /* ---- drawing ---- */
 
-/** "mira.ilic" is called Mira. A name for a role, like "owner", is no name of a person, and nor is "this-computer". */
-function called({ username = "", thisComputer } = {}) {
-  const first = thisComputer ? "" : username.split(/[._\-\s]/)[0];
-  return /^\p{L}{2,}$/u.test(first) && !/^(?:owner|admin|user|operator|viewer|auditor|local|demo|test|root|amc|me)$/i.test(first)
-    ? `, ${first[0].toUpperCase()}${first.slice(1)}` : "";
+function called(name) {
+  return name ? ", " + name : "";
 }
 
 /** The way to the other chats, where the window has no room for their column. */
 const toChats = html`<button type="button" class="c-act c-all" data-act="chats">${ico("list", 20)}<span>Chats</span></button>`;
 
-const fresh = (view, me) => html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${agentLabel(view.agent)}What do you need${called(me ?? {})}?</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
+const roleNote = role => html`<div class="pane" data-lamp><p>${role.text}</p>
+  ${btn(role.label, { to: role.to, go: true })}
+  <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
+
+const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
+  <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${agentLabel(view.agent)}What do you need${called(view.greeting ?? greetingName(me))}?</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : IDEAS.map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -110,15 +115,15 @@ const fresh = (view, me) => html`${view.chats.length > 0 && toChats}<div class="
 const menuButton = work => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent)}${
-  view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you)}</h1>${view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
+  view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk(view)}${!view.pending && record(view)}</div>
   <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
-    ${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
+    ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
-      <button class="btn" data-act="new">New chat</button>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
+      <button class="btn" data-act="new">New chat</button>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
