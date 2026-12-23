@@ -31,7 +31,7 @@ jobs:
       - run: >-
           pnpm exec vitest run --maxWorkers=1
           tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts
-          tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts
+          tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts tests/ownerNotices.test.ts
           tests/nativeQueueWords.test.ts tests/a4/trialBrowser.test.ts
           tests/a4/adaptCatalogTerms.test.ts
         env:

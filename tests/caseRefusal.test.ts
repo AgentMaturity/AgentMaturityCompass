@@ -25,6 +25,15 @@ import { studioInputError } from "../src/studio/studioInputErrors.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 import { loadTrustContext } from "../src/trust/trustContext.js";
 
+test("the offline checker distinguishes a mistyped sign from an incomplete case code", async () => {
+  const code = caseCode(new Uint8Array(32));
+  const file = new Blob([]);
+  for (const typo of [code.replace("AAAA", "AA1A"), code.slice(0, -1) + "B"]) {
+    expect((await readCaseFile(file, typo)).message).toBe("One sign in this code is not right. Compare it with the paper again.");
+  }
+  expect((await readCaseFile(file, code.slice(0, -5))).message).toBe("Paste all thirteen groups of the AMC2 code.");
+});
+
 function setup(): string {
   const workspace = mkdtempSync(join(tmpdir(), "case-"));
   process.env.AMC_VAULT_PASSPHRASE = randomUUID();

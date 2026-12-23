@@ -2,7 +2,7 @@
   "v": 1,
   "sourceCommit": "31e3d184350dbc411dac60cd31934dd0239987f8",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"8fb664ebbd32a585c600562f41d70ad1577261eb581c7af5405aff28cd601999"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"26cbe286499fe0da37be434467cf3e1516aea6ac8c512756807eb21c3c9d0890"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},

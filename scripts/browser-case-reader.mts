@@ -30,7 +30,11 @@ interface CaseResult {
 export async function readCaseFile(file: Blob, code: string): Promise<CaseResult> {
   if (file.size > caseLimit || !globalThis.crypto?.subtle) return { message: fallback };
   const expected = normalizeCaseCode(code);
-  if (!expected) return { message: "Paste all thirteen groups of the AMC2 code." };
+  if (!expected) {
+    const complete = /^AMC2-?(?:[^\s-]{4}-?){12}[^\s-]{4}$/iu.test(code.trim());
+    return { message: complete ? "One sign in this code is not right. Compare it with the paper again."
+      : "Paste all thirteen groups of the AMC2 code." };
+  }
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!isGzip(bytes)) return { message: "Choose a saved AMC case file." };

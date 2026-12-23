@@ -516,7 +516,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         await page.locator(".f-two").waitFor();
         expect(await page.locator(".f-words button").allInnerTexts(), role).toEqual(
           role === "OWNER" ? ["Look at it first", "Make the file"] : role === "OPERATOR" ? ["Look at it first"] : []);
-        if (role !== "OWNER") expect(await page.locator(".f-words").innerText()).toContain("An owner");
+        if (role !== "OWNER") expect(await page.locator(".f-words").innerText()).toContain("Only an owner at this computer can make a case file.");
         for (const [route, controls] of Object.entries(pages)) {
           await page.goto(base + "/console/" + route);
           if (role === "APPROVER" && route === "northstar") {
@@ -723,7 +723,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       for (const name of ["Claude Code", "Gemini CLI", "Pi", "Codex"]) {
         const row = page.locator(".l-programs tbody tr").filter({ hasText: name });
         await row.getByText("Not watched",{exact:true}).waitFor();
-        const action = name === "Codex" || name === "Gemini CLI" ? "Watch" : "Watch and refuse";
+        const action = name === "Pi" ? "Request control" : name === "Claude Code" ? "Watch and refuse" : "Watch";
         await row.getByText(action,{exact:true}).waitFor();
         expect(await row.innerText()).toContain("None yet");
       }

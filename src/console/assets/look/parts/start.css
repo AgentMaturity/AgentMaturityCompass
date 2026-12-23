@@ -27,7 +27,7 @@
 .a-steps li { display: grid; align-content: start; gap: 10px; counter-increment: step; }
 .a-steps li strong { display: flex; align-items: center; gap: 10px; font-size: 18px; }
 .a-steps li strong::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--ground); font-size: 15px; }
-.a-steps .cmd { margin-top: 0; }
+.a-door .a-steps .cmd { margin-top: 0; }
 .a-steps li span { padding-left: 38px; color: var(--ink-2); }
 
 @media (max-width: 860px) { .a-steps ol { grid-template-columns: minmax(0, 1fr); } }

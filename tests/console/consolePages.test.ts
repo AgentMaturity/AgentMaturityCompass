@@ -175,7 +175,7 @@ describe("C-09: records read as rows, escaped", () => {
   test("rows escape outside text, shorten workspace paths, show times as dates and keep the record closed", () => {
     const html = recordRows({ lastCertStatus: "<img src=x onerror=alert(1)>", dbPath: "/private/tmp/w/.amc/evidence.sqlite", createdTs: 1794772410081, nested: { a: 1 } });
     expect(html).not.toContain("<img");
-    expect(html).toContain("Last cert status");
+    expect(html).toContain("Last certificate status");
     expect(html).toContain(".amc/evidence.sqlite");
     expect(html).not.toContain("/private/tmp");
     expect(html).not.toContain("1794772410081</td>");

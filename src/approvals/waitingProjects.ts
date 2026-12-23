@@ -61,7 +61,7 @@ function gateItem(reader: Reader, store: A4Store, state: A4ReadinessState, gate:
     }), needsSignature: false, ...(gate.status === "PENDING" ? decide(reader.principal) : { you: mine ? "decided" : "blocked" }) };
 }
 
-function projectRows(reader: Reader, store: A4Store, state: A4ReadinessState, requests: Map<string, ApprovalInboxItem>): void {
+function projectRows(reader: Reader, store: A4Store, state: A4ReadinessState, requests: ReadonlyMap<string, Pick<ApprovalInboxItem, "request">>): void {
   const { workspace, principal, result, now } = reader;
   const { project, members } = state;
   const projectId = project.project_id;
@@ -95,7 +95,7 @@ function projectRows(reader: Reader, store: A4Store, state: A4ReadinessState, re
   }
 }
 
-export function readProjects(reader: Reader, requests: Map<string, ApprovalInboxItem>): void {
+export function readProjects(reader: Reader, requests: ReadonlyMap<string, Pick<ApprovalInboxItem, "request">>): void {
   const { workspace, principal, result, admin } = reader;
   if (!a4PreviewEnabled()) result.sources.projects = "off";
   else if (!principal && !admin) result.sources.projects = "not_allowed";

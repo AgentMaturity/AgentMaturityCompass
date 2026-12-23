@@ -28,7 +28,7 @@ export function recordDetails(value, summary = "Show the record") {
   return `<details class="record"><summary>${esc(summary)}</summary><pre class="scroll">${esc(jsonText(value))}</pre></details>`;
 }
 
-/** camelCase or snake_case key in words: "lastCertStatus" → "Last cert status". */
+/** camelCase or snake_case key in words: "lastCertStatus" → "Last certificate status". */
 // Keys whose mechanical reading would not mean much to a person.
 const KEY_WORDS = {
   ts: "Time", dbSizeBytes: "Database size", totalEvents: "Records in the evidence log", archivedEvents: "Records archived",

@@ -90,14 +90,18 @@ export function esignRequirementFor(workspace: string, input: { toolName: string
 const SIGN_COMMAND = "Sign it from your own terminal: amc approvals approve <id> --agent <agent> --mode <mode> --reason <text> --username <you> "
   + "--roles <roles> --session-token-file <file> --expect-request-digest <sha256> --sign <meaning>. Signing is never offered inside native chat.";
 
-/** Preflight before any success audit. The engine repeats this check at the decision write. */
-export function assertSignatureRequirement(workspace: string, request: ApprovalRequestRecord,
-  decision: ApprovalDecisionKind, hasSignature: boolean): void {
-  if (decision === "DENY") return;
+export function assertSigningAvailable(workspace: string): void {
   const policy = readEsignPolicy(workspace);
   if (policy.state === "invalid") throw new EsignRequiredError(`no decision was recorded: ${policy.missing}`);
   const floorRefusal = managedEsignRefusal(loadManagedState());
   if (floorRefusal !== null) throw new EsignRequiredError(`no decision was recorded: ${floorRefusal}`);
+}
+
+/** Preflight before any success audit. The engine repeats this check at the decision write. */
+export function assertSignatureRequirement(workspace: string, request: ApprovalRequestRecord,
+  decision: ApprovalDecisionKind, hasSignature: boolean): void {
+  if (decision === "DENY") return;
+  assertSigningAvailable(workspace);
   if (!hasSignature && esignRequiredFor(request, decision)) {
     const next = needsPlanReview(request) ? "Open the plan in Studio and choose Sign decision." : SIGN_COMMAND;
     throw new EsignRequiredError(`this request needs an electronic signature for ${decision}. No decision was recorded. ${next}`);

@@ -133,35 +133,33 @@ async function owned(label: string, body: (fixture: Fixture) => Promise<void>): 
     f.endpoint = new URL(f.origin + "/mcp/v1"); f.issuer = f.origin + "/issuer/path";
     await body(f);
   } catch (error) { bodyFailed = true; bodyError = error; }
-  finally {
-    try {
-      if (http.listening) await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
-      // A close promise may be registered while a previously recorded request drains.
-      for (let seen = 0; seen < closures.length;) { const pending = closures.slice(seen); seen = closures.length; await Promise.all(pending); }
-    } catch (error) { cleanupErrors.push(error); }
-    if (started && (!closed || http.listening || sockets.size)) cleanupErrors.push(new Error("Owned OAuth server did not close completely"));
-    for (const row of requests) if (!row.requestEnded || !row.requestComplete || !row.requestClosed || !row.responseFinished || !row.responseClosed) {
-      cleanupErrors.push(new Error("Owned OAuth server HTTP lifecycle incomplete"));
-    }
-    for (const row of clients) if (!row.requestClosed || !row.responseEnded || !row.responseComplete || !row.responseClosed || !row.socketClosed || row.socketHadError) {
-      cleanupErrors.push(new Error("Owned OAuth driver HTTP lifecycle incomplete"));
-    }
-    for (const row of socketFacts) if (!row.closed || row.hadError) cleanupErrors.push(new Error("Owned OAuth server socket lifecycle incomplete"));
-    if (errors.length) cleanupErrors.push(new Error("Owned OAuth fixture recorded HTTP errors"));
-    const evidence = join(root, "public-evidence.json");
-    const record = { schema: "amc-p139-oauth-first/1", label, synthetic: true, checkout: CHECKOUT,
-      retainedRoot: root, observations: f.public, requests, clients, sockets: socketFacts,
-      lifecycle: { started, closed, listening: http.listening, openSockets: sockets.size }, errors,
-      bodyFailed, bodyError: bodyFailed ? fact("body", bodyError) : null,
-      cleanupErrors: cleanupErrors.map(error => fact("cleanup", error)), environmentMutated: false,
-      productionCallbackServerCloseObserved: false, childProcessCreated: false, signalsSent: false };
-    try {
-      const encoded = JSON.stringify(record, null, 2);
-      if (secrets.some(secret => encoded.includes(secret))) throw new Error("Private OAuth value would enter public evidence");
-      writeFileSync(evidence, encoded + "\n", { flag: "wx", mode: 0o600 });
-      console.log("AMC_P139_OAUTH_PUBLIC_EVIDENCE " + evidence);
-    } catch (error) { cleanupErrors.push(error); console.log("AMC_P139_OAUTH_RETAINED_ROOT " + root); }
+  try {
+    if (http.listening) await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
+    // A close promise may be registered while a previously recorded request drains.
+    for (let seen = 0; seen < closures.length;) { const pending = closures.slice(seen); seen = closures.length; await Promise.all(pending); }
+  } catch (error) { cleanupErrors.push(error); }
+  if (started && (!closed || http.listening || sockets.size)) cleanupErrors.push(new Error("Owned OAuth server did not close completely"));
+  for (const row of requests) if (!row.requestEnded || !row.requestComplete || !row.requestClosed || !row.responseFinished || !row.responseClosed) {
+    cleanupErrors.push(new Error("Owned OAuth server HTTP lifecycle incomplete"));
   }
+  for (const row of clients) if (!row.requestClosed || !row.responseEnded || !row.responseComplete || !row.responseClosed || !row.socketClosed || row.socketHadError) {
+    cleanupErrors.push(new Error("Owned OAuth driver HTTP lifecycle incomplete"));
+  }
+  for (const row of socketFacts) if (!row.closed || row.hadError) cleanupErrors.push(new Error("Owned OAuth server socket lifecycle incomplete"));
+  if (errors.length) cleanupErrors.push(new Error("Owned OAuth fixture recorded HTTP errors"));
+  const evidence = join(root, "public-evidence.json");
+  const record = { schema: "amc-p139-oauth-first/1", label, synthetic: true, checkout: CHECKOUT,
+    retainedRoot: root, observations: f.public, requests, clients, sockets: socketFacts,
+    lifecycle: { started, closed, listening: http.listening, openSockets: sockets.size }, errors,
+    bodyFailed, bodyError: bodyFailed ? fact("body", bodyError) : null,
+    cleanupErrors: cleanupErrors.map(error => fact("cleanup", error)), environmentMutated: false,
+    productionCallbackServerCloseObserved: false, childProcessCreated: false, signalsSent: false };
+  try {
+    const encoded = JSON.stringify(record, null, 2);
+    if (secrets.some(secret => encoded.includes(secret))) throw new Error("Private OAuth value would enter public evidence");
+    writeFileSync(evidence, encoded + "\n", { flag: "wx", mode: 0o600 });
+    console.log("AMC_P139_OAUTH_PUBLIC_EVIDENCE " + evidence);
+  } catch (error) { cleanupErrors.push(error); console.log("AMC_P139_OAUTH_RETAINED_ROOT " + root); }
   if (cleanupErrors.length) throw new AggregateError(bodyFailed ? [bodyError, ...cleanupErrors] : cleanupErrors, "owned OAuth cleanup failed");
   if (bodyFailed) throw bodyError;
 }

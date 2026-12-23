@@ -4,10 +4,11 @@ import { deciderNames } from "../a4/a4Deciders.js";
 import { livePrincipal, memberCandidates } from "../a4/a4Identity.js";
 import type { A4Principal } from "../a4/a4Schema.js";
 import type { ApiRouteContext } from "../api/index.js";
+import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { listAuditEvidenceRequests } from "../audit/evidenceRequests.js";
 import type { UserRole } from "../auth/roles.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
-import { assertSignatureRequirement } from "../esign/esignEnforce.js";
+import { assertSigningAvailable } from "../esign/esignEnforce.js";
 import { esignRequiredFor } from "../esign/esignQuorum.js";
 import { approvalCallField } from "../evidence/sessionAudit.js";
 import { listAgents, loadAgentConfig } from "../fleet/registry.js";
@@ -17,12 +18,12 @@ import { itemIntegrityProblem } from "../learning/reasoningMemoryGate.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import { isToolhubCommand } from "../toolhub/commandArguments.js";
 import { inCheckPass } from "../utils/checkPass.js";
-import { countedApprovalDecisions, inspectApprovalActivityInventory } from "./approvalChainStore.js";
+import { countedApprovalDecisions, inspectApprovalActivityInventory, type ApprovalDecisionRecord } from "./approvalChainStore.js";
 import { alreadyApproved, requesterExcluded, studioRule } from "./approvalEligibility.js";
-import { SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
-import { getApprovalInboxItem, type ApprovalInboxItem } from "./approvalInbox.js";
+import { approvalSettingsError, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
+import { contextReasonCode, getApprovalInboxItem, type ApprovalInboxItem } from "./approvalInbox.js";
 import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
-import { isApprovalInitiator } from "./approvalQuorum.js";
+import { evaluateApprovalQuorum, isApprovalInitiator } from "./approvalQuorum.js";
 import { needsPlanReview } from "./approvalSchemas.js";
 import { readProjects } from "./waitingProjects.js";
 
@@ -67,7 +68,11 @@ export function asker(reader: Reader, initiator?: string, shared = false): Waiti
 
 const policyFor = inCheckPass((workspace: string) => loadApprovalPolicy(workspace));
 
-function approval(reader: Reader, inbox: ApprovalInboxItem, toolhub: ApiRouteContext["toolhub"]): WaitingItem {
+const settingsError = inCheckPass(approvalSettingsError);
+const signingAvailable = inCheckPass(assertSigningAvailable);
+type WaitingApproval = Pick<ApprovalInboxItem, "request" | "decisions" | "status" | "quorum" | "contextIntegrity">;
+
+function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteContext["toolhub"]): WaitingItem {
   const { workspace, principal, admin } = reader;
   const { request: r, quorum } = inbox;
   const rule = studioRule(policyFor(workspace), r);
@@ -77,7 +82,7 @@ function approval(reader: Reader, inbox: ApprovalInboxItem, toolhub: ApiRouteCon
   if (mine && reader.people.filter(p => p.userId === principal?.userId).length === 1) reader.decisions.set(r.approvalRequestId, mine.decisionTs);
   const needsSignature = esignRequiredFor(r, "APPROVE_EXECUTE");
   let signingReady = true;
-  try { assertSignatureRequirement(workspace, r, "APPROVE_EXECUTE", needsSignature); }
+  try { signingAvailable(workspace); }
   catch { signingReady = false; }
   const offer = (p: A4Principal | null): Offer => {
     if (p && !rolesAllowed.some(role => p.roles.includes(role))) return { you: "no_role" };
@@ -190,17 +195,43 @@ export const waitingList: (workspace: string, context?: ApiRouteContext, forecas
   const agents = new Set(["default"]);
   try { for (const agent of listAgents(workspace)) agents.add(agent.id); }
   catch { for (const source of ["approvals", "memory"] as const) reader.problem(source, ["AGENTS_UNAVAILABLE"]); }
-  const requests = new Map<string, ApprovalInboxItem>();
+  const requests = new Map<string, WaitingApproval>();
   for (const agentId of agents) {
     try { if (!reader.history) memory(reader, agentId); } catch { reader.problem("memory", ["MEMORY_UNAVAILABLE"], { agentId }); }
     try {
       const params = { workspace, agentId, ...context?.toolhub?.commandReviews };
-      const inventory = inspectApprovalActivityInventory(params);
+      const decisions = new Map<string, ApprovalDecisionRecord[]>();
+      let consumed: ReadonlySet<string> = new Set();
+      const inventory = inspectApprovalActivityInventory({ ...params, onVerified(rows, spent) {
+        consumed = spent;
+        for (const row of rows) {
+          const prior = decisions.get(row.approvalRequestId);
+          if (prior) prior.push(row);
+          else decisions.set(row.approvalRequestId, [row]);
+        }
+      } });
       if (!inventory.valid) { reader.problem("approvals", inventory.reasonCodes, { agentId }); continue; }
       const frozen = activeFreezeStatus(workspace, agentId);
       for (const r of inventory.requests) {
         if (!reader.history && (r.status !== "PENDING" || r.expiresTs <= now)) continue;
-        const inbox = getApprovalInboxItem({ ...params, approvalRequestId: r.approvalRequestId });
+        // A display can reuse this scan's verified bytes. Decisions always open the individual request again.
+        let inbox: WaitingApproval;
+        if (r.toolName === FULL_REPORT_EXPORT) {
+          // Exports also check the reviewed destination and scope.
+          inbox = getApprovalInboxItem({ ...params, approvalRequestId: r.approvalRequestId });
+        } else {
+          const votes = decisions.get(r.approvalRequestId) ?? [];
+          const quorum = consumed.has(r.approvalRequestId)
+            ? { status: "CONSUMED" as const, required: r.requiredApprovals, received: r.requiredApprovals }
+            : evaluateApprovalQuorum({ request: r, decisions: countedApprovalDecisions(votes), now });
+          const { policyHash, toolsHash, budgetsHash } = r.boundHashes;
+          let error: unknown;
+          try { error = settingsError(workspace, { policyHash, toolsHash, budgetsHash }); }
+          catch (failure) { error = failure ?? "unavailable"; }
+          if (error !== null) params.onInvalidContext?.(r);
+          inbox = { request: r, decisions: votes, status: quorum.status, quorum,
+            contextIntegrity: { valid: error === null, reasonCode: error === null ? null : contextReasonCode(error) } };
+        }
         if (!reader.history && inbox.status !== "PENDING") continue;
         const row = approval(reader, inbox, context?.toolhub);
         requests.set(row.id, inbox);

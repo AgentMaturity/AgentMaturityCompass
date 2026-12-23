@@ -2720,12 +2720,6 @@ async function renderCompliance() {
   const verify = await apiGet("/compliance/verify");
   const selection = evidenceSelection(verify, new URL(location.href), agentId);
   root.innerHTML = selection.html;
-  if (selection.problem) return;
-  const query = new URLSearchParams({ framework: selection.family.id, window: selection.period });
-  if (selection.station) query.set("station", selection.station);
-  const status = document.getElementById("checkStatus");
-  status.textContent = "Checking the workspace records…";
-  let changed = false;
   const checks = root.querySelector(".checks-form").querySelector("form");
   checks.addEventListener("submit", event => {
     event.preventDefault();
@@ -2733,6 +2727,12 @@ async function renderCompliance() {
     url.search = new URLSearchParams(new FormData(checks)).toString();
     location.assign(url.href);
   });
+  if (selection.problem) return;
+  const query = new URLSearchParams({ framework: selection.family.id, window: selection.period });
+  if (selection.station) query.set("station", selection.station);
+  const status = document.getElementById("checkStatus");
+  status.textContent = "Checking the workspace records…";
+  let changed = false;
   checks.addEventListener("change", () => {
     changed = true;
     document.getElementById("complianceEvidence")?.remove();

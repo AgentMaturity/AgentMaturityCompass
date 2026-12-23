@@ -73,6 +73,25 @@ test("the person offered a vote can record it. Only the next reviewer still need
   }
 });
 
+test("one list checks each request against its own signed settings and refreshes on the next read", async () => {
+  const { workspace, owner, approver } = await setup();
+  const { defaultActionPolicy, initActionPolicy } = await import("../../src/governor/actionPolicyStore.js");
+  const policy = defaultActionPolicy();
+  initActionPolicy(workspace, { ...policy, parallelDrafts: "separate" });
+  const first = createRequest(fx, { initiator: owner.userId, intentId: "apr_first" });
+  initActionPolicy(workspace, { ...policy, parallelDrafts: "deny" });
+  const second = createRequest(fx, { initiator: owner.userId, intentId: "apr_second" });
+  const available = (id: string) => expect.objectContaining({ id, you: "decide" });
+  const stale = (id: string) => expect.objectContaining({ id, you: "blocked", why: ["ACTION_POLICY_UNTRUSTED"] });
+  expect((await list(approver.token)).items).toEqual(expect.arrayContaining([
+    stale(first.approvalRequestId), available(second.approvalRequestId)
+  ]));
+  initActionPolicy(workspace, { ...policy, parallelDrafts: "separate" });
+  expect((await list(approver.token)).items).toEqual(expect.arrayContaining([
+    available(first.approvalRequestId), stale(second.approvalRequestId)
+  ]));
+});
+
 test("one broken agent does not hide the others or expose private memory", async () => {
   const { workspace, owner } = await setup();
   createRequest(fx);

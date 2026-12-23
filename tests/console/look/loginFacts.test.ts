@@ -29,7 +29,6 @@ test("password length and failures give the next step without echoing credential
   expect([0, 1, 11, 12].map(remaining)).toEqual(["At least 12 characters.", "11 more characters.", "1 more character.", "Long enough."]);
   expect(problem("password", { message: "invalid credentials" })).toContain("Forgot your password?");
   expect(problem("password", { message: "users config missing" })).toContain("amc account");
-  expect(problem("password", { status: 409, message: "AMC linked a phone before" })).toContain("phone");
   expect(problem("password", { status: 403, message: "pairing required before login" })).toContain("pairing code");
   expect(problem("password", { status: 500, message: "<b>" })).not.toContain("<b>");
   expect(problem("first", { status: 400 })).toContain("12");

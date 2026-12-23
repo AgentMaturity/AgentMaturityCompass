@@ -159,14 +159,11 @@ function requestStatusForRecord(workspace: string, request: ApprovalRequestRecor
     decisions,
     policy
   });
-  return {
-    status: quorum.status,
-    required: quorum.required,
-    received: quorum.received
-  };
+  return { status: quorum.status, required: quorum.required, received: quorum.received };
 }
 
-function approvalRequestContextError(workspace: string, request: ApprovalRequestRecord): string | null {
+export function approvalSettingsError(workspace: string, hashes: Pick<ApprovalRequestRecord["boundHashes"],
+  "policyHash" | "toolsHash" | "budgetsHash">, request?: ApprovalRequestRecord): string | null {
   const approvalPolicySig = verifyApprovalPolicySignature(workspace);
   if (!approvalPolicySig.valid) {
     return `approval policy signature invalid: ${approvalPolicySig.reason ?? "unknown"}`;
@@ -183,24 +180,27 @@ function approvalRequestContextError(workspace: string, request: ApprovalRequest
   if (!budgetsSig.valid) {
     return `budgets signature invalid: ${budgetsSig.reason ?? "unknown"}`;
   }
-
-  if (request.toolName === FULL_REPORT_EXPORT && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
+  if (request?.toolName === FULL_REPORT_EXPORT && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
     try { reviewedExport(workspace, request); }
     catch { return "The report scope or destination cannot be verified. Open a new request."; }
   }
   const hashActionPolicy = sha256Hex(readFileSync(join(workspace, ".amc", "action-policy.yaml")));
   const hashTools = sha256Hex(readFileSync(join(workspace, ".amc", "tools.yaml")));
   const hashBudgets = sha256Hex(readFileSync(join(workspace, ".amc", "budgets.yaml")));
-  if (request.boundHashes.policyHash !== hashActionPolicy) {
+  if (hashes.policyHash !== hashActionPolicy) {
     return "approval policy hash mismatch";
   }
-  if (request.boundHashes.toolsHash !== hashTools) {
+  if (hashes.toolsHash !== hashTools) {
     return "approval tools hash mismatch";
   }
-  if (request.boundHashes.budgetsHash !== hashBudgets) {
+  if (hashes.budgetsHash !== hashBudgets) {
     return "approval budgets hash mismatch";
   }
   return null;
+}
+
+function approvalRequestContextError(workspace: string, request: ApprovalRequestRecord): string | null {
+  return approvalSettingsError(workspace, request.boundHashes, request);
 }
 
 type ApprovalCreation = {

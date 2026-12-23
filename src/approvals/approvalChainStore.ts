@@ -575,6 +575,7 @@ export function inspectApprovalActivityInventory(params: {
   workspace: string;
   agentId?: string;
   onInventory?: (agentId: string, trusted: readonly ApprovalRequestRecord[]) => void;
+  onVerified?: (decisions: ApprovalDecisionRecord[], consumed: ReadonlySet<string>) => void;
 }): ApprovalActivityInventory {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const reasonCodes: string[] = [];
@@ -625,6 +626,7 @@ export function inspectApprovalActivityInventory(params: {
     reasonCodes.push("DECISION_ARTIFACT_MISSING");
     unknownDecision = true;
   }
+  const decisions: ApprovalDecisionRecord[] = [];
   const decisionIds = new Set<string>();
   for (const file of decisionFiles) {
     const result = readDecision(params.workspace, agentId, decisionRoot, file);
@@ -651,6 +653,7 @@ export function inspectApprovalActivityInventory(params: {
       continue;
     }
     decisionIds.add(decision.approvalDecisionId);
+    if (params.onVerified) decisions.push(decision);
   }
 
   const consumptionRoot = consumedDir(params.workspace, agentId);
@@ -703,6 +706,7 @@ export function inspectApprovalActivityInventory(params: {
   // Exclude only the affected live commands when the failed chain can be identified.
   // An unreadable decision with no target cannot safely clear any pending command for this agent.
   params.onInventory?.(agentId, unknownDecision ? [] : requests.filter(request => !blocked.has(request.approvalRequestId)));
+  if (!reasonCodes.length) params.onVerified?.(decisions.sort((a, b) => a.decisionTs - b.decisionTs), consumedRequestIds);
   const uniqueReasons = [...new Set(reasonCodes)].sort((a, b) => a.localeCompare(b));
   return {
     valid: uniqueReasons.length === 0,

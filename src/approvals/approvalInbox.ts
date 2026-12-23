@@ -59,7 +59,7 @@ export interface ApprovalInboxSummary extends RequestDigests {
   executionReady: boolean;
 }
 
-function contextReasonCode(error: unknown): string {
+export function contextReasonCode(error: unknown): string {
   const message = String(error).toLowerCase();
   if (message.includes("approval policy signature")) {
     return "APPROVAL_POLICY_UNTRUSTED";

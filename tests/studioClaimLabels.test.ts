@@ -329,7 +329,10 @@ describe("Studio claims over actual authenticated loopback HTTP (P0-23)", () => 
     rmSync(join(getAgentPaths(fixture.workspace, "default").runsDir, `${report.runId}.json`));
     mkdirSync(getAgentPaths(fixture.workspace, "helper-1").runsDir, { recursive: true });
     writeFileSync(join(getAgentPaths(fixture.workspace, "helper-1").runsDir, `${report.runId}.json`), JSON.stringify(report));
-    expect((await get(fixture, `/runs/${report.runId}/report`, "studio-helper-default")).status).toBe(404);
+    const byId = await get(fixture, `/runs/${report.runId}/report`, "studio-helper-by-id");
+    expect(byId.status).toBe(200);
+    expect(byId.json.agentId).toBe("helper-1");
+    expect((await get(fixture, `/runs/${report.runId}/report?agentId=default`, "studio-helper-default")).status).toBe(404);
     const named = await get(fixture, `/runs/${report.runId}/report?agentId=helper-1`, "studio-helper-named");
     expect(named.status, named.body).toBe(200);
     expect(named.json.agentId).toBe("helper-1");

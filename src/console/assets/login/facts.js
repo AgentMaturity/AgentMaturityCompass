@@ -47,7 +47,6 @@ export function problem(step, error, help = true) {
   if (error?.message?.includes("users config missing")) return "There is no account yet. Type amc account in the terminal.";
   if (error?.message?.includes("pairing required")) return "Open Advanced and enter the pairing code from an owner.";
   if (error?.message?.includes("signature invalid")) return "AMC could not check the list of accounts. Ask an owner to check the workspace.";
-  if (error?.status === 409 && error.message?.includes("linked a phone")) return "The linked phone record is missing. Restore .amc/studio/operator-factors from a backup or ask an owner for a new account.";
   if (error?.status === 409) return "The sign-in changed. Start sign-in again.";
   if (error?.message === "local password login disabled by identity policy") return "Password sign-in is off. Ask the host administrator how to sign in.";
   if (error?.message === "membership required") return "Ask the host administrator for access to this workspace.";

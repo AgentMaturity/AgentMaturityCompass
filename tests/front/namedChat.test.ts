@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { addUserAsync, createSessionAsync, initUsersConfigAsync, revokeUserAsync } from "../../src/auth/authApi.js";
+import { authenticateUser, addUserAsync, createSessionAsync, initUsersConfigAsync, revokeUserAsync } from "../../src/auth/authApi.js";
 import { issueStartCode } from "../../src/auth/startCodes.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../../src/studio/nativeTaskDescriptors.js";
 import { studio } from "./studio.js";
@@ -80,3 +80,18 @@ test("a link after naming opens only chats and tells the owner, and cannot demot
     await expect(chat()).rejects.toThrow();
   } finally { await f.close(); }
 }, 300000);
+
+test("a chat link for an existing account cannot set its password", async () => {
+  const f = await studio();
+  try {
+    const account = { workspace: f.workspace, username: "alex", password: randomUUID() };
+    await initUsersConfigAsync(account);
+    const code = await issueStartCode(f.workspace, "chat");
+    const change = { code, username: account.username, password: randomUUID() };
+    expect((await f.post("/auth/first-owner", change)).status).toBe(403);
+    expect((await f.post("/auth/start", change)).status).toBe(403);
+    expect((await f.post("/auth/start", { code })).status).toBe(200);
+    expect(authenticateUser(account).ok).toBe(true);
+    expect(authenticateUser({ ...account, password: change.password }).ok).toBe(false);
+  } finally { await f.close(); }
+}, 60_000);
