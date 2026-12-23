@@ -1,6 +1,7 @@
 import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
+import { closedToolsRow } from "../skills/skillEvidence.js";
 import { personTask, personTransport } from "./acpPersonChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
@@ -11,6 +12,7 @@ import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/provi
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { fetchTransport, type HttpTransport } from "../llm/adapter/transport.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { composeApprovalMode } from "../approvals/approvalModes.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
@@ -138,7 +140,7 @@ export interface AcpStdioInit {
   readonly reviewerReason?: string;
   /** The CLI entry this process runs (for `amc approvals approve`); defaults to `process.argv[1]`. */
   readonly cliEntry?: string;
-  readonly tools?: "none" | "workspace";
+  readonly tools?: "none" | "workspace" | "web";
   /** `--unsafe-unconfined-shell`: macOS only, see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: boolean;
   /** `--trust-workspace` (SH-SANDBOX-07): consent for this workspace's signed configuration, recorded in the AMC home. */
@@ -160,6 +162,7 @@ export interface AcpStdioInit {
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
   readonly validate?: readonly string[];
+  readonly approvalMode?: string;
   readonly approveTools?: string;
   readonly approveRisk?: string;
   readonly mcpConfig?: string | readonly string[];
@@ -209,8 +212,13 @@ export interface AcpStdioHandle {
  * outlive the SDKs'.
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
+  if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
   if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
+  if (init.tools === "web") {
+    const claude = route.providerId === "anthropic";
+    return { ...route, adapter: { ...route.adapter, encoderVersion: claude ? 8 : 7, version: claude ? 7 : 6 }, connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
+  }
   const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
   return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
 }
@@ -274,7 +282,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (init.credentialsMode !== undefined && init.credentialsMode !== "layered" && init.credentialsMode !== "operator-only") throw new Error("ACP credentials mode must be layered or operator-only.");
   const route = acpRouteFor(init);
   if ("error" in route) throw new Error(route.error);
-  const tools = init.tools ?? "none";
+  const tools = init.tools === "web" ? "none" : init.tools ?? "none";
   if (tools !== "none" && tools !== "workspace") throw new Error("ACP --tools must be none or workspace.");
   if (init.expectedToolsDigest !== undefined && (tools !== "workspace" || !/^[a-f0-9]{64}$/.test(init.expectedToolsDigest))) throw new Error("A tool policy pin requires workspace tools and an exact SHA-256 digest.");
   const toolNames = init.toolNames === undefined ? undefined : toolNamesSchema.parse(init.toolNames);
@@ -299,15 +307,20 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const requestParams = paramsFor(route.providerId, maxTokens, init);
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
+  const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
+  if (mode && (tools !== "workspace" || init.detachedTask || init.trialReview))
+    throw new Error("--approval-mode needs an interactive chat with workspace tools.");
   const actionClass = init.approveTools?.trim().toUpperCase();
   const riskTier = (init.approveRisk ?? "high").trim().toLowerCase();
   if ((actionClass !== undefined && !isActionClass(actionClass)) || !["low", "medium", "high", "critical"].includes(riskTier) || (init.approveRisk !== undefined && actionClass === undefined)) throw new Error("ACP approval settings require a valid action class and risk tier.");
   if (actionClass !== undefined && tools !== "workspace") throw new Error("ACP tool approvals require explicit --tools workspace.");
-  const approval: ToolApprovalGateOptions | undefined = actionClass === undefined ? undefined : {
+  const approval: ToolApprovalGateOptions | undefined = actionClass === undefined ? mode?.gate : {
     actionClass: actionClass as ToolApprovalGateOptions["actionClass"], riskTier: riskTier as ToolApprovalGateOptions["riskTier"] };
+  // JSON.stringify loses Set members. Preserve the exact pre-mode encoding for earlier sessions.
+  const modeIdentity = mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {};
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
-  if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and --approve-tools.");
+  if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");
   const mcpPaths = init.mcpConfig === undefined ? [] : typeof init.mcpConfig === "string" ? [init.mcpConfig] : init.mcpConfig;
   const mcpPins = init.mcpConfigSha256 === undefined ? undefined : typeof init.mcpConfigSha256 === "string" ? [init.mcpConfigSha256] : init.mcpConfigSha256;
   const mcp = approval ? reviewNativeMcpConfigurations(mcpPaths, mcpPins, init.workspace, approval.actionClass) : [];
@@ -376,12 +389,16 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       agentId: params.agentId,
       ...(steering.steeringOwner === undefined ? {} : { steeringOwner: steering.steeringOwner }),
       makeLlm: (session) => {
+        if (init.tools === "web") {
+          const row = closedToolsRow(session.sessionId, session.sessionId, ["amc:web-only"]);
+          session.recordProjectedEvidence({ eventType: "audit", meta: row, payload: JSON.stringify(row) });
+        }
         // HL-24: the store was built before this session's folder-trust check, which can record consent
         // (--trust-workspace), so read the file layers again; a failed reload keeps the last good snapshot.
         try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
         const guarded: HttpTransport | undefined = steering.trialGuard
           ? steering.trialGuard.transport(session.sessionId, transport ?? fetchTransport)
-          : route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
+          : init.tools === "web" || route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
         // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
         const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
         return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),
@@ -398,7 +415,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
-      compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools, maxTokens, maxSteps, approval, mcp: mcpIdentity,
+      compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools: init.tools ?? tools, maxTokens, maxSteps, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
         ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", literalTask: true,
           approvalFloor: "surface-and-tool", failedCall: "halt", system: sha256Hex(init.systemPrompt) }),
@@ -406,9 +423,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
         ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
         ...toolScope })),
-      policyDigest: sha256Hex(JSON.stringify({ tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, mcp: mcpIdentity,
+      policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
+      ...(mode ? { composedApproval: mode } : {}),
       tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
@@ -416,7 +434,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(webSearchProvider === undefined ? {} : { webSearchProvider })
     });
 
-  if (init.reviewerSessionTokenFile !== undefined && !approval) throw new Error("--reviewer-session-token-file requires --approve-tools; without a gate nothing is raised to decide.");
+  if (init.reviewerSessionTokenFile !== undefined && !approval) throw new Error("--reviewer-session-token-file requires a signed approval gate.");
   if (init.reviewerReason !== undefined && init.reviewerSessionTokenFile === undefined) throw new Error("--reviewer-reason requires --reviewer-session-token-file.");
   if (init.reviewerSessionTokenFile !== undefined) readNativeApprovalActor(init.workspace, init.reviewerSessionTokenFile); // Refuse a dead login at launch, not at the first approval.
   const permission = approval === undefined ? undefined : createAcpPermissionHandler({ workspace: init.workspace, agentId: init.agentId,

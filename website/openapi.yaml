@@ -2483,6 +2483,7 @@ components:
           enum:
             - none
             - workspace
+            - web
         toolsDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
@@ -2534,10 +2535,38 @@ components:
           not:
             required:
               - prompt
-      description: Supply exactly one of prompt or ordered input. Workspace tools require the reviewed toolsDigest;
-        no-tools requests must omit it. Real providers require an explicit model and an operator credential. Retry
-        the identical request ID and body, including original attachment bytes, order and format; a conflicting
-        reuse is refused. No input is automatically replayed.
+      anyOf:
+        - properties:
+            tools:
+              enum:
+                - none
+                - workspace
+        - properties:
+            tools:
+              enum:
+                - web
+            provider:
+              enum:
+                - anthropic
+                - openai-responses
+          required:
+            - model
+          not:
+            anyOf:
+              - required:
+                  - toolsDigest
+              - required:
+                  - toolNames
+              - required:
+                  - validation
+              - required:
+                  - acceptanceChecks
+              - required:
+                  - detached
+      description: Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed
+        toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an
+        explicit model and an operator credential. Retry the identical request ID and body, including original
+        attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed.
     NativeTaskTurn:
       type: object
       additionalProperties: false
@@ -3194,6 +3223,7 @@ components:
           enum:
             - none
             - workspace
+            - web
         toolsDigest:
           type: string
           pattern: ^[a-f0-9]{64}$
@@ -3361,6 +3391,7 @@ components:
                 - PLAN_NOT_ALLOWED
                 - SIGN_IN_AGAIN
                 - AI_BUSY
+                - WEB_REFUSED
                 - AI_CANNOT
                 - NO_CONTACT
                 - CHAT_TOO_LONG
@@ -3862,6 +3893,96 @@ components:
         refuses with 409 instead of truncating fields. The same-store page state carries validation, recorded
         usage, approvals, ending and unknown tool outcomes. Verification reads the complete selected store before
         slicing; it does not grant payload access or a writer.
+    NativeTaskWeb:
+      type: object
+      additionalProperties: false
+      required:
+        - company
+        - searches
+        - estimated
+        - searchCostUsd
+        - status
+        - notice
+        - label
+        - more
+        - listSha256
+        - pages
+      properties:
+        company:
+          type: string
+          enum:
+            - Anthropic
+            - OpenAI
+        searches:
+          type: integer
+          minimum: 0
+          maximum: 3
+        estimated:
+          type: boolean
+        searchCostUsd:
+          type: number
+          minimum: 0
+        status:
+          type: string
+          enum:
+            - searched
+            - unused
+            - failed
+            - partial
+        notice:
+          type: string
+          maxLength: 300
+        label:
+          type: string
+          maxLength: 100
+        more:
+          type: integer
+          minimum: 0
+        listSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        pages:
+          type: array
+          maxItems: 40
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - title
+              - url
+              - cited
+              - citations
+            properties:
+              title:
+                type: string
+                maxLength: 200
+              url:
+                type: string
+                maxLength: 2000
+                format: uri
+              cited:
+                type: boolean
+              citations:
+                type: array
+                maxItems: 256
+                description: Zero-based assistant text block and Unicode code point offsets, end exclusive.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - block
+                    - start
+                    - end
+                  properties:
+                    block:
+                      type: integer
+                      minimum: 0
+                    start:
+                      type: integer
+                      minimum: 0
+                    end:
+                      type: integer
+                      minimum: 0
     NativeTaskEvent:
       type: object
       additionalProperties: false
@@ -3884,6 +4005,8 @@ components:
             - tool
             - tool-update
             - plan
+        web:
+          $ref: "#/components/schemas/NativeTaskWeb"
         text:
           type: string
         recordId:
@@ -4129,6 +4252,19 @@ components:
                   - ondevice
               local:
                 type: boolean
+              web:
+                type: object
+                additionalProperties: false
+                required:
+                  - available
+                  - message
+                properties:
+                  available:
+                    type: boolean
+                  message:
+                    type: string
+                  cost:
+                    type: string
               plan:
                 type: boolean
                 enum:

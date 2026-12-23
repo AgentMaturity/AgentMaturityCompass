@@ -1,3 +1,4 @@
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
 import { aliasConflict, coerceToolArguments } from "../tools/toolArguments.js";
 import { EXCLUSIVE_CLASSES, type ToolPipeline } from "../tools/toolPipeline.js";
@@ -140,8 +141,11 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       return init.pipeline.needsPerson(toolName, init.agentId);
     },
 
-    actionClassOf(toolName: string) {
-      return init.registry.visible(init.agentId).get(toolName)?.actionClass ?? null;
+    actionClassOf(toolName: string, rawArguments?: string) {
+      const declared = init.registry.visible(init.agentId).get(toolName)?.actionClass ?? null;
+      if (!declared || toolName !== "apply_patch" || rawArguments === undefined) return declared;
+      try { return callActionClass(toolName, declared, parseArguments(rawArguments)); }
+      catch { return null; }
     },
 
     schemas(): readonly ToolSchema[] | null {

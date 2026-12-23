@@ -280,6 +280,7 @@ async function dispatchOnRoute(
   // Pinned once per STEP (D11): a retry re-sends on the adapter the step's first attempt pinned, so a route replaced or
   // removed during the backoff cannot change which adapter answers this step.
   let pinned = route.pinned;
+  let params = route.params;
   for (let attempt = 1; ; attempt += 1) {
     signal.throwIfAborted();
     let call: ReturnType<LoopLlm["prepare"]>;
@@ -287,7 +288,7 @@ async function dispatchOnRoute(
       call = init.llm.prepare({
         providerId: route.providerId,
         model: route.model,
-        params: route.params,
+        params,
         systemPromptEventId: init.systemPromptEventId,
         tools: init.tools,
         signal,
@@ -357,6 +358,10 @@ async function dispatchOnRoute(
     const settled = call.settled;
     if (settled === null) {
       throw new Error(`agent loop: step ${turn}.${step} finished with no settled request`);
+    }
+    if (settled.webContinuation && attempt < 3) {
+      params = { ...route.params, webContinuation: settled.webContinuation };
+      continue;
     }
     return settled;
   }

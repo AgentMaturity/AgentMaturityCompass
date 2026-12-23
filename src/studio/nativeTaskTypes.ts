@@ -31,14 +31,14 @@ export class NativeTaskServiceError extends Error {
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
 export interface NativeTaskActor { readonly thisComputer?: true; readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string;
-  readonly demo: boolean }
+  readonly pageChat?: true; readonly demo: boolean }
 export interface NativeTaskStart {
   readonly detached?: true;
   readonly clientRequestId: string;
   readonly agentId: string;
   readonly provider: NativeTaskProvider;
   readonly model?: string;
-  readonly tools: "none" | "workspace";
+  readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest?: string;
   readonly toolNames?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
@@ -97,6 +97,7 @@ export interface NativeTaskConfiguration {
   readonly providers: readonly { readonly id: NativeTaskProvider; readonly local: boolean;
     /** `fixed`: the provider pins its own model (stub). `required`: the operator names an accessible model, local servers included. */
     readonly model: "fixed" | "required";
+    readonly web?: import("./nativeWeb.js").WebOption;
     readonly plan?: true; readonly tools?: false; readonly models?: readonly { id: string; name: string }[];
     readonly input?: NativeTaskInputCapabilities;
     readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null } | null }[];
@@ -112,6 +113,7 @@ export interface NativeTaskApproval {
   readonly rolesAllowed: readonly string[];
 }
 export interface NativeTaskEvent {
+  readonly web?: import("../llm/web/webEvidence.js").WebRecord;
   /** Raw source sequence when NativeTaskPoll.page is present; legacy projected-update position otherwise. */
   readonly cursor: number; readonly kind: "user" | "assistant" | "tool" | "tool-update" | "plan";
   readonly recordId?: string;
@@ -154,7 +156,7 @@ export interface NativeTaskView {
   /** The name that its person gave, or the first words of the first message (src/studio/nativeTaskNames.ts). */
   readonly title: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
-  readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
+  readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;
   readonly toolNames?: readonly string[];
   readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;

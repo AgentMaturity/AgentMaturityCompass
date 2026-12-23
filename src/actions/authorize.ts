@@ -1,3 +1,5 @@
+import { fileReview } from "../tools/builtin/fileApproval.js";
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 /**
  * Bind an authorization record at the enforcement point and recheck it at execution (P1-02).
  *
@@ -87,8 +89,8 @@ export type BindResult =
   | { readonly ok: true; readonly record: AuthorizationRecordV1; readonly digest: string; readonly effects: EffectDeclaration | null }
   | Failed;
 export type AuthorizationIntentResult =
-  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string } | Failed;
-type Call = Pick<ToolExecution, "workspace" | "name" | "actionClass" | "effectiveMode" | "arguments">;
+  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string } & ReturnType<typeof fileReview> | Failed;
+type Call = Pick<ToolExecution, "fileBoundary" | "workspace" | "name" | "actionClass" | "effectiveMode" | "arguments">;
 type Facts = Pick<AuthorizationRecordV1, "scope" | "policy" | "action" | "bindings" | "resource"> & {
   readonly agentSuppliedMetadata: Record<string, unknown> | null;
   readonly effects: EffectDeclaration | null;
@@ -121,7 +123,7 @@ function actionFacts(call: Call, compiled?: CompiledPolicyFacts): { readonly ok:
     const snapshot = loadVerifiedToolsConfigSnapshot(call.workspace);
     // Binding fields come from the SIGNED entry only; an unverifiable config has none.
     const signed = snapshot.config ? findToolDefinition(snapshot.config, call.name) : null;
-    if (signed && signed.actionClass !== call.actionClass) return failed("tool_changed", "the signed tools config gives this tool another action class");
+    if (signed && callActionClass(call.name, signed.actionClass, call.arguments) !== call.actionClass) return failed("tool_changed", "the signed tools config gives this tool another action class");
     // P2-02: the purpose comes from the signed processor registry only, for the intent, the binding and the recheck alike.
     const purpose = purposeResource(call.workspace, call.name);
     if (!purpose.ok) return failed(purpose.failure, purpose.reason);
@@ -174,7 +176,7 @@ export function authorizationIntentFor(call: Call, ctx: Pick<AuthorizationContex
   const payload = intentPayloadFor(facts.facts);
   const unread = call.name === "bash" && typeof call.arguments.command === "string" ? readShellCommand(call.arguments.command).unread : null;
   // HP-16: a person approving a shell line AMC could not read is told so, and why; the deny rules could not check it.
-  return { ok: true, payload, question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null)
+  return { ok: true, payload, ...fileReview(call), question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null)
     + (unread === null ? "" : ` AMC could not read this command (${unread}), so it could not check it against the deny rules.`) };
 }
 

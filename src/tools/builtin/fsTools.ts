@@ -8,7 +8,8 @@ import { closestMatchHint } from "./editHint.js";
 import { FORM_WORDS } from "./editMatch.js";
 import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
-import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
+import { reviewedRead } from "./fileApproval.js";
+import { commitOne, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8 } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation } from "./fsReadPresentation.js";
@@ -138,8 +139,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       body: (execution) => {
         const args = writeArgs.parse(execution.arguments);
         refuseRedactionPlaceholder(args.content, "fs.write");
-        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
-        const before = readBeforeWrite(full, args.path, execution.fileBoundary);
+        const { full, rel, before } = reviewedRead(execution)(args.path);
         // HP-36 sixth review: a confined call decides on the snapshot its held read verified; nothing is read by path.
         const live = execution.fileBoundary === undefined ? undefined : { current: before === null ? null : sha256Hex(before) };
         const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before), live);
@@ -202,10 +202,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // SH-SANDBOX-06: an argument check, so it comes before any policy verdict names another reason.
         const edits = editsOf(args);
         for (const edit of edits) refuseRedactionPlaceholder(edit.replace, "fs.edit");
-        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
-        // Read before the policy check, and write only if the file still holds
-        // these bytes: the plan, the diff and the evidence all describe them.
-        const raw = readBeforeWrite(full, args.path, execution.fileBoundary);
+        const { full, rel, before: raw } = reviewedRead(execution)(args.path, "change");
         const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw),
           execution.fileBoundary === undefined ? undefined : { current: raw === null ? null : sha256Hex(raw) });
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);

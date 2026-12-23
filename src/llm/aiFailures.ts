@@ -5,6 +5,7 @@ const words = {
   PLAN_NOT_ALLOWED: "OpenAI does not allow this account to use its plan in AMC. Use a key or another AI.",
   SIGN_IN_AGAIN: "OpenAI did not accept the sign-in. Try once more. If it stays so, sign in again.",
   AI_BUSY: "The AI cannot answer at the moment. Send it again in a minute.",
+  WEB_REFUSED: "The AI company did not accept this web request. Check the key and the company's search settings, or choose Only this chat.",
   AI_CANNOT: "This model did not accept the request. If it has a picture, leave the picture out, or choose another model.",
   NO_CONTACT: "AMC did not get the whole answer from the AI. If some words arrived, they are not a finished answer. Send it again.",
   CHAT_TOO_LONG: "This chat is too long for this model. Start a new chat or choose another AI.",
@@ -54,7 +55,7 @@ export function planFailure(status: number, raw: unknown): LlmFailure {
 function limitReached(message: string): AiCode | null {
   if (/^native model (request|token) budget exhausted: /.test(message)) return message.includes(" in the last minute") ? "MINUTE_LIMIT" : "DAY_LIMIT";
   if (message.includes("(unknownTokenUsage: BLOCK)")) return "SIZE_UNKNOWN";
-  if (message.startsWith("USD budget exhausted")) return "DAY_LIMIT";
+  if (message === "daily web search budget exhausted" || message.startsWith("USD budget exhausted")) return "DAY_LIMIT";
   return message.includes("USD") ? "NO_PRICE" : null;
 }
 

@@ -1,6 +1,7 @@
 import { dispatchWithSecretScope } from "../vault/secretsBroker.js";
 import { randomUUID } from "node:crypto";
 import type { ActionJournal, ActionRequest } from "../actions/actionJournal.js";
+import { callActionClass } from "./builtin/applyPatchParse.js";
 import { authorizationRecordDigest } from "../actions/authorizationRecord.js";
 import { mintIdempotencyKey } from "../actions/idempotency.js";
 import { assertContract } from "../contracts/index.js";
@@ -91,6 +92,13 @@ export const EXCLUSIVE_CLASSES: ReadonlySet<string> = new Set(["WRITE_LOW", "WRI
 export const DEFAULT_AUTHORIZE_CLASSES: ReadonlySet<string> = new Set(
   ACTION_CLASSES.filter((actionClass) => actionClass !== "READ_ONLY" && actionClass !== "WRITE_LOW"));
 
+/** Keep the registry's identity intact. Only this invocation can have a higher class. */
+function forCall(tool: ToolDefinition | undefined, args: ToolCallInput["arguments"]): ToolDefinition | undefined {
+  if (!tool) return undefined;
+  const actionClass = callActionClass(tool.name, tool.actionClass, args);
+  return actionClass === tool.actionClass ? tool : { ...tool, actionClass };
+}
+
 /** What the authorization stage needs, decided when the call entered. */
 interface CallAuthorization {
   /** A sub-call the bound gate refused, denied at the approval stage. */
@@ -148,10 +156,10 @@ export class ToolPipeline {
   authorizationIntent(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken">): AuthorizationIntentResult | null {
     const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null);
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
-    const definition = this.init.registry.visible(input.agentId).get(input.name);
+    const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments);
     // A call the organisation floor (HP-22) or the agent's own rules want a person for is bound too, so the person approves this exact call.
     if (!definition || (!this.authorizes(definition) && this.needsPerson(definition.name, input.agentId) === null)) return null;
-    return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
+    return authorizationIntentFor({ workspace: this.init.workspace, ...this.boundary(), name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
   }
@@ -165,7 +173,7 @@ export class ToolPipeline {
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
   /** HP-28: `gated: false` asks the PermissionRequest hooks about a call no question covers; only then can it answer "ask". */
   async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">, gated = true): Promise<ToolDenial | "ask" | null> {
-    const definition = this.init.registry.visible(input.agentId).get(input.name), arguments_ = freezeToolArguments(input.arguments), callId = input.callId ?? randomUUID();
+    const arguments_ = freezeToolArguments(input.arguments), definition = forCall(this.init.registry.visible(input.agentId).get(input.name), arguments_), callId = input.callId ?? randomUUID();
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
@@ -204,8 +212,8 @@ export class ToolPipeline {
   async execute(input: ToolCallInput): Promise<ToolOutcome> {
     return withWorkspaceScope(this.init.workspace, async () => {
       const visible = this.init.registry.visible(input.agentId);
-      const definition = visible.get(input.name);
-      if (this.recorderFailure !== null) return this.refuseUnresolved(input, definition?.actionClass ?? null, this.recorderFailure, "authorization");
+      const registered = visible.get(input.name);
+      if (this.recorderFailure !== null) return this.refuseUnresolved(input, registered?.actionClass ?? null, this.recorderFailure, "authorization");
       if (this.collapses(input)) {
         // Terminates HERE, before pre-execute policy and before guards.
         //
@@ -214,19 +222,20 @@ export class ToolPipeline {
         // approval for — something that was never going to run. It would also
         // spend budget and produce guard decisions about a call that does not
         // exist in any meaningful sense. The refusal itself is still recorded.
-        return this.refuseUnresolved(input, definition?.actionClass ?? null,
+        return this.refuseUnresolved(input, registered?.actionClass ?? null,
           `"${input.name}" cannot be called directly under code mode; dispatch it from inside ${RUN_CODE_TOOL}`);
       }
-      if (!definition) {
+      if (!registered) {
         // No guard sees a call that resolved to no tool, but the refusal is recorded: a call that leaves no trace
         // is one nobody can review (P1-78, L0-TOOL-01).
         return this.refuseUnresolved(input, null, `unknown tool "${input.name}"`);
       }
-      if (input.argumentRefusal !== undefined) return this.recordUnresolved(input, definition.actionClass, thrownOutcome(input.argumentRefusal));
+      if (input.argumentRefusal !== undefined) return this.recordUnresolved(input, registered.actionClass, thrownOutcome(input.argumentRefusal));
 
       const nested = (input.parentToken ?? null) !== null;
       const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, nested);
-      if (routeDenial !== undefined) return this.refuseUnresolved(input, definition.actionClass, routeDenial);
+      if (routeDenial !== undefined) return this.refuseUnresolved(input, registered.actionClass, routeDenial);
+      const args = freezeToolArguments(input.arguments), definition = forCall(registered, args)!;
       // Capture the selected registration and route before approval or queue waits. The registry rechecks both at effect time.
       const available = this.init.registry.admissionCheck(input.name, input.agentId, nested);
       const callId = input.callId ?? randomUUID();
@@ -244,7 +253,7 @@ export class ToolPipeline {
         actionClass: definition.actionClass,
         requestedMode: input.requestedMode,
         effectiveMode: this.entryMode(definition, input, approved),
-        arguments: freezeToolArguments(input.arguments),
+        arguments: args,
         parentToken: input.parentToken ?? null,
         ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
         ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),

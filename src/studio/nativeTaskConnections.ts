@@ -16,7 +16,7 @@ import { isTrialOnlyProvider, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, Nati
 
 /** Refuses an AI that this person cannot choose: the same for a new chat and for a chat that goes on with another AI. */
 export function assertChosenAi(actor: NativeTaskActor, chosen: { readonly provider: NativeTaskDescriptor["provider"]; readonly model?: string | undefined;
-  readonly tools: "none" | "workspace" }, reviewed = false): void {
+  readonly tools: "none" | "workspace" | "web" }, reviewed = false): void {
   const { provider, model, tools } = chosen;
   if (actor.demo && (provider !== "stub" || tools !== "none")) throw new NativeTaskServiceError("SCOPE_REFUSED", 403, "The demo has only the stand-in model, without tools. Sign in to use an AI.");
   if (provider !== "stub" && (!model?.trim() || /[\x00-\x1f\x7f]/.test(model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose a model for this AI, then try again.");

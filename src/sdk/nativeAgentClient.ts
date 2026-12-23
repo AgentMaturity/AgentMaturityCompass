@@ -63,7 +63,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly credential?: string;
   readonly baseUrl?: string;
   readonly agentId?: string;
-  readonly tools?: "none" | "workspace";
+  readonly tools?: "none" | "workspace" | "web";
   /** Passes --unsafe-unconfined-shell: macOS without Seatbelt only, an UNCONFINED shell with full user rights; refused on Windows. */
   readonly allowUnconfinedShell?: boolean;
   /** SH-SANDBOX-07: trust this workspace's signed configuration on this machine (consent recorded in the AMC home). */
@@ -76,6 +76,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
   readonly validate?: readonly string[];
+  readonly approvalMode?: import("../approvals/approvalModes.js").ApprovalMode;
   readonly approveTools?: string;
   readonly approveRisk?: "low" | "medium" | "high" | "critical";
   /** One reviewed MCP config per server; the runtime reviews every one and mounts each grant with its signed action class. */
@@ -261,6 +262,7 @@ export class AMCNativeClient {
       ["--expected-tools-digest", options.expectedToolsDigest],
       ["--validation-config", options.validationConfig], ["--validation-config-sha256", options.validationConfigSha256],
       ["--validation-repair", options.validationRepair],
+      ["--approval-mode", options.approvalMode],
       ["--approve-tools", options.approveTools], ["--approve-risk", options.approveRisk],
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
       ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
@@ -773,7 +775,6 @@ export class AMCNativeClient {
     }
     return { sessionId, state: "verified", ...admitVerifierReport(run.stdout, sessionId) };
   }
-
   /** Pending signed approval requests for this agent, from the approval engine the CLI reads (approve, P2-13). */
   pendingApprovals(): Promise<readonly AMCNativePendingApproval[]> { return pendingApprovals(this.cli, this.agentId); }
 

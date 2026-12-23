@@ -57,6 +57,7 @@ export interface ApprovalAsk {
    * the approval it holds.
    */
   readonly intentPayload: Record<string, unknown>;
+  readonly reviewFiles?: () => NonNullable<import("../approvalSchemas.js").ApprovalRequestRecord["files"]>;
   readonly display?: ApprovalAskDisplay;
   /** Require an actual signed human quorum even when this action class allows zero approvals. */
   readonly humanRequired?: true;

@@ -16,7 +16,7 @@ const strings = { type: "array", items: string };
 const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
 const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt", "ondevice"] };
-const tools = { type: "string", enum: ["none", "workspace"] };
+const tools = { type: "string", enum: ["none", "workspace", "web"] };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
@@ -136,7 +136,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
-      description: "Supply exactly one of prompt or ordered input. Workspace tools require the reviewed toolsDigest; no-tools requests must omit it. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
+      anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
+        properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
+        not: { anyOf: ["toolsDigest", "toolNames", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
+      }],
+      description: "Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
     NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt,
       input: ref("NativeTaskStructuredInput") }, ["clientRequestId", "expectedRevision"]),
       oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }] },
@@ -257,8 +261,18 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       nextCursor: { ...nullableString, minLength: 1, maxLength: 2048 }, resumeCursor: { ...string, minLength: 1, maxLength: 2048 }, sealed: bool,
       verification: { type: "object" }, state: { type: "object" } }),
       description: "Shared verified-session snapshot metadata. Sequences are zero-based raw session rows, including rows without visible updates. nextSeq is exclusive. nextCursor null means this snapshot is exhausted. The complete success response, including current task state and page, is bounded to 2 MiB; oversized state refuses with 409 instead of truncating fields. The same-store page state carries validation, recorded usage, approvals, ending and unknown tool outcomes. Verification reads the complete selected store before slicing; it does not grant payload access or a writer." },
+    NativeTaskWeb: object({
+      company: { type: "string", enum: ["Anthropic", "OpenAI"] }, searches: { ...integer, maximum: 3 }, estimated: bool,
+      searchCostUsd: { type: "number", minimum: 0 }, status: { type: "string", enum: ["searched", "unused", "failed", "partial"] },
+      notice: { ...string, maxLength: 300 }, label: { ...string, maxLength: 100 }, more: integer, listSha256: digest,
+      pages: { type: "array", maxItems: 40, items: object({
+        title: { ...string, maxLength: 200 }, url: { ...string, maxLength: 2000, format: "uri" }, cited: bool,
+        citations: { type: "array", maxItems: 256, description: "Zero-based assistant text block and Unicode code point offsets, end exclusive.",
+          items: object({ block: integer, start: integer, end: integer }) }
+      }) }
+    }),
     NativeTaskEvent: object({ cursor: { ...integer, description: "Raw source sequence in page mode; legacy projected-update position otherwise. Read page.nextSeq to advance over source rows without visible updates." }, kind: { type: "string", enum: ["user", "assistant", "tool", "tool-update", "plan"] },
-      text: string, recordId: string, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      web: ref("NativeTaskWeb"), text: string, recordId: string, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
@@ -273,6 +287,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool,
+        web: object({ available: bool, message: string, cost: string }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })

@@ -35,13 +35,11 @@ Choose **See who decides what** to open **People and roles**. Owners can use **C
 
 ## What an approval binds
 
-For a native agent run with `--approve-tools`, a call in an authorized class (every class except `READ_ONLY` and `WRITE_LOW`) is approved under the tool's own signed action class, not the `--approve-tools` class, and the question names the amount and recipient first. The approval binds the call's authorization intent: the tool, its adapter and class, a digest of the normalized arguments, the amount, recipient, destination and resource, the deployment digest of the signed policy files, and the workspace id. The intent is kept with the signed request.
+New folder chats on the page use `--approval-mode default` in ordinary workspaces. AMC asks before changes. Listing or reading files needs no vote unless another rule requires one. Under the default approval policy, the person who started a chat can approve a small edit if they have an allowed role. Shell commands need two other reviewers. The coding starter allows one reviewer for either action.
 
-`--approve-tools <class>` decides each call under that class's signed rule. The default `READ_ONLY` rule has
-`requiredApprovals: 0`, so `--approve-tools READ_ONLY` (the usual gate for `--mcp` mounts and `native-schedule
-run-due`) records a signed request per call that settles `QUORUM_MET 0/0` and asks no human; the run says "needs no
-human decision" for it. Use `WRITE_LOW` or higher, or raise the class's `requiredApprovals` in the signed approval
-policy, to have a human asked before each call.
+A patch that deletes or moves a file counts as `WRITE_HIGH` in full. Other patches count as `WRITE_LOW`. For a file change in these chats, the signed request lists each path, the operation and the SHA-256 digest of the original file, or `null` for an absent file. A move lists both paths. If the file changes while the person decides, the writer stops and the approval is spent.
+
+For a call with an authorization intent, AMC uses the call’s own class. The intent covers the tool, adapter, class, normalized arguments digest, amount, recipient, destination, resource, deployment digest and workspace ID. AMC keeps it with the signed request. For a call without an intent or a reviewed class, `--approve-tools <class>` supplies the rule. The default `READ_ONLY` rule requires zero approvals. Choose a class that requires a human vote to ask about these calls.
 
 The tool pipeline binds an authorization record (`amc.authorization-record/v1`, ADR 009) when the call enters and rechecks it as the last step before the tool runs. The call is denied, and the tool never runs, when:
 

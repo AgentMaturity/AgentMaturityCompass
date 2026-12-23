@@ -101,7 +101,7 @@ describe("P10 native media HTTP admission", () => {
   test("strict create/turn routes carry exact ordered input and the authenticated principal", async () => {
     const f = await fixture(), body = start();
     expect((await f.post("/api/v1/native-tasks", body)).status).toBe(202);
-    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, body);
+    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false, pageChat: true }, body);
     const turn = { clientRequestId: requestId, expectedRevision: 1, input: body.input };
     expect((await f.post(`/api/v1/native-tasks/${taskId}/turn?agentId=default`, turn)).status).toBe(202);
     expect(f.service.turn).toHaveBeenCalledWith(expect.anything(), taskId, turn);

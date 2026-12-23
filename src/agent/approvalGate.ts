@@ -129,6 +129,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     // Hashed into the engine request's `intentHash`, so the grant is bound to THESE facts and a later call with
     // different ones cannot spend it.
     intentPayload: intent?.payload ?? call.legacyPayload,
+    ...(intent?.reviewFiles ? { reviewFiles: intent.reviewFiles } : {}),
     // Not hashed, not stored: what a person at a prompt is shown.
     display: call.display,
     ...(call.argumentCoercions === undefined ? {} : { argumentCoercions: call.argumentCoercions }),
@@ -151,9 +152,9 @@ export function gateToolCallsOnApproval(
   approval: ToolApprovalSeam,
   options: ToolApprovalGateOptions
 ): AgentToolSeam {
-  const classOf = (toolName: string): ActionClass | null => {
+  const classOf = (toolName: string, rawArguments?: string): ActionClass | null => {
     const reviewed = options.reviewedActionClasses;
-    return reviewed && Object.hasOwn(reviewed, toolName) ? reviewed[toolName]! : inner.actionClassOf?.(toolName) ?? null;
+    return reviewed && Object.hasOwn(reviewed, toolName) ? reviewed[toolName]! : inner.actionClassOf?.(toolName, rawArguments) ?? null;
   };
   const asks = (toolName: string, actionClass: ActionClass | null): boolean => isGated(options, toolName, actionClass) || (inner.needsPerson?.(toolName) ?? null) !== null;
   inner.bindApprovalGate?.({
@@ -177,7 +178,7 @@ export function gateToolCallsOnApproval(
     ...(inner.hasBackgroundWork === undefined ? {} : { hasBackgroundWork: () => inner.hasBackgroundWork!() }),
     ...(inner.prepareStep === undefined ? {} : { prepareStep: inner.prepareStep.bind(inner) }),
     ...(inner.recordUnofferedCall === undefined ? {} : { recordUnofferedCall: inner.recordUnofferedCall.bind(inner) }),
-    ...(inner.actionClassOf === undefined ? {} : { actionClassOf: (toolName: string) => inner.actionClassOf!(toolName) }),
+    ...(inner.actionClassOf === undefined ? {} : { actionClassOf: inner.actionClassOf.bind(inner) }),
     ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest, gated?: boolean) => inner.denialBeforeApproval!(request, gated) }),
     ...(inner.coerceArguments === undefined ? {} : { coerceArguments: (request: ToolCallRequest) => inner.coerceArguments!(request) }),
     asksBeforeRunning: (toolName: string): boolean => asks(toolName, classOf(toolName)),
@@ -188,7 +189,7 @@ export function gateToolCallsOnApproval(
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
       // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
       if (request.argumentRefusal !== undefined) return inner.execute(request);
-      const gated = asks(request.toolName, classOf(request.toolName));
+      const gated = asks(request.toolName, classOf(request.toolName, request.rawArguments));
       // HP-28: a call no question covers is put to the PermissionRequest hooks, when there are any; "ask" puts it to a person.
       const asked = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest", request.toolName) === true
         ? await inner.denialBeforeApproval?.(request, false) ?? null : null;

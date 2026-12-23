@@ -5,6 +5,8 @@
  * https://developers.openai.com/api/docs/guides/function-calling
  * https://github.com/openai/openai-node/blob/master/src/resources/responses/responses.ts
  */
+import type { WebReply } from "../web/claudeSearch.js";
+import { openaiSources } from "../web/openaiSearch.js";
 import { reasoningItem } from "../../session/openaiItemMeta.js";
 import { parseProviderFrame } from "../../utils/json.js";
 import { aiWords, planFailure } from "../aiFailures.js";
@@ -52,11 +54,12 @@ export function responseUsage(value: unknown): StreamTokenUsage | null {
 }
 interface TextPart { index: number; text: string; textDone: boolean; closed: boolean }
 interface Item {
-  id: string; outputIndex: number; type: "message" | "function_call" | "reasoning"; closed: boolean;
+  id: string; outputIndex: number; type: "message" | "function_call" | "reasoning" | "web_search_call"; closed: boolean;
   phase?: "commentary" | "final_answer"; snapshot?: string;
   parts: Map<number, TextPart>; callId: string; name: string; arguments: string; argumentsDone: boolean; blockIndex: number;
 }
-export async function* decodeResponses(response: HttpResponse, plan = false): AsyncIterable<StreamChunk> {
+export async function* decodeResponses(response: HttpResponse, plan = false, web?: WebReply): AsyncIterable<StreamChunk> {
+  const done = new Map<number, Record<string, unknown>>();
   const streamedFailure = (code: unknown) => {
     const delay = parseProviderRetryAfterMs(response.headers["retry-after"], Date.now());
     return { ...planFailure(0, code), ...(delay === undefined ? {} : { providerRetryAfterMs: delay, providerDelayHeader: "retry-after" }) };
@@ -78,6 +81,11 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
     const value = object(raw);
     if (!value || value.id !== item.id || value.type !== item.type) return fail("output item snapshot identity mismatch");
     assertRepresentableItem(value);
+    if (web && !item.closed) done.set(item.outputIndex, value);
+    if (item.type === "web_search_call") {
+      if (!web || !["completed", "failed", "incomplete"].includes(String(value.status))) return fail("invalid search result");
+      return;
+    }
     if (item.type === "reasoning") {
       const snapshot = JSON.stringify(value);
       if (item.snapshot !== undefined && item.snapshot !== snapshot) return fail("reasoning snapshot changed");
@@ -95,7 +103,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
       value.content.forEach((rawPart, index) => {
         const part = object(rawPart), known = item.parts.get(index);
         if (!part || part.type !== "output_text" || !known || part.text !== known.text) return fail("message text snapshot mismatch");
-        if (Array.isArray(part.annotations) && part.annotations.length) return fail("output annotations are unsupported");
+        if (!web && Array.isArray(part.annotations) && part.annotations.length) return fail("output annotations are unsupported");
       });
     }
   }
@@ -118,15 +126,16 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
     }
     if (type === "response.output_item.added") {
       const outputIndex = integer(frame.output_index, "output index"); const value = object(frame.item);
-      if (!value || (value.type !== "message" && value.type !== "function_call" && value.type !== "reasoning")) {
+      if (!value || (value.type !== "message" && value.type !== "function_call" && value.type !== "reasoning" && !(web && value.type === "web_search_call"))) {
         throw new LlmError("openai-responses emitted unsupported media or hosted-tool output", LLM_FAILURE_CODE.INVALID_REQUEST);
       }
-      if (plan && value.type === "function_call") return fail("tools are unavailable for this chat");
+      if ((web || plan) && value.type === "function_call") return fail("tools are unavailable for this chat");
       const id = string(value.id, "item ID", true);
       assertRepresentableItem(value);
       if (items.has(outputIndex) || itemIds.has(id)) return fail("duplicate output item"); itemIds.add(id);
       const item: Item = { id, outputIndex, type: value.type, closed: false, parts: new Map(), callId: "", name: "", arguments: "", argumentsDone: false, blockIndex: -1 };
       items.set(outputIndex, item);
+      if (item.type === "web_search_call") continue;
       if (item.type === "reasoning") {
         item.blockIndex = nextBlock++;
         yield { type: "block-start", index: item.blockIndex, blockKind: "thinking" };
@@ -153,6 +162,8 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
       } else string(type.endsWith(".delta") ? frame.delta : frame.text, "reasoning text");
       continue;
     }
+    if (web && ["response.web_search_call.in_progress", "response.web_search_call.searching",
+      "response.web_search_call.completed", "response.output_text.annotation.added"].includes(type)) continue;
     if (type === "response.content_part.added") {
       const item = itemFor(frame, "message"), index = integer(frame.content_index, "content index"), part = object(frame.part);
       // R2: the provider's own refusal part ends the response as a REFUSAL failed finish (usage, sent at the end, is not waited for).
@@ -175,7 +186,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
     if (type === "response.content_part.done") {
       const part = partFor(frame), value = object(frame.part);
       if (!part.textDone || !value || value.type !== "output_text" || value.text !== part.text) return fail("content part closed before matching text completion");
-      if (Array.isArray(value.annotations) && value.annotations.length) return fail("output annotations are unsupported");
+      if (!web && Array.isArray(value.annotations) && value.annotations.length) return fail("output annotations are unsupported");
       part.closed = true;
       continue;
     }
@@ -237,8 +248,9 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
       if (value.status !== (incomplete ? "incomplete" : "completed") || !allClosed || !Array.isArray(value.output) || value.output.length !== items.size) return fail("terminal output is incomplete or disagrees with streamed items");
       value.output.forEach((output, index) => {
         const item = items.get(index); if (!item) return fail("terminal output index missing"); assertSnapshot(item, output);
-        if (!incomplete && !(item.type === "reasoning" && object(output)?.status === undefined) && object(output)?.status !== "completed") return fail("completed response contains an incomplete output item");
+        if (!incomplete && item.type !== "web_search_call" && !(item.type === "reasoning" && object(output)?.status === undefined) && object(output)?.status !== "completed") return fail("completed response contains an incomplete output item");
       });
+      if (web) openaiSources(web, value, done);
       // Missing usage stays missing: the shared grammar rejects this successful
       // finish with AMC_LLM_STREAM_USAGE_MISSING rather than inventing zeros.
       yield { type: "finish", reason: { kind: incomplete ? "max_tokens" : callIds.size > 0 ? "tool_calls" : "stop" } }; return;

@@ -118,7 +118,7 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
-      apiSuccess(res, await native.service.start(actor, input), 202);
+      apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
     const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live))?$/);

@@ -423,7 +423,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         const tokenCounts = params.inheritConversation === false || copied !== null ? null : sessionTokenCounts(selected.rows);
         // The words keep the skill's text, so its limits go along: up to the last copied word, or all of them with a note.
         const carried = params.handoffNote !== undefined ? all : all.slice(0, all.findIndex(row => row.id === parts.at(-1)?.source.id) + 1);
-        return { parent, parts, tokenCounts, rewind, closed: closedTools(workspace, carried) };
+        const closed = closedTools(workspace, carried);
+        // Even a lineage-only fork or rewind cannot give a web chat new tools.
+        const web = !closed.includes("amc:web-only") && closedTools(workspace, all).includes("amc:web-only");
+        return { parent, parts, tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(

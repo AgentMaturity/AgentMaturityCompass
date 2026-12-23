@@ -154,7 +154,7 @@ export function assertNativeExecutionIdentity(options: {
   readonly actor: NativeAdmissionActor;
   readonly provider: string;
   readonly detached?: boolean;
-  readonly tools: "none" | "workspace";
+  readonly tools: "none" | "workspace" | "web";
 }): void {
   if (!options.actor.isAdmin && !options.actor.userId) {
     throw new NativeAdmissionError(401, "NATIVE_HUMAN_AUTH_REQUIRED", "Native tasks require an authenticated human workspace session.");

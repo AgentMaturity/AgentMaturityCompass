@@ -46,13 +46,14 @@ const answerTokens = z.number().int().min(1).max(CHAT_MAX_TOKENS);
 export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid(),
   agentId: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/),
   provider: providerName, model: modelName.optional(),
-  tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
   maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
+  if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });
   if (value.toolNames && (value.tools !== "workspace" || value.detached))

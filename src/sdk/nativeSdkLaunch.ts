@@ -70,6 +70,8 @@ export function nativeSdkLaunch(options: AMCNativeClientOptions): {
   readonly mcpArgs: readonly string[];
   handoff(child: ChildProcess, fail: (error: Error) => void): void;
 } {
+  if (options.approvalMode !== undefined && (options.approveTools !== undefined || options.approveRisk !== undefined))
+    throw new AMCNativeInputError("Choose approvalMode or approveTools with its risk tier.");
   const lease = options.leaseToken, taskId = studioSteeringTasks.get(options);
   if (lease !== undefined && (typeof lease !== "string" || !/^[A-Za-z0-9_.-]{1,8192}$/.test(lease))) throw new AMCNativeInputError("leaseToken must be a lease token");
   if (taskId !== undefined && (typeof taskId !== "string" || !/^[a-f0-9]{64}$/.test(taskId))) throw new AMCNativeInputError("Native task steering requires one exact task identity.");

@@ -81,6 +81,7 @@ export interface StreamRecorderInit {
 
 /** A settled dispatch: the full assembly, and the row that closed it. */
 export interface SettledStream {
+  readonly webContinuation?: import("../web/webLimits.js").Continuation;
   readonly assembly: StreamAssembly;
   /** The `request/response` or `request/failure` row. */
   readonly outcomeEventId: string;

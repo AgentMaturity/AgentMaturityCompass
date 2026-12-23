@@ -18,6 +18,7 @@ import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "../
 import type { ActionClass, EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
+import { SEARCH_LIMIT, WEB_AUDIT, searchFee } from "../llm/web/webLimits.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 
 export const NATIVE_BUDGET_RESERVATION = "NATIVE_BUDGET_RESERVATION";
@@ -250,6 +251,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   const headers = new Map<string, EvidenceEvent>();
   const settlements = new Map<string, EvidenceEvent>();
   const reservations = new Map<string, EvidenceEvent>();
+  const searches = new Map<string, EvidenceEvent>();
   const tools = new Map<string, EvidenceEvent>();
   const toolKey = (row: EvidenceEvent, meta: Record<string, unknown>) => `${row.session_id}:${String(meta.toolToken ?? meta.callId ?? row.id)}`;
   for (const row of rows) {
@@ -263,6 +265,10 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       if (typeof meta.headerEventId !== "string") throw new Error("Native budget settlement has no request header");
       if (settlements.has(meta.headerEventId)) throw new Error("Duplicate native budget settlement");
       settlements.set(meta.headerEventId, row);
+    }
+    if (row.event_type === "audit" && meta.auditType === WEB_AUDIT && typeof meta.headerEventId === "string") {
+      if (searches.has(meta.headerEventId)) throw new Error("Duplicate search record");
+      searches.set(meta.headerEventId, row);
     }
     if (row.event_type === "audit" && meta.auditType === NATIVE_BUDGET_RESERVATION) {
       if (typeof meta.reservationKey !== "string" || reservations.has(meta.reservationKey)) throw new Error("Invalid or duplicate native budget reservation");
@@ -305,6 +311,19 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       const failed = settled?.event_type === "request/failure";
       // Recorded by the runtime itself: refused before the transport, or the connection never opened.
       const neverSent = failed && (settledMeta.dispatchAttempted === false || typeof settledMeta.connectFailed === "string");
+      // Only a signed search report and a matching successful settlement can release the unused searches.
+      if (meta.maxSearches !== undefined && !neverSent) {
+        const maximum = usageNumber(meta.maxSearches), report = searches.get(headerId);
+        const reported = report && !failed && settled && report.session_id === header.session_id ? usageNumber(budgetMeta(report).counted) : null;
+        if (!maximum || maximum > SEARCH_LIMIT || !Number.isSafeInteger(maximum)) throw new Error("Invalid search reservation");
+        const n = reported !== null && Number.isSafeInteger(reported) && reported <= maximum ? reported : maximum;
+        if (reservation.ts >= dayStart) {
+          if (settled) result.daily.toolExecutes.NETWORK_EXTERNAL += n;
+          else result.daily.toolPending.NETWORK_EXTERNAL += n;
+          budgetCostUnits += nativeUsdUnits(searchFee(n));
+        }
+        for (const part of periods(reservation.ts)) part.llmCostUsd += searchFee(n);
+      }
       const stub = meta.usdExposure === LOCAL_STUB_USD_EXPOSURE;
       recordRequest(reservation.ts, settledMeta.usage, true, { free: neverSent || stub, ceiling: usageNumber(meta.tokenCeiling),
         nonBlocking: (failed && refusedStatus(settledMeta.httpStatus)) || accepted(reservation.ts) });

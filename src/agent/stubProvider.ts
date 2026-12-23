@@ -35,7 +35,8 @@
  *     call instead: a scripted call, still governed like any other (the SDK
  *     quickstart's fs.write, P1-40).
  *   - a user text that is exactly `{"stubReply": "..."}` → that text, verbatim (a scripted reply).
- *   - no tools → a prepared answer, except for reviewed Studio samples.
+ *   - no tools → a prepared answer with the words of the question under it, except for reviewed Studio samples. Example
+ *     suites and the Action gate compare the answer with the question, so the words stand there unchanged.
  *   - otherwise → one text block quoting what it was asked.
  *
  * FAULT INJECTION IS OPT-IN AND NAMED. `failFirst` makes the first N dispatches
@@ -287,7 +288,7 @@ function* stubChunks(request: EchoedRequest, studioSample: boolean): Generator<S
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
   const scripted = studioSample && !request.tools.length ? sampleEcho(asked) : scriptedReply(asked);
-  const prepared = "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.";
+  const prepared = `These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: ${asked}`;
   const text = scripted ?? (!request.tools.length ? prepared : `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`);
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };

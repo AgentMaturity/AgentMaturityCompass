@@ -100,7 +100,7 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
     return { you: "decide" };
   };
   if (inbox.status === "PENDING") reader.eligible.set(r.approvalRequestId, reader.people.filter(p =>
-    !isApprovalInitiator(r, p) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
+    !requesterExcluded(r, p, () => rule.requireDistinctUsers) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
   const call = /^(apr_|hook-|intent_)/.test(r.intentId);
   const step = needsPlanReview(r) || /^(a4-|catalog-refresh-)/.test(r.intentId);
   return { status: inbox.status, id: r.approvalRequestId, ...reader.agent(r.agentId), kind: call ? "call" : step ? "step" : "other",

@@ -84,7 +84,7 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
       const row = rows[i]!;
       if (row.id === previousEnding || row.event_type === "turn/start" || row.event_type === "request/response") break;
       if (row.event_type !== "request/failure") continue;
-      const { providerId, failure, residency } = JSON.parse(row.meta_json);
+      const { providerId, failure, residency, httpStatus } = JSON.parse(row.meta_json);
       if (providerId !== d.provider || !failure || residency) return null;
       if (failure.code === "TIMEOUT") {
         const duration = /^model stream (?:connect|first-byte|idle) timeout after (120000|180000|300000)ms$/.exec(failure.message);
@@ -99,7 +99,8 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
           if (attempts) entry.silence = `The AI sent nothing for ${Number(duration[1]) / 60_000} minutes. AMC asked ${asked}.`;
         }
       }
-      const code = recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
+      const code = d.tools === "web" && (httpStatus === 400 || httpStatus === 403)
+        ? "WEB_REFUSED" : recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
       if (!code) return null;
       if (failure.code === "AUTH") entry.forgetPlan?.();
       const delay = failure.providerRetryAfterMs;

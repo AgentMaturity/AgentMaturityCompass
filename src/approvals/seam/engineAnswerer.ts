@@ -143,6 +143,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       effectiveMode: mode,
       riskTier: ask.riskTier,
       intentPayload: ask.intentPayload,
+      ...(ask.reviewFiles ? { files: ask.reviewFiles() } : {}),
       ...(ask.humanRequired === true ? { quorumFloor: { requiredApprovals: 1 } } : {}),
       ...(ask.workOrderId === undefined ? {} : { workOrderId: ask.workOrderId }),
       ...(input.initiator === undefined ? {} : { initiator: input.initiator })

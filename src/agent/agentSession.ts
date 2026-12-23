@@ -104,6 +104,8 @@ export interface AgentSessionInit {
    * guardrail exists (see agentPromptProfile).
    */
   readonly approvalGated?: boolean;
+  /** The mode selected by the launcher, whose gate bindTools installs on this session. */
+  readonly composedApproval?: ReturnType<typeof import("../approvals/approvalModes.js").composeApprovalMode>;
   /** Include the agent's validated mission and constraints as attributed runtime context. */
   readonly missionContext?: boolean;
   /** What the person of an ordinary chat told AMC about themselves (src/you/aboutYouChat.ts). Never with `fixedContext`. */
@@ -308,6 +310,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       workspace,
       agentId: init.agentId,
       sessionId,
+      ...(init.composedApproval ? { approvalMode: init.composedApproval.mode } : {}),
       ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
@@ -408,6 +411,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
+        ...(init.composedApproval ? { approvalSettings: { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } } : {}),
         makeLlm: init.makeLlm,
         route: init.route,
         resourceStatus: init.resourceStatus ?? (() => projectNativeResourceStatus({ skillRoots: workspaceSkillRoots(workspace) })),

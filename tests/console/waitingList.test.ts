@@ -250,3 +250,18 @@ test("memory decisions require the same local owner, fresh password, browser pro
     ]);
   } finally { ledger.close(); }
 });
+
+test("the list counts the starter exactly when Studio accepts their yes", async () => {
+  const { workspace, owner } = await setup();
+  const initiator = "LOCAL_USER:" + owner.userId;
+  const row = createApprovalForIntent({ workspace, agentId: "default", intentId: "apr_edit", toolName: "fs.write",
+    actionClass: "WRITE_LOW", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high", initiator, intentPayload: {} }).request;
+  const vote = (r: typeof row) => request(owner.token, "/approvals/requests/" + r.approvalRequestId + "/decide",
+    { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: bindingOf(r), reason: "Reviewed" });
+  expect((await list(owner.token)).items).toMatchObject([{ askedBy: { you: true }, you: "decide", required: 1,
+    canDecide: ["approver", "owner", "second"] }]);
+  expect((await vote(row)).status).toBe(200);
+  const distinct = createRequest(fx, { initiator, actionClass: "WRITE_LOW", intentId: "apr_other" });
+  expect((await list(owner.token)).items).toMatchObject([{ you: "only_no", canDecide: ["approver", "second"] }]);
+  expect((await vote(distinct)).ok).toBe(false);
+});

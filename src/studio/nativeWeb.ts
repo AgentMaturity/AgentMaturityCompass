@@ -1,0 +1,78 @@
+import { readAgentRules, refusalOf, questionOf } from "../governor/agentRules.js";
+import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
+import { compiledApprovalClasses, compiledPolicyDenial } from "../tools/guards/compiledPolicyGuard.js";
+import { managedApprovalRequirement, managedFloorDenial } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
+import { killSwitchDenial } from "../runtime/killSwitch.js";
+import { actionPolicyOutcomes, actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
+import { ordinaryWorkspace } from "./regulatedWorkspace.js";
+import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
+
+export type WebOption = { available: boolean; message: string; cost?: string };
+const unchecked = "AMC could not check the rules here, so web search is off.";
+const account = "Sign in to an account before using the web.";
+const unsupported = "This AI cannot look things up from AMC yet.";
+
+export function webCompany(id: string): "Anthropic" | "OpenAI" | null {
+  return id === "anthropic" ? "Anthropic" : id === "openai-responses" ? "OpenAI" : null;
+}
+
+function unavailable(id: string): string {
+  if (id === "gemini" || id === "gemini-audio")
+    return "Gemini can search too. AMC does not use it yet because Google's rules do not let AMC keep the list of pages.";
+  if (id === "openai") return "Choose OpenAI Responses to look things up with your key.";
+  return unsupported;
+}
+
+/**
+ * Why a chat may not use the web here, or null. The search runs at the AI company: nothing runs on this computer and no
+ * file goes along. So in an ordinary workspace a person's own choice in the chat is enough, unless a stop, the
+ * organisation or the agent's rules say no. A regulated project waits until its signed rules let network access run.
+ */
+export function webRefusal(workspace: string, agentId: string): string | null {
+  try {
+    const actionClass = "NETWORK_EXTERNAL", name = "web_search";
+    const own = readAgentRules(workspace, agentId), floor = loadManagedState();
+    if (killSwitchDenial(workspace, { kind: "tool", agentId, actionClass })) return "Network access is stopped here. An owner can lift the stop.";
+    if (refusalOf(own, actionClass) || questionOf(own, actionClass)) return "The rules of this agent keep it off the web. An owner can change them.";
+    if (managedFloorDenial(floor, { name, definition: null, declaredClass: actionClass, requestedMode: "EXECUTE" })
+      || managedApprovalRequirement(floor, name, null, actionClass)) return "Your organisation keeps web search off.";
+    if (actionPolicyState(workspace) === "untrusted") return unchecked;
+    if (ordinaryWorkspace(workspace)) return null;
+    const plan = loadActiveCompiledPolicy(workspace);
+    const planned = plan && (compiledApprovalClasses(plan).has(actionClass) || compiledPolicyDenial(plan, workspace, {
+      token: name, callId: name, rootCallId: name, name, agentId, workspace, actionClass,
+      requestedMode: "EXECUTE", effectiveMode: "EXECUTE", arguments: {}, parentToken: null
+    }));
+    return !planned && actionPolicyOutcomes(workspace, agentId, [actionClass])[0]?.outcome === "runs" ? null
+      : "Web search is off in this regulated project. An owner has to allow network access in the house rules.";
+  } catch { return unchecked; }
+}
+
+function signedIn(actor: NativeTaskActor): boolean {
+  return !actor.demo && !actor.thisComputer && /^session:(LOCAL_USER|WORKSPACE_ROUTER):\S+$/.test(actor.principalId);
+}
+
+export function requireWeb(workspace: string, actor: NativeTaskActor, request: { tools: string; provider: string }): void {
+  if (request.tools !== "web") return;
+  if (!signedIn(actor)) throw new NativeTaskServiceError("WEB_BLOCKED", 403, account);
+  if (!webCompany(request.provider)) throw new NativeTaskServiceError("WEB_UNAVAILABLE", 400, unavailable(request.provider));
+  const refused = webRefusal(workspace, actor.agentId);
+  if (refused) throw new NativeTaskServiceError("WEB_BLOCKED", 403, refused);
+}
+
+type Providers = NativeTaskConfiguration["providers"];
+export function webOptions(workspace: string, actor: NativeTaskActor, providers: Providers): Providers {
+  const person = signedIn(actor);
+  let refused: string | null | undefined;
+  return providers.map(provider => {
+    const company = webCompany(provider.id);
+    const reason = !person ? account : !company ? unavailable(provider.id)
+      : !provider.credential?.configured ? "Add a key for " + company + " to use the web."
+      : refused === undefined ? refused = webRefusal(workspace, actor.agentId) : refused;
+    return { ...provider, web: reason ? { available: false, message: reason } : {
+      available: true, cost: company + " takes about one cent for each search, plus the text it reads.",
+      message: company + " looks things up. Your question goes to " + company + ", as in every chat with " + (company === "Anthropic" ? "Claude." : "OpenAI.")
+    } };
+  });
+}

@@ -168,6 +168,7 @@ export function createApprovalRequestRecord(input: {
     budgetsHash: string;
     leaseConstraintsHash: string;
   };
+  files?: ApprovalRequestRecord["files"];
   authorizationIntent?: Record<string, unknown>;
   planReview?: ApprovalRequestRecord["planReview"];
   initiator?: string;
@@ -183,7 +184,6 @@ export function createApprovalRequestRecord(input: {
 }
 
 export type ApprovalRequestRecordInput = Parameters<typeof createApprovalRequestRecord>[0];
-
 /** Shared native directory prefix and actual UUID/two-clock payload recipe; no signing or member write. */
 export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, directories?: (phase: "attempted" | "returned") => void,
   authority?: SubjectErasureApprovalAuthority) {
@@ -218,6 +218,7 @@ export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, 
       budgetsHash: input.boundHashes.budgetsHash,
       leaseConstraintsHash: input.boundHashes.leaseConstraintsHash
     },
+    ...(input.files ? { files: input.files } : {}),
     ...(input.planReview ? { planReview: input.planReview } : {}),
     ...(input.authorizationIntent === undefined ? {} : { authorizationIntent: input.authorizationIntent }),
     ...(input.initiator === undefined ? {} : { initiator: input.initiator }),

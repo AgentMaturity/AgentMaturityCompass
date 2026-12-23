@@ -48,6 +48,11 @@ The response is `consumed` with `turn` and `requestEventId` once AMC records a s
 
 ## Permission requests
 
+With `--tools workspace --approval-mode default`, AMC asks before calls outside READ_ONLY.
+Use `plan` to simulate changes, `accept-edits` to skip questions for WRITE_LOW too, or `untrusted` to ask even for reads except `ask_user`.
+Signed rules still apply. Choose a mode or use `--approve-tools` with its optional `--approve-risk`.
+The native SDK takes the same mode as `approvalMode`.
+
 With `--approve-tools <class>`, every tool call raises a signed approval request through the approvals engine. The
 server flushes the committed tail (so the `tool_call` being decided has reached the client), then sends
 `session/request_permission` whose `toolCall.toolCallId` is that committed tool call's id, with the raised request's

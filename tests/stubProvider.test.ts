@@ -23,7 +23,7 @@ it("Studio samples echo only the fictional example in plain text and leave ordin
   const text = "Agent and job: Notice desk\nProhibited actions: Publish\nFictional input: " + JSON.stringify(example);
   const sample = await reply(text, [], { "x-amc-studio-sample": "1" });
   expect(sample).toEqual({ kind: "text", text: "Sample only. No AI model ran.\n\nHere is the input to review.\n" + example });
-  expect(await reply(text, [])).toMatchObject({ kind: "text", text: "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it." });
+  expect(await reply(text, [])).toMatchObject({ kind: "text", text: "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: " + text });
 });
 
 it("the two Health examples need a review request even when Studio has echoed both record IDs", async () => {

@@ -119,6 +119,7 @@ export interface NativeAgentInit {
   readonly compositionSources?: readonly CompositionSource[];
   /** HP-35: the caller's harness inputs (credentials home, run extras such as a sub-agent's definition). */
   readonly harness?: CallerHarnessInputs;
+  readonly approvalSettings?: Pick<import("../harness/harnessSettings.js").RunSettingInputs, "approvalMode" | "approvalGate">;
 }
 
 export interface NativeAgent {
@@ -177,7 +178,7 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     const route = pinned === undefined ? init.route : { ...init.route, pinned };
     const systemPromptEventId = session.recordSystemPrompt(systemPrompt).eventId;
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
-      { settings: { ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
+      { settings: { ...init.approvalSettings, ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
         ...(init.harness === undefined ? {} : { caller: init.harness }) }));
     init.admit?.({ systemPrompt, tools, harnessDigest: evidence.harnessDigest });
     evidence.record();

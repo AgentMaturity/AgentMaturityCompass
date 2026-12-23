@@ -129,6 +129,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },

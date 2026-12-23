@@ -33,7 +33,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--credentials-home <dir>", "Credential home fixed for this ACP process")
     .option("--credentials-file <path>", "Explicit credential file fixed for this ACP process")
     .option("--credentials-mode <mode>", "layered or operator-only (exclude project/user dotenv)", "layered")
-    .option("--tools <mode>", "none or explicitly enabled workspace tools", "none")
+    .option("--tools <mode>", "none, workspace, or web for a signed Studio chat", "none")
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--ask-user", "Send ask_user to the client as _amc/ask_user and sign its answer host-side; requires workspace tools")
@@ -44,9 +44,10 @@ export function registerAcpCommands(program: Command): void {
     .option("--validation-config-sha256 <digest>", "Pin exact reviewed validation configuration bytes")
     .option("--validation-repair <json>", "Explicit bounded repair policy for selected public checks, including allowed edit paths")
     .option("--validate <id>", "Run this public check after each completed turn; repeat to select more", (id: string, previous: string[] = []) => [...previous, id])
+    .option("--approval-mode <mode>", "Choose plan, default, accept-edits or untrusted for workspace tools")
     .option("--approve-tools <actionClass>", "Require the existing signed approval gate for tool calls")
     .option("--approve-risk <tier>", "Signed approval risk tier; requires --approve-tools")
-    .option("--reviewer-session-token-file <path>", "Offer allow_once on session/request_permission, recorded under this private tracked-login token file's own roles; requires --approve-tools")
+    .option("--reviewer-session-token-file <path>", "Offer allow_once on session/request_permission, recorded under this private tracked-login token file's own roles; requires a signed approval gate")
     .option("--reviewer-reason <text>", "Decision reason for allow_once when the client's response carries none; requires --reviewer-session-token-file")
     .option("--mcp-config <path>", "Reviewed native MCP config; repeat for more servers; requires workspace tools and signed approvals", (path: string, previous: string[] = []) => [...previous, path])
     .option("--mcp-config-sha256 <digest>", "Pin exact reviewed MCP configuration bytes; one per --mcp-config in the same order", (digest: string, previous: string[] = []) => [...previous, digest])
@@ -84,6 +85,7 @@ export function registerAcpCommands(program: Command): void {
       validationConfigSha256?: string;
       validationRepair?: string;
       validate?: string[];
+      approvalMode?: string;
       approveTools?: string;
       approveRisk?: string;
       reviewerSessionTokenFile?: string;
@@ -126,7 +128,7 @@ export function registerAcpCommands(program: Command): void {
           ...(trialReview === undefined ? {} : { trialReview }),
           ...(detachedTask === undefined ? {} : { detachedTask }),
           systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
-          tools: opts.tools as "none" | "workspace",
+          tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),
           ...(opts.askUser === true ? { askUser: true } : {}),
@@ -149,6 +151,7 @@ export function registerAcpCommands(program: Command): void {
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }),
           ...(opts.credentialsFile === undefined ? {} : { credentialsFile: opts.credentialsFile }),
           credentialsMode: opts.credentialsMode as "layered" | "operator-only",
+          ...(opts.approvalMode === undefined ? {} : { approvalMode: opts.approvalMode }),
           ...(opts.approveTools === undefined ? {} : { approveTools: opts.approveTools }),
           ...(opts.approveRisk === undefined ? {} : { approveRisk: opts.approveRisk }),
           ...(opts.reviewerSessionTokenFile === undefined ? {} : { reviewerSessionTokenFile: opts.reviewerSessionTokenFile }),

@@ -367,7 +367,7 @@ class RunState {
       index,
       (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, request)) : guard?.answer ? Promise.resolve(guard.answer)
         : this.beforeDispatch(call, request).then(() => tools.execute(request)).then(outcome => {
-          guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
+          guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name, request.rawArguments) ?? null, guard?.ticket ?? null);
           return outcome;
         })).then(
         (outcome) => {

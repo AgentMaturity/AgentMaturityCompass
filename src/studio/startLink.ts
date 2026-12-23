@@ -1,5 +1,4 @@
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { recordChatLink, createTrackedSessionAsync, setSessionCookie, verifyTrackedSessionToken, revokeSessionByToken } from "../auth/authApi.js";
@@ -10,7 +9,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { managedRequiresPersonConsent } from "../managed/managedFloor.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { getMode } from "../mode/mode.js";
-import { planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
+import { regulatedWorkspace } from "./regulatedWorkspace.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
@@ -19,9 +18,6 @@ const local = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const input = z.strictObject({ code: z.string().regex(/^[\w-]{32}$/) });
 export const linkDone = { ok: false, code: "START_LINK_DONE", error: "This link has done its work. Type amc again." };
 
-export function regulatedWorkspace(workspace: string): boolean {
-  return existsSync(join(workspace, "amc-control-plans", "regulated-starter")) || planRequiresPrincipal(workspace);
-}
 export function mayStartHere(options: { workspace: string; host: string; routerSecret?: string; trustedProxyHops?: number;
   trustedProxyCidrs?: readonly string[]; sessionAuthority?: unknown; hostedTraceIdentity?: unknown }): boolean {
   const { workspace } = options;

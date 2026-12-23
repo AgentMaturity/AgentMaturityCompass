@@ -1,3 +1,4 @@
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import { composeNativeBackground } from "./nativeBackground.js";
 import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
@@ -618,7 +619,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     const identity = nativeIdentities.get(execution.name);
     if (!identity) return undefined; // Late reviewed extensions retain their own mount and policy guards.
     const selected = selectSupportedNativeTools(toolsThisPass(), NATIVE_DELEGATION_CAPABILITIES);
-    return execution.actionClass === identity.actionClass && selected.some(tool => tool.name === execution.name)
+    return execution.actionClass === callActionClass(execution.name, identity.actionClass, execution.arguments) && selected.some(tool => tool.name === execution.name)
       ? undefined : "native tool is absent or its signed action class/context does not match the implementation";
   });
 
@@ -640,7 +641,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
       // All detached calls and every approval-bound class require a journal entry.
-      : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace)]) }),
+      : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
+        ...(options.approvalMode === "default" || options.approvalMode === "untrusted" ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
     managedApproval: managedApprovalFor(workspace),
     authorizationContext: () => {

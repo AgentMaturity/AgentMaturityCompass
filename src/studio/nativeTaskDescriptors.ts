@@ -22,10 +22,11 @@ export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
   principalId: z.string().min(1).max(256), agentId: z.string().min(1).max(128), demo: z.boolean(),
   sessionId: z.string().min(1).max(200).nullable(), provider: z.enum(STUDIO_TRIAL_PROVIDERS),
-  model: z.string().min(1).max(200).nullable(), tools: z.enum(["none", "workspace"]),
+  model: z.string().min(1).max(200).nullable(), tools: z.enum(["none", "workspace", "web"]),
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
   toolNames: recordedToolNamesSchema.optional(),
+  approvalMode: z.literal("default").optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
@@ -60,6 +61,8 @@ export const taskDescriptorSchema = z.object({
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
     // A background task cannot request individual tools. Studio itself pins its offered list at admission.
+    || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
+    || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))

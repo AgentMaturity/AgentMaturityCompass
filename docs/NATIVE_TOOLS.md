@@ -61,8 +61,13 @@ To grant a tool, an operator adds its entry and runs `amc tools sign`:
 
 A web entry with an empty `hostAllowlist` grants no origin. `ask_user` also
 needs an answerer and `web_search` a provider, which the composing caller passes
-to `agentToolset` as `askUser` and `webSearchProvider`. No CLI or Studio surface
-passes either yet, so both refuse even when granted (P2-13).
+to `agentToolset` as `askUser` and `webSearchProvider`. With `amc acp --tools workspace`, the terminal can opt into `--ask-user` or
+`--web-search-searxng <origin>`. The signed tool policy must allow that origin.
+
+Studio's **The web** choice runs search at the AI company. It gives the model
+no native tools, shell, folder or SearXNG access. An address in a message cannot
+tell AMC to fetch a page. Search limits, sources and charges are described in
+[Native provider routes](NATIVE_PROVIDERS.md#search-in-a-studio-chat).
 
 How the web tools read `hostAllowlist` entries (`nativeToolBreadth/originPolicy.ts`):
 

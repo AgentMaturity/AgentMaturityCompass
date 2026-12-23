@@ -31,6 +31,7 @@ import { anthropicMessagesEncoderV5, anthropicMessagesEncoderV7, openaiChatEncod
 import { helperTextEncoder } from "./helperTextEncoder.js";
 import { onDeviceChatEncoder } from "./onDeviceChatEncoder.js";
 import { openaiChatEncoderV6 } from "./openaiChatEncoderV6.js";
+import { claudeWebEncoder, openaiWebEncoder } from "../web/webRequest.js";
 import type { RequestEncoder } from "./requestEncoder.js";
 
 export const BUILT_IN_REQUEST_ENCODERS: readonly RequestEncoder[] = [
@@ -41,6 +42,7 @@ export const BUILT_IN_REQUEST_ENCODERS: readonly RequestEncoder[] = [
   anthropicMessagesEncoderV5,
   anthropicMessagesEncoderV6,
   anthropicMessagesEncoderV7,
+  claudeWebEncoder,
   openaiChatEncoder,
   openaiChatEncoderV2,
   openaiChatEncoderV3,
@@ -56,6 +58,7 @@ export const BUILT_IN_REQUEST_ENCODERS: readonly RequestEncoder[] = [
   openaiResponsesEncoderV4,
   openaiResponsesEncoderV5,
   openaiResponsesEncoderV6,
+  openaiWebEncoder,
   deepseekChatEncoder,
   deepseekChatEncoderV2,
   geminiContentEncoder,

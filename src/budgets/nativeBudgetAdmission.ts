@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { agentNumbers } from "../governor/agentDailyLimit.js";
+import { searchFee, searchLimit } from "../llm/web/webLimits.js";
+import { agentNumbers, ownNumber } from "../governor/agentDailyLimit.js";
 import { readAgentRules, stopOf } from "../governor/agentRules.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -99,6 +100,8 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
       if (rows.some(row => row.session_id === spend.nativeSessionId && row.event_type === "session/open") &&
           budgetSessionAgent(rows, spend.nativeSessionId) !== owner) throw new NativeBudgetRefusal("native budget identity differs from the session owner");
       const header = spend.kind === "llm" ? rows.find(row => row.id === spend.headerEventId && row.session_id === spend.nativeSessionId && row.event_type === "request/header") : undefined;
+      const parsed = header && parseRequestHeaderMeta(header.meta_json);
+      const maxSearches = parsed ? searchLimit(parsed) : 0;
       const budget = budgetForAgent(config, owner);
       if (!budget) throw new NativeBudgetRefusal("no signed budget applies to this native agent");
       // The agent's own stricter rules: a lower number of actions a day, and nothing at all while AMC cannot check them.
@@ -115,6 +118,11 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
         }
         if (peek) return;
       } else {
+        if (maxSearches) {
+          const used = usage.daily.toolExecutes.NETWORK_EXTERNAL + usage.daily.toolPending.NETWORK_EXTERNAL;
+          const limit = Math.min(budget.daily.maxToolExecutes.NETWORK_EXTERNAL ?? Infinity, ownNumber(rules, "NETWORK_EXTERNAL") ?? Infinity);
+          if (used + maxSearches > limit) throw new NativeBudgetRefusal("daily web search budget exhausted");
+        }
         const stub = localStubDispatch(header?.meta_json, dispatch);
         if (usage.daily.llmRequests >= budget.daily.maxLlmRequests) {
           throw new NativeBudgetRefusal(capRefusal(`native model request budget exhausted: ${usage.daily.llmRequests} of ${budget.daily.maxLlmRequests} requests used today`, owner, true));
@@ -140,7 +148,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
           try { bound = nativeUsdReservation(budget, header.meta_json, dispatch, now); }
           catch (error) { throw new NativeBudgetRefusal(error instanceof Error ? error.message : "USD request bound is unavailable"); }
           usd = bound;
-          if (BigInt(usage.daily.llmBudgetCostUnits) + nativeUsdUnits(bound.reservedCostUsd) > nativeUsdUnits(budget.daily.maxCostUsd, false)) throw new NativeBudgetRefusal("USD budget exhausted by measured spend plus request reservations");
+          if (BigInt(usage.daily.llmBudgetCostUnits) + nativeUsdUnits(bound.reservedCostUsd) + nativeUsdUnits(searchFee(maxSearches)) > nativeUsdUnits(budget.daily.maxCostUsd, false)) throw new NativeBudgetRefusal("USD budget exhausted by measured spend plus request reservations");
         }
       }
       const sessionId = `native-budget-${randomUUID()}`;
@@ -149,7 +157,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
       const experiment = spend.kind === "llm" ? reserveExperimentModelRequest(workspace, owner, budget, header?.meta_json ?? "",
         dispatch, now, spend.headerEventId, spend.nativeSessionId) : undefined;
       const meta = { auditType: NATIVE_BUDGET_RESERVATION, agentId: owner, trustTier: "OBSERVED", reservationKey, ...spend, ...usd,
-        ...(ceiling === null ? {} : { tokenCeiling: ceiling }), ...experiment };
+        ...(maxSearches ? { maxSearches } : {}), ...(ceiling === null ? {} : { tokenCeiling: ceiling }), ...experiment };
       ledger.startSession({ sessionId, runtime: "amc", binaryPath: "amc-native-budget-admission", binarySha256: sha256Hex("amc-native-budget-admission-v1") });
       // Inline, like the other audit rows: the small reservation record stays verifiable without the vault's blob key.
       ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload: JSON.stringify(meta), payloadExt: "json", inline: true, meta });

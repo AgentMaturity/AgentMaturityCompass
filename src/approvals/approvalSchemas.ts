@@ -69,6 +69,8 @@ export const approvalRequestSchema = z.object({
   // The authorization intent an approver reviewed (P1-02): protected facts and digests, never raw arguments.
   // Its hash is `boundHashes.intentHash`, so a recheck can name which fact changed.
   authorizationIntent: z.record(z.string(), z.unknown()).optional(),
+  files: z.array(z.strictObject({ op: z.enum(["create", "change", "delete"]), path: z.string().min(1),
+    beforeSha256: z.string().regex(/^[a-f0-9]{64}$/).nullable() })).min(1).max(200).optional(),
   planReview: z.enum(["catalog", "project"]).optional(),
   // Who raised the request (P1-78): a principal key as A4 keys one (`<plane>:<userId>`) or a user id, supplied by the
   // server-side caller from its authenticated principal. The engine refuses that principal's approval and the quorum never

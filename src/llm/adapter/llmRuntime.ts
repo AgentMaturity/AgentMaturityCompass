@@ -71,6 +71,10 @@ import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
+import { decodeResponses } from "../providers/openaiResponsesAdapter.js";
+import { recordSearch } from "../web/webEvidence.js";
+import { claudeSearch, type WebReply } from "../web/claudeSearch.js";
+import { continuationSchema, searchLimit } from "../web/webLimits.js";
 import { structuredOutput, type StructuredResult } from "./structuredOutput.js";
 
 /** One model call, as a caller describes it. */
@@ -436,7 +440,12 @@ export class LlmRuntime {
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
       try {
-        for await (const decoded of route.adapter.decode(response)) {
+        const web: WebReply = { sources: [], failed: false };
+        const limit = searchLimit({ ...route, params: spec.params });
+        const prior = limit && spec.params.webContinuation ? continuationSchema.parse(spec.params.webContinuation) : undefined;
+        const stream = !limit ? route.adapter.decode(response) : route.providerId === "anthropic"
+          ? route.adapter.decode({ ...response, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(response, false, web);
+        for await (const decoded of stream) {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.
           if (decoded.type !== "usage") response.assertActive();
@@ -450,6 +459,7 @@ export class LlmRuntime {
           yield chunk;
         }
         response.assertActive();
+        if (limit) recordSearch(this.init.session, prepared.headerEventId, route.providerId, web, limit, prior, secret);
         const settled = recorder.complete(response.status);
         recorded = true;
         // An in-band terminal error — the adapter decoded a provider error event
@@ -457,7 +467,7 @@ export class LlmRuntime {
         // finish chunk has already been yielded, so a consumer that inspects it
         // sees the same facts the throw carries.
         if (settled.failure !== null) throw settle(settled);
-        onSettled(settled);
+        onSettled(web.continuation ? { ...settled, webContinuation: web.continuation } : settled);
       } catch (error: unknown) {
         if (recorded) throw error;
         recorded = true;

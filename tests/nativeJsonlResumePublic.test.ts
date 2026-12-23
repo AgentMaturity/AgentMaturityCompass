@@ -41,8 +41,8 @@ test("public SDK/ACP CLI resumes the actual killed JSONL writer without opening 
   try {
     const first = await sdk.AMCNativeClient.start(options); clients.push(first);
     const session = await first.newSession(); const original = await session.prompt("Original SDK JSONL recording.").result;
-    const prepared = "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.";
-    expect(original.text).toBe(prepared);
+    const prepared = (asked: string) => "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: " + asked;
+    expect(original.text).toBe(prepared("Original SDK JSONL recording."));
     const id = session.sessionId, prefix = f.jsonlBytes();
     const competing = await sdk.AMCNativeClient.start(options); clients.push(competing);
     await expect(competing.resumeSession(id)).rejects.toThrow(); expect(f.jsonlBytes()).toEqual(prefix);
@@ -56,7 +56,7 @@ test("public SDK/ACP CLI resumes the actual killed JSONL writer without opening 
     expect(f.jsonlBytes().subarray(0, prefix.length)).toEqual(prefix);
     expect(f.history(id).events.filter(row => row.event_type === "request/header")).toHaveLength(1);
     const result = await resumed.prompt("Explicit resumed SDK JSONL output.").result;
-    expect(result.text).toBe(prepared); expect(result.verification).toBe("not-verified");
+    expect(result.text).toBe(prepared("Explicit resumed SDK JSONL output.")); expect(result.verification).toBe("not-verified");
     await client.close();
     const history = sdk.loadSessionEventHistory({ workspace: f.workspace, sessionId: id, requireSealed: true, verifyPayloads: true });
     expect(history.events.filter(row => row.event_type === "session/open")).toHaveLength(1);

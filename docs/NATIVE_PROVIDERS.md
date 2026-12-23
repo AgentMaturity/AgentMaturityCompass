@@ -61,6 +61,15 @@ Studio's native tasks (and A4 Forge builds, which run through them) offer their 
 - **AWS Bedrock** — gateway template only. Supply the upstream and authentication. The native harness has no SigV4 or Converse event stream adapter.
 - **Google Vertex AI** — gateway template only. Supply the upstream and authentication. The native harness has no Vertex OAuth2 adapter for Anthropic or Gemini.
 
+## Search in a Studio chat
+
+A signed, interactive web chat with an operator key has two routes. Both use the ordinary company origin and streaming transport. The company may restrict models, keys or organisations. AMC never silently repeats a refused search as a plain request.
+
+- Claude uses [basic web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) with `anthropic-messages@8`, `web_search_20250305` and at most three uses. The Messages version header stays unchanged. A result can contain an error even on HTTP 200. A `pause_turn` can start up to two more signed requests within the same search allowance. Only a complete continuation that fits in 128 KiB and 256 blocks can be sent. Its signed request parameters include the original blocks with opaque encrypted data. AMC stops with a partial answer when the allowance is exhausted, the count is missing or a continuation would retain a cited excerpt. The next question uses the conversation text without the search blocks.
+- [OpenAI Responses](https://developers.openai.com/api/docs/guides/tools-web-search) uses `openai-responses@7`, `web_search`, `max_tool_calls: 3`, `store: false` and `web_search_call.action.sources`. Sources come from completed item and response snapshots. Citation offsets count Unicode code points. ChatGPT plans and other routes, including Gemini, do not offer this level.
+
+AMC reserves the maximum searches before dispatch. Each reported search counts as one `NETWORK_EXTERNAL` action and USD 0.01 in the daily budget. A missing count uses the remaining maximum. Text costs are separate. A signed native dollar bound must cover the exact encoder version for the text charge. Earlier requests still use their original encoders. The source list contains titles, addresses and citations. AMC does not fetch the listed pages.
+
 ## Reasoning controls
 
 `--thinking enabled|disabled`, `--reasoning-effort <value>` and `--thinking-budget <tokens>` (TypeScript SDK: `thinking`, `reasoningEffort`, `thinkingBudget`; Python SDK: `thinking`, `reasoning_effort`, `thinking_budget`) are mapped by `src/llm/reasoningParams.ts`, then validated by each provider's contract. Values are sent verbatim; AMC never remaps an effort name from one provider's vocabulary to another's, so the signed header only ever carries what the operator wrote.

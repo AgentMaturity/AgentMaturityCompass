@@ -71,3 +71,18 @@ export function approvalModeExemptTools(mode: ApprovalMode): readonly string[] {
 export function approvalModeNarrowing(mode: ApprovalMode): (call: { readonly actionClass: ActionClass; readonly requestedMode: ToolMode }) => ToolMode {
   return call => mode === "plan" && call.requestedMode === "EXECUTE" && call.actionClass !== "READ_ONLY" ? "SIMULATE" : call.requestedMode;
 }
+
+/** Shared by the terminal and ACP. Even a mode without a gate must reach the toolset and session identity. */
+export function composeApprovalMode(opts: {
+  approvalMode?: string; approveTools?: string; approveRisk?: string; approvalException?: string;
+}): { mode: ApprovalMode; gate: { actionClass: "WRITE_HIGH"; riskTier: "high"; gatesClasses: ReadonlySet<ActionClass>;
+  exemptToolNames: readonly string[]; mode: ApprovalMode } | undefined } {
+  const parsed = parseApprovalMode(opts.approvalMode ?? "");
+  if (!parsed.ok) throw new Error(parsed.reason);
+  if (opts.approveTools !== undefined || opts.approveRisk !== undefined || opts.approvalException !== undefined)
+    throw new Error("--approval-mode composes its own gate; it cannot be combined with --approve-tools, --approve-risk or --approval-exception.");
+  const { mode } = parsed, gatesClasses = approvalModeGatedClasses(mode);
+  return { mode, gate: gatesClasses === null ? undefined : {
+    actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses, exemptToolNames: approvalModeExemptTools(mode), mode
+  } };
+}

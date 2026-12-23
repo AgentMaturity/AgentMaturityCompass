@@ -57,6 +57,7 @@ export interface ApprovalRequestInput {
   effectiveMode: ExecutionMode;
   riskTier: "low" | "medium" | "high" | "critical";
   intentPayload: Record<string, unknown>;
+  files?: ApprovalRequestRecord["files"];
   leaseConstraints?: Record<string, unknown>;
   /**
    * May only raise the signed class rule (A4 effect gates, design §6.1): approvals by max, distinct users by OR, roles
@@ -288,6 +289,7 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     ttlMinutes: rule.ttlMinutes,
     requiredAssurancePacks: rule.requireAssurancePacks,
     boundHashes: hashes(),
+    ...(input.files ? { files: input.files } : {}),
     ...planReviewRoute(input),
     // Kept with the signed request so an approver sees the protected facts and a recheck can name what changed.
     ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA ||
