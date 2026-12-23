@@ -11,7 +11,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
-import { audio, folderOptions } from "./setup.js";
+import { audio, folderOptions, workingRules } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -165,13 +165,13 @@ async function takeNew(index, _, api) {
 
 /* ---- what the AI may use ---- */
 
-const FOLDER = "It reads the folder “workspace” of this AMC, writes into “workspace/output”, and asks before each step that "
-  + "changes something.";
+const FOLDER = "The AI can ask to use files here. AMC asks for permission before each step.";
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
 const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
+  if (message.includes("amc firewall enable")) return "Only this chat is available.";
   const [, command] = /run: (.+)$/.exec(message) ?? [];
   return command ? `Not switched on yet. An owner can do it in the terminal: ${command}`
     : "The folder is not ready to be used right now.";
@@ -185,7 +185,7 @@ function may(_, button, api) {
     act: "use", val: "chat", on: !folder, text: `The AI gets this chat. AMC opens no folder for it.${folder && other || ""}`
   })}${line("folder", "A folder", {
     act: "use", val: "folder", on: folder, off: !ready, text: ready ? `${FOLDER}${!folder && other || ""}` : notReady(api.state)
-  })}${(folder || api.state.work) && folderOptions(now(api.state))}`);
+  })}${workingRules(api.state)}${(folder || api.state.work) && folderOptions(now(api.state))}`);
 }
 
 /** A chat keeps what it started with. Another choice begins a new one, and the words in the field go along. */
@@ -269,7 +269,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  who, models, named, may, use, add, pick, drop, skill,
+  who, models, named, may, "folder-settings": may, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew

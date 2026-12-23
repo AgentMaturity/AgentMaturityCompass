@@ -336,9 +336,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     expect.soft(await stray.count()).toBe(0);
     await tool("Score").click();
     await check(panel).toContainText("No accepted evidence");
+    await page.evaluate(() => localStorage.setItem("amc-depth", "pro"));
     await panel.getByRole("link", { name: "Record a task for this agent" }).click();
     await check(page.locator("#nativeTaskAgent")).toHaveValue(agentId);
-    // A separate agent must not inherit a project return link.
     await page.locator("#nativeTaskSettingsMore > summary").click();
     await page.locator("#nativeTaskAgent").fill("default");
     await page.getByRole("button", { name: "Check setup" }).click();

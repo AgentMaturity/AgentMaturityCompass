@@ -515,6 +515,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         expect(await page.locator(".f-words button").allInnerTexts(), role).toEqual(role === "OWNER" ? ["Read the papers"] : []);
         if (role !== "OWNER") expect(await page.locator(".f-words").innerText()).toContain("Only an owner at this computer can make a case file.");
         for (const [route, controls] of Object.entries(pages)) {
+          if (route === "native-tasks") await page.evaluate(() => localStorage.setItem("amc-depth", "pro"));
           await page.goto(base + "/console/" + route);
           if (role === "APPROVER" && route === "northstar") {
             // The prompt policy read itself excludes an approver without another role.

@@ -227,7 +227,7 @@ integration("P09 original media picker follows real discovery, keeps ordering lo
     await page.locator("[data-native-move-attachment]").click();
     await check(page.locator("#nativeTaskSubmissionPreview")).toContainText("Media 1 · second.png");
     await check(page.locator("#nativeTaskSubmittedText")).toContainText("amc-image-input@2");
-    await check(page.locator("#nativeTaskDraftBytes")).toContainText("serialized part bytes");
+    await check(page.locator("#nativeTaskDraftBytes")).toContainText("bytes for all parts together");
     await check(page.locator("#nativeTaskSubmit")).toBeDisabled(); // No configured credential; selection grants nothing.
     expect(writes).toHaveLength(0);
     await page.locator("#nativeTaskProvider").selectOption("stub");
@@ -236,7 +236,7 @@ integration("P09 original media picker follows real discovery, keeps ordering lo
     await page.keyboard.press("Escape");
     await check(page.locator("#nativeTaskSubmit")).toBeDisabled();
     await check(page.locator("#nativeTaskAttachmentList")).toContainText("second.png");
-    await check(page.locator("#nativeTaskDraftBytes")).toContainText("input contract");
+    await check(page.locator("#nativeTaskDraftBytes")).toContainText("explicit input capabilities");
     expect(writes).toHaveLength(0);
   });
 }, 180_000);

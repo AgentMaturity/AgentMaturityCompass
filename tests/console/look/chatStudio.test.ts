@@ -109,6 +109,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
   }));
 
   test("a task bookmark opens Chat and runs only after an explicit send", () => open(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("amc-depth", "pro"));
     await page.goto(studio.base + "/console/native-tasks?agent=default");
     await page.locator("#nativeTaskSettingsMore summary").click();
     await page.locator("#nativeTaskProvider").selectOption("stub");
