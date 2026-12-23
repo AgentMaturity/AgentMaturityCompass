@@ -280,6 +280,9 @@ describe("public selected-row readers admit issuer and global authority before p
     expect(() => budgetUsageSnapshot(f.workspace, "default", now)).toThrow(/issuer|delegation/);
     expect(() => evaluateBudgetStatus(f.workspace, "default", now)).toThrow(/issuer|delegation/);
     mkdirSync(join(f.workspace, "workspace")); writeFileSync(join(f.workspace, "workspace", "owned.txt"), "owned fixture");
+    // The new key gave the store another identity. Nothing runs for an agent until a person accepts it.
+    const { acceptHeadAsPerson } = await import("../helpers/acceptHeadAsPerson.js");
+    await acceptHeadAsPerson(f.workspace, "Test owner confirms the key bound to this disposable workspace");
     const service = new ToolHubService(f.workspace);
     try {
       const intent = service.createIntent({ agentId: "default", initiator: "owned operator", toolName: "fs.read", args: { path: "workspace/owned.txt" }, requestedMode: "SIMULATE" });
