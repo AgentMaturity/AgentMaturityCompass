@@ -1,4 +1,5 @@
 import { html } from "../look/html.js";
+import { chatRole, connectionNote, owner } from "../self/facts.js";
 import { btn } from "../look/kit.js";
 import { accountView, macApp } from "../look/parts/account.js";
 import { ais, hooks, tools, when } from "./facts.js";
@@ -58,6 +59,13 @@ export function view(s) {
   if (s.me.thisComputer && (["messages","tool","agent","bring"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
     return html`<div class="l-page">${back}${accountView("connect", "Connect something", macApp())}</div>`;
   }
+  const connect = !s.remote && !s.me.isAdmin && !s.can?.demo && (s.me.thisComputer ? !s.me.account : owner(s.me));
+  const note = s.can?.demo ? "Practice uses a sample AI." : connectionNote(s.me);
+  if (!connect && ["wall","ai","agent","tool","bring"].includes(s.view)) {
+    return html`<div class="l-page">${back}${lede("Your connections.", "", note)}
+      ${!chatRole(s.me) && btn("Open Chat", { to:"./chat?chat=new" })}</div>`;
+  }
+  s = { ...s, connect, note, view: s.me.thisComputer && s.view === "wall" ? "ai" : s.view };
   if (s.changing) return html`${lede("One moment.")}<p role="status">Waiting for AMC…</p>`;
   if (s.review && canManage(s)) return html`<div class="l-page">${reviewPage(s)}</div>`;
   if (s.completed) {
@@ -85,6 +93,6 @@ export function view(s) {
     ${s.keys?.store === "locked" && html`<p>${s.keys.reason}</p>`}
     ${s.keyError === "A4_VAULT_LOCKED" && html`<p>AMC is locked. An owner opens it with the passphrase.</p>`}
     ${s.keyError === "A4_PREVIEW_DISABLED" && html`<p>Connecting an AI is switched off on this computer.</p>`}
-    ${s.remote && !s.failure && html`<p>Only the owner can connect an AI, on the computer where AMC runs.</p>`}
+    ${s.remote && !s.failure && s.view && s.view !== "ais" && html`<p>${note}</p>`}
     ${s.offline ? html`<div inert>${render(s,data)}</div>` : render(s,data)}</div>`;
 }

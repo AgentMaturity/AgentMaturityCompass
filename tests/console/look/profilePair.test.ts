@@ -4,6 +4,14 @@ import { person } from "./selfChecks.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+test.each(["OPERATOR", "AUDITOR", "APPROVER", "VIEWER"])("%s sees who connects an AI", role => {
+  const page = String(view({ me: { ...person, roles: [role] } }));
+  expect(page).not.toContain("Connect an AI");
+  expect(page).toContain("An owner connects AIs and accounts here.");
+  expect(String(view({ me: person }))).toContain("Connect an AI");
+  expect(String(view({ me: person, remote: true }))).not.toContain("Connect an AI");
+});
+
 test("only a signed-in owner can issue a LAN sign-in code", () => {
   expect(String(view({ me: person }))).toContain('data-act="pair"');
   for (const patch of [{ roles: ["OPERATOR"] }, { userId: "local-demo" }, { userId: "bootstrap-admin" }, { thisComputer: true }]) {

@@ -1,7 +1,7 @@
 import { apiGet, apiNativeRequest } from "./api.js";
 import { start } from "./look/frame.js";
 import { workspaceName } from "./look/places.js";
-import { account } from "./self/facts.js";
+import { account, localStudio } from "./self/facts.js";
 import { onReturn, stale } from "./self/reads.js";
 import { configured } from "./profile/facts.js";
 import { acts, view } from "./profile/view.js";
@@ -9,7 +9,7 @@ import { acts, view } from "./profile/view.js";
 const providers = () => apiNativeRequest("/api/v1/native-tasks/options").then(configured, () => null);
 
 async function load({ me }) {
-  const base = { me, at: Date.now(), workspace: workspaceName() };
+  const base = { me, remote: !localStudio(location), at: Date.now(), workspace: workspaceName() };
   if (!account(me)) return base;
   const [ais, sessions, about, used] = await Promise.all([
     providers(), apiGet("/auth/sessions").catch(() => null),

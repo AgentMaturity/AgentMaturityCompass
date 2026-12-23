@@ -54,6 +54,7 @@ test("a verified chat suggests an editable skill and previews the actual file", 
   expect(draft).toEqual({ name: "weekly-notes", about: "Weekly Notes", steps: ["Read <img>.", "Pay $5."] });
   const view = String(newView({ draft, people: [], skills: [], source: { say: source.lastAnswer } }));
   expect(view).toContain("Use this when");
+  expect(view).toContain("For example: I need my weekly note.");
   expect(view).toContain("A future chat may send them to an AI.");
   expect(view).toContain("<details><summary>The exact file</summary>");
   expect(view).toContain('---\nname: weekly-notes\ndescription: &quot;Weekly Notes&quot;\n---\nRead &lt;img&gt;.\nPay \\$5.\n');

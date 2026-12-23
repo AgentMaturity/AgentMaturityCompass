@@ -212,7 +212,7 @@ export function hookDetails(s,p) {
     more: html`${manage && manageWatch(s,p)}<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
       ${p.provider === "codex" && html`<p>AMC cannot tell whether Codex is running. Check the folder and its trust settings.</p>`}
       ${h.mode === "control" && !p.waiting && html`<p>When the pass ends, AMC refuses actions. After an approval the program must try the action again.</p>`}
-      ${!manage && btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
+      ${s.connect && !manage && btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
       ${s.reports?.incidents?.map(r => btn(r.title, { to:installed("incident") ? "./incident?id="+encodeURIComponent(r.incidentId) :
         "./monitoring?agent="+encodeURIComponent(id) }))}</section>
       <section class="block pro">${info([["State",h?.status],["Last verified event",last ? last.eventType+" · "+when(last.observedAt,s.now) : "No verified event"],
@@ -268,7 +268,7 @@ export const toolDetails = (s,c) => ({
   lines: c.tools.map(t => plug({ name:t.name, text:c.path || "In the terminal", icon:"tool" })),
   more: html`<section class="block"><h2>What agents may use</h2>
     ${c.icon === "folder" && placesNote(s)}
-    ${btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}
+    ${s.connect && btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}
     ${c.path && html`<p>To remove this place, take the line out of .amc/tools.yaml. ${warning}</p>${command("amc tools sign")}`}
     <div class="pro">${info(c.tools.map(t => [t.name,[t.actionClass,...t.deniedPaths ?? []].join(" · ")]))}
       <p>${s.tools?.integrity.status}</p>${s.can?.scope?.tools?.filter(t => t.nativeSandbox).map(t =>

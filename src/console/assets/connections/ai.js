@@ -47,7 +47,7 @@ function work(s, list) {
 }
 
 function helpers(s) {
-  if (s.me.thisComputer) return "";
+  if (s.me.thisComputer || (!s.connect && !s.helpers?.helpers.some(row => row.enabled))) return "";
   const codex = s.helpers?.helpers.find(row => row.id === "codex");
   const state = codex?.enabled ? "Available. Codex uses its own sign in." :
     codex?.reason || (s.helpers === null ? "AMC could not check Codex on this computer." : "An owner can check Codex on this computer.");
@@ -55,18 +55,18 @@ function helpers(s) {
     <p class="soft">These programs use their own sign-in. You can ask an available helper a question in a new chat.</p></div>
     <div class="l-term ${!codex?.enabled && "l-off"}"><h3>Codex on this Mac</h3><p>${state}</p>
       ${s.pro && codex?.path && info([["Company",codex.company],["Program",codex.path],["Fingerprint",codex.digest]])}
-      <span class="l-side">${codex?.enabled && btn("Ask Codex", { to: "./chat?ai=codex" })}${btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>
+      <span class="l-side">${codex?.enabled && btn("Ask Codex", { to: "./chat?ai=codex" })}${s.connect && btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>
     <div class="l-term l-off"><h3>Claude Code</h3><p>Open Claude Code in your folder. AMC can watch it there.</p>
-      <span class="l-side">${btn("Watch Claude Code",{to:"./connect?what=agent&app=claude-code"})}</span></div></section>`;
+      <span class="l-side">${s.connect && btn("Watch Claude Code",{to:"./connect?what=agent&app=claude-code"})}</span></div></section>`;
 }
 
 export function shelf(s, { ai, known }) {
   const many = ai.length > 4 || ai.some(c => c.ai.length > 18);
-  const free = !s.keys ? [] : !ai.length ? doors : ai.length < 4 ? [["","plus","Add one more","Connect another AI."]] : [];
+  const free = !s.connect || !s.keys ? [] : !ai.length ? doors : ai.length < 4 ? [["","plus","Add one more","Connect another AI."]] : [];
   return html`${back}<div class="title-row l-top">
     ${lede(!known[0] ? "Your AIs." : ai.length ? `${count(ai.length, "AI")}.` : "No AI yet.",
       ai[0]?.rank === 1 ? `${ai[0].ai} is your first choice.` : "", "For your own chats. Each agent keeps its own AI.")}
-    ${s.keys ? btn(ai.length ? "Connect another AI" : "Connect an AI", { to: "./connect?what=ai", go: true }) : chat()}</div>
+    ${!s.connect ? html`<p>${s.note}</p>` : s.keys ? btn(ai.length ? "Connect another AI" : "Connect an AI", { to: "./connect?what=ai", go: true }) : chat()}</div>
     <div class="l-ais ${many ? "l-many" : ""}" style="--n:${Math.max(1, ai.length+free.length)}" data-lamp="1.1">
     <div class="l-you pane"><small>You ask, for example</small><p>How do I write a short invitation?</p></div>
     <i class="l-beam ${ai.length ? "" : "l-idle"}" aria-hidden="true"></i><ol class="l-row">

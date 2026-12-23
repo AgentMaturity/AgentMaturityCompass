@@ -1,4 +1,5 @@
 import { emptyMonth } from "../look/parts/emptyMonth.js";
+import { chatRole } from "../self/facts.js";
 import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { needle } from "../look/icons.js";
@@ -18,10 +19,10 @@ const groups = [
 
 function group(i, list, known, s) {
   const [title, icon, name, to] = groups[i], side = i ? "out" : "in", later = i > 0 && s.me.thisComputer;
-  const next = later ? "This needs an account." : !i && !s.keys ? "Only an owner can connect an AI here." : "Connect";
+  const next = later ? "This needs an account." : !s.connect ? "None connected." : "Connect";
   return html`<section aria-labelledby="l-g-${i}"><h2 id="l-g-${i}">${title}</h2>
     ${list.map(c => plug(c, side))}
-    ${!list.length && (known || later ? plug({ icon, name, to, text: next, free: true }, side)
+    ${!list.length && (known || later ? plug({ icon, name, to: s.connect && !later && to, text: next, free: true }, side)
       : html`<p class="soft">${i === 1 && !s.health ? "Checking records…" : "Not known."}</p>`)}</section>`;
 }
 
@@ -97,12 +98,12 @@ function nowWatching(p) {
   return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
 }
 
-function programs(list, now, pro) {
+function programs(list, now, pro, connect) {
   return html`<section class="block l-programs"><h2>Programs AMC can watch</h2>
     <p class="soft">Another program reported these actions. AMC did not see them itself.</p>
     ${table(["Program", "What AMC can do", pro ? "Watching now" : "Now", pro ? "Last verified event" : "Last action"], list.map(p => {
       const last = p.h?.evidence.lastEvent;
-      const link = html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`;
+      const link = !connect ? p.name : html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`;
       if (!pro) return [link,p.control ? p.controlLabel : "Watch",nowWatching(p),
         last ? `${last.eventType} · ${when(last.observedAt,now)}` : "None yet"];
       return [link, p.modes,
@@ -124,23 +125,24 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
   const prepared = places.filter(p=>p.icon === "folder" && ["./workspace/**","./workspace/output/**"].includes(p.path));
   const groupsNow = s.me.thisComputer ? [ai, [], [], []] : [ai, watched.filter(p => p.installed), places.filter(p=>!prepared.includes(p)), channels.filter(c => c.enabled && !c.example)];
   const total = groupsNow.flat().length, partial = missing.length || !(s.me.thisComputer ? known[0] : known.every(Boolean));
-  const first = !partial && total === 0;
+  const first = s.connect && !partial && total === 0;
   const heading = partial ? "Your connections." : first ? "Connect your first AI." : `${count(total,"connection")}.`;
   const stop = stopped(s);
   const notice = stop === "Stopped" ? "No agent may use them now." :
     stop === "Only reading" ? "Agents may read and ask an AI. AMC refuses every change." : "";
-  const start = !ai.length && s.keys && !s.can?.demo;
+  const start = s.me.thisComputer || (!ai.length && s.keys);
+  const chat = !chatRole(s.me);
   return html`<div class="title-row l-top">${lede(notice || heading, "",
     "AMC works between your agents and what they use." + (first ? "" : " Open a connection to see the details."))}
-    ${btn(start ? "Connect an AI" : "Connect something", { to: start ? "./connect?what=ai" : "./connect", go: true, icon: "plus" })}</div>
+    ${!s.connect ? html`<p>${s.note}</p>` : btn(start ? "Connect an AI" : "Connect something", { to: start ? "./connect?what=ai" : "./connect", go: true, icon: "plus" })}</div>
     <div class="l-board"><svg class="l-wires" aria-hidden="true"></svg>
     <div class="l-bank l-in">${group(0, ai, known[0], s)}</div>
     <div class="l-mid"><div class="l-hub" aria-hidden="true"><span class="l-lamp" data-lamp="1"></span>${needle(112)}</div>
     <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
-    <div class="actions">${btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${!s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
+    <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
-      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro)}${inventory(s,prepared)}${ways(s)}`}`;
+      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro, s.connect)}${inventory(s,prepared)}${ways(s)}`}`;
 }

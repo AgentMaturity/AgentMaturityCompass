@@ -7,7 +7,7 @@ import { html } from "../look/html.js";
 import { ico, word } from "../look/icons.js";
 import { btn, cmd, initials } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { account, owner, time } from "../self/facts.js";
+import { account, connectionNote, owner, time } from "../self/facts.js";
 import { lead, command, close, waiting } from "../self/parts.js";
 import { identity, note, chatUse } from "./facts.js";
 
@@ -75,7 +75,7 @@ export function view(state) {
     ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
     ${personal && html`<div class="y-two">${ways(isOwner)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
-    ${btn("Connect an AI", { to: "./connect?what=ai" })}</section></div>
+    ${isOwner && !state.remote ? btn("Connect an AI", { to: "./connect?what=ai" }) : html`<p>${connectionNote(me)}</p>`}</section></div>
     ${isOwner && html`<section id="pair" class="block"><h2>Pair another device</h2>
       <p>When this workspace requires pairing on your network (LAN), make a single-use code for the other device. It lasts ten minutes.</p>
       ${btn("Create pairing code", { act: "pair" })}</section>`}

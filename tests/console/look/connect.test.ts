@@ -11,6 +11,20 @@ test("the hook list uses the same provider as the watch page", () => {
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", { timeout: BUSY_MAC }, () => {
+  test("an approver can inspect connections without a setup prompt", async () => {
+    const browser = await startBrowser();
+    try {
+      await withLook(browser, async ({ page, console: base }) => {
+        for (const path of ["/integrations", "/connect", "/connect?what=ai"]) {
+          await page.goto(base + path);
+          await page.getByText("An owner connects AIs and accounts here.", { exact: true }).waitFor();
+          expect(await page.locator("main .btn.go, [data-act=choose], dialog[open]").count()).toBe(0);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
+      }, { viewport: { width: 720, height: 900 } }, { me: { userId: "reader", username: "reader", roles: ["APPROVER"] }, instead: answer });
+    } finally { await browser.close(); }
+  });
+
   for (const colorScheme of ["dark","light"] as const) test("the wall, watching and tools · " + colorScheme, async () => {
     const browser = await startBrowser();
     try {

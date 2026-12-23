@@ -83,7 +83,7 @@ function card(s) {
   return html`<article class="q-big q-draft"><div class="q-tab"><span class="q-label">Name</span>
     ${field(s, "name", "Name", "For example: Weekly note")}${ico("edit", 18)}</div><div class="paper q-paper"><h2 class="sr">The new card</h2>
     ${warn(s, "name")}<div class="q-field q-lead"><span class="q-label">Use this when</span>
-      ${field(s, "about", "Use this when", "For example: Writes my weekly note.")}${warn(s, "about")}</div>
+      ${field(s, "about", "Use this when", "For example: I need my weekly note.")}${warn(s, "about")}</div>
     <p class="q-label">What to do, step by step.</p><ol class="q-lines">
     ${s.draft.steps.map((_, i) => html`<li class="q-field">${field(s, String(i), "Step " + (i + 1), i ? "Then…" : "For example: Read the notes I paste.")}
       ${s.draft.steps.length > 1 && html`<button type="button" class="icon-btn" data-act="q-less" data-val="${i}"

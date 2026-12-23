@@ -22,6 +22,15 @@ const verify = (state: object): string => {
   return text;
 };
 
+test.each(["OPERATOR", "AUDITOR", "APPROVER", "VIEWER"])("%s can inspect connections without an invitation to connect", role => {
+  for (const screen of [null, "wall", "ai", "ais"]) {
+    const page = String(view({ ...first, view: screen, keys: undefined, me: { roles: [role] } }));
+    expect(page).toContain("An owner connects AIs and accounts here.");
+    expect(page).not.toMatch(/Connect something|Connect an AI|Connect your first AI|class="btn go|data-act="choose"/);
+    if (role !== "OPERATOR") expect(page).not.toMatch(/Ask a question|Ask it something/);
+  }
+});
+
 test("the board counts only known connections", () => {
   expect(verify(first)).toContain("Connect your first AI.");
   expect(verify(one)).toContain("&lt;b&gt;Claude");
@@ -69,6 +78,9 @@ test("a person without an account sees empty places, never folders or programs t
   expect(text).toContain("Ask a question");
   expect(text).not.toMatch(/Unavailable in Chat|Put them in order/);
   expect(verify({ ...one, me })).toMatch(/One connection\.[\s\S]*Put them in order/);
+  expect(verify({ ...one, me })).toContain("Connect an AI");
+  expect(verify({ ...one, me, view: "wall" })).not.toContain("An agent I already have");
+  expect(String(view({ ...one, me: { ...me, account: true } }))).not.toContain("Connect an AI");
   const locked = String(view({ ...first, me, view: "agent" }));
   expect(locked).toContain("This needs an account.");
   expect(locked).toContain("amc account");
@@ -110,7 +122,7 @@ test("every decision shows all changes, warns once and has a single action until
       expect(page).not.toContain(paper.digest);
       expect(verify({...state,now:paper.expiresTs})).not.toContain("applyReview");
       expect(verify({...state,direct:false})).not.toContain("applyReview");
-      expect(verify({...state,me:{roles:["OPERATOR"]}})).not.toContain("applyReview");
+      expect(String(view({...state,me:{roles:["OPERATOR"]}}))).not.toMatch(/applyReview|class="btn go/);
     }
   }
   expect(String(view({...full,changing:true}))).not.toContain("applyReview");

@@ -1,4 +1,5 @@
 import { apiGet, apiNativeRequest } from "../api.js";
+import { localStudio } from "../self/facts.js";
 import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
@@ -27,8 +28,8 @@ async function light({ me, view, open, remote }) {
   const full = !local && !["wall","ai","ais","bring","tool"].includes(view);
   const board = full && !["messages","agent"].includes(view);
   const ai = !["agent","messages","tool","bring"].includes(view) && !/^(hook|channel|tools):/.test(open);
-  const here = !local && !remote && me.userId !== "local-demo"
-    && ["localhost","127.0.0.1","[::1]"].includes(location.hostname) && location.protocol === "http:";
+  const away = remote || !localStudio(location);
+  const here = !local && !away && me.userId !== "local-demo";
   const manage = full && owner && here;
   let statusError = "";
   const jobs = {
@@ -43,7 +44,7 @@ async function light({ me, view, open, remote }) {
     ...(!local && (view === "ais" || full && view !== "agent") && { stop: get("runtime/kill-switch") })
   };
   const seen = await parts(jobs);
-  if (ai && view !== "ai" && !remote && (local || owner) && seen.can && !seen.can.demo) {
+  if (ai && view !== "ai" && !away && (local ? !me.account : owner) && seen.can && !seen.can.demo) {
     try { seen.keys = await keys("status"); }
     catch (e) {
       seen.keys = null;
@@ -52,7 +53,7 @@ async function light({ me, view, open, remote }) {
     }
     if (!seen.remote) Object.assign(seen, await parts({ plan: plan("status") }));
   }
-  return { ...seen, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
+  return { remote: away, ...seen, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
 }
 
 async function heavy(s) {
