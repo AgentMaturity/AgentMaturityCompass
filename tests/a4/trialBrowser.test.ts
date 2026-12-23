@@ -34,7 +34,7 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     const currentCode = page.getByLabel("Run check code");
     await page.getByLabel("Evidence file").setInputFiles(second.file);
     await currentCode.fill(second.code);
-    await page.getByRole("button", { name: "Check this run" }).click();
+    await page.getByRole("button", { name: "Check the file" }).click();
     await page.getByText("Check a reply file", { exact: true }).click({ timeout: 8000 });
     const match = page.locator("#replyResult");
     await page.getByLabel("Reply text file").setInputFiles(second.reply);
@@ -748,7 +748,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const select = (buffer: Buffer) => offline.getByLabel("Evidence file").setInputFiles({ name: "record.json", mimeType: "application/json", buffer });
       await select(Buffer.from(JSON.stringify(JSON.parse(json.toString()), null, 4).replaceAll("\n", "\r\n")));
       const match = offline.getByRole("status");
-      const verify = () => offline.getByRole("button", { name: "Check this run" }).click();
+      const verify = () => offline.getByRole("button", { name: "Check the file" }).click();
       await offline.getByLabel("Run check code").fill(checkCode);
       await verify();
       await check(match).toContainText("Signature and run match");
@@ -790,7 +790,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await offline.getByLabel("Run check code").fill(checkCode);
       await select(Buffer.from(JSON.stringify({ kind: "amc.signed-run/v1" })));
       await verify();
-      await check(match).toContainText("Export a new summary");
+      await check(match).toContainText("comes from an early AMC");
       await check(offline.locator("#report")).toBeHidden();
       const changed = JSON.parse(json.toString());
       for (const text of [JSON.stringify({ ...changed, status: "approved" }),

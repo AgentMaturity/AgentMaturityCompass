@@ -19,7 +19,7 @@ export async function checkOfflinePilot(browser: Browser, checker: string, file:
     const fileInput = page.getByLabel("Evidence file");
     const verify = async (key: string) => {
       await page.getByLabel("Run check code").fill(key);
-      await page.getByRole("button", { name: "Check this run" }).click();
+      await page.getByRole("button", { name: "Check the file" }).click();
     };
     await fileInput.setInputFiles(file);
     await verify(code);

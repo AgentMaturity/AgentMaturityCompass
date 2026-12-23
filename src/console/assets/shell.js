@@ -100,7 +100,6 @@ export const PAGE_NAMES = {
   advisories: "Advisories",
   assuranceCert: "Assurance certificate",
   assuranceRun: "Assurance run",
-  auditBinder: "Audit binder",
   auditRequests: "Evidence requests",
   benchCompare: "Compare benchmarks",
   benchPortfolio: "Benchmark portfolio",

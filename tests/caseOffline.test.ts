@@ -42,7 +42,13 @@ test("reader works from a saved file, has no network and clears papers on input"
     await page.locator("#code").fill(checkCode.toLowerCase().replaceAll("-", ""));
     await check(page.locator("#groups")).toContainText("13 of 13");
     await page.locator("#check").click();
-    await check(page.locator("#status")).toContainText("Nothing in this file was changed");
+    await check(page.locator("#status")).toContainText("The file and the code fit. Nothing in this file was changed");
+    await check(page.locator("body")).toHaveAttribute("data-seal", "fits");
+    // A mail breaks the code into lines.
+    await page.locator("#code").fill(checkCode.slice(0, 30) + "\n  " + checkCode.slice(30));
+    await check(page.locator("#groups")).toContainText("13 of 13");
+    await page.locator("#check").click();
+    await check(page.locator("body")).toHaveAttribute("data-seal", "fits");
     await check(page.locator("#facts")).toContainText("<b>Inspector</b>");
     expect(await page.locator("#facts b").count()).toBe(0);
     for (const width of [720, 1024, 1366, 1440, 1920]) {
@@ -53,13 +59,24 @@ test("reader works from a saved file, has no network and clears papers on input"
     await check(page.locator("#facts")).toBeEmpty();
     await page.locator("#check").click();
     await check(page.locator("#status")).toContainText("does not fit");
+    await check(page.locator("body")).toHaveAttribute("data-seal", "other");
     await check(page.locator("#report")).toBeHidden();
     const fallback = async (bytes: Buffer) => {
       await page.locator("#evidence").setInputFiles({ name: "test.amcaudit", mimeType: "application/gzip", buffer: bytes });
       await page.locator("#check").click();
       await check(page.locator("#status")).toContainText("Use the terminal checker");
+      expect(await page.locator("body").getAttribute("data-seal")).toBeNull();
       await check(page.locator("#report")).toBeHidden();
     };
+    const changed = gunzipSync(readFileSync(outFile));
+    const name = changed.indexOf("Inspector");
+    expect(name).toBeGreaterThan(0);
+    changed.write("Inspectar", name);
+    await page.locator("#evidence").setInputFiles({ name: "changed.amcaudit", mimeType: "application/gzip", buffer: gzipSync(changed) });
+    await page.locator("#check").click();
+    await check(page.locator("#status")).toContainText("Do not rely on this file.");
+    await check(page.locator("body")).toHaveAttribute("data-seal", "broken");
+    await check(page.locator("#report")).toBeHidden();
     const unsupported = gunzipSync(readFileSync(outFile));
     const algorithm = unsupported.indexOf('"alg":"ed25519"');
     expect(algorithm).toBeGreaterThan(0);

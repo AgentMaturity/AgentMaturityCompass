@@ -22,7 +22,7 @@ test("the first action gives an owner a working no-code path before the develope
     [desktop, ["Keep my work", "Make an account"]],
     [setup, ["Protect your workspace", "Open my workspace"]],
     [read("src/console/assets/a4ListPage.js"), ["Choose a task"]],
-    [read("src/console/assets/check-evidence.html"), ["Check this run", "Signature and run match your code."]],
+    [read("src/console/assets/check-evidence.html"), ["Check the file", "Signature and run match your code."]],
     [trial, ["Use this example", "Save and choose a model", "Sample reply", "Review this run", "Run sample",
       "Run on this Mac", "Save evidence", "Download offline checker", "Signature checked"]]
   ] as const) for (const label of labels) {

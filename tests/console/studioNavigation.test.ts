@@ -454,13 +454,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.getByRole("link", { name: "Check the saved file" }).waitFor({ timeout: 25000 });
       await shot("request-saved");
       await page.getByRole("link", { name: "Check the saved file" }).click();
-      await page.getByText("Selected evidence", { exact: true }).first().waitFor({ timeout: 9000 });
-      expect(await page.locator("#app").innerText()).toContain("ACCESS_CONTROL.SSO_SCIM");
-      expect(await page.locator("#app").innerText()).toContain("File integrity");
-      expect(await page.locator("#auditBinderExport").count()).toBe(0);
-      await page.getByText("File location", { exact: true }).click();
-      await shot("request-path");
-      await page.getByText("File location", { exact: true }).click();
+      await page.getByText("Made for one request", { exact: true }).waitFor({ timeout: 9000 });
+      expect(await page.locator("main").textContent()).toContain("ACCESS_CONTROL.SSO_SCIM");
+      expect(await page.locator("main").innerText()).toContain("Nothing changed since it was sealed.");
+      expect(await page.getByRole("button", { name: "Make the file" }).count()).toBe(0);
       await shot("request-file");
     });
   }, 90_000);
@@ -475,7 +472,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         benchmarks: { benchPubReqBtn: "", benchPubExecBtn: "" },
         benchCompare: { benchCompareRun: "OPERATOR" },
         audit: { auditRefreshCache: "OPERATOR", auditExportNow: "" },
-        auditBinder: { auditBinderExport: "" },
         "review-packet": { packetBuild: "AUDITOR" }
       };
       for (const role of ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"] as const) {
@@ -509,6 +505,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
           });
           expect(denied.status()).toBe(403);
         }
+        // The new page of a case file draws no button that the server would refuse, and says who can press it.
+        await page.goto(base + "/console/auditBinder");
+        await page.locator(".f-two").waitFor();
+        expect(await page.locator(".f-words button").allInnerTexts(), role).toEqual(
+          role === "OWNER" ? ["Look at it first", "Make the file"] : role === "OPERATOR" ? ["Look at it first"] : []);
+        if (role !== "OWNER") expect(await page.locator(".f-words").innerText()).toContain("An owner");
         for (const [route, controls] of Object.entries(pages)) {
           await page.goto(base + "/console/" + route);
           if (role === "APPROVER" && route === "northstar") {
@@ -532,7 +534,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
           }
           if (role !== "VIEWER") continue;
           expect(await page.locator("#roleGateNote").count(), route).toBe(1);
-          if (route === "auditBinder") expect(await page.locator("#auditBinderRefresh").isEnabled()).toBe(true);
           if (route === "native-tasks") {
             await page.locator("#nativeTaskSubmit").evaluate((button: HTMLButtonElement) => {
               button.disabled = false;

@@ -12,7 +12,7 @@ const firstSteps = new Map([
   ["native-tasks", "textarea#nativeTaskPrompt:enabled:not([readonly])"],
   ["agent", "button#agentRunScore:enabled"],
   ["approvals", "button#approvalShowAll:enabled"],
-  ["evidence", "button#evidenceRunScore:enabled"],
+  ["evidence", "a.btn.go[href='./a4?try=1']"],
   ["industrypacks", "button[data-station='']:enabled"],
   ["runtime", "code:has-text('amc connect --agent=')"],
 ]);

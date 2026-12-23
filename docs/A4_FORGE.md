@@ -41,7 +41,7 @@ Automation that calls `POST /api/v1/policy/approval/init` must use a signed-in o
 5. If you want to check the reply offline, choose your text rules before you run the example. Keep the wording in plain text. Hidden characters that change how text reads can prevent export. Run once. The agent receives no tools. Compare the answer with the original example. Your assessment is a separate, self-reported comment.
 6. Select **Save evidence**. Save the signed record and keep the run check code in a separate trusted place. Download the offline checker from the same panel. This is enough to verify a record.
 7. To repeat the text checks, save two more files before you leave the result. Choose **Save reply as text** and **Save text checks**. Studio offers each file when it matches the corresponding fingerprint in the signed record. Both files may contain private details. Review them before sharing. **Previous runs** can show a signed result without retaining your original wording.
-8. Open the checker in a recent browser, choose the evidence file, paste the code and select **Check this run**. After the signature check, open **Check a reply file**. Select the reply text and then the **Text checks file** for the same run. No internet access is needed.
+8. Open the checker in a recent browser, choose the evidence file, paste the code and select **Check the file**. After the signature check, open **Check a reply file**. Select the reply text and then the **Text checks file** for the same run. No internet access is needed.
 
 The checker repeats each rule on the saved reply. It shows which rules passed and which missed. If the result cannot be reproduced, confirm that all three files came from the same run and are unchanged. An extra space or line break matters. Review the facts even if every rule passes.
 
@@ -78,7 +78,7 @@ For automation, a signed-in workspace reader can request `GET /agents/<agentId>/
 
 On Mac or Windows, choose **Save with reply** for one complete draft. For two drafts, open **See the records** and choose **Save draft 1 with evidence** or **Save draft 2 with evidence**. You get one private file per draft. It includes the full reply, its signed run and the text checks you chose. The reply and checks can repeat sensitive details from the input. Choose **Save evidence** on its own to leave that text out.
 
-Keep each code separate from its file. In **Check a saved file**, choose the private file, paste the corresponding code and select **Check this run**. AMC compares the full text with the signed record and repeats any text checks on this device. Open **Read the private reply and checks** to see what matched. A failed rule stays failed. Review the facts before using the reply, even when all checks pass.
+Keep each code separate from its file. In **Check a saved file**, choose the private file, paste the corresponding code and select **Check the file**. AMC compares the full text with the signed record and repeats any text checks on this device. Open **Read the private reply and checks** to see what matched. A failed rule stays failed. Review the facts before using the reply, even when all checks pass.
 
 The private option needs the full original text. If the reply is hidden, incomplete or missing its original checks, keep the signed record instead. No second model request is needed. Older versions may only accept the separate signed record.
 
@@ -111,7 +111,7 @@ Before trying an agent on a real task, see whether the model notices a change. T
 3. Select **Run both rounds** or **Send both rounds to Codex**. Codex uses your ChatGPT plan for two requests. The second includes the first prompt and its answer. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
 4. Read **For review after checks** in the second round. The model must suggest a draft again, permission must still be active and the source must match. See **Held back** for the reason each other draft stayed off the list. Compare these results with **Model choices**. Catching a mistake leaves the model’s score unchanged.
 5. Choose **Save exercise evidence**. The **Run check code** appears. Keep it in a separate trusted place. If you plan to check on another computer, choose **Download offline checker** now. Wait for the files to finish saving.
-6. In the desktop app, select **Check a saved file**. Choose your file, paste the code and select **Check this run**.
+6. In the desktop app, select **Check a saved file**. Choose your file, paste the code and select **Check the file**.
 
 The checker verifies the signature and replays the assignments. It cannot reconstruct a reply the recorder rejected as unreadable. This example measures how the model sorted these requests. You still need to test your own job and enforce its permissions. See [Station exercises](ASSURANCE_LAB.md#station-exercises) for more cases and the command line.
 

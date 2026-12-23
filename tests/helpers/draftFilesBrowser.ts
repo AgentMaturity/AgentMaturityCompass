@@ -57,7 +57,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
     await offline.goto(pathToFileURL(path).href);
     const reply = offline.getByLabel("Reply text file");
     const code = offline.getByLabel("Run check code");
-    const checkRun = () => offline.getByRole("button", { name: "Check this run" }).click();
+    const checkRun = () => offline.getByRole("button", { name: "Check the file" }).click();
     const result = offline.locator("#replyResult");
     const select = (buffer: Buffer) => reply.setInputFiles({ name: "review.txt", buffer, mimeType: "text/plain" });
     await check(reply).toBeHidden();
