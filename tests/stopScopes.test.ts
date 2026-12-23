@@ -34,7 +34,7 @@ test("a folder of stops that cannot be read counts as a stop, never as a calm an
   const f = freezeFixture(), dir = join(f.workspace, ".amc", "runtime");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "kill-switch"), "not a folder");
-  expect((await call(f.workspace, "GET", killPath, undefined)).json.data).toMatchObject({ active: true, kills: [], unverifiable: [expect.any(String)] });
+  expect((await call(f.workspace, "GET", killPath, undefined)).json.data).toMatchObject({ active: true, kills: [], unverifiable: 1 });
   expect(killSwitchDenial(f.workspace, { kind: "tool", agentId: "default", actionClass: "READ_ONLY" })).toContain("unverifiable");
 }, 60_000);
 

@@ -130,7 +130,7 @@ export async function freezeAgentNow(
 }
 
 /** Some stops of the agent ended and then a step failed: neither "lifted" nor "nothing happened" would be true. */
-export class FreezeLiftIncomplete extends Error {
+class FreezeLiftIncomplete extends Error {
   readonly code = "FREEZE_LIFT_INCOMPLETE" as const;
   constructor(ended: number, cause: unknown) {
     super(`AMC ended ${ended} ${ended === 1 ? "stop" : "stops"} of this agent, but could not finish. Check the agent again.`, { cause });
