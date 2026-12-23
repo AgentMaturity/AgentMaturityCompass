@@ -169,6 +169,7 @@ Repair never deletes evidence. A failed signature looks the same whether a vault
 
 See the [methodology](website/methodology.html) for the evidence each level requires.
 [Industry Packs](docs/DOMAIN_PACKS.md) offer questions by field. Review their assumptions with a qualified person.
+Industry Packs are free. A checkout is not available, because there is nothing to buy.
 
 ### Who reported the work
 
@@ -489,7 +490,7 @@ amc domain conformance --station wealth --agent default --max-evidence-age 30d
 
 In a previous build (2026-10-11, [recorded runs](qualification/2026-10-11-P0-28/runs/)), with no agent evidence, the compliance report said `Result: not evaluated (no evidence events were recorded)` ([output](qualification/2026-10-11-P0-28/runs/compliance-report-iso-42001.txt)). The health conformance run said `Requirements: 163 total, PASS 0, FAIL 0, NOT_EVALUATED 163` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-health.txt)) and the wealth run said `Requirements: 92 total, PASS 0, FAIL 0, NOT_EVALUATED 92` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-wealth.txt)). These numbers are quoted from that run's output. These are evidence of conformity, never a compliance verdict.
 
-In the same recorded run, `amc domain assess --agent default --domain health` ended with `# exit 1` and said `Industry Packs are locked.` ([output](qualification/2026-10-11-P0-28/runs/domain-assess-health.txt), [recorded runs](qualification/2026-10-11-P0-28/runs/)).
+That build still locked the packs: `amc domain assess --agent default --domain health` ended with `# exit 1` and said `Industry Packs are locked.` ([output](qualification/2026-10-11-P0-28/runs/domain-assess-health.txt), [recorded runs](qualification/2026-10-11-P0-28/runs/)). Today they are free.
 
 `--example` prints labelled synthetic output, which is never evidence.
 
