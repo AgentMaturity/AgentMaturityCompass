@@ -104,7 +104,7 @@ const replaces = (store: KeyStore, id: string, { confirmed }: Body, account: boo
 export function answerKeys(store: KeyStore, body: Body, role: string): [number, unknown] {
   const { key, ...asked } = body;
   store.asked.push(asked);
-  if (!["OWNER", "FIRST"].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
+  if (!["OWNER", "FIRST", ...(body.action === "models" ? ["OPERATOR"] : [])].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   const fields = FIELDS[body.action];
   if (!fields || Object.keys(body).some((field) => field !== "action" && !fields.includes(field))) return no(400, "A4_INVALID_REQUEST", "The request has a wrong form.");
   if (body.action === "status") return ok(status(store));

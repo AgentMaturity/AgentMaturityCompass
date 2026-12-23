@@ -59,7 +59,7 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (ai, folder, web) => (!ai ? "No AI is connected yet. Write first, and choose one then."
+const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI answers."
   : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
 
 /** What the empty field says. A skill is offered where an owner has allowed one. */

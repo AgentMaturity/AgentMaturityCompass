@@ -81,6 +81,26 @@ test("only the owner, signed in directly on this computer, reaches the keys, and
   expect(companies.asked).toEqual([]);
 });
 
+test("an operator on this computer reads which AIs a saved key offers, and reaches nothing else of the keys", async () => {
+  const f = a4Workspace(), key = madeUp("sk-ant-"), provider = "anthropic", models = { action: "models", provider };
+  companies.answer = () => ({ body: { data: [{ type: "model", id: "claude-opus-5-6", display_name: "Claude Opus 5.6", line: "opus", created_at: "2026-10-01T00:00:00Z",
+    lifecycle: "active", max_tokens: 64000, capabilities: { image_input: { supported: true } } }], has_more: false } });
+  expect((await save(f, provider, key)).status).toBe(200);
+  const person = (username: string, role: "OPERATOR" | "APPROVER") => addUser({ workspace: f.workspace, username, roles: [role], password: "p235-" + username + "-password" });
+  const operator = person("operator", "OPERATOR"), approver = person("reviewer", "APPROVER"), listed = await ask(f, models, operator);
+  expect([listed.status, listed.body.error]).toEqual([200, undefined]);
+  expect(listed.body.data).toMatchObject({ models: [{ id: "claude-opus-5-6", name: "Claude Opus 5.6" }], suggested: "claude-opus-5-6" });
+  expect(JSON.stringify(listed.body)).not.toContain(key);
+  const asked = companies.asked.length;
+  for (const body of [{ action: "status" }, { action: "test", provider }, { action: "save", provider, key: madeUp("sk-ant-"), confirmed: true },
+    { action: "remove", provider, confirmed: true }, { action: "begin", provider: "openrouter" }])
+    expect(refusal(await ask(f, body, operator)), body.action).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
+  expect(refusal(await ask(f, models, approver))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
+  expect(refusal(await a4(f.workspace, operator, "POST", path, models))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
+  expect((await a4(f.workspace, operator, "POST", path, models, { local: true, executionAllowed: false })).status).toBe(403);
+  expect([companies.asked.length, await stored(provider)]).toEqual([asked, key]);
+});
+
 test("a key its company accepts is kept, encrypted, and counts for chats at once", async () => {
   const f = a4Workspace({ solo: true }), key = madeUp("sk-ant-");
   const connected = async () => (await serviceFor(f.workspace).configuration(person))

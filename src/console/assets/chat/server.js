@@ -65,6 +65,7 @@ export async function discover(me) {
   try {
     return await apiNativeRequest(PROGRAMS + "/helpers", { signal: AbortSignal.timeout(10000) });
   } catch (error) {
+    if (error.code === "PERSON_ONLY" && !owner(me)) return { notice: "This AMC has several accounts. Then only an owner can use a helper." };
     return { notice: error.code === "HTTP_ERROR" ? "AMC could not check the helpers on this computer." : programProblem(error) };
   }
 }

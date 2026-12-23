@@ -94,10 +94,7 @@ export async function openWays(api, { can, helpers, waiting = "", way = "", prov
   const state = await Promise.race([signIn, late]);
   sheet = { ...facts, can, helpers, waiting, title, done, plan: state, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
-  if (provider) {
-    if (facts.mine) return choose(api, provider);
-    return show(api, { step: "name", provider, models: [] });
-  }
+  if (provider) return choose(api, provider);
   if (way && facts.mine) await open(api, way); else show(api);
   if (state === undefined) void signIn.then((plan) => {
     if (!plan || sheet?.done !== done || !isOpen()) return; // an AMC without the plan, or a sheet that is closed
@@ -124,8 +121,9 @@ function ready(api, { provider, id = null, name = "", leaves = null, pictures = 
 const choose = (api, provider, said = "") => ask(modelsOf(provider), ({ models, suggested }) => {
   const usual = models.find(({ id }) => id === suggested);
   return usual ? ready(api, { provider, ...usual }) : show(api, { step: "name", provider, models, said });
-}, (words) => show(api, provider === PLAN ? { step: PLAN, way: PLAN, plan: "disconnected", said: words }
-  : { step: "name", provider, models: [], said: said || words }));
+}, (words, error) => show(api, provider === PLAN ? { step: PLAN, way: PLAN, plan: "disconnected", said: words }
+  // Somebody who works from another computer gets no list, and can still say which AI.
+  : { step: "name", provider, models: [], said: said || (error?.status === 403 && !sheet.mine ? "" : words) }));
 
 /* ---- a key ---- */
 
@@ -271,7 +269,6 @@ export const wayActs = {
     show(api, { ...await readKeys(), step });
     if (sheet.locked) api.toast("AMC still cannot open your keys.");
   },
-  "way-name": (provider, _, api) => show(api, { step: "name", provider, models: [] }),
   "way-named": (_, __, api) => {
     const box = document.getElementById("u-name"), id = box.value.trim(), { provider, models } = sheet;
     if (!box.reportValidity()) return undefined;

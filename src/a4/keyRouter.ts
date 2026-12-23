@@ -1,7 +1,8 @@
 /**
  * Connecting an AI company with a key, from the page. A key goes in and never comes out: no answer, error, log or record
- * holds it, and the parsed request is wiped as soon as it is read. Only a local owner or the first person on this computer,
- * gets here. The store is the one `amc credentials set` writes and every chat reads.
+ * holds it, and the parsed request is wiped as soon as it is read. Only a local owner or the first person on this computer
+ * may see or change what is saved. Whoever may chat here may also read which AIs a saved key or a program on this computer
+ * offers. The store is the one `amc credentials set` writes and every chat reads.
  */
 import { sha256Hex } from "../utils/hash.js";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
 import { modelsOf } from "./modelChoices.js";
-import { localPerson, ownerScope, type KeptConnection } from "./trialRouter.js";
+import { localChatPerson, localPerson, ownerScope, type KeptConnection } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
@@ -44,8 +45,8 @@ function inWords(error: unknown): A4StoreError {
   return error instanceof CredentialVaultLockedError ? a4Fail(423, "A4_KEY_STORE_LOCKED", error.words) : a4Fail(409, "A4_KEY_STORE_UNUSABLE", keyStoreWords(error));
 }
 
-async function withStore<T>(route: A4Route, work: (store: LocalCredentialsService) => T | Promise<T>): Promise<T> {
-  const { service } = localPerson(route).native;
+async function withStore<T>(route: A4Route, work: (store: LocalCredentialsService) => T | Promise<T>, person = localPerson): Promise<T> {
+  const { service } = person(route).native;
   try {
     const store = service.openKeyStore();
     try { return await work(store); } finally { await store.close(); }
@@ -89,11 +90,11 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false) =
   return { saved: true, ...tested };
 });
 
-const savedKey = (route: A4Route, id: AiCompanyId) => withStore(route, (store) => {
+const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
   const key = store.resolve(credentialRef(companyKeyName(id)));
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
   return key;
-});
+}, person);
 
 const remove = (route: A4Route, id: AiCompanyId) => withStore(route, async (store) => {
   const { native } = localPerson(route);
@@ -121,20 +122,22 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "status": return status(route);
     case "save": return save(route, body.provider, body.key, body.confirmed);
     case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
-    case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider) : null);
+    case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);
     case "remove": return remove(route, body.provider);
     case "begin": return begin(route, body);
   }
 }
 
 export async function handleKeys(asked: A4Route): Promise<void> {
-  localPerson(asked);
+  localChatPerson(asked);
   // A closed connection has no address, and the person may leave the page while a company answers. The session, the role and the emergency stop are looked up again each time.
   const { remoteAddress, localAddress, localPort } = asked.req.socket;
   const route: A4Route & KeptConnection = { ...asked, connection: { remoteAddress, localAddress, localPort } };
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
+  const person = body.action === "models" ? localChatPerson : localPerson;
+  person(route);
   const result = await answer(route, body);
-  localPerson(route);
+  person(route);
   apiSuccess(route.res, result);
 }

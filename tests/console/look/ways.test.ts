@@ -236,10 +236,29 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     expect(starts(chats)).toEqual([{ provider: "together", model: "maker/some-model", prompt: QUESTION }]);
   }, { role: "OPERATOR" }));
 
-  test("another person without any AI hears that an owner can connect one", () => firstDay({}, async ({ page }) => {
+  test("another person takes an AI that an owner has connected, and types no name", () => firstDay({ saved: ["anthropic"] }, async ({ page, chats }) => {
+    await page.keyboard.type(QUESTION);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Choose one" }).click();
+    await page.getByRole("button", { name: "All AIs of Anthropic" }).click();
+    await page.getByRole("dialog", { name: "Which AI of Anthropic?" }).getByText("Your words go to Anthropic").first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Choose one" }).click();
+    await page.getByRole("button", { name: /^Connect another AI/ }).click();
+    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Use Claude", "Use an AI on this computer", "Look first, with made-up answers"]);
+    await press(page, /^Use Claude/);
+    await answered(page);
+    expect(starts(chats)).toEqual([{ provider: "anthropic", model: expect.stringMatching(/^claude-/), prompt: QUESTION }]);
+  }, { role: "OPERATOR" }));
+
+  test("another person without any AI can use one on this computer, and hears whom to ask for the others", () => firstDay({ running: ["ollama"] }, async ({ page, chats }) => {
     await asks(page);
-    expect(await sheet(page).innerText()).toContain("An owner of this workspace can connect an AI. Ask one of them.");
-    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Look first, with made-up answers"]);
+    expect(await sheet(page).innerText()).toContain("An owner of this workspace can connect Claude, GPT and others. Ask one of them.");
+    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Use an AI on this computer", "Look first, with made-up answers"]);
+    await press(page, /^Use an AI on this computer/);
+    await press(page, "Use Ollama");
+    await answered(page);
+    expect(starts(chats)).toMatchObject([{ provider: "ollama", prompt: QUESTION }]);
   }, { role: "OPERATOR" }));
 
   test("a new key for a company that has one: AMC asks before it replaces the old one", () => {

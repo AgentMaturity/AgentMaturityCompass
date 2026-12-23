@@ -105,7 +105,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
   const keys = operation("See, save, test or remove the key of one AI company, list its models, or start a sign-in with OpenRouter", "A4Response", {
-    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. The companies and whether a key is saved, a test result, the models, or the page to open. No answer holds a key.",
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, a test result, the models, or the page to open. No answer holds a key.",
     conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),

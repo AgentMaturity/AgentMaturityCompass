@@ -22,17 +22,20 @@ function connecting({ can, plan }) {
   return html`${plan && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
     ${way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
-    ${way("computer", "Use an AI on this computer",
-    `Ollama, LM Studio${small ? ", or the small AI of this Mac" : " and others"}. Free.`, "local")}
+    ${here(small)}
     ${way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}`;
 }
 
-/** Only an owner may save a key. Everybody else can use what an owner has connected. */
+const here = (small) => way("computer", "Use an AI on this computer",
+  `Ollama, LM Studio${small ? ", or the small AI of this Mac" : " and others"}. Free.`, "local");
+
+/** Only an owner may save a key. Everybody else can use what an owner has connected, and what runs on this computer. */
 function asking({ can }) {
   const saved = can.providers.filter(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
-  return html`<p class="u-tell">An owner of this workspace can connect an AI. Ask one of them.</p>${
-    saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
-      `The key from ${companyOf({ provider })} is saved. You type the name of the AI.`, provider, "way-name"))}`;
+  return html`${saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
+    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${here(false)}
+    <p class="u-tell">${saved.length ? "An owner of this workspace can connect more AIs."
+    : "An owner of this workspace can connect Claude, GPT and others. Ask one of them."}</p>`;
 }
 
 const list = (sheet) => html`${

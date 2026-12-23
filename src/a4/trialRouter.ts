@@ -52,11 +52,18 @@ export function localPerson(route: A4Route & KeptConnection) {
   return localParticipant(route, "OPERATOR");
 }
 
-export function localParticipant(route: A4Route & KeptConnection, role: "OWNER" | "APPROVER" | "OPERATOR") {
+/** Whoever may chat on this computer may read which AIs can answer. An operator's questions already use the saved keys. */
+export function localChatPerson(route: A4Route & KeptConnection) {
+  if (route.native?.admissionActor?.thisComputer || requirePrincipal(route).roles.includes("OWNER")) return localPerson(route);
+  return localParticipant(route, "OPERATOR", false);
+}
+
+/** `first`: the person of this computer, before there is an account. */
+export function localParticipant(route: A4Route & KeptConnection, role: "OWNER" | "APPROVER" | "OPERATOR", first = role === "OPERATOR") {
   route.assertAuthority?.();
   const principal = requirePrincipal(route);
   const { req, native } = route;
-  if (!!native?.admissionActor?.thisComputer !== (role === "OPERATOR") || !route.assertAuthority || native?.principalId !== "session:" + principal.key ||
+  if (!!native?.admissionActor?.thisComputer !== first || !route.assertAuthority || native?.principalId !== "session:" + principal.key ||
       native.demo || native.executionAllowed() !== true || !isDirectPerson(req, principal, role, route.connection ?? req.socket)) {
     if (role === "APPROVER") throw a4Fail(403, "A4_LOCAL_REVIEWER_ONLY", "Sign in directly on this computer as the assigned reviewer.");
     throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
