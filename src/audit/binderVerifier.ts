@@ -5,17 +5,16 @@ import {
   readSignedArtifactInclusionProofs,
   verifySignedArtifactPiiScan
 } from "../utils/signedArtifactVerification.js";
-import { inventoryFiles } from "./binderInventoryCache.js";
+import { inventoryFiles, orderedCaseArchive } from "./binderInventoryCache.js";
 import { readExportedBinderBytes } from "./binderExportReader.js";
 import { BinderPrivateText } from "./binderRedaction.js";
 import { dirname } from "node:path";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
+import { canonicalize, parseProviderFrame } from "../utils/json.js";
 import { verifyProofsAgainstSignedRoot } from "../bench/benchProofs.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, workspaceSelfTrust, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
 import { disclosureMatchesArchive } from "./disclosureVerification.js";
@@ -97,6 +96,11 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
     return { ok: report.trusted, binder, errors, fileSha256, report, ...(privateText ? { privateText } : {}) };
   };
   try {
+    // A local revocation can refuse an operator pin. Workspace keys never grant trust here.
+    if (params.workspace && params.trust.mode !== "workspace-self" && pathExists(join(params.workspace, ".amc", "keys"))) {
+      const revoked = workspaceSelfTrust(params.workspace).distrust.filter(row => row.source === "workspace-key-revocations");
+      params = { ...params, trust: { ...params.trust, distrust: [...params.trust.distrust, ...revoked] } };
+    }
     const archive = join(tmp, "binder.amcaudit");
     mkdirSync(tree);
     if (inventory && params.workspace) {
@@ -122,22 +126,30 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
       return finish();
     }
 
-    binder = parseAuditDocument(JSON.parse(readUtf8(binderPath)) as unknown);
-    const signature = binderSignatureSchema.parse(JSON.parse(readUtf8(sigPath)) as unknown);
+    const readJson = (path: string): unknown => {
+      try {
+        return parseProviderFrame(new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path)), true);
+      } catch {
+        throw new Error("The report contains invalid or repeated JSON fields.");
+      }
+    };
+    const document = readJson(binderPath);
+    binder = parseAuditDocument(document);
+    if (canonicalize(document) !== canonicalize(binder)) throw new Error("The report contains fields outside the seal.");
+    const signature = binderSignatureSchema.parse(readJson(sigPath));
     const digest = sha256Hex(Buffer.from(canonicalize(binder), "utf8"));
     if (digest !== signature.digestSha256) {
       errors.push({ code: "DIGEST_MISMATCH", message: "binder.json digest mismatch with binder.sig" });
     }
 
-    const candidates = [
-      params.publicKeyPath ? readUtf8(resolve(params.publicKeyPath)) : null,
-      pathExists(pubPath) ? readUtf8(pubPath) : null,
-      envelopePublicKey(signature.envelope)
-    ];
+    const embedded = pathExists(pubPath) ? readUtf8(pubPath) : null;
+    const envelopeKey = envelopePublicKey(signature.envelope);
+    const candidates = [params.publicKeyPath ? readUtf8(resolve(params.publicKeyPath)) : null, embedded, envelopeKey];
     const check = checkDigestSignature({ signature: "binder.sig", purpose: "artifact-seal", digestHex: digest,
       signatureB64: signature.signature, envelope: signature.envelope, candidates, context: params.trust, claimedSignedAt: signature.signedTs });
     signatures.push(check.admission);
-    if (!check.verified || (signature.envelope !== undefined && signature.signature !== signature.envelope.sigB64)) {
+    if (!check.verified || (signature.envelope !== undefined &&
+      (signature.signedTs !== signature.envelope.signedTs || embedded?.trim() !== envelopeKey?.trim()))) {
       errors.push({ code: "SIGNATURE_INVALID", message: "binder signature verification failed" });
     }
 
@@ -153,7 +165,10 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
       errors
     });
 
-    if (binder.v === 1 && binder.caseFile && !caseMatches(tree,root,binder,signature))
+    if (binder.v === 1 && binder.caseFile && (
+      !orderedCaseArchive(bytes, fileSha256, inventory ? params.workspace : undefined) ||
+      !caseMatches(tree, root, binder, signature)
+    ))
       errors.push({code:"CASE_MEMBER_MISMATCH",message:"The papers or other files differ from the sealed list."});
     const inclusion = readSignedArtifactInclusionProofs(root);
     if (binder.v === 2 && !disclosureMatchesArchive(tree, root, binder, signature, inclusion))
@@ -183,7 +198,7 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
     if (!pathExists(calcManifestPath)) {
       errors.push({ code: "MISSING_CALCULATION_MANIFEST", message: "meta/calculation-manifest.json missing" });
     } else {
-      const calcRaw = JSON.parse(readUtf8(calcManifestPath)) as unknown;
+      const calcRaw = readJson(calcManifestPath);
       const calcSha = sha256Hex(Buffer.from(canonicalize(calcRaw), "utf8"));
       if (calcSha !== binder.proofBindings.calculationManifestSha256) {
         errors.push({

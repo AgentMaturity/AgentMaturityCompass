@@ -43,8 +43,18 @@ export function viewerReadiness(evaluated: { readiness: A4ReadinessV1; query: A4
   const { readiness, query } = evaluated;
   const held = query.stage === "assemble" ? reviewRefusals(native, state, query.principal, workspace) : [];
   const review = readiness.allowed.review;
-  const preview = nextGateOf(state, query, readiness);
+  const trusted = query.live.approvalPolicy === "valid" && query.live.integrity.valid;
+  const preview = trusted ? nextGateOf(state, query, readiness) : null;
   const nextGate = preview?.next ?? null;
-  return { ...readiness, nextGate, deciders: decidersOf(workspace, state, query, readiness, nextGate, preview?.keys ?? null),
-    ...(held.length > 0 && review ? { allowed: { ...readiness.allowed, review: { allowed: false, reasonCodes: [...new Set([...review.reasonCodes, ...held])] } } } : {}) };
+  const allowed = { ...readiness.allowed };
+  if (held.length && review) allowed.review = { allowed: false, reasonCodes: [...new Set([...review.reasonCodes, ...held])] };
+  if (!nextGate && allowed.requestGate?.allowed) {
+    const step = state.project.step;
+    const current = query.stage !== state.project.stage ? null : step === "proposed" ? readiness.gates.direction
+      : step === "reviewed" ? readiness.gates.completion : null;
+    const reason = current?.status === "DENIED" ? "A4_GATE_DENIED" : current ? "A4_GATE_OPEN" : "A4_STEP_ORDER";
+    allowed.requestGate = { allowed: false, reasonCodes: [reason] };
+  }
+  return { ...readiness, allowed, nextGate,
+    deciders: trusted ? decidersOf(workspace, state, query, readiness, nextGate, preview?.keys ?? null) : null };
 }

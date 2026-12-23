@@ -42,6 +42,17 @@ function scanProjection(files: Member[]) {
 }
 
 type Inputs = Omit<Parameters<typeof auditMembers>[0], "binder" | "signature" | "piiScan">;
+
+export function publicCaseScope(input: Pick<Inputs, "collected" | "policy" | "scopeId">): Pick<Inputs, "collected" | "scopeId"> {
+  const { collected, scopeId, policy } = input;
+  const { scope } = collected.binder;
+  if (scope.type !== "AGENT" || !policy.auditPolicy.privacy.exportAgentIdsHashed) return { collected, scopeId };
+  return {
+    scopeId: scope.idHash,
+    collected: { ...collected, calculationManifest: { ...collected.calculationManifest, scope } }
+  };
+}
+
 export function prepareCaseMembers(
   workspace: string,
   selection: CaseSelection,
@@ -51,14 +62,7 @@ export function prepareCaseMembers(
   const { proofs } = input;
   const privacy = input.policy.auditPolicy.privacy;
   const preparedBy = privacy.allowFreeTextFields.includes("preparedBy.name") ? actor : { id: actor.id, name: "Name withheld" };
-  const privateId = selection.scopeType === "AGENT" && privacy.exportAgentIdsHashed;
-  const scopeId = privateId ? input.collected.binder.scope.idHash : input.scopeId;
-  const collected = privateId
-    ? {
-        ...input.collected,
-        calculationManifest: { ...input.collected.calculationManifest, scope: { type: selection.scopeType, idHash: scopeId } }
-      }
-    : input.collected;
+  const { scopeId, collected } = publicCaseScope(input);
   const { generatedTs } = collected.binder;
   const fromTs = selection.fromTs ?? Math.max(0, generatedTs - 30 * 86400000),
     throughTs = selection.throughTs ?? generatedTs;

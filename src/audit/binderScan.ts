@@ -10,8 +10,8 @@ const RULES: Rule[] = [
   { severity: "HIGH", type: "PRIVATE_KEY", pattern: /BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY/g },
   { severity: "HIGH", type: "EMAIL", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
   { severity: "HIGH", type: "URL", pattern: /\bhttps?:\/\/[^\s"']+/gi },
-  { severity: "HIGH", type: "FILE_PATH", pattern: /(?:^|[\s"'])\/(?:Users|home|var|tmp|etc)\/[^\s"']+/g },
-  { severity: "HIGH", type: "FILE_PATH", pattern: /(?:^|[\s"'])[A-Za-z]:\\[^\s"']+/g },
+  { severity: "HIGH", type: "FILE_PATH", pattern: /(?:~|\/(?:Users|home|private|var|tmp|etc|opt|Volumes|mnt|root))\/[^\s"']+/g },
+  { severity: "HIGH", type: "FILE_PATH", pattern: /[A-Za-z]:\\[^\s"']+/g },
   { severity: "HIGH", type: "TOKEN", pattern: /\b(?:sk-[A-Za-z0-9]{10,}|AIza[0-9A-Za-z\-_]{20,}|Bearer\s+[A-Za-z0-9._\-]{10,})\b/g },
   { severity: "HIGH", type: "TOKEN", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
   { severity: "MEDIUM", type: "TOKEN", pattern: /\b[A-Za-z0-9+/_-]{100,}={0,2}\b/g }

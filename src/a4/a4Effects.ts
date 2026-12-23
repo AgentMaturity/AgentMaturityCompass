@@ -124,7 +124,7 @@ export async function reconcileForRetry(store: A4Store, projectId: string, attem
 }
 /** Whether effect `id` runs inline (inside the request that started its attempt; A4EffectDef.inline). */
 export const inlineEffect = (id: string): boolean => lookupEffect(id)?.inline === true;
-const effectDef = (id: string): A4EffectDef => {
+export const effectDef = (id: string): A4EffectDef => {
   const def = lookupEffect(id);
   if (def === undefined) throw fail(404, "A4_EFFECT_UNKNOWN", `no A4 effect ${id} is registered`);
   return def;

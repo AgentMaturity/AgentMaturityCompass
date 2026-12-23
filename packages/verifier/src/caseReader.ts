@@ -4,9 +4,9 @@ import { scanBinderForPii } from "../../../src/audit/binderScan.js";
 import { caseCode, normalizeCaseCode } from "../../../src/audit/caseCode.js";
 import { caseIndex, paperSchema, type Paper } from "../../../src/audit/caseSchema.js";
 import { canonicalize } from "./canonical.js";
-import { isGzip, readTarMembers } from "./tarMembers.js";
+import { isGzip } from "./tarMembers.js";
 import { parseJson } from "./strictJson.js";
-import { caseLimit, expandCase, UnsupportedCase } from "./caseTar.js";
+import { caseLimit, expandCase, readCaseTar, reviewedLayout, UnsupportedCase } from "./caseTar.js";
 import { checkProofs, hash, readObject, requireMatch, sameIds, signedDigest, utf8 } from "./caseProofs.js";
 import { anyRecord } from "./schema.js";
 
@@ -34,7 +34,7 @@ export async function readCaseFile(file: Blob, code: string): Promise<CaseResult
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!isGzip(bytes)) return { message: "Choose a saved AMC case file." };
-    const { members, appleDouble } = readTarMembers(await expandCase(bytes), "binder");
+    const { members, headers } = readCaseTar(await expandCase(bytes));
     const header = [...members.keys()].find((k) => /^(?:[^/]+\/)?binder\.json$/.test(k))!;
     const prefix = header.slice(0, -11);
     const files = new Map([...members].map(([k, v]) => [k.slice(prefix.length), v]));
@@ -42,6 +42,8 @@ export async function readCaseFile(file: Blob, code: string): Promise<CaseResult
       sig = readObject(files, "binder.sig");
     if (document.v !== 1 && document.v !== 2) return { message: fallback };
     const binder = document.v === 2 ? restrictedBinderSchema.parse(document) : binderJsonSchema.parse(document);
+    requireMatch(canonicalize(document) === canonicalize(binder));
+    if (sig.envelope !== undefined) requireMatch(sig.signedTs === anyRecord(sig.envelope, "envelope").signedTs);
     requireMatch(Number.isSafeInteger(sig.signedTs) && sig.signer === "auditor");
     const pem = utf8(files.get("signer.pub")!).replace(/\n$/, "");
     const fingerprint = await signedDigest(await hash(canonicalize(binder)), sig, pem);
@@ -57,7 +59,7 @@ export async function readCaseFile(file: Blob, code: string): Promise<CaseResult
       );
     }
     if (binder.v === 1 && binder.caseFile !== undefined) {
-      requireMatch(binder.v === 1 && !appleDouble);
+      requireMatch(reviewedLayout(members, headers));
       const index = caseIndex.parse(binder.caseFile);
       requireMatch(index.throughTs <= Number(binder.generatedTs));
       for (const item of [...index.papers, ...index.members]) {

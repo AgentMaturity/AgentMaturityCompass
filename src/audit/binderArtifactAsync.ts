@@ -1,6 +1,6 @@
 import { caseCode } from "./caseCode.js";
 import { describePolicySigner } from "../crypto/signing/signer.js";
-import { matchReviewed } from "./caseMembers.js";
+import { matchReviewed, publicCaseScope } from "./caseMembers.js";
 import { CaseChanged, type CaseDraft } from "./caseDraft.js";
 import { casePapers } from "./casePapers.js";
 import { stageMembers } from "./binderArtifactMembers.js";
@@ -73,12 +73,13 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
   const logs: string[] = []; let tmp: string | undefined, failed = false, failure: unknown;
   let artifactCurrent: (() => void) | undefined, logCurrent: (() => void) | undefined;
   try {
-    const collected = await collection.collect(), proofs = collection.proofs!;
+    const source = await collection.collect(), proofs = collection.proofs!;
+    const { collected, scopeId: publicId } = publicCaseScope({ collected: source, scopeId, policy: policies.policy });
     const proofFiles = benchProofFileBytes(proofs), full = { ...collected.binder, ...(options.terminal ? {terminal:"Made in the terminal of this computer" as const} : {}), proofBindings: { ...collected.binder.proofBindings,
       transparencyRootSha256: proofFiles.transparencyRootSha256, merkleRootSha256: proofFiles.merkleRootSha256,
       includedEventProofIds: proofFiles.proofIds, calculationManifestSha256: sha256Hex(canonicalize(collected.calculationManifest)) } };
     const publicKeyPem = review ? describePolicySigner(workspace,"BUNDLE").publicKeyPem : "";
-    const reviewed = review && matchReviewed(workspace,review,{collected,publicKeyPem,scopeId,policy:policies.policy,map:policies.map,proofs});
+    const reviewed = review && matchReviewed(workspace,review,{collected:source,publicKeyPem,scopeId,policy:policies.policy,map:policies.map,proofs});
     const binder = reviewed ? reviewed.binder : collection.disclosure ? restrictBinder(full, collection.disclosure, proofFileDigest(proofFiles.files)) : full;
     const piiScan = scanBinderForPii(binder);
     if (piiScan.status !== "PASS") {
@@ -104,7 +105,7 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
     phase = "private-staging"; tmp = mkdtempSync(join(tmpdir(), "amc-audit-binder-"));
     if (reviewed) stageMembers(join(tmp,"members","amc-audit"),[...reviewed.files,{path:"binder.sig",bytes:Buffer.from(canonicalize(signed.signature)+"\n")}]);
     else writeAuditBinderStaging({ root: join(tmp, "members", "amc-audit"), binder, signature: signed.signature, publicKeyPem: signed.publicKeyPem,
-      piiScan, policy: policies.policy, map: policies.map, scopeId, collected, proofs });
+      piiScan, policy: policies.policy, map: policies.map, scopeId: publicId, collected, proofs });
     const stagedArchive = join(tmp, "archive.amcaudit");
     createStagedAuditTar(join(tmp, "members"), stagedArchive,Boolean(reviewed));
     const bytes = readFileSync(stagedArchive), sha256 = sha256Hex(bytes);
