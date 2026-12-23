@@ -22,7 +22,8 @@ export async function studio() {
   const user = listUsers(workspace)[0]!;
   const token = randomUUID();
   const { startStudioApiServer } = await import(pathToFileURL(join(process.cwd(), "dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
-  const server = await startStudioApiServer({ workspace, token, host: "127.0.0.1", port: 0 });
+  const start = () => startStudioApiServer({ workspace, token, host: "127.0.0.1", port: 0 });
+  const server = await start();
   const base = server.url;
   const headers = async (scope: "a4_comment" | "this_computer" = "this_computer") => {
     const signed = await createSessionAsync({ workspace, user, scope });
@@ -32,5 +33,5 @@ export async function studio() {
   const post = (path: string, body: unknown, extra = {}) => fetch(base + path, {
     method: "POST", headers: { origin: base, "content-type": "application/json", ...extra }, body: JSON.stringify(body)
   });
-  return { workspace, base, token, user, headers, post, close: async () => { await server.close(); vi.unstubAllEnvs(); } };
+  return { workspace, base, token, user, headers, post, start, close: async () => { await server.close(); vi.unstubAllEnvs(); } };
 }

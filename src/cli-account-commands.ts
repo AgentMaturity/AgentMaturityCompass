@@ -1,7 +1,6 @@
 import inquirer from "inquirer";
 import { canConfirmLocalPin, monitorPinStatus, pinMonitorKey, PinDeclined, PIN_MONITOR_VOUCHING } from "./trust/monitorPin.js";
 import type { Command } from "commander";
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { relative } from "node:path";
 import { listUsers } from "./auth/authApi.js";
@@ -17,6 +16,7 @@ import { interactiveOperator } from "./vault/operatorContext.js";
 import { unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
 import { unlockVault, vaultStatus } from "./vault/vault.js";
 import type { UserRecord } from "./auth/userSchema.js";
+import { realpathSync } from "node:fs";
 
 export function linkTerminal(workspace: string, env = process.env, stdin: {isTTY?: boolean} = process.stdin, stdout: {isTTY?: boolean} = process.stdout): boolean {
   return !!stdout.isTTY && !env.CI && !env.GITHUB_ACTIONS && !env.AMC_STUDIO_DESKTOP && !env.AMC_HOST_DIR &&

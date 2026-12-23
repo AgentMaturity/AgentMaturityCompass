@@ -46,5 +46,9 @@ test("a computer can chat but cannot start tools or background work", async () =
       expect(result.status).toBe(403);
       expect(await result.json()).toMatchObject({code: "ACCOUNT_NEEDED"});
     }
+    // A Studio that starts ends the sessions that an earlier link opened.
+    const next = await f.start();
+    try { expect((await fetch(next.url + "/auth/me", { headers: { cookie: headers.cookie } })).status).toBe(401); }
+    finally { await next.close(); }
   } finally { await f.close(); }
 }, 300000);
