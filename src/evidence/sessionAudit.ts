@@ -303,13 +303,13 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
 }
 
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
-function recordedCall(workspace: string, request: ApprovalRequestRecord): { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
+function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
   const call = callId === null ? undefined
     : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === callId);
-  if (call === undefined) return { unavailable: "no agent session recorded this call, so its arguments cannot be shown here" };
+  if (call === undefined) return null;
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
@@ -345,8 +345,9 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
           "An owner and a different reviewer must approve. The requester cannot count.", "Saving the file does not send it."] };
     }
     const call = recordedCall(workspace, request);
-    if ("unavailable" in call) return call;
-    if (!callMatchesRequest(workspace, request, call)) return { unavailable: "the recorded call does not match what the signed request binds, so it is not shown" };
+    if (call === null) return { unavailable: "no agent session recorded this call, so its arguments cannot be shown here" };
+    if ("unavailable" in call) return { ...call, approveHere: false };
+    if (!callMatchesRequest(workspace, request, call)) return { approveHere: false, unavailable: "the recorded call does not match what the signed request binds, so it is not shown" };
     // One rule (UX-04): anything secret-shaped anywhere in the call, and no argument content leaves this process. The
     // person refuses here or decides at the terminal; the approval still covers the exact call, by its digest.
     const digest = typeof request.authorizationIntent?.argumentsDigest === "string" ? request.authorizationIntent.argumentsDigest : request.boundHashes.intentHash;
@@ -362,7 +363,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     return { ...shown, digest, approveHere: shown.complete, ...(call.adjusted === undefined ? {} : { adjusted: adjustedWords(call.adjusted) }) };
   } catch (error) {
     void error; // its text can name host paths; the card gets a fixed reason
-    return { unavailable: "the call could not be shown here" };
+    return { unavailable: "the call could not be shown here", approveHere: false };
   }
 }
 

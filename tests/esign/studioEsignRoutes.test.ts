@@ -2,7 +2,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { listApprovalDecisions } from "../../src/approvals/approvalChainStore.js";
+import { createApprovalForIntent } from "../../src/approvals/approvalEngine.js";
+import { approvalCallField } from "../../src/evidence/sessionAudit.js";
+import { SessionService } from "../../src/session/sessionService.js";
+import { listApprovalDecisions, loadApprovalRequestRecord } from "../../src/approvals/approvalChainStore.js";
 import { cancelApprovalInStudio, observeApprovalStatusInStudio, studioApprovalDecisionInputSchema, studioDecisionReason }
   from "../../src/approvals/approvalStudioService.js";
 import type { ApprovalRequestRecord } from "../../src/approvals/approvalSchemas.js";
@@ -85,6 +88,50 @@ beforeEach(() => { throttle = createSigningThrottle(); answers.length = 0; });
 
 const statementPath = (request: ApprovalRequestRecord) => `/api/approvals/default/${request.approvalRequestId}/signing-statement`;
 const decidePath = (request: ApprovalRequestRecord) => `/approvals/requests/${request.approvalRequestId}/decide`;
+
+describe("browser decisions on recorded calls", () => {
+  test.each([
+    ["whole", "echo hello", true],
+    ["cut", "echo " + "a".repeat(5000), false],
+    ["withheld", "echo AKIA" + "A".repeat(16), false],
+    ["mismatched", "echo changed", false],
+    ["unrecorded", null, undefined]
+  ] as const)("a %s call", async (kind, command, approveHere) => {
+    const { workspace } = fx;
+    const intentId = "appr-1", toolName = "bash", agentId = "default";
+    const rawArguments = JSON.stringify({ command });
+    if (command !== null) {
+      const session = new SessionService(workspace);
+      session.open({ agentId, harnessVersion: "test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+      session.startTurn({ trigger: "user" });
+      session.startStep();
+      session.recordToolCall({ toolCallId: "call-1", toolName, args: rawArguments, dispatch: "native", parentToken: null });
+      session.recordApproval({ phase: "request", approvalId: intentId, toolCallId: "call-1", toolName, actionClass: "WRITE_LOW", question: "Run?" });
+      session.disposeWithoutClosing();
+    }
+    const { approval } = createApprovalForIntent({ workspace, agentId, intentId, toolName,
+      actionClass: "WRITE_LOW", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
+      intentPayload: { toolName, rawArguments: kind === "mismatched" ? "{}" : rawArguments } });
+    const ref = { workspace, agentId, approvalRequestId: approval.approvalId };
+    const request = loadApprovalRequestRecord({ ...ref, requireValidSignature: true });
+    const { call: preview } = approvalCallField(workspace, request, "PENDING", {
+      isAdmin: false, userId: fx.approver.userId, roles: ["APPROVER"] });
+    expect(preview).toBeDefined();
+    expect(preview?.approveHere).toBe(approveHere);
+    const path = decidePath(request);
+    if (approveHere !== false) {
+      expect((await call({ path, body: { decision: "APPROVE_EXECUTE" } })).status).toBe(200);
+      return;
+    }
+    for (const decision of ["APPROVE_EXECUTE", "APPROVE_SIMULATE"]) {
+      const result = await call({ path, body: { decision, ...(decision === "APPROVE_SIMULATE" ? { expectedRequestDigestSha256: bindingOf(request) } : {}) } });
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ code: "APPROVAL_CALL_INCOMPLETE", error: expect.stringContaining(`amc approvals show ${approval.approvalId} --agent default`) });
+    }
+    expect(listApprovalDecisions(ref)).toHaveLength(0);
+    expect((await call({ path, body: { decision: "DENY" } })).status).toBe(200);
+  });
+});
 
 async function statementOf(request: ApprovalRequestRecord, who: Who = "approver", meaning = "approval"): Promise<string> {
   const got = await call({ who, method: "GET", path: statementPath(request), query: { decision: "APPROVE_EXECUTE", meaning } });

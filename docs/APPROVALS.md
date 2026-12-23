@@ -241,6 +241,8 @@ The inbox refreshes on privacy-safe approval SSE events. It opens **For you** an
 
 Decision values are `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY`. Unknown values, conflicting modes, extra fields, malformed JSON, stale sessions, revoked users, changed roles, and terminal requests fail closed.
 
+If AMC cannot show a recorded call in full, Studio refuses both kinds of approval from a browser session with HTTP 409 and `APPROVAL_CALL_INCOMPLETE`. You can still say no. To inspect the request in a terminal, run `amc approvals show <requestId> --agent <agentId>`. The command does not reveal withheld arguments.
+
 ## Lifecycle Delivery
 
 Run `amc integrations init`, store channel credentials in Vault, configure routing in `.amc/integrations.yaml`, sign the edited file with `amc integrations sign` (owner mode; `init` rewrites the template), then verify with:

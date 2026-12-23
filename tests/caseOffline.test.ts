@@ -1,4 +1,5 @@
-import { test, expect } from "vitest";
+import { beforeAll, test, expect } from "vitest";
+import { readCaseFile } from "../packages/verifier/src/caseReader.js";
 import { randomUUID } from "node:crypto";
 import { createGzip, gunzipSync, gzipSync } from "node:zlib";
 import { Readable } from "node:stream";
@@ -10,7 +11,8 @@ import { pathToFileURL } from "node:url";
 import { initWorkspace } from "../src/workspace.js";
 import { previewCase, sealCase } from "../src/audit/caseReview.js";
 
-test("reader works from a saved file, has no network and clears papers on input", async () => {
+let outFile: string, checkCode: string;
+beforeAll(async () => {
   const workspace = mkdtempSync(join(tmpdir(), "offline-case-"));
   process.env.AMC_VAULT_PASSPHRASE = randomUUID();
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -22,12 +24,28 @@ test("reader works from a saved file, has no network and clears papers on input"
     reader: { name: "<b>Inspector</b>", kind: "auditor" },
     omit: ["decisions"]
   });
-  const { outFile, checkCode } = await sealCase(
+  ({ outFile, checkCode } = await sealCase(
     workspace,
     actor,
     { reviewId: review.reviewId, digest: review.digest, externalShare: false },
     {}
-  );
+  ));
+}, 90000);
+
+test("the offline reader checks the saved case and refuses a different code in Node", async () => {
+  const file = new Blob([Uint8Array.from(readFileSync(outFile))]);
+  const result = await readCaseFile(file, checkCode.toLowerCase().replaceAll("-", ""));
+  expect(result.checked?.papers).toContainEqual(expect.objectContaining({ kind: "decisions", state: "omitted" }));
+  const wrong = await readCaseFile(file, "AMC2-" + "A".repeat(52));
+  expect(wrong.checked).toBeUndefined();
+  expect(wrong.message).toContain("does not fit");
+}, 90000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+  test("reader works from a saved file, has no network and clears papers on input", checkInBrowser, 90000);
+}
+
+async function checkInBrowser() {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const browser = await (process.env.AMC_DRAFT_WEBKIT === "1" ? webkit : chromium).launch();
   try {
@@ -90,4 +108,4 @@ test("reader works from a saved file, has no network and clears papers on input"
   } finally {
     await browser.close();
   }
-}, 90000);
+}

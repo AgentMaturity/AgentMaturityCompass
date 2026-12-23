@@ -256,7 +256,8 @@ export async function handleIncidentRoute(
 
       const incident_hash = computeIncidentHash(partial);
       const privateKey = getSigningKey(workspace, 'ledger-row');
-      const signature = signHexDigest(incident_hash, privateKey);
+      // Sign the same full payload as automatically assembled incidents.
+      const signature = signHexDigest(sha256Hex(canonicalize({ ...partial, incident_hash })), privateKey);
 
       const incident: Incident = {
         ...partial,

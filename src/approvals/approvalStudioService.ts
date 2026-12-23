@@ -289,6 +289,18 @@ async function decideLocked(params: DecideInput): DecideResponse {
     throw new ApprovalStudioError(409, "distinct approver required; same user cannot approve twice", undefined, "APPROVAL_DUPLICATE");
   }
 
+  // A session cookie identifies a person. A4 reviews its own plan and ToolHub checks its live command below.
+  if (decision !== "DENY" && params.actor.authSource && params.expectedRequestDigestSha256 === undefined && !isToolhubCommand(inbox.request)) {
+    const { approvalCallFor } = await import("../evidence/sessionAudit.js");
+    if (approvalCallFor(params.workspace, inbox.request, inbox.status).approveHere === false) {
+      const { approvalRequestId, agentId } = inbox.request;
+      const command = [approvalRequestId, agentId].every(value => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(value))
+        ? `amc approvals show ${approvalRequestId} --agent ${agentId}` : "amc approvals show --help";
+      throw new ApprovalStudioError(409, "AMC could not show all of this call, so it cannot take a yes here. "
+        + "Look at it in the terminal: " + command, undefined, "APPROVAL_CALL_INCOMPLETE");
+    }
+  }
+
   try {
     assertSignatureRequirement(params.workspace, inbox.request, decision, params.sign !== undefined);
   } catch (error) {

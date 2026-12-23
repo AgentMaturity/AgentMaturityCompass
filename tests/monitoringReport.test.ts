@@ -10,7 +10,11 @@ import { runDriftCheck, runDriftCheckForAuthority } from "../src/drift/driftDete
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { activateKillSwitch, releaseKillSwitch } from "../src/runtime/killSwitch.js";
 import { approvalRequestBindingDigest, createApprovalRequestRecord, recordApprovalDecision } from "../src/approvals/approvalChainStore.js";
-import { createIncidentStore } from "../src/incidents/incidentStore.js";
+import { callStops, reportPath } from "./helpers/stopRoutes.js";
+import type { Incident } from "../src/incidents/incidentTypes.js";
+import { getSigningKey, signHexDigest } from "../src/crypto/keys.js";
+import { legacyLedgerRowKeys } from "../src/keys/operationalLedgerReader.js";
+import { computeIncidentHash, createIncidentStore, verifyIncidentSignature } from "../src/incidents/incidentStore.js";
 import { manifestDigest, type AgentVersionManifest } from "../src/lifecycle/versionManifest.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { recordHighWater, workspaceScope } from "../src/keys/highWater.js";
@@ -343,6 +347,50 @@ it("counts chained approval records and lists file-only records as unverified", 
     expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "approval", id: approvalIds[1] }));
     expect(artifact.report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "approval", id: approvalIds[2] }));
   } finally { clock.mockRestore(); }
+});
+
+it("reports a person's signed report and the closure recorded during the monitoring period", async () => {
+  const params = fixture();
+  const { workspace } = params;
+  const opened = await callStops(workspace, "POST", reportPath, { title: "Missing result" });
+  expect(opened.status).toBe(201);
+  const id = opened.json.data.incidentId!;
+  const ledger = openLedger(workspace);
+  try {
+    const row = createIncidentStore(ledger.db).getIncident(id)!;
+    expect(verifyIncidentSignature(workspace, row, legacyLedgerRowKeys(workspace))).toBe(true);
+  } finally { ledger.close(); }
+  expect((await createMonitoringReport(params)).report.incidents).toMatchObject([
+    { incidentId: id, state: "OPEN", resolvedAt: null }
+  ]);
+  expect((await callStops(workspace, "PATCH", reportPath + "/" + id, { resolution: "Recovered" })).status).toBe(200);
+  const { report } = await createMonitoringReport(params);
+  expect(report.incidents).toMatchObject([{ incidentId: id, state: "RESOLVED", resolvedAt: expect.any(Number) }]);
+  const until = report.incidents[0]!.resolvedAt!;
+  expect((await createMonitoringReport({ ...params, until })).report.incidents).toMatchObject([{ state: "OPEN", resolvedAt: null }]);
+});
+
+it("keeps a manual report signed over its original hash and rejects an unverified closure", async () => {
+  const params = fixture();
+  const { workspace, agentId } = params;
+  const ledger = openLedger(workspace);
+  try {
+    const store = createIncidentStore(ledger.db);
+    store.initTables();
+    const now = Date.now();
+    const legacy: Omit<Incident, "incident_hash" | "signature"> = { incidentId: "incident_old", agentId, severity: "WARN", state: "OPEN", title: "Old report", description: "Old report",
+      triggerType: "MANUAL", triggerId: "manual", rootCauseClaimIds: [], affectedQuestionIds: [], causalEdges: [], timelineEventIds: [],
+      createdTs: now, updatedTs: now, resolvedTs: null, postmortemRef: null, prev_incident_hash: store.getLastIncidentHash(agentId) };
+    const incident_hash = computeIncidentHash(legacy);
+    const signature = signHexDigest(incident_hash, getSigningKey(workspace, "ledger-row"));
+    store.insertIncident({ ...legacy, incident_hash, signature });
+    expect((await createMonitoringReport(params)).report.incidents).toMatchObject([{ incidentId: legacy.incidentId, state: "OPEN" }]);
+    store.insertIncidentTransition({ transitionId: "tr_invalid", incidentId: legacy.incidentId, fromState: "OPEN", toState: "RESOLVED",
+      reason: "Unverified", ts: now + 1, signature });
+  } finally { ledger.close(); }
+  const { report } = await createMonitoringReport(params);
+  expect(report.incidents).toEqual([]);
+  expect(report.gaps.unverified).toContainEqual(expect.objectContaining({ evidenceKind: "incident", id: "incident_old" }));
 });
 
 it("excludes an otherwise signed incident when its predecessor does not verify", async () => {

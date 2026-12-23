@@ -18,7 +18,7 @@ function linesHtml(lines) {
  * The one rule for offering Approve (and Dry run only) on a tool-call request, wherever approval controls are drawn
  * (the inbox list and one request's page): only when Studio sent the call and marked it shown whole with nothing
  * secret-shaped in it (`approveHere`). An agent project's own request (`isProjectRequest`) keeps its project rules.
- * This withholds a console control only; who may approve is decided by the server, unchanged.
+ * Studio checks the same preview before accepting a yes for a recorded call.
  */
 export function offersApprove(row, isProjectRequest = false) {
   return isProjectRequest || row?.call?.approveHere === true;
