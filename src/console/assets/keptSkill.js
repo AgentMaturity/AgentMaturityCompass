@@ -1,7 +1,9 @@
 /** Plain text for the editor and the owner's one decision. Render all fields with textContent or value. */
 export function skillFromChat({ firstQuestion, lastAnswer }) {
   const about = firstQuestion.split(/[\r\n\u0085\u2028\u2029]/u).find(line => line.trim())?.trim() || "";
-  const name = about.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48).replace(/^-|-$/g, "") || "my-skill";
+  const words = about.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  // A person types this name in a chat: whole words, at most 32 signs.
+  const name = (words.length > 32 ? words.slice(0, 33).replace(/-[^-]*$/, "").slice(0, 32) : words) || "my-skill";
   return { name, about, text: lastAnswer };
 }
 

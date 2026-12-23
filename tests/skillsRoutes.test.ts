@@ -188,6 +188,7 @@ describe("a way of working from a chat", () => {
   it("stores exactly the reviewed text once, including markup and literal amounts", async () => {
     const fields = skillFromChat({ firstQuestion: "Weekly letter!\nMore", lastAnswer: "<b>Pay $5 or $12.</b>" });
     expect(fields.name).toBe("weekly-letter");
+    expect(skillFromChat({ firstQuestion: "Write a short reminder for a patient about the opening hours.", lastAnswer: "" }).name).toBe("write-a-short-reminder-for-a");
     const file = keptSkillFile(fields);
     expect(file).toBe('---\nname: weekly-letter\ndescription: "Weekly letter!"\n---\n<b>Pay \\$5 or \\$12.</b>\n');
     const write = () => send("POST", "", { ...fields, password: RIGHT });

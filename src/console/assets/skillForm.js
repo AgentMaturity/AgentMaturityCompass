@@ -102,7 +102,7 @@ export function newView(s) {
     ${s.keptFrom && btn("Let an agent do this", { to: agentBrief(s.keptFrom.chat, s.keptFrom.agent), icon: "agents", quiet: true })}</section>`;
   return html`${s.source?.chat ? back("./chat?" + new URLSearchParams({ chat: s.source.chat, agent: s.source.agent || "default" }), "Back to the chat")
     : back("./skills", "Skills")}${notice(s)}
-    ${s.source ? lede("These are the words of your chat.", reviewSkill) :
+    ${s.source ? lede("These are the words of your chat.", "Change them, then keep them.", reviewSkill) :
       lede("A new card.", "Write what an AI should do.", "One step on each line. Any of your AIs can follow it.")}
     ${s.noPeople && html`<p>AMC could not check names against the people here.</p>`}
     ${s.unchecked && html`<p>AMC will check the name when you save.</p>`}
