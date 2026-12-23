@@ -64,6 +64,15 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/a4/reviewedChange.ts", why: "A reviewed connection change records the operator’s configuration decision." },
+  { module: "src/api/houseApproval.ts", why: "An owner changed an approval rule. The record says nothing about how an agent followed it." },
+  { module: "src/auth/firstPerson.ts", why: "Naming the first account records a human identity change." },
+  { module: "src/auth/passwordFromOwner.ts", why: "Owner-assisted password resets concern account access." },
+  { module: "src/auth/passwordRecovery.ts", why: "Spare-code recovery records a person’s attempt to regain account access." },
+  { module: "src/studio/houseLimits.ts", why: "An operator set spending limits. The change records no agent spending behavior." },
+  { module: "src/studio/programTasks.ts", why: "Review and interruption records track the operator’s control of a helper." },
+  { module: "src/studio/programTurn.ts", why: "Helper starts, stops and permission refusals record runtime controls. They establish no agent capability." },
+  { module: "src/studio/startLink.ts", why: "A local sign-in link authenticated a person." },
   { module: "src/adapters/adapterRunner.ts", why: "Refusing to launch a process records the operator boundary. It grants no maturity credit." },
   { module: "src/attest/replyLedger.ts", why: "One reply can satisfy a text rule without establishing agent maturity." },
   { module: "src/diagnostic/practice/recorder.ts", why: "A practice result requires its own case admission and review. A stored audit row gives no maturity credit." },

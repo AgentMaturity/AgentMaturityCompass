@@ -33,7 +33,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ pag
     if (method !== "GET") writes.push(url);
     if (url.endsWith("/kill-switch/release")) { active = false; return ok({ release: true, killId: "k" },201); }
     if (url.endsWith("/kill-switch")) {
-      if (method === "POST") { active = true; return "gone"; }
+      if (method === "POST") { active = true; return ok(kill, 201); }
       return ok({ active, kills: active ? [kill] : [], ended: [], unverifiable: 0 });
     }
     if (url.endsWith("/incidents")) return ok({ incidents: [{ incidentId: "i", triggerId: "kill_switch:k" }] });
@@ -41,11 +41,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ pag
     if (method === "PATCH") return ok({ state: "RESOLVED" });
     return false;
   };
+  // Let Studio receive each POST, then lose only its reply. Destroying the server socket can replay the request.
+  await page.route("**/api/v1/runtime/kill-switch", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    expect(route.request().postDataJSON()).toEqual({ scope: kill.scope, mode: kill.mode, reason: kill.reason });
+    await route.fetch({ maxRetries: 0 });
+    await route.abort();
+  });
   await page.route("**/fleet/inventory*", route => route.abort());
   await page.goto(base + "/stop-all");
   await halt(page);
   await page.locator("#ended").fill("Checked");
   await page.locator('form[data-act="open"] button').click();
-  await page.getByText(/Agents may work again/).waitFor();
+  await page.getByRole("status").filter({ hasText: /Agents may work again/ }).waitFor();
   expect(writes.map(p => p.split("/").pop())).toEqual(["kill-switch","oversight","release","i"]);
 }, halt);

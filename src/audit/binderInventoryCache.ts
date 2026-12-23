@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { caseLimit, readCaseTar, reviewedLayout } from "./caseArchive.js";
+import { caseLimit, readCaseTar, reviewedLayout } from "../trust/caseArchive.js";
 import { realpathSync } from "node:fs";
 import { readTarGzipFiles, type TarArchiveLimits } from "../security/safeTarArchive.js";
 import { sha256Hex } from "../utils/hash.js";

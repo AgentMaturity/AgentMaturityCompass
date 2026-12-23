@@ -1,14 +1,14 @@
 import { z } from "zod";
-import { documentSchemas, binderPiiScanSchema } from "../../../src/audit/binderDocument.js";
-import { scanBinderForPii } from "../../../src/audit/binderScan.js";
-import { caseCode, normalizeCaseCode } from "../../../src/audit/caseCode.js";
-import { caseIndex, paperSchema, type Paper } from "../../../src/audit/caseSchema.js";
-import { canonicalize } from "./canonical.js";
-import { isGzip } from "./tarMembers.js";
-import { parseJson } from "./strictJson.js";
-import { caseLimit, expandCase, readCaseTar, reviewedLayout, UnsupportedCase } from "./caseTar.js";
-import { checkProofs, hash, readObject, requireMatch, sameIds, signedDigest, utf8 } from "./caseProofs.js";
-import { anyRecord } from "./schema.js";
+import { documentSchemas, binderPiiScanSchema } from "../src/audit/binderDocument.js";
+import { scanBinderForPii } from "../src/audit/binderScan.js";
+import { caseCode, normalizeCaseCode } from "../src/audit/caseCode.js";
+import { caseIndex, paperSchema, type Paper } from "../src/audit/caseSchema.js";
+import { canonicalize } from "../packages/verifier/src/canonical.js";
+import { isGzip } from "../packages/verifier/src/tarMembers.js";
+import { parseJson } from "../packages/verifier/src/strictJson.js";
+import { caseLimit, expandCase, readCaseTar, reviewedLayout, UnsupportedCase } from "../packages/verifier/src/caseTar.js";
+import { checkProofs, hash, readObject, requireMatch, sameIds, signedDigest, utf8 } from "../packages/verifier/src/caseProofs.js";
+import { anyRecord } from "../packages/verifier/src/schema.js";
 
 // The Node modules that export these three small validators also load the filesystem or signing keys.
 const share = z.number().min(0).max(1);

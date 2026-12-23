@@ -15,25 +15,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("memory uses a fresh passw
       askedBy: { username: null, you: null }, decided: [], rolesAllowed: ["OWNER"], needsSignature: false, you: "decide" }] };
   try {
     for (const colorScheme of ["dark", "light"] as const) await withLook(browser, async ({ page, console: base, answers }) => {
-      answers.instead = path => path.endsWith("/waiting") || path.endsWith("/held") || path.endsWith("/memory")
-        ? { status: 200, body: { ok: true, data: path.endsWith("/waiting") ? waiting : path.endsWith("/held") ? held : { agentId: "default", items: [] } } }
-        : path.endsWith("/review") ? { status: 409, body: { ok: false, code: "MEMORY_CHANGED", error: "Changed" } } : false;
+      const reads = new Map<string, unknown>([
+        ["/api/v1/console/waiting", waiting],
+        ["/api/v1/console/memory/held", held],
+        ["/api/v1/memory", { agentId: "default", items: [] }]
+      ]);
+      answers.instead = (path, method) => {
+        if (method === "GET" && reads.has(path)) return { status: 200, body: { ok: true, data: reads.get(path) } };
+        if (method === "POST" && path === "/api/v1/memory/review")
+          return { status: 409, body: { ok: false, code: "MEMORY_CHANGED", error: "Changed" } };
+        return false;
+      };
       await page.goto(base + "/memory");
-      const show = page.locator('[data-act="agent"] button');
+      const show = page.getByRole("button", { name: "Show", exact: true });
       await show.waitFor();
       expect(await show.evaluate(button => button.clientWidth < document.getElementById("agentPicker")!.clientWidth)).toBe(true);
-      expect(await page.locator("#app > a").first().evaluate(link => Math.abs(link.getBoundingClientRect().left -
+      expect(await page.locator("#app > a").evaluate(link => Math.abs(link.getBoundingClientRect().left -
         document.querySelector("#app h1")!.getBoundingClientRect().left))).toBeLessThan(2);
-      await page.getByText("Read the note").click();
+      await page.getByRole("link", { name: "Read the note", exact: true }).click();
       await page.locator(".d-big").waitFor();
       expect(await page.locator(".d-big").textContent()).toBe(item.summary);
       await page.locator('[data-val="accept"]').click();
       await page.locator("#d-password").fill(crypto.randomUUID());
-      const sent = page.waitForRequest(req => req.method() === "POST");
+      const sent = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname === "/api/v1/memory/review");
       await page.locator("#d-save").click();
       const request = await sent;
       expect(request.postDataJSON().itemSha256).toBe(item.itemSha256);
-      await page.getByText("It changed while you were reading. Open it again.").waitFor();
+      await page.locator("#app").getByText("It changed while you were reading. Open it again.", { exact: true }).waitFor();
       expect(await page.locator("[type=password]").count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }, { colorScheme, viewport: { width: colorScheme === "light" ? 720 : 1440, height: 900 } });

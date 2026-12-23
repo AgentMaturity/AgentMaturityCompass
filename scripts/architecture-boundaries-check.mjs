@@ -182,7 +182,7 @@ for (const file of walkSources("src")) {
 // workspace. Its source, bin and conformance runner may import only node: built-ins, modules inside the package and
 // the named shared files below. Each shared file may import only node: built-ins.
 const VERIFIER_ROOT = "packages/verifier";
-const SHARED_VERIFIER_SOURCES = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts"];
+const SHARED_VERIFIER_SOURCES = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts", "src/trust/caseArchive.ts"];
 const sharedVerifierTargets = new Set(SHARED_VERIFIER_SOURCES.map(file => join(root, file)));
 function verifierFiles(dir, out = []) {
   if (!existsSync(join(root, dir))) return out;

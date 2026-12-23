@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { readCaseFile } from "../packages/verifier/src/caseReader.js";
+import { readCaseFile } from "../scripts/browser-case-reader.mjs";
 import { auditBinderExportForApi, auditBinderVerifyForApi } from "../src/audit/auditApi.js";
 import { createStagedAuditTar } from "../src/audit/binderArtifactMembers.js";
 import { caseCode } from "../src/audit/caseCode.js";

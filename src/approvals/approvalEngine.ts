@@ -22,20 +22,17 @@ import {
   loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
 import {
-  approvalRequestSchema,
-  approvalRequestBindingDigest,
+  approvalRequestSchema, approvalRequestBindingDigest,
   cancelApprovalRequest,
   createApprovalRequestRecord,
   inspectApprovalChainIntegrity,
-  listApprovalRequests,
-  listApprovalDecisions,
+  listApprovalRequests, listApprovalDecisions,
   loadApprovalConsumed,
   loadApprovalRequestRecord,
   markApprovalConsumed,
   recordApprovalDecision,
   updateApprovalRequestStatus,
-  type ApprovalDecisionKind,
-  type ApprovalRequestRecord
+  type ApprovalDecisionKind, type ApprovalRequestRecord
 } from "./approvalChainStore.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { evaluateApprovalQuorum, terminalApproverAllowed } from "./approvalQuorum.js";

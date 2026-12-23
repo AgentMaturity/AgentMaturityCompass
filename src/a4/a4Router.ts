@@ -47,8 +47,7 @@ import { valueView } from "./a4Value.js";
 import { handleA4ReleaseRoute } from "./a4RouterReleases.js";
 import { assertTuneMechanicPlan } from "./a4Mechanic.js";
 import { handleA4StageRoute, STAGE_CHOICES, STAGE_QUESTIONS } from "./a4RouterStages.js";
-import {
-  A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
+import { A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
   type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage } from "./a4Schema.js";
 import { revisionSummaries } from "./a4PlanNumber.js";
 import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";

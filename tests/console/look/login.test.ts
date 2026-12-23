@@ -150,8 +150,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", ()
     await page.getByText("Keep my work").waitFor();
     expect(await page.getByRole("dialog").count()).toBe(0);
     await page.getByText("Keep my work").click();
-    await page.getByText("Type amc account in the terminal.").waitFor();
-    await page.getByRole("button", { name: "Not now" }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByText("Type this in the terminal. AMC then opens a page for your name and a password.", { exact: true }).waitFor();
+    expect(await sheet.locator("code").innerText()).toBe("amc account");
+    await sheet.getByRole("button", { name: "Not now" }).click();
     expect(await page.getByRole("dialog").count()).toBe(0);
   }), BUSY_MAC);
 

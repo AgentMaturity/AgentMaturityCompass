@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("incident", async ({page
   expect(await page.locator("#forAgent").inputValue()).toBe("notes");
   expect(await page.locator("#headline").inputValue()).toBe("Missing record");
   await page.goto(base+"/incident?id=i");
-  await page.getByText("Check possible dates").click();
+  await page.getByRole("button", { name: "Check possible dates", exact: true }).click();
   await page.getByText("I do not know").click();
   await page.getByText("AMC does not write this down.").waitFor();
   await page.getByText("Write down what you found").click();

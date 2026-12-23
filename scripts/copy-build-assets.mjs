@@ -68,7 +68,7 @@ await build({
 const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({
   stdin: { resolveDir: root, contents: `export * from "./src/attest/offlineChecker.ts";
-    export { readCaseFile, caseFacts } from "./packages/verifier/src/caseReader.ts";
+    export { readCaseFile, caseFacts } from "./scripts/browser-case-reader.mts";
     export { readReplyText, replyFileLimit } from "./src/attest/replyTextFile.ts";
     export { replayReplyRules } from "./src/attest/replyRuleFile.ts";
     export { replyRuleLabels } from "./src/console/assets/a4TrialChecks.js";` },

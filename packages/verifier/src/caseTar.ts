@@ -1,5 +1,5 @@
-import { caseLimit, UnsupportedCase } from "../../../src/audit/caseArchive.js";
-export { caseLimit, readCaseTar, reviewedLayout, UnsupportedCase } from "../../../src/audit/caseArchive.js";
+import { caseLimit, UnsupportedCase } from "../../../src/trust/caseArchive.js";
+export { caseLimit, readCaseTar, reviewedLayout, UnsupportedCase } from "../../../src/trust/caseArchive.js";
 
 export async function expandCase(bytes: Uint8Array): Promise<Uint8Array> {
   if (bytes.length > caseLimit || typeof DecompressionStream === "undefined") throw new UnsupportedCase();

@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { clearAgentMarkersForTest } from "../../helpers/agentMarkers.js";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "../../helpers/publicTaskHttpFixture.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withWindow, type Window } from "./standIn.js";
 
@@ -58,10 +59,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
   beforeAll(async () => {
     model.listen({ host: "127.0.0.1", port: PORT, exclusive: true });
     await once(model, "listening");
+    clearAgentMarkersForTest();
     studio = await publicTaskHttpFixture();
     browser = await startBrowser();
   }, BUSY_MAC * 2);
-  afterAll(async () => { try { await browser?.close(); await studio?.close(); } finally { model.closeAllConnections(); model.close(); } }, BUSY_MAC);
+  afterAll(async () => {
+    try { await browser?.close(); await studio?.close(); }
+    finally { vi.unstubAllEnvs(); model.closeAllConnections(); model.close(); }
+  }, BUSY_MAC);
 
   /** The page as the owner of the workspace sees it. */
   const open = (run: (window: Window) => Promise<void>, at = "") => withWindow(browser, studio.base, async (window) => {
@@ -90,7 +95,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     write(second, "Two");
     await live(page).toBe("Two");
     await page.getByRole("button", { name: "Stop" }).click();
-    await page.getByText("You stopped it here.").waitFor({ timeout: 60_000 });
+    await last(page).getByText("You stopped it here.", { exact: true }).waitFor({ timeout: 60_000 });
     const third = await next(() => page.getByRole("button", { name: "Go on" }).click());
     write(third, "All of it.");
     finish(third);
@@ -156,7 +161,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     expect(await box.innerText()).toContain("Answer in short sentences.");
     await picture(page, "studio-used-1440-dark");
     await box.getByRole("button", { name: "Forget" }).click();
-    await page.getByText("Forgotten. This chat keeps the words it was given.").waitFor();
+    await page.locator("#toast").getByText("Forgotten. This chat keeps the words it was given.", { exact: true }).waitFor();
     expect((await aboutYou()).lines).toEqual([]);
 
     const simpler = () => page.getByRole("button", { name: "Simpler" }).click();
@@ -165,10 +170,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     await page.getByRole("button", { name: "New chat" }).click();
     await answer(() => ask("Explain hats."));
     await answer(simpler);
-    await page.getByText("Every time?").waitFor();
+    await last(page).getByText("Every time?", { exact: true }).waitFor();
     await picture(page, "studio-every-time-1440-dark");
     await page.getByRole("button", { name: "Yes, remember it" }).click();
-    await page.getByText("Remembered. It stands in About you.").waitFor();
+    await page.locator("#toast").getByText("Remembered. It stands in About you.", { exact: true }).waitFor();
     expect((await aboutYou()).lines.map(({ text }) => text)).toEqual(["Simple words, no expert words."]);
     expect(other(trouble)).toEqual([]);
   }, "?chat=new"));

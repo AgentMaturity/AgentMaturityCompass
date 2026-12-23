@@ -1,6 +1,6 @@
 import { auditPolicyApplyForApi, auditPolicyForApi } from "../src/audit/auditApi.js";
 import { ensureDefaultFleetAgent, loadAgentConfig, saveAgentConfig } from "../src/fleet/registry.js";
-import { readCaseFile } from "../packages/verifier/src/caseReader.js";
+import { readCaseFile } from "../scripts/browser-case-reader.mjs";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";

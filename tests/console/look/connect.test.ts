@@ -54,7 +54,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
         expect(calls).toEqual([{action:"preview",change}]);
         await page.getByRole("button",{name:"Start watching"}).evaluate(button=>{(button as HTMLElement).click(); (button as HTMLElement).click();});
         await page.getByText("The file is in the folder.").waitFor();
-        await page.getByText(/First record at/).waitFor();
+        await page.getByRole("status").filter({ hasText: /^First record at .+\.$/ }).waitFor();
         await page.getByRole("link",{name:"Open Evidence"}).waitFor();
         await page.locator(".u-scene.on").waitFor();
         expect(calls).toEqual([{action:"preview",change},{action:"apply",reviewId:paper.reviewId,digest:paper.digest}]);

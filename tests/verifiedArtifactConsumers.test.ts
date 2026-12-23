@@ -43,6 +43,7 @@ const NOT_REGISTRY_KINDS: Record<string, string> = {
   verifyBenchProofBundle: "inclusion proofs: checked inside the bench, passport and binder verifiers",
   verifyEvidenceBundle: "evidence bundles: asynchronous; every consumer (gate, certificate, BOM, migration) awaits it directly",
   verifyExternalEvidenceFile: "imported external evidence: self-reported by provenance and checked by its importer",
+  verifyInstalledFile: "The hook installer checks local file ownership, permissions, link count and the manifest digest. The settings file stays on this computer.",
   verifyPassportProofBundle: "inclusion proofs: checked inside the passport verifier",
   verifyPluginSignedFile: "plugin package members: verified by the plugin store before installation",
   verifyResultsFile: "eval results files: checked by `amc eval suite verify` and the `eval-results` check of `amc verify all`, against the workspace ledger that recorded them",

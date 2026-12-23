@@ -271,14 +271,14 @@
       "reason": "The regulator feed reader checks network-tool access for the captured workspace and exact URL immediately before transport. It passes redirect error with a fixed User-Agent, refuses non-200 responses and limits decoded bytes. An SDK client supplied by a caller must honor its fetch options."
     },
     {
-      "siteId": "src/console/assets/api.js:fetch:b0e4a559c790bea9:1",
+      "siteId": "src/console/assets/api.js:fetch:6881b8ae4454cb3a:1",
       "path": "src/console/assets/api.js",
-      "line": 232,
+      "line": 242,
       "call": "fetch",
       "source": "response = await fetch(withBase(path), {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
+      "reason": "The console sends credentialed requests and optional JSON to withBase(path), which also accepts absolute URLs. Auth paths refuse redirects. No egress gate covers this fetch."
     },
     {
       "siteId": "src/console/assets/api.js:fetch:d3c59bd2b2b94d74:1",
@@ -379,6 +379,26 @@
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
+    },
+    {
+      "siteId": "src/console/assets/startCode.js:fetch:d274bb2ff9c93c3a:1",
+      "path": "src/console/assets/startCode.js",
+      "line": 13,
+      "call": "fetch",
+      "source": "const response = await fetch(\"/auth/start\", {",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The loopback console exchanges a one-use code for a session at /auth/start. The POST carries sign-in data and refuses redirects."
+    },
+    {
+      "siteId": "src/console/assets/startCode.js:fetch:f7893c3d114986f6:1",
+      "path": "src/console/assets/startCode.js",
+      "line": 24,
+      "call": "fetch",
+      "source": "if ((await fetch(\"/healthz\", { cache: \"no-store\", redirect: \"error\" })).ok) return \"requestFailed\";",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "After a failed exchange the loopback console checks /healthz without the code to distinguish an offline Studio. The browser can still include same-origin cookies."
     },
     {
       "siteId": "src/console/assets/sw.js:fetch:26f437593db59a87:1",
@@ -2199,6 +2219,15 @@
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "HL-20 scratch file for a kept shell capture (openUnlinkedSessionScratch): created owner-only with O_EXCL and O_NOFOLLOW in the session's checked spill folder under the owning workspace or supplied spill root, and unlinked before its descriptor is returned. As with the other spill store writes, the actual filesystem/mount is not bound to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
+    },
+    {
+      "siteId": "src/setup/openPrivately.ts:request:97dc82d2d6e89756:1",
+      "path": "src/setup/openPrivately.ts",
+      "line": 21,
+      "call": "request",
+      "source": "const probe = request({ host:\"127.0.0.1\", port, path:\"/healthz\", agent:false,",
+      "status": "non-data-exempt",
+      "reason": "Studio discovery sends only a random challenge to /healthz on 127.0.0.1 at the recorded port. The admin token stays local and the response is checked against the process and port."
     },
     {
       "siteId": "src/skills/pluginGitFetch.ts:spawnSync:de175d9ee7567e9c:1",

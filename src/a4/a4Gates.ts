@@ -50,8 +50,7 @@ import { assembleSpecOf } from "./spec/assemble.js";
 import { ensureA4Stages } from "./a4Stages.js";
 import {
   A4StoreError, collectLiveFacts, refreshVolatileFacts, type A4Actor, type A4ChangeSpec, type A4RequestKey, type A4Store, type A4TransitionOptions,
-  type A4TransitionResult
-} from "./a4Store.js";
+  type A4TransitionResult } from "./a4Store.js";
 
 /** The authenticated caller of one gate call. Roles are re-read live; the router resolved the rest (src/a4/a4Identity.ts). */
 export interface A4Call {
